@@ -9,8 +9,6 @@ from private_client_graph.workbench.api import create_app
 
 
 _ROUTE = '/api/research/v1/exploratory-workload'
-_TOKEN = 'fixture-token-for-local-owner-only'
-_AUTH = ('owner', _TOKEN)
 _LOCAL = ('127.0.0.1', 50000)
 
 
@@ -44,33 +42,29 @@ def bundle(tmp_path, monkeypatch):
             path.chmod(0o600)
         monkeypatch.setenv('PCG_EXPLORATORY_WORKLOAD_DIR', str(directory))
         monkeypatch.setenv('PCG_EXPLORATORY_MANIFEST_SHA256', checksum(encoded))
-        monkeypatch.setenv('PCG_EXPLORATORY_ACCESS_TOKEN', _TOKEN)
         return manifest
 
     return directory, sources, write
 
 
-def test_owner_inspects_exact_ordered_sources_without_run_capability(bundle):
+def test_local_reader_inspects_exact_ordered_sources_without_run_capability(bundle):
     _, sources, write = bundle
     manifest = write(sources)
     client = TestClient(create_app(), client=_LOCAL)
-    assert client.get(_ROUTE).status_code == 401
-    assert client.get(f'{_ROUTE}/sources', auth=('owner', 'incorrect')).status_code == 401
-
-    metadata = client.get(_ROUTE, auth=_AUTH)
+    metadata = client.get(_ROUTE).raise_for_status()
     assert metadata.json() == manifest
     assert metadata.headers['cache-control'] == 'no-store'
-    detail = client.get(f'{_ROUTE}/sources', auth=_AUTH)
+    detail = client.get(f'{_ROUTE}/sources')
     assert detail.json() == {'manifest': manifest, 'sources': sources}
     assert detail.headers['cache-control'] == 'no-store'
-    assert client.post(_ROUTE, auth=_AUTH).status_code == 405
-    assert client.get('/api/research/v1/capabilities', auth=_AUTH).status_code == 404
+    assert client.post(_ROUTE).status_code == 405
+    assert client.get('/api/research/v1/capabilities').status_code == 404
     existing_cases = TestClient(create_app(show_exploratory=False)).get('/api/research/v2/cases').json()
-    assert client.get('/api/research/v2/cases', auth=_AUTH).json() == existing_cases
+    assert client.get('/api/research/v2/cases').json() == existing_cases
 
     external = TestClient(create_app(), client=('192.0.2.4', 50000))
-    assert external.get(f'{_ROUTE}/sources', auth=_AUTH).status_code == 403
-    assert client.get(_ROUTE, auth=_AUTH, headers={'Host': 'untrusted.example'}).status_code == 400
+    assert external.get(f'{_ROUTE}/sources').status_code == 403
+    assert client.get(_ROUTE, headers={'Host': 'untrusted.example'}).status_code == 400
 
 
 def test_execution_composition_does_not_expose_workload(bundle, tmp_path, monkeypatch):
@@ -81,7 +75,7 @@ def test_execution_composition_does_not_expose_workload(bundle, tmp_path, monkey
 
     client = TestClient(create_execution_app(), client=_LOCAL)
     assert client.get(_ROUTE).status_code == 404
-    assert client.get(f'{_ROUTE}/sources', auth=_AUTH).status_code == 404
+    assert client.get(f'{_ROUTE}/sources').status_code == 404
 
 
 def test_manifest_and_source_mutation_are_rejected_without_leaking_paths(bundle):
@@ -92,12 +86,12 @@ def test_manifest_and_source_mutation_are_rejected_without_leaking_paths(bundle)
         path = directory / name
         original = path.read_bytes()
         path.write_bytes(original + b' ')
-        response = client.get(f'{_ROUTE}/sources', auth=_AUTH)
+        response = client.get(f'{_ROUTE}/sources')
         assert response.status_code == 409
         assert response.json() == {'detail': 'The released exploratory workload could not be verified.'}
         path.write_bytes(original)
     (directory / 'answer-key.json').write_text('private')
-    assert client.get(_ROUTE, auth=_AUTH).status_code == 409
+    assert client.get(_ROUTE).status_code == 409
 
 
 @pytest.mark.parametrize('problem', ['scored', 'extra_source_field', 'duplicate_id', 'missing_source', 'symlink'])
@@ -119,7 +113,7 @@ def test_export_shape_is_enforced_separately_from_digests(bundle, problem):
         original.rename(target)
         original.symlink_to(target)
     client = TestClient(create_app(), client=_LOCAL)
-    assert client.get(f'{_ROUTE}/sources', auth=_AUTH).status_code == 409
+    assert client.get(f'{_ROUTE}/sources').status_code == 409
 
 
 def test_reference_uses_same_private_context_and_stays_outside_runs(bundle, monkeypatch, tmp_path):
@@ -143,7 +137,7 @@ def test_reference_uses_same_private_context_and_stays_outside_runs(bundle, monk
         'reviewer_open_questions': ['Synthetic open timing question.'],
     }
     endpoint = f'{_ROUTE}/reference'
-    assert TestClient(create_app(), client=_LOCAL).get(endpoint, auth=_AUTH).status_code == 404
+    assert TestClient(create_app(), client=_LOCAL).get(endpoint).status_code == 404
 
     def configured():
         path.write_bytes(json.dumps(reference).encode())
@@ -153,17 +147,16 @@ def test_reference_uses_same_private_context_and_stays_outside_runs(bundle, monk
         return TestClient(create_app(), client=_LOCAL)
 
     client = configured()
-    assert client.get(endpoint).status_code == 401
-    assert client.get(endpoint, auth=_AUTH).json() == reference
+    assert client.get(endpoint).json() == reference
     assert TestClient(create_app(show_exploratory=False)).get(endpoint).status_code == 404
     path.write_bytes(path.read_bytes() + b' ')
-    assert client.get(endpoint, auth=_AUTH).status_code == 409
+    assert client.get(endpoint).status_code == 409
 
     relationship['routes'][0]['members'][0]['quote'] = 'Document 0'  # The title is ineligible.
-    assert configured().get(endpoint, auth=_AUTH).status_code == 409
+    assert configured().get(endpoint).status_code == 409
     relationship['routes'][0]['members'][0]['quote'] = 'Example body 0.'
     reference['official_benchmark_eligible'] = True
-    assert configured().get(endpoint, auth=_AUTH).status_code == 409
+    assert configured().get(endpoint).status_code == 409
     reference['official_benchmark_eligible'] = False
     relationship['counts']['omitted'] = 1
-    assert configured().get(endpoint, auth=_AUTH).status_code == 409
+    assert configured().get(endpoint).status_code == 409

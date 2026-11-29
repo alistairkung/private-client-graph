@@ -92,23 +92,23 @@ used to start the Workbench.
 | `PCG_RESEARCH_ARTIFACTS` | Existing absolute owner-only artifact directory outside Git |
 | `DATABASE_URL` | Local dedicated Research Workbench database |
 | `PCG_BENCHMARK_V4_CUSTODY` | Absolute owner-only v3 custody root containing the frozen admissions, U8 Source release and U8 consensus freeze |
-| `PCG_BENCHMARK_V4_OWNER_TOKEN` | Private URL-safe token of at least 32 characters for the local `owner` sign-in |
 | `PCG_BENCHMARK_V4_PRICING_FILE` | Optional local JSON conforming to `Pricing`. New Runs freeze this rate. F1 vs Cost uses it as a uniform reference rate for completed Runs with full token usage. |
 
 Run the historical import steps against the same private artifact root to
 keep the v3 Run visible alongside v4. Set `umask 077` for artifact writes.
 Build the Research frontend, apply the existing migrations, then start
 `private_client_graph.workbench.api:app` on `127.0.0.1` with
-`--no-proxy-headers --no-access-log` for inspection. **Benchmark v4** opens by
-default when custody is configured. Select a Matter and, where applicable,
-an Environment Condition. Inspect the frozen reference graph and Sources
-before running an experiment.
+`--no-proxy-headers --no-access-log` for inspection. Open the Workbench directly
+on loopback without signing in. **Benchmark v4** opens by default when custody
+is configured. Select a Matter and, where applicable, an Environment Condition.
+Inspect the frozen reference graph and Sources before running an experiment.
 
 ## Run the paired resolver experiment
 
 Start the private execution Workbench with
 `private_client_graph.workbench.execution_api:app` and
-`PCG_RESEARCH_LIVE_ENABLED=1`. Load `DEEPSEEK_API_KEY` into the worker's
+`PCG_RESEARCH_LIVE_ENABLED=1`, using the same loopback and proxy options.
+Load `DEEPSEEK_API_KEY` into the worker's
 environment. Keep the dedicated database at Alembic head and retain the
 owner-only artifact directory and its task ledger together. Use the
 [existing execution workflow](persistent-research-workspaces.md) to provision
@@ -163,7 +163,7 @@ CI uses synthetic fixtures and substituted provider responses.
 
 ## PCG Evaluation
 
-The owner Workbench shows qualified Graph F1 and approved evidence recovery
+The Workbench shows qualified Graph F1 and approved evidence recovery
 in one section for each completed Run. Optional equivalence matching reuses
 retained quotations and requires separate approval for any DeepSeek calls. See the
 [Ground-Truth-Aligned Evidence Evaluation](semantic-evidence-diagnostic-v1.md).

@@ -23,14 +23,16 @@ source evidence, and available provider costs:
 docker compose up --build -d
 ```
 
-Open [http://127.0.0.1:8080](http://127.0.0.1:8080). Use the deterministic
-demonstration to explore without credentials. Paid execution is disabled by
-default and requires explicit authorization for each Run.
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080). The local Workbench
+requires no sign-in. Use the bundled synthetic fixtures for ablation
+experiments and the deterministic demonstration for an offline walkthrough.
+Paid execution is disabled by default and requires explicit authorization for
+each Run.
 
 Stop with `docker compose down`. Keep `runs/research` and its task ledgers together;
 they hold authoritative artifacts and execution accounting. PostgreSQL is a
 rebuildable research index. See the [Research Workbench guide](research/README.md)
-for the current workflow and recovery details. The owner Workbench uses
+for the current workflow and recovery details. The Workbench uses
 [PCG Benchmark v4](docs/workflows/benchmark-v4.md) for future graph experiments
 when the private synthetic custody is installed.
 

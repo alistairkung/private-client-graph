@@ -571,39 +571,34 @@ def test_fully_reused_plan_can_report_without_paid_authority(tmp_path, inputs):
     assert view['target_summary']['semantic_outcomes']['judged'] == 56
 
 
-def test_private_workbench_reads_allow_owner_only(tmp_path, inputs, monkeypatch):
-    from fastapi import FastAPI
+def test_private_workbench_semantic_evidence_is_read_only_on_loopback(tmp_path, inputs, monkeypatch):
     from fastapi.testclient import TestClient
 
     from private_client_graph.research.semantic_evidence import reporting
-    from private_client_graph.workbench.benchmark_v4_api import mount_benchmark_v4
+    from private_client_graph.workbench.api import create_app
 
     assessment = tmp_path / 'assessment'
     freeze(assessment, inputs)
     monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(tmp_path))
-    token = 'semantic-evidence-private-test-token'
-    monkeypatch.setenv('PCG_BENCHMARK_V4_OWNER_TOKEN', token)
+    monkeypatch.setenv('PCG_RESEARCH_ARTIFACTS', str(tmp_path))
     monkeypatch.setattr(reporting, 'find',
         lambda root, identity: assessment if identity == inputs.extractor_run else None)
-    app = FastAPI()
-    assert mount_benchmark_v4(app, tmp_path, '/api/research/v2')
+    app = create_app()
     path = f'/api/research/v2/semantic-evidence/runs/{inputs.extractor_run}'
     with TestClient(app, client=('127.0.0.1', 1234)) as client:
-        assert client.get(path).status_code == 401
-        response = client.get(path, auth=('owner', token))
+        response = client.get(path)
         assert response.status_code == 200
         assert response.headers['cache-control'] == 'no-store'
         assert len(response.json()['targets']) == 71
         assert response.json()['methodology'] == 'Ground-Truth-Aligned Evidence Evaluation'
-        assert client.post(path, auth=('owner', token)).status_code == 405
-        assert client.get(f'{path}/summary').status_code == 401
-        summary = client.get(f'{path}/summary', auth=('owner', token)).raise_for_status()
+        assert client.post(path).status_code == 405
+        summary = client.get(f'{path}/summary').raise_for_status()
         assert summary.headers['cache-control'] == 'no-store'
         assert summary.json() == {key: response.json()[key] for key in (
             'run_id', 'plan_sha256', 'state', 'graph_f1', 'evidence_adjusted_f1', 'target_summary', 'operations'
         )}
     with TestClient(app, client=('192.0.2.1', 1234)) as client:
-        assert client.get(path, auth=('owner', token)).status_code == 403
+        assert client.get(path).status_code == 403
 
 
 def test_two_assessments_share_the_task_ceiling(tmp_path, inputs):

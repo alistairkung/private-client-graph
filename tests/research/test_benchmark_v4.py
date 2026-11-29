@@ -36,7 +36,6 @@ from private_client_graph.workbench.supervisor import event
 from private_client_graph.workbench.workspace_contracts import CreateExperiment, FreezeRun
 from private_client_graph.workbench.workspaces import create_experiment
 
-OWNER_CREDS = ('owner', 'private-test-token-not-a-secret-00')
 DIGEST = 'a' * 64
 FIRST = {'source_id': 'terms', 'supporting_text': 'The office is defined here.'}
 SECOND = {'source_id': 'register', 'supporting_text': 'The steward is assigned here.'}
@@ -191,27 +190,25 @@ def test_u8_only_observation_keeps_formal_metrics_unmeasured(workload):
     assert mixed.summary.consensus_evidence.assessed
 
 
-def test_v4_owner_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatch, workload):
+def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatch, workload):
     monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(tmp_path))
     monkeypatch.setenv('PCG_RESEARCH_ARTIFACTS', str(tmp_path))
-    monkeypatch.setenv('PCG_BENCHMARK_V4_OWNER_TOKEN', OWNER_CREDS[1])
     monkeypatch.setattr(workbench, 'load_workload', lambda _: workload)
     monkeypatch.setattr('private_client_graph.workbench.run_planning.require_live',
         lambda _: TaskBudget(task_id='fake-task', label='Fixture', used=0, cap=35, remaining=35))
     app = create_app()
     client = TestClient(app, client=('127.0.0.1', 54321))
     url = '/api/research/v2/benchmark-v4'
-    assert client.get(url).status_code == 401
     remote = TestClient(app, client=('192.0.2.2', 54321))
-    assert remote.get(url, auth=OWNER_CREDS).status_code == 403
-    assert client.get(url, auth=OWNER_CREDS).headers['cache-control'] == 'no-store'
+    assert remote.get(url).status_code == 403
+    assert client.get(url).raise_for_status().headers['cache-control'] == 'no-store'
     for identity, quantity in [('A0', 1), ('u8', 6)]:
-        response = client.get(f'{url}/inputs/{identity}', auth=OWNER_CREDS)
+        response = client.get(f'{url}/inputs/{identity}')
         assert response.status_code == 200
         inspection = response.json()
         assert inspection['result'] is None
         assert len(inspection['benchmark']['expected']['relationships']) == quantity
-    assert client.get(f'{url}/inputs/unknown', auth=OWNER_CREDS).status_code == 404
+    assert client.get(f'{url}/inputs/unknown').status_code == 404
 
     draft = workbench.default_benchmark_draft(tmp_path)
     preview = preview_run(draft.configuration, tmp_path)
