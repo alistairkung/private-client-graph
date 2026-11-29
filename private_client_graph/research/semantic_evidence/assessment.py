@@ -25,7 +25,8 @@ from private_client_graph.research.plan import Pricing
 from private_client_graph.research.provider import ModelResponse, ModelSettings, invoke_deepseek_json
 
 from .inputs import EXPECTED_MULTI_SOURCE, EXPECTED_TARGETS, VERSION, AssessmentInputs, Item, extract_inputs
-from .judging import Contract, Judgment, SYSTEM_PROMPT, parse_judgment
+from .judging import Judgment, SYSTEM_PROMPT, parse_judgment
+from .source_context import Contract
 
 MODEL = 'deepseek-v4-pro'
 BASE_URL: Literal['https://api.deepseek.com'] = 'https://api.deepseek.com'

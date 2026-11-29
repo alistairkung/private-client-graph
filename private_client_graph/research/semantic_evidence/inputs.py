@@ -18,7 +18,8 @@ from private_client_graph.research.evidence_quality import (
 )
 from private_client_graph.research.live_accounting import retained_run_attempts
 
-from .judging import Contract, JudgePacket, Quotation, exact_matches, make_packet
+from .judging import JudgePacket, Quotation, exact_matches, make_packet
+from .source_context import Contract, QuotationOccurrence, quotation_occurrences
 
 VERSION: Literal['pcg-semantic-evidence-equivalence'] = 'pcg-semantic-evidence-equivalence'
 EXPECTED_TARGETS = 71
@@ -42,10 +43,11 @@ class Item(Contract):
     members: tuple[Quotation, ...]
     quotations: tuple[Quotation, ...]
     alternatives: tuple[tuple[str, ...], ...]
+    occurrences: dict[str, tuple[QuotationOccurrence, ...]]
 
     @property
     def packet(self) -> JudgePacket | None:
-        return make_packet(self.edge, self.members, self.quotations)
+        return make_packet(self.edge, self.members, self.quotations, self.occurrences)
 
     @property
     def exact(self) -> dict[str, str]:
@@ -65,6 +67,11 @@ class Item(Contract):
         if ({quote.source for quote in (*self.members, *self.quotations)} != self.source_ids.keys()
                 or len(set(self.source_ids.values())) != len(self.source_ids)):
             raise ValueError('Quotation Source mapping must be complete and one-to-one')
+        approved_sources = {member.source for member in self.members}
+        expected_contexts = {quote.id for quote in self.quotations if quote.source in approved_sources}
+        if self.occurrences.keys() != expected_contexts or any(
+                not _ordered_occurrences(identity, group) for identity, group in self.occurrences.items()):
+            raise ValueError('Frozen occurrences must cover the Source-matched attachments')
         exact = set(self.exact)
         coverage = max(Fraction(len(exact.intersection(route)), len(route)) for route in self.alternatives)
         multi_source = all(len({members[identity].source for identity in route}) > 1 for route in self.alternatives)
@@ -74,6 +81,12 @@ class Item(Contract):
                 or bool(self.quotations) != (outcome in ('complete', 'incomplete'))):
             raise ValueError('Frozen exact matches differ from the deterministic baseline')
         return self
+
+
+def _ordered_occurrences(quote_id: str, occurrences: tuple[QuotationOccurrence, ...]) -> bool:
+    starts = [occurrence.start for occurrence in occurrences]
+    return bool(starts) and starts == sorted(set(starts)) and all(
+        occurrence.id == f'{quote_id}.{number}' for number, occurrence in enumerate(occurrences, 1))
 
 
 class AssessmentInputs(Contract):
@@ -127,9 +140,12 @@ def _retained_item(family: str, condition: str, pairs: set[EvidencePair] | None,
                    sources: Sequence[Source], proof: ProofMatch, *, has_graph: bool) -> Item:
     required = {pair for route in proof.routes for pair in route.required}
     actual = pairs if pairs is not None else set()
-    _verify_quotations(required | actual, sources)
+    source_texts = _verify_quotations(required | actual, sources)
     labels = {source: f'S{index}' for index, source in enumerate(sorted({source for source, _ in required | actual}), 1)}
     members = _quotations(required, labels, 'M')
+    quotations = _quotations(actual, labels, 'Q')
+    source_ids = {label: source for source, label in labels.items()}
+    approved_sources = {member.source for member in members}
     member_ids = {pair: member.id for pair, member in zip(sorted(required), members, strict=True)}
     outcome: ExactOutcome
     if pairs is None:
@@ -141,16 +157,18 @@ def _retained_item(family: str, condition: str, pairs: set[EvidencePair] | None,
         edge=proof.edge, family=family, condition=condition,
         baseline=Baseline(exact_outcome=outcome, best_exact_pair_coverage=float(proof.coverage),
                           joint_only=proof.joint_only),
-        source_ids={label: source for source, label in labels.items()},
-        members=members, quotations=_quotations(actual, labels, 'Q'),
+        source_ids=source_ids, members=members, quotations=quotations,
+        occurrences={quote.id: quotation_occurrences(source_texts[source_ids[quote.source]], quote.id, quote.text)
+                     for quote in quotations if quote.source in approved_sources},
         alternatives=tuple(tuple(member_ids[pair] for pair in route.required) for route in proof.routes),
     )
 
 
-def _verify_quotations(pairs: set[EvidencePair], sources: Sequence[Source]) -> None:
+def _verify_quotations(pairs: set[EvidencePair], sources: Sequence[Source]) -> dict[str, str]:
     sources_by_id = {source.id: source.text for source in sources}
     if any(not text.strip() or text not in sources_by_id.get(source, '') for source, text in pairs):
         raise ValueError('An evidence quotation does not occur verbatim in its attributed Source')
+    return sources_by_id
 
 
 def _quotations(pairs: set[EvidencePair], labels: dict[str, str], prefix: str) -> tuple[Quotation, ...]:
