@@ -512,6 +512,7 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   await record.press("Enter");
   await expect(controls.getByText("Accounting and verified provenance")).toBeVisible();
   await expect(controls.getByText("Agent Design · Extractor v1", { exact: true })).toBeVisible();
+  await expect(controls.getByText("Extractor v1", { exact: true })).toHaveCount(0);
   await expect(controls.getByRole("combobox", { name: "Selected Run" }).getByRole("option", { name: "Run 2 · Extractor v2" })).toBeAttached();
   await record.press("Enter");
 

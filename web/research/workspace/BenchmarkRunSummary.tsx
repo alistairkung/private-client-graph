@@ -12,12 +12,17 @@ export function BenchmarkRunSummary({
   benchmark: BenchmarkRun;
 }) {
   const mixed = run.benchmark_v4;
+  const design = run.agent_design;
   return (
     <section
       className="benchmark-run-summary"
       aria-label={mixed ? "Benchmark diagnostics and provenance" : "Evaluation Protocol v1 results"}
     >
-      {run.agent_design && <p>Agent Design · {run.agent_design.name}</p>}
+      {mixed && (
+        <p>{design
+          ? `Agent Design · ${design.name}`
+          : `Extractor ${run.plan.preview.proposal.extractor_version ?? "v1"}`}</p>
+      )}
       {mixed ? (
         <details>
           <summary>Additional Benchmark v4 diagnostics</summary>
