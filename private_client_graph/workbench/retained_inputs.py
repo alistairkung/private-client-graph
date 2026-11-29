@@ -11,7 +11,9 @@ from private_client_graph.research.benchmark_v4_origin import load_extraction_or
 from private_client_graph.research.provider import ModelSettings
 from private_client_graph.research.inputs import ResearchInput
 from private_client_graph.research.run_plan import RunPlan
-from private_client_graph.research.retained_inputs import RetainedInputLineage, RetainedSampleLineage, input_digests
+from private_client_graph.research.retained_inputs import (
+    RetainedInputLineage, RetainedSampleLineage, input_digests,
+)
 from .artifacts import artifact_digest, _verify_execution_binding
 from .run_inspection import read_run
 from .workspaces import experiment_path, read_experiment, read_record
@@ -29,6 +31,20 @@ def load_benchmark_v4_lineage(root: Path, experiment: str, run: str, workload: B
     if membership['plan_digest'] != origin.lineage.plan_digest:
         raise ValueError('Extraction origin differs from its Run membership')
     return origin.lineage
+
+
+def load_benchmark_v4_discovery_origin(root: Path, experiment: str, run: str, workload: BenchmarkWorkload,
+                                       task_id: str):
+    from private_client_graph.research.benchmark_v4_discovery_origin import load_discovery_origin
+
+    if run not in read_experiment(root, experiment).run_ids:
+        raise ValueError('Parallel Discovery origin must belong to this Experiment')
+    _verify_execution_binding(root / run)
+    origin = load_discovery_origin(root, experiment, run, workload, task_id)
+    membership = read_record(experiment_path(root, experiment) / 'runs' / f'{run}.json')
+    if membership['plan_digest'] != origin.lineage.plan_digest:
+        raise ValueError('Parallel Discovery origin differs from its Run membership')
+    return origin
 
 
 def load_retained_inputs(root: Path, experiment_id: str, run_id: str

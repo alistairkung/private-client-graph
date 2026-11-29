@@ -26,8 +26,8 @@ export function PlanSummary({
           <dd>{preview.extraction_call_maximum}</dd>
         </div>
         <div>
-          <dt>Maximum resolution calls</dt>
-          <dd>{preview.resolution_call_maximum}</dd>
+          <dt>Maximum {preview.reconciliation_call_maximum != null ? "reconciliation" : "resolution"} calls</dt>
+          <dd>{preview.reconciliation_call_maximum ?? preview.resolution_call_maximum}</dd>
         </div>
         <div>
           <dt>Planned observations</dt>

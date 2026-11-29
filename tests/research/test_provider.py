@@ -207,3 +207,42 @@ def test_recorded_extraction_cannot_reuse_the_v1_response_for_v2():
     assert recorded_response(original, records=records).payload == baseline_response
     with pytest.raises(ValueError, match='No deterministic response recorded'):
         recorded_response(treatment, records=records)
+
+
+@pytest.mark.parametrize(('content', 'finish_reason', 'expected'), [
+    ('{"decisions":[]}', 'stop', {'decisions': []}),
+    ('{"decisions":[', 'stop', None),
+    ('{"decisions":[],"decisions":[]}', 'stop', None),
+    ('{"decisions":[]}', 'length', None),
+])
+def test_reconciliation_sdk_uses_single_strict_json_call_and_no_tools(content, finish_reason, expected):
+    from private_client_graph.extraction.parallel_discovery import WorkerOutput
+    from private_client_graph.extraction.reasoned_reconciliation import build_reconciliation_packet
+    from private_client_graph.research.reconciliation_replay import reconciliation_request
+
+    source = Source(id='deed', title='Deed', text='Frozen documentary text.')
+    empty = WorkerOutput(relationships=[], findings=[])
+    packet = build_reconciliation_packet([source], {'graph_worker': empty, 'evidence_worker': empty})
+    bodies = []
+
+    def respond(request):
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={
+            'id': 'reconciliation-fixture', 'model': 'deepseek-flash', 'object': 'chat.completion', 'created': 0,
+            'choices': [{'index': 0, 'finish_reason': finish_reason,
+                         'message': {'role': 'assistant', 'content': content}}],
+            'usage': {'prompt_tokens': 50, 'completion_tokens': 4, 'total_tokens': 54},
+        })
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        response = invoke_deepseek(reconciliation_request(packet, ModelSettings()),
+            api_key='test-only', http_client=client, max_output_tokens=8192)
+
+    assert response.payload == expected
+    assert response.raw_response['content'] == content
+    assert response.usage.input_tokens == 50
+    assert len(bodies) == 1
+    body = bodies[0]
+    assert body['response_format'] == {'type': 'json_object'}
+    assert body['max_tokens'] == 8192 and 'tools' not in body
+    assert json.loads(body['messages'][1]['content'])['sources'] == [source.model_dump()]

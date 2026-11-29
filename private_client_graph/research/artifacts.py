@@ -73,6 +73,9 @@ def benchmark_v4_scoring_digest() -> str:
         'private_client_graph/research/benchmark_v4_run.py',
         'private_client_graph/research/benchmark_v4_origin.py',
         'private_client_graph/research/parallel_discovery_replay.py',
+        'private_client_graph/research/benchmark_v4_discovery_origin.py',
+        'private_client_graph/research/reconciliation_replay.py',
+        'private_client_graph/extraction/reasoned_reconciliation.py',
         'private_client_graph/resolution.py',
         'private_client_graph/research/source_attribution.py',
     ]
@@ -87,11 +90,13 @@ _AGENT_DESIGN_SCORING_DIGEST = '41e11ec5166becb9767bc55a4cd057ec9922adceac4a86f9
 _UNIFIED_RUN_SCORING_DIGEST = 'aecf5d22e48d69770c92726bf5361ef4ab2bcdee90988fd20ff805945a9ee64f'
 _PARALLEL_DISCOVERY_SCORING_DIGEST = '416f96433f3530ab68d3c71fc3a46c26e91276d99da59ed71a27cdacf52f698e'
 
+_REASONED_RECONCILIATION_SCORING_DIGEST = '74de3f62cfc1d56cc802e9c92ce022ec32b5f88472760d945e8baa7c73b49c83'
+
 
 def benchmark_v4_scoring_identity(digest: str) -> str:
     """Group reviewed compatible scoring revisions without changing frozen digests."""
     if digest in (_V2_PROMPT_COMPATIBLE_SCORING_DIGEST, _AGENT_DESIGN_SCORING_DIGEST,
-                  _UNIFIED_RUN_SCORING_DIGEST, _PARALLEL_DISCOVERY_SCORING_DIGEST):
+                  _UNIFIED_RUN_SCORING_DIGEST, _PARALLEL_DISCOVERY_SCORING_DIGEST, _REASONED_RECONCILIATION_SCORING_DIGEST):
         return _LEGACY_V4_SCORING_DIGEST
     return digest
 
@@ -102,18 +107,22 @@ def dependency_versions() -> dict[str, str]:
     return {package: importlib.metadata.version(package) for package in packages}
 
 
-def _provenance(extractor_version: ExtractorVersion = 'v1', *, parallel_discovery: bool = False) -> dict[str, Any]:
+def _provenance(extractor_version: ExtractorVersion = 'v1', *, parallel_discovery: bool = False,
+                reasoned_reconciliation: bool = False) -> dict[str, Any]:
     def git(*args: str) -> str | None:
         try:
             result = subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True)
         except FileNotFoundError:
             return None
         return result.stdout.strip() if result.returncode == 0 else None
-    prompts = ({role: worker_prompt(role) for role in WORKER_ROLES} if parallel_discovery else {
+    prompts: dict[str, str] = ({role: worker_prompt(role) for role in WORKER_ROLES} if parallel_discovery or reasoned_reconciliation else {
         'extraction': EXTRACTION_PROMPT,
         'sourced_extraction': sourced_extraction_prompt(extractor_version),
         'resolution': RESOLUTION_PROMPT,
     })
+    if reasoned_reconciliation:
+        from private_client_graph.extraction.reasoned_reconciliation import RECONCILIATION_PROMPT
+        prompts['reconciliation'] = RECONCILIATION_PROMPT
     return {'git_sha': git('rev-parse', 'HEAD'),
             'dirty': bool(git('status', '--porcelain')),
             'dependencies': dependency_versions(),
@@ -152,7 +161,9 @@ class Bundle:
                     'created_at': utc_now(), 'plan': plan.model_dump(mode='json'),
                     'task_ledger': str((task_ledger or ROOT / 'runs/research/task-ledgers' / plan.task_id).resolve()),
                     'provenance': _provenance(plan.extractor_version if isinstance(plan, RunPlan) else 'v1',
-                                              parallel_discovery=isinstance(plan, RunPlan) and plan.is_parallel_discovery)}
+                                              parallel_discovery=isinstance(plan, RunPlan) and plan.is_parallel_discovery,
+                                              reasoned_reconciliation=isinstance(plan, RunPlan)
+                                              and plan.is_reasoned_reconciliation)}
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256:
             manifest['provenance']['extractor_version'] = plan.extractor_version
             manifest['provenance']['benchmark_v4_scoring_sha256'] = benchmark_v4_scoring_digest()

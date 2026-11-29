@@ -141,6 +141,7 @@ export type BenchmarkV4Comparison = {
   left_usage: BenchmarkV4Operations | null;
   right_usage: BenchmarkV4Operations | null;
   shared_extraction_run_id: string | null;
+  reconciliation?: ReconciliationComparison | null;
   left_quality?: EvidenceQuality | null;
   right_quality?: EvidenceQuality | null;
   quality_delta?: EvidenceQualityDelta | null;
@@ -151,6 +152,7 @@ export type BenchmarkV4Operations = {
   incremental: BenchmarkStageUsage;
   inherited_extraction: BenchmarkStageUsage | null;
   evidence_assessment?: BenchmarkStageUsage | null;
+  reconciliation?: BenchmarkStageUsage | null;
   discovery?: BenchmarkStageUsage | null;
   parallel_pair_seconds?: number | null;
   full_pipeline: BenchmarkStageUsage;
@@ -804,6 +806,8 @@ export type Preview = {
   inputs: Array<InputChoice>;
   extraction_call_maximum: number;
   resolution_call_maximum: number;
+  reconciliation_call_maximum?: number | null;
+  eligible_reconciliation_inputs?: number | null;
   eligible_resolution_inputs?: number | null;
   matrix_call_maximum: number;
   evidence_judge_model?: string | null;
@@ -888,6 +892,109 @@ export type QuotationOccurrence = {
   spans: Array<SourceContextSpan>;
 };
 
+export type ReconciledRelationship = {
+  source_name: string;
+  relationship_type: "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of";
+  target_name: string;
+};
+
+export type ReconciliationAudit = {
+  status: "worker_admission_failure" | "completed" | "provider_error" | "parse_error" | "decision_error" | "graph_error" | "uncertain" | "not_attempted";
+  attempt_id: string | null;
+  receipt_sha256: string | null;
+  failure_detail: string | null;
+  decisions: Array<ReconciliationDecision> | null;
+};
+
+export type ReconciliationComparison = {
+  parent_run_id: string;
+  child_run_id: string;
+  recovered_graphs: number;
+  corrected_incorrect_relationships: number;
+  removed_incorrect_relationships: number;
+  preserved_correct_relationships: number;
+  lost_correct_relationships: number;
+  preserved_evidence_attachments: number;
+  lost_evidence_attachments: number;
+  conditions: Array<ReconciliationConditionComparison>;
+};
+
+export type ReconciliationConditionComparison = {
+  family: string;
+  condition: string;
+  reference_scope: "qualified" | "consensus";
+  parent_outcome: string;
+  parent_failure_detail: string | null;
+  child_outcome: string;
+  child_failure_detail: string | null;
+  reconciliation_status: string | null;
+  graph_recovered: boolean;
+  corrected_incorrect_relationships: Array<ReconciliationRelationshipCorrection>;
+  removed_incorrect_relationships: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]>;
+  preserved_correct_relationships: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]>;
+  lost_correct_relationships: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]>;
+  correct_relationship_evidence: Array<ReconciliationRelationshipEvidence>;
+};
+
+export type ReconciliationDecision = {
+  inputs: Array<string>;
+  disposition: "retain" | "add" | "correct" | "remove" | "unresolved";
+  relationship: ReconciledRelationship | null;
+  attachments: Array<string>;
+  rationale: string;
+  rationale_evidence: Array<string>;
+  context_sources: Array<string>;
+};
+
+export type ReconciliationEvidenceInspection = {
+  reference: string;
+  source_id: string;
+  supporting_text: string;
+  occurrences: Array<ReconciliationEvidenceOrigin>;
+};
+
+export type ReconciliationEvidenceOrigin = {
+  role: "graph_worker" | "evidence_worker";
+  item_reference: string;
+  attempt_id: string;
+  quotation_index: number | null;
+};
+
+export type ReconciliationInputInspection = {
+  reference: string;
+  role: "graph_worker" | "evidence_worker";
+  kind: "candidate" | "finding";
+  index: number;
+};
+
+export type ReconciliationInspection = {
+  status: "worker_admission_failure" | "completed" | "provider_error" | "parse_error" | "decision_error" | "graph_error" | "uncertain" | "not_attempted";
+  attempt_id: string | null;
+  receipt_sha256: string | null;
+  failure_detail: string | null;
+  decisions: Array<ReconciliationDecision> | null;
+  inputs: Array<ReconciliationInputInspection>;
+  evidence: Array<ReconciliationEvidenceInspection>;
+  raw_response?: Record<string, unknown> | null;
+};
+
+export type ReconciliationQuotation = {
+  source_id: string;
+  text: string;
+};
+
+export type ReconciliationRelationshipCorrection = {
+  original: [string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string];
+  corrected: [string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string];
+};
+
+export type ReconciliationRelationshipEvidence = {
+  relationship: [string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string];
+  preserved: Array<ReconciliationQuotation>;
+  lost: Array<ReconciliationQuotation>;
+  added: Array<ReconciliationQuotation>;
+};
+
 export type ReferenceCostEstimate = {
   total: number;
   currency: string;
@@ -944,6 +1051,7 @@ export type ResearchResult = {
   evaluation_seconds: number | null;
   downstream_seconds: number | null;
   parallel_discovery?: ParallelDiscoveryAudit | null;
+  reconciliation?: ReconciliationAudit | null;
 };
 
 export type RunAggregate = {
@@ -1078,6 +1186,7 @@ export type RunObservation = {
   relationships: Array<RelationshipOutcome>;
   benchmark: BenchmarkCondition | null;
   parallel_discovery?: ParallelDiscoveryInspection | null;
+  reconciliation?: ReconciliationInspection | null;
 };
 
 export type RunStatus = {

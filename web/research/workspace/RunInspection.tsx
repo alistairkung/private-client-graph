@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
 import type {
+  ReconciliationComparison,
   RunDetail,
   WorkspaceDetail,
 } from "../shared/contracts";
@@ -291,10 +292,16 @@ function RunComparisonPanel({
             <p>{data.benchmark_v4.left_design.name} compared with {data.benchmark_v4.right_design.name}</p>}
           {data.benchmark_v4.left.state === "complete" && data.benchmark_v4.right.state === "complete"
             ? <PCGEvaluationComparison left={left} right={right} scope={graphScope} benchmark={data.benchmark_v4} />
-            : <p>The four-metric comparison becomes available after both Benchmark Runs finish.</p>}
-          {data.benchmark_v4.shared_extraction_run_id && <p>Verified shared extraction candidates.</p>}
+            : <p>The metric comparison becomes available after both Benchmark Runs finish.</p>}
+          {data.benchmark_v4.shared_extraction_run_id && (
+            <p>{data.benchmark_v4.reconciliation
+              ? "Verified shared Parallel Discovery worker outputs."
+              : "Verified shared extraction candidates."}</p>
+          )}
           <details>
             <summary>Graph delivery and pipeline diagnostics</summary>
+            {data.benchmark_v4.reconciliation && <ReconciliationComparisonSummary
+              comparison={data.benchmark_v4.reconciliation} />}
             <h4>Comparison Run</h4>
             <GraphMetrics summary={data.benchmark_v4.left} quality={data.benchmark_v4.left_quality} />
             <BenchmarkEvidence summary={data.benchmark_v4.left} />
@@ -482,4 +489,18 @@ function BenchmarkRunInspection({
       )}
     </section>
   );
+}
+
+export function ReconciliationComparisonSummary({
+  comparison,
+}: { comparison: ReconciliationComparison }) {
+  return <section aria-label="Paired reconciliation outcomes">
+    <h4>Paired reconciliation outcomes</h4>
+    <ul>
+      <li>Previously unavailable graphs recovered · {comparison.recovered_graphs}</li>
+      <li>Incorrect relationships corrected · {comparison.corrected_incorrect_relationships} · Removed · {comparison.removed_incorrect_relationships}</li>
+      <li>Correct relationships preserved · {comparison.preserved_correct_relationships} · Lost · {comparison.lost_correct_relationships}</li>
+      <li>Evidence attachments preserved · {comparison.preserved_evidence_attachments} · Lost · {comparison.lost_evidence_attachments}</li>
+    </ul>
+  </section>;
 }

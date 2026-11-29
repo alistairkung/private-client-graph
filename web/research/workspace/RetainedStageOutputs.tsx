@@ -2,22 +2,29 @@ import type {
   DocumentaryFinding, ParallelDiscoveryInspection, ParallelMergeInspection, ParallelWorkerInspection,
   RunDetail, RunObservation, SourcedRelationshipCandidate,
 } from "../shared/contracts";
+import { ReconciliationOutputs } from "./ReconciliationOutputs";
+import { REASONED_RECONCILIATION } from "./run-configuration";
+
+type WorkerInput = NonNullable<RunObservation["reconciliation"]>["inputs"][number];
 
 export function RetainedStageOutputs({ run }: { run: RunDetail }) {
-  const conditions = run.observations.flatMap(observation =>
-    observation.parallel_discovery ? [{ observation, discovery: observation.parallel_discovery }] : [],
+  const conditions = run.observations.filter(observation =>
+    observation.parallel_discovery || observation.reconciliation,
   );
-  const workerAttemptIds = new Set(conditions.flatMap(({ discovery }) =>
-    discovery.workers.map(worker => worker.attempt_id),
-  ));
-  const attempts = run.attempts?.filter(attempt => !workerAttemptIds.has(String(attempt.attempt_id))) ?? [];
+  const groupedAttemptIds = new Set(conditions.flatMap(({ parallel_discovery, reconciliation }) => [
+    ...(parallel_discovery?.workers.map(worker => worker.attempt_id) ?? []),
+    reconciliation?.attempt_id,
+  ]));
+  const attempts = run.attempts?.filter(attempt => !groupedAttemptIds.has(String(attempt.attempt_id))) ?? [];
   if (!conditions.length && !attempts.length) return null;
   return <details>
     <summary>Retained stage outputs</summary>
     <p>The evaluation uses the final graph.</p>
-    {run.pipeline_usage?.origin_run_id && <p>Extraction receipts are retained in Run {run.pipeline_usage.origin_run_id}.</p>}
-    {conditions.map(({ observation, discovery }) =>
-      <ConditionOutputs key={observation.id} observation={observation} discovery={discovery} />,
+    {run.pipeline_usage?.origin_run_id && <p>
+      {run.agent_design?.id === REASONED_RECONCILIATION ? "Worker" : "Extraction"} receipts are retained in Run {run.pipeline_usage.origin_run_id}.
+    </p>}
+    {conditions.map(observation =>
+      <ConditionOutputs key={observation.id} observation={observation} discovery={observation.parallel_discovery} />,
     )}
     {attempts.map((attempt, index) => {
       const request = attempt.request as { stage?: string } | undefined;
@@ -30,25 +37,36 @@ export function RetainedStageOutputs({ run }: { run: RunDetail }) {
   </details>;
 }
 
-function ConditionOutputs({ observation, discovery }: { observation: RunObservation; discovery: ParallelDiscoveryInspection }) {
-  const { benchmark, case_id: caseId } = observation;
+function ConditionOutputs({ observation, discovery }: {
+  observation: RunObservation; discovery?: ParallelDiscoveryInspection | null;
+}) {
+  const { benchmark, case_id: caseId, reconciliation } = observation;
   return <details>
     <summary>{benchmark ? `${benchmark.family} · ${benchmark.condition}` : caseId}</summary>
-    {discovery.pair_seconds != null && <p>Worker pair elapsed time · {discovery.pair_seconds.toFixed(2)} s</p>}
-    <WorkerOutput label="Graph Worker" worker={discovery.workers.find(worker => worker.role === "graph_worker")} />
-    <WorkerOutput label="Evidence Worker" worker={discovery.workers.find(worker => worker.role === "evidence_worker")} />
-    <MergeOutput merge={discovery.merge} />
+    {discovery?.pair_seconds != null && <p>Worker pair elapsed time · {discovery.pair_seconds.toFixed(2)} s</p>}
+    <WorkerOutput label="Graph Worker" worker={discovery?.workers.find(worker => worker.role === "graph_worker")}
+      inputs={reconciliation?.inputs} />
+    <WorkerOutput label="Evidence Worker" worker={discovery?.workers.find(worker => worker.role === "evidence_worker")}
+      inputs={reconciliation?.inputs} />
+    {reconciliation ? <ReconciliationOutputs observation={observation} reconciliation={reconciliation} />
+      : <MergeOutput merge={discovery?.merge ?? null} />}
   </details>;
 }
 
-function WorkerOutput({ label, worker }: { label: string; worker?: ParallelWorkerInspection }) {
+function WorkerOutput({ label, worker, inputs }: {
+  label: string; worker?: ParallelWorkerInspection; inputs?: WorkerInput[];
+}) {
+  const workerInputs = inputs?.filter(input => input.role === worker?.role) ?? [];
+  const references = (kind: WorkerInput["kind"]) => new Map(workerInputs.filter(input => input.kind === kind)
+    .map(input => [input.index, input.reference]));
   return <details>
     <summary>{label} · {worker ? worker.status.replaceAll("_", " ") : "Unavailable"}</summary>
     {worker && <p>Attempt {worker.attempt_id}</p>}
     {worker?.failure_detail && <p>{worker.failure_detail}</p>}
     {worker?.payload ? <>
-      <CandidateRows label="Original relationship candidates" candidates={worker.payload.relationships} />
-      <Findings label="Documentary Findings" findings={worker.payload.findings} />
+      <CandidateRows label="Original relationship candidates" candidates={worker.payload.relationships}
+        references={references("candidate")} />
+      <Findings label="Documentary Findings" findings={worker.payload.findings} references={references("finding")} />
     </> : <p>No structured worker output was retained.</p>}
     {!worker?.payload && worker?.raw_response && <details>
       <summary>Retained provider response</summary>
@@ -72,16 +90,21 @@ function MergeOutput({ merge }: { merge: ParallelMergeInspection | null }) {
   </details>;
 }
 
-function CandidateRows({ label, candidates }: { label: string; candidates: SourcedRelationshipCandidate[] }) {
+function CandidateRows({ label, candidates, references }: {
+  label: string; candidates: SourcedRelationshipCandidate[]; references?: Map<number, string>;
+}) {
   if (!candidates.length) return <p>{label} · None</p>;
+  const showReferences = Boolean(references?.size);
   return <div className="table-scroll">
     <table>
       <caption>{label}</caption>
       <thead><tr>
+        {showReferences && <th scope="col">Reference</th>}
         <th scope="col">From</th><th scope="col">Relationship</th><th scope="col">To</th>
         <th scope="col">Source ID</th><th scope="col">Exact quotation</th>
       </tr></thead>
       <tbody>{candidates.map((candidate, index) => <tr key={index}>
+        {showReferences && <td>{references?.get(index)}</td>}
         <td>{candidate.source_name}</td><td>{candidate.relationship_type}</td><td>{candidate.target_name}</td>
         <td>{candidate.source_id}</td><td className="retained-stage-quotation">{candidate.supporting_text}</td>
       </tr>)}</tbody>
@@ -89,12 +112,14 @@ function CandidateRows({ label, candidates }: { label: string; candidates: Sourc
   </div>;
 }
 
-function Findings({ label, findings }: { label: string; findings: DocumentaryFinding[] }) {
+function Findings({ label, findings, references }: {
+  label: string; findings: DocumentaryFinding[]; references?: Map<number, string>;
+}) {
   if (!findings.length) return <p>{label} · None</p>;
   return <>
     <h4>{label}</h4>
     <ul>{findings.map((finding, index) => <li key={index}>
-      <strong>{finding.kind.replaceAll("_", " ")} · {finding.source_name} · {finding.relationship_type} · {finding.target_name}</strong>
+      <strong>{references?.has(index) && `${references.get(index)} · `}{finding.kind.replaceAll("_", " ")} · {finding.source_name} · {finding.relationship_type} · {finding.target_name}</strong>
       <p>{finding.explanation}</p>
       <ul>{finding.quotations.map((quote, index) => <li key={index}>
         {quote.source_id}<blockquote className="retained-stage-quotation">{quote.supporting_text}</blockquote>

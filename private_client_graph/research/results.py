@@ -4,6 +4,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from private_client_graph.extraction.parallel_discovery import WorkerRole
+from private_client_graph.extraction.reasoned_reconciliation import ReconciliationDecision
 from private_client_graph.models import (
     CanonicalGraph, EvaluationResult, ExtractionResult, RelationshipType, SourcedExtractionResult,
 )
@@ -50,6 +51,17 @@ class ParallelDiscoveryAudit(BaseModel):
     graph_error_detail: str | None = None
 
 
+class ReconciliationAudit(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    status: Literal['worker_admission_failure', 'completed', 'provider_error', 'parse_error',
+                    'decision_error', 'graph_error', 'uncertain', 'not_attempted']
+    attempt_id: str | None = None
+    receipt_sha256: str | None = None
+    failure_detail: str | None = None
+    decisions: list[ReconciliationDecision] | None = None
+
+
 class ResearchResult(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
@@ -88,5 +100,8 @@ class ResearchResult(BaseModel):
     evaluation_seconds: float | None = None
     downstream_seconds: float | None = None
     parallel_discovery: ParallelDiscoveryAudit | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    reconciliation: ReconciliationAudit | None = Field(
         default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})

@@ -42,3 +42,24 @@ class RetainedInputLineage(BaseModel):
     plan_digest: str
     artifact_digest: str
     samples: dict[str, RetainedSampleLineage]
+
+
+class RetainedDiscoveryCondition(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+
+    source_digest: str
+    receipt_digests: dict[str, str | None]
+    packet_digest: str | None
+
+
+class RetainedDiscoveryLineage(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+
+    experiment_id: str
+    run_id: str
+    plan_digest: str
+    conditions: dict[str, RetainedDiscoveryCondition]
+
+    @property
+    def eligible_count(self) -> int:
+        return sum(item.packet_digest is not None for item in self.conditions.values())

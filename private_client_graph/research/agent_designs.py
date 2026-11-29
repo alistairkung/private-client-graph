@@ -44,6 +44,12 @@ def _parallel_discovery(*args, **kwargs):
     return execute_parallel_discovery(*args, **kwargs)
 
 
+def _reasoned_reconciliation(*args, **kwargs):
+    from .reasoned_reconciliation import execute_reasoned_reconciliation
+    return execute_reasoned_reconciliation(*args, **kwargs)
+
+
+REASONED_RECONCILIATION = 'reasoned-reconciliation'
 PARALLEL_DISCOVERY = 'parallel-discovery'
 PARALLEL_DISCOVERY_ATTEMPT_LIMIT = 70
 
@@ -111,6 +117,13 @@ _DESIGNS = {
         description='Independent Graph and Evidence Workers with deterministic merging.'),
         'v1', 'none', _parallel_discovery, 'parallel-discovery-v1', (*WORKER_ROLES, 'canonical_graph'),
         _PARALLEL_PROMPTS),
+    REASONED_RECONCILIATION: AgentDesign(AgentDesignLabel(id=REASONED_RECONCILIATION, version=1,
+        name='Reasoned Reconciliation',
+        description='Independent Graph and Evidence Workers followed by one LLM pass that resolves documentary disagreements.',
+        reuse_extraction_from=PARALLEL_DISCOVERY),
+        'v1', 'none', _reasoned_reconciliation, 'reasoned-reconciliation-v1',
+        (*WORKER_ROLES, 'reconciliation', 'canonical_graph'),
+        (*_PARALLEL_PROMPTS, ('reconciliation', '12a155ce4960ecd6d9f6f4f952bcee769888778666a981ad52c478328bd9d4e2')), execution_modes=('live',)),
     _V2_RESOLVER: AgentDesign(AgentDesignLabel(id=_V2_RESOLVER, version=1,
         name='Extractor v2 + Generative Resolver', description='Earlier v2 paired resolver configuration.',
         reuse_extraction_from=_V2),

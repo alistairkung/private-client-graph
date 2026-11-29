@@ -6,7 +6,7 @@ import { authorizeReviewedRun, createWorkspace, freezeDraft, getCases, getRuns, 
 import { CasePicker } from "./CasePicker";
 import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
-import { benchmarkConfiguration, compatibleExtractionRuns, fixtureConfiguration } from "./run-configuration";
+import { benchmarkConfiguration, compatibleExtractionRuns, fixtureConfiguration, REASONED_RECONCILIATION } from "./run-configuration";
 import { AgentDesignSelect } from "./AgentDesignSelect";
 
 const newExperiment = "new";
@@ -80,6 +80,7 @@ export function NewRunHome({
   const canUseBenchmark = !!benchmark && capabilities.live_enabled && designs.length > 0;
   const usingBenchmark = canUseBenchmark && inputOrigin !== "fixtures";
   const design = designId ? designs.find(item => item.id === designId) : designs[0];
+  const reconciliation = design?.id === REASONED_RECONCILIATION;
   const needsCases = !usingBenchmark && (!benchmarkLoading || !capabilities.live_enabled || inputOrigin === "fixtures");
   const loadWorkspace = useCallback(
     (signal: AbortSignal) => experiment === newExperiment ? Promise.resolve(null) : getWorkspace(experiment, signal),
@@ -197,7 +198,8 @@ export function NewRunHome({
 
   const description = pendingBenchmark ? "Checking benchmark availability…"
     : !usingBenchmark ? caseIds.length ? `${caseIds.length} benchmark inputs · Saved replay` : ""
-    : design?.reuse_extraction_from && !origin ? "Select an Experiment with a compatible verified extraction."
+    : design?.reuse_extraction_from && !origin
+      ? `Select an Experiment with a compatible ${reconciliation ? "Parallel Discovery Run" : "verified extraction"}.`
     : `${benchmark.definition.input_count} frozen inputs`;
   return (
     <div className="workbench-home-theme">
@@ -232,7 +234,8 @@ export function NewRunHome({
               setRetainedId("");
               setError("");
             }} />}
-            {usingBenchmark && design?.reuse_extraction_from && extractors.length > 0 && <label>Verified extraction origin
+            {usingBenchmark && design?.reuse_extraction_from && extractors.length > 0 && <label>
+              {reconciliation ? "Verified Parallel Discovery origin" : "Verified extraction origin"}
               <select value={origin?.id ?? ""} onChange={event => setRetainedId(event.target.value)}>
                 {extractors.map(run => <option key={run.id} value={run.id}>{runLabel(run.id)} · {run.agent_design?.name}</option>)}
               </select>
@@ -245,7 +248,7 @@ export function NewRunHome({
             </details>}
             {!creating && !workspace && !target.error && <p role="status">Reading experiment…</p>}
             {target.error && <ReadState error={target.error} retry={target.retry} />}
-            {retained.error && <p role="status">Could not check for verified extractions.{" "}
+            {retained.error && <p role="status">Could not check for {reconciliation ? "verified Parallel Discovery Runs" : "verified extractions"}.{" "}
               <button type="button" className="secondary" onClick={retained.retry}>Retry</button></p>}
             {!usingBenchmark && cases.error && <ReadState error={cases.error} retry={cases.retry} />}
             {error && <p role="alert">{error}</p>}

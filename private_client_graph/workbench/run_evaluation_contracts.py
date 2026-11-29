@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 from benchmark_v3.evaluation_protocol import Metrics
+from private_client_graph.models.evaluation_result import SemanticEdge
 from private_client_graph.research.agent_designs import AgentDesignLabel
 from private_client_graph.research.benchmark_v4_scoring import BenchmarkV4Summary
 from private_client_graph.research.evidence_quality import EvidenceQuality
@@ -166,6 +167,53 @@ class EvidenceQualityDelta(BaseModel):
     joint_only_coverage: float | None
 
 
+class ReconciliationRelationshipCorrection(BaseModel):
+    original: SemanticEdge
+    corrected: SemanticEdge
+
+
+class ReconciliationQuotation(BaseModel):
+    source_id: str
+    text: str
+
+
+class ReconciliationRelationshipEvidence(BaseModel):
+    relationship: SemanticEdge
+    preserved: list[ReconciliationQuotation]
+    lost: list[ReconciliationQuotation]
+    added: list[ReconciliationQuotation]
+
+
+class ReconciliationConditionComparison(BaseModel):
+    family: str
+    condition: str
+    reference_scope: Literal['qualified', 'consensus']
+    parent_outcome: str
+    parent_failure_detail: str | None = None
+    child_outcome: str
+    child_failure_detail: str | None = None
+    reconciliation_status: str | None = None
+    graph_recovered: bool = False
+    corrected_incorrect_relationships: list[ReconciliationRelationshipCorrection] = Field(default_factory=list)
+    removed_incorrect_relationships: list[SemanticEdge] = Field(default_factory=list)
+    preserved_correct_relationships: list[SemanticEdge] = Field(default_factory=list)
+    lost_correct_relationships: list[SemanticEdge] = Field(default_factory=list)
+    correct_relationship_evidence: list[ReconciliationRelationshipEvidence] = Field(default_factory=list)
+
+
+class ReconciliationComparison(BaseModel):
+    parent_run_id: str
+    child_run_id: str
+    recovered_graphs: int
+    corrected_incorrect_relationships: int
+    removed_incorrect_relationships: int
+    preserved_correct_relationships: int
+    lost_correct_relationships: int
+    preserved_evidence_attachments: int
+    lost_evidence_attachments: int
+    conditions: list[ReconciliationConditionComparison]
+
+
 class BenchmarkV4Comparison(BaseModel):
     left: BenchmarkV4Summary
     right: BenchmarkV4Summary
@@ -176,6 +224,8 @@ class BenchmarkV4Comparison(BaseModel):
     left_usage: BenchmarkV4Operations | None = None
     right_usage: BenchmarkV4Operations | None = None
     shared_extraction_run_id: str | None = None
+    reconciliation: ReconciliationComparison | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
     left_quality: EvidenceQuality | None = Field(default=None, json_schema_extra={'x-typescript-optional': True})
     right_quality: EvidenceQuality | None = Field(default=None, json_schema_extra={'x-typescript-optional': True})
     quality_delta: EvidenceQualityDelta | None = Field(default=None, json_schema_extra={'x-typescript-optional': True})

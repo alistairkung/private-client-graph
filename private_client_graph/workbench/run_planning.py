@@ -4,6 +4,7 @@ from math import isfinite
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
+from private_client_graph.research.agent_designs import REASONED_RECONCILIATION
 from private_client_graph.research.artifacts import Bundle, checksum, write_json_once
 from .benchmark_v4 import load_private_workload, workload_metadata, run_pricing
 from .case_catalog import repository_inputs, frozen_case_metadata
@@ -13,7 +14,7 @@ from private_client_graph.research.inputs import ResearchInput
 from private_client_graph.research.plan import Pricing
 from private_client_graph.research.evidence_stage import EvidenceStage, AGENT_PEAK_PRICING, JUDGE_PRICING, JUDGE_MODEL
 from private_client_graph.research.case_metadata import CaseMetadata
-from private_client_graph.research.retained_inputs import RetainedInputLineage
+from private_client_graph.research.retained_inputs import RetainedDiscoveryLineage, RetainedInputLineage
 from .execution_contracts import FrozenPlan, InputChoice, Preview
 from .planning import publish_plan, require_live
 from .workspace_contracts import CopyRunDraft, DraftUpdate, FreezeRun, RunConfiguration, RunDraft
@@ -43,7 +44,8 @@ def _planned_run(configuration: RunConfiguration, root: Path) -> tuple[Preview, 
     extractions = fresh_samples * (design.workers_per_extraction if design else 1)
     observations = fresh_samples or len(configuration.input_ids)
     resolutions = observations * configuration.resolver_repetitions if configuration.resolver == 'generative' else 0
-    maximum = extractions + resolutions
+    reconciliation = lineage.eligible_count if isinstance(lineage, RetainedDiscoveryLineage) else None
+    maximum = extractions + resolutions + (reconciliation or 0)
     pricing = run_pricing() if configuration.benchmark_v4_sha256 else None
     if configuration.benchmark_v4_sha256 and budget:
         pricing = pricing or AGENT_PEAK_PRICING
@@ -62,7 +64,9 @@ def _planned_run(configuration: RunConfiguration, root: Path) -> tuple[Preview, 
         inputs=[InputChoice(id=samples[i].sample_id, case_id=samples[i].case_id,
             cohort=samples[i].cohort, hashes=samples[i].origin_hashes) for i in configuration.input_ids],
         extraction_call_maximum=extractions, resolution_call_maximum=resolutions,
-        eligible_resolution_inputs=len(lineage.samples) if configuration.benchmark_v4_sha256 and lineage else None,
+        eligible_resolution_inputs=(len(lineage.samples)
+            if configuration.benchmark_v4_sha256 and isinstance(lineage, RetainedInputLineage) else None),
+        eligible_reconciliation_inputs=reconciliation, reconciliation_call_maximum=reconciliation,
         matrix_call_maximum=maximum, planned_observations=resolutions or observations,
         invocation_cap=configuration.invocation_cap,
         evidence_judge_model=stage.settings.model if stage else None,
@@ -106,7 +110,9 @@ def _evidence_stage(configuration: RunConfiguration, inputs: list[ResearchInput]
 
 
 def _selected_inputs(configuration: RunConfiguration, root: Path, settings: ModelSettings,
-                     task_id: str | None) -> tuple[list[ResearchInput], dict[str, CaseMetadata], RetainedInputLineage | None]:
+                     task_id: str | None
+                     ) -> tuple[list[ResearchInput], dict[str, CaseMetadata],
+                                RetainedInputLineage | RetainedDiscoveryLineage | None]:
     if configuration.benchmark_v4_sha256:
         workload = load_private_workload()
         if (configuration.benchmark_v4_sha256 != workload.roster.sha256
@@ -116,9 +122,17 @@ def _selected_inputs(configuration: RunConfiguration, root: Path, settings: Mode
         if configuration.retained_run_id:
             from .retained_inputs import load_benchmark_v4_lineage
             assert configuration.retained_experiment_id is not None and task_id is not None
-            lineage = load_benchmark_v4_lineage(root, configuration.retained_experiment_id,
-                configuration.retained_run_id, workload, settings, task_id,
-                design=configuration.benchmark_design())
+            if configuration.agent_design_id == REASONED_RECONCILIATION:
+                from .retained_inputs import load_benchmark_v4_discovery_origin
+                from private_client_graph.research.reasoned_reconciliation import require_packet_envelopes
+                origin = load_benchmark_v4_discovery_origin(root, configuration.retained_experiment_id,
+                    configuration.retained_run_id, workload, task_id)
+                require_packet_envelopes(origin.packets.values())
+                lineage = origin.lineage
+            else:
+                lineage = load_benchmark_v4_lineage(root, configuration.retained_experiment_id,
+                    configuration.retained_run_id, workload, settings, task_id,
+                    design=configuration.benchmark_design())
         return list(workload.inputs), workload_metadata(workload.roster), lineage
     if configuration.retained_run_id:
         from .retained_inputs import load_retained_inputs
@@ -136,9 +150,10 @@ def _selected_inputs(configuration: RunConfiguration, root: Path, settings: Mode
 
 def _run_plan(configuration: RunConfiguration, task_id: str, maximum: int,
               inputs: list[ResearchInput], metadata: dict[str, CaseMetadata],
-              lineage: RetainedInputLineage | None, settings: ModelSettings, stage: EvidenceStage | None,
+              lineage: RetainedInputLineage | RetainedDiscoveryLineage | None, settings: ModelSettings, stage: EvidenceStage | None,
               pricing: Pricing | None) -> RunPlan:
-    return RunPlan(task_id=task_id, inputs=inputs, case_metadata=metadata, retained_input_lineage=lineage,
+    return RunPlan(task_id=task_id, inputs=inputs, case_metadata=metadata, retained_input_lineage=lineage if isinstance(lineage, RetainedInputLineage) else None,
+        retained_discovery_lineage=lineage if isinstance(lineage, RetainedDiscoveryLineage) else None,
         benchmark_v4_sha256=configuration.benchmark_v4_sha256, extractor_version=configuration.extractor_version,
         agent_design=configuration.benchmark_design().commit() if configuration.benchmark_v4_sha256 else None,
         pricing=pricing,

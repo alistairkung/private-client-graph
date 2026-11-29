@@ -2,13 +2,15 @@
 
 An **Agent Design** defines how PCG processes Sources into a final canonical
 graph. A **Run** executes one design. An **Experiment** groups Runs for
-comparison.
+comparison. See the [Agent Design architectures](../agent_architectures/README.md).
 
 | Agent Design | Execution | Extraction origin |
 | --- | --- | --- |
-| Extractor v1 | Original single-pass extraction and graph construction | Fresh, full-context Sources |
-| Extractor v2 | Evidence-focused single-pass extraction and graph construction | Fresh, full-context Sources |
-| Extractor v1 + Generative Resolver | Original extraction followed by one entity-name resolution pass and graph construction | A compatible, completed Extractor v1 Run in the same Experiment and task |
+| Hackathon Baseline | Original single-pass extraction and graph construction | Fresh, full-context Sources |
+| Evidence-Focused Extraction | Evidence-focused single-pass extraction and graph construction | Fresh, full-context Sources |
+| Extraction + Name Resolution | Original extraction followed by one entity-name resolution pass and graph construction | A compatible, completed Hackathon Baseline Run in the same Experiment and task |
+| Parallel Discovery | Independent Graph and Evidence Workers followed by deterministic merging | Fresh, full-context Sources |
+| [Reasoned Reconciliation](../agent_architectures/reasoned-reconciliation.md) | One adjudication pass over verified worker outputs | A compatible, completed Parallel Discovery Run in the same Experiment and task |
 
 In **New run** or an Experiment's **Next run**, choose **PCG Benchmark v4**,
 then select an **Agent Design**. The resolver design has a separate
@@ -16,7 +18,8 @@ then select an **Agent Design**. The resolver design has a separate
 extractor prompt, model settings, ordered Sources, provider receipts and
 snapshots. The preview and authorization bind the selected design and attempt
 limits to the frozen Run. The resolver design uses one new call per usable
-retained extraction.
+retained extraction. Reasoned Reconciliation uses the **Verified Parallel
+Discovery origin** control and one new call per worker-validated Condition.
 
 The existing [Workbench approval sequence](persistent-research-workspaces.md)
 can also prepare an invocation for the CLI. In the same configured local
@@ -49,6 +52,5 @@ the registry.
 
 Old Benchmark v4 bundles are labelled from their frozen extractor and resolver
 fields. The earlier v2 paired resolver variant remains attributable and
-readable through that mapping. The selector offers the three supported designs
-above. Existing frozen execution plans retain their original code and
+readable through that mapping. The selector offers the five supported designs above. Existing frozen execution plans retain their original code and
 environment checks.

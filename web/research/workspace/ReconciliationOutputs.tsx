@@ -1,0 +1,105 @@
+import type { RunObservation, SourcedRelationshipCandidate } from "../shared/contracts";
+import { edgeKey } from "./benchmarkEdges";
+
+type Reconciliation = NonNullable<RunObservation["reconciliation"]>;
+type Decision = NonNullable<Reconciliation["decisions"]>[number];
+type VerifiedEvidence = Reconciliation["evidence"][number];
+type Relationship = Pick<SourcedRelationshipCandidate, "source_name" | "relationship_type" | "target_name">;
+
+const dispositionLabels: Record<Decision["disposition"], string> = {
+  retain: "Retain",
+  add: "Add",
+  correct: "Correct",
+  remove: "Remove",
+  unresolved: "Unresolved",
+};
+
+export function ReconciliationOutputs({ observation, reconciliation }: {
+  observation: RunObservation; reconciliation: Reconciliation;
+}) {
+  return <details>
+    <summary>Reconciler · {reconciliation.status.replaceAll("_", " ")}</summary>
+    {reconciliation.attempt_id && <p>Attempt {reconciliation.attempt_id}</p>}
+    {reconciliation.failure_detail && <p>{reconciliation.failure_detail}</p>}
+    {reconciliation.decisions === null && <p>No structured reconciliation decisions were retained.</p>}
+    {reconciliation.decisions?.length === 0 && <p>No relationships required adjudication.</p>}
+    {reconciliation.decisions?.map((decision, index) => (
+      <DecisionDetails key={index} observation={observation} reconciliation={reconciliation} decision={decision} />
+    ))}
+    {reconciliation.decisions === null && reconciliation.raw_response && <details>
+      <summary>Retained reconciliation response</summary>
+      <pre>{JSON.stringify(reconciliation.raw_response, null, 2)}</pre>
+    </details>}
+  </details>;
+}
+
+export function SelectedReconciliationDecision({ observation, edge }: {
+  observation: RunObservation; edge: [string, string, string];
+}) {
+  const reconciliation = observation.reconciliation;
+  if (!reconciliation || observation.benchmark?.outcome !== "scored") return null;
+  const selected = edgeKey(...edge);
+  const decision = reconciliation.decisions?.find(({ relationship }) => relationship
+    && edgeKey(relationship.source_name, relationship.relationship_type, relationship.target_name) === selected);
+  return decision ? <DecisionDetails observation={observation} reconciliation={reconciliation} decision={decision} /> : null;
+}
+
+function DecisionDetails({ observation, reconciliation, decision }: {
+  observation: RunObservation; reconciliation: Reconciliation; decision: Decision;
+}) {
+  const inputs = new Map(reconciliation.inputs.map(input => [input.reference, input]));
+  const evidence = new Map(reconciliation.evidence.map(pair => [pair.reference, pair]));
+  const attached = new Set(decision.attachments);
+  const rationaleOnly = decision.rationale_evidence.filter(reference => !attached.has(reference));
+  const describedInput = (reference: string) => {
+    const input = inputs.get(reference);
+    if (!input) return reference;
+    const worker = observation.parallel_discovery?.workers.find(item => item.role === input.role);
+    const claim = input.kind === "candidate"
+      ? worker?.payload?.relationships[input.index]
+      : worker?.payload?.findings[input.index];
+    return [reference, `${workerLabel(input.role)} ${input.kind}`, claim && relationshipLabel(claim)]
+      .filter(Boolean).join(" · ");
+  };
+
+  return <details>
+    <summary>{dispositionLabels[decision.disposition]}{decision.relationship && ` · ${relationshipLabel(decision.relationship)}`}</summary>
+    <p>{decision.rationale}</p>
+    <h5>Worker items addressed</h5>
+    <ul>{decision.inputs.map(reference => <li key={reference}>{describedInput(reference)}</li>)}</ul>
+    <EvidenceReferences label={reconciliation.status === "completed" ? "Attached quotations" : "Proposed attachments"}
+      references={decision.attachments} evidence={evidence} />
+    <EvidenceReferences label="Documentary rationale quotations" references={rationaleOnly} evidence={evidence} />
+    {!!decision.context_sources.length && <p>Source context · {decision.context_sources.join(", ")}</p>}
+  </details>;
+}
+
+function EvidenceReferences({ label, references, evidence }: {
+  label: string; references: string[]; evidence: Map<string, VerifiedEvidence>;
+}) {
+  if (!references.length) return null;
+  return <>
+    <h5>{label}</h5>
+    <ul>{references.map((reference, index) => {
+      const pair = evidence.get(reference);
+      if (!pair) return <li key={index}>Unverified quotation reference · {reference}</li>;
+      return <li key={index}>
+        {reference} · Source {pair.source_id}
+        <blockquote className="retained-stage-quotation">{pair.supporting_text}</blockquote>
+        <ul>{pair.occurrences.map((occurrence, index) => <li key={index}>
+          {workerLabel(occurrence.role)} · {occurrence.item_reference}
+          {occurrence.quotation_index != null && ` · quotation ${occurrence.quotation_index + 1}`}
+          {" · attempt "}{occurrence.attempt_id}
+        </li>)}</ul>
+      </li>;
+    })}</ul>
+  </>;
+}
+
+function relationshipLabel({ source_name, relationship_type, target_name }: Relationship) {
+  return `${source_name} · ${relationship_type.replaceAll("_", " ")} · ${target_name}`;
+}
+
+function workerLabel(role: string) {
+  return role === "graph_worker" ? "Graph Worker" : "Evidence Worker";
+}

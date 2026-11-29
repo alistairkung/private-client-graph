@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 from benchmark_v3.evaluation_protocol import ConditionResult
 from private_client_graph.research.artifacts import Bundle
 from private_client_graph.research.benchmark_v4 import BenchmarkWorkload, EvaluationInput
+from private_client_graph.research.benchmark_v4_discovery_origin import DiscoveryOrigin
 from private_client_graph.research.benchmark_v4_run import VerifiedV4Run, evaluate_retained_run
 from private_client_graph.research.benchmark_v4_operations import benchmark_v4_operations, estimate_at_reference_rate
 from private_client_graph.research.evidence_quality import report_evidence_quality
@@ -17,6 +18,7 @@ from .benchmark_contracts import (
 from .benchmark_v4 import load_private_workload, run_pricing, workload_metadata
 from .run_evaluation_contracts import Coverage
 from .parallel_discovery_inspection import project_parallel_discovery
+from .reconciliation_inspection import project_reconciliation_inspection
 
 if TYPE_CHECKING:
     from .run_inspection import RunDetail, RunObservation
@@ -43,7 +45,10 @@ def attach_benchmark_v4(detail: 'RunDetail', bundle: Bundle) -> None:
     projections = [*detail.benchmark.observations,
                    _consensus_condition(workload, mixed.consensus, results.get(mixed.consensus.condition))]
     detail.execution_progress = _execution_progress(projections)
-    worker_attempts = {row['attempt_id']: row for row in detail.attempts} if bundle.plan.is_parallel_discovery else {}
+    origin = retained.origin
+    own_attempts = {row['attempt_id']: row for row in detail.attempts}
+    worker_attempts = ({row['attempt_id']: row for row in origin.attempts}
+                       if isinstance(origin, DiscoveryOrigin) else own_attempts)
     for observation, condition, template, slot in zip(
             detail.observations, projections, bundle.plan.inputs, bundle.plan.planned_slots, strict=True):
         consensus = condition.role == 'consensus'
@@ -56,6 +61,13 @@ def attach_benchmark_v4(detail: 'RunDetail', bundle: Bundle) -> None:
             assert template.sources is not None
             observation.parallel_discovery = project_parallel_discovery(
                 slot.worker_attempt_ids, worker_attempts, template.sources, observation.result)
+        elif isinstance(origin, DiscoveryOrigin):
+            assert template.sources is not None
+            observation.parallel_discovery = project_parallel_discovery(
+                origin.worker_attempt_ids[slot.sample_id], worker_attempts, template.sources, None)
+            observation.reconciliation = project_reconciliation_inspection(bundle.plan, origin, slot,
+                observation.result, own_attempts.get(slot.reconciliation_attempt_id)
+                if slot.reconciliation_attempt_id is not None else None)
         observation.relationships = condition_relationship_outcomes(condition, outcome.graph,
             observation.result.state if observation.result else None, score_provenance=not consensus)
 

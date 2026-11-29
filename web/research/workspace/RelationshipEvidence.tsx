@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type {
   EvidenceQuote,
   ProofTarget,
@@ -11,6 +11,7 @@ import { edgeKey } from "./benchmarkEdges";
 import { evidenceMetricLabels } from "./benchmark-metrics";
 import { proofStatus, usesSemanticCredit, type ConditionProofAssessment, type ProofAssessmentState } from "./proof-assessment";
 import { SourceReader, type Passage } from "./SourceReader";
+import { SelectedReconciliationDecision } from "./ReconciliationOutputs";
 import { percentMetric } from "../../src/shared/research/presentation";
 import "./relationship-evidence.css";
 
@@ -65,6 +66,7 @@ export function RelationshipEvidence({
       expected={approved?.quotes ?? row?.expected ?? []}
       predicted={benchmark?.outcome === "scored" ? (row?.predicted ?? []) : []}
       sources={observation.sources ?? []}
+      reconciliation={<SelectedReconciliationDecision observation={observation} edge={edge} />}
       onBack={onBack}
     />
   );
@@ -105,6 +107,7 @@ export function EvidenceComparison({
   predicted,
   sources,
   note,
+  reconciliation,
   onBack,
 }: {
   edge: Edge;
@@ -115,6 +118,7 @@ export function EvidenceComparison({
   predicted: EvidenceQuote[];
   sources: Source[];
   note?: string;
+  reconciliation?: ReactNode;
   onBack: () => void;
 }) {
   const [reader, setReader] = useState<{
@@ -149,6 +153,7 @@ export function EvidenceComparison({
         {edge[0]} · {edge[1].replaceAll("_", " ")} · {edge[2]}
       </p>
       {note && <p>{note}</p>}
+      {reconciliation}
       {target ? (
         <ProofAlternatives
           target={target}
