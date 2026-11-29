@@ -2,7 +2,7 @@ import { useCallback, useId, useState, type ReactNode } from "react";
 import { percentMetric } from "../../src/shared/research/presentation";
 import { ScoreLoading } from "../../src/shared/research/ScoreLoading";
 import type {
-  BenchmarkV4Comparison, DeliveredGraphMetrics, RunDetail, SemanticOperations, SemanticOutcome, SemanticRunSummary, SemanticSummary,
+  BenchmarkRun, BenchmarkV4Comparison, DeliveredGraphMetrics, RunDetail, SemanticOperations, SemanticOutcome, SemanticRunSummary, SemanticSummary,
   SemanticTransition,
 } from "../shared/contracts";
 import { ReadState } from "../shared/presentation";
@@ -12,6 +12,7 @@ import type { AssessmentRead } from "./use-retained-assessments";
 import { awaitingRunScores, evidenceMetricLabels, graphScopeLabel, scopedGraph, type GraphScope } from "./benchmark-metrics";
 import { EvaluationControls, type EvaluationAction, type EvaluationScope } from "./EvaluationControls";
 import { EvaluationRelationshipMatrix } from "./EvaluationRelationshipMatrix";
+import { RunRelationshipMatrix } from "./RunRelationshipMatrix";
 import "./semantic-evidence.css";
 
 const stateLabels = {
@@ -50,7 +51,6 @@ export function PCGEvaluation({ run, runNumber, scope, assessment, actions }: {
   assessment?: AssessmentRead;
   actions: EvaluationAction[];
 }) {
-  const heading = useId();
   const complete = run.benchmark_v4?.state === "complete";
   const { summary, error } = assessment ?? {};
   const waiting = complete ? !summary && !error : awaitingRunScores(run.lifecycle);
@@ -59,28 +59,53 @@ export function PCGEvaluation({ run, runNumber, scope, assessment, actions }: {
     : summary ? stateLabels[summary.state]
     : "Loading evaluation";
 
+  if (!run.benchmark_v4 && run.benchmark) return <ProtocolEvaluation benchmark={run.benchmark} runNumber={runNumber} />;
+
   return (
-    <section className="benchmark-run-summary" aria-labelledby={heading}>
-      <header className="evaluation-heading">
-        <h2 id={heading}>PCG Evaluation</h2>
-        <span>Run {runNumber}</span>
-      </header>
+    <EvaluationPanel runNumber={runNumber}>
       <div className="evaluation-toolbar">
         <p role="status" className="evaluation-state">{status}</p>
         <EvaluationControls scope={scope} actions={actions} />
       </div>
       <EvaluationCards run={run} scope={scope.value} evaluation={complete ? summary : undefined} waiting={waiting} />
       {complete && error && !summary && <p role="alert">{error}</p>}
-    </section>
+    </EvaluationPanel>
   );
 }
+
+export function EvaluationPanel({ runNumber, label, children }: { runNumber?: number; label?: string; children: ReactNode }) {
+  const heading = useId();
+  return <section className="benchmark-run-summary" aria-labelledby={heading}>
+    <header className="evaluation-heading"><h2 id={heading}>PCG Evaluation</h2>{(label || runNumber !== undefined) && <span>{label ?? `Run ${runNumber}`}</span>}</header>
+    {children}
+  </section>;
+}
+
+function ProtocolEvaluation({ benchmark, runNumber }: { benchmark: BenchmarkRun; runNumber: number }) {
+  const { cohort } = benchmark;
+  const basis = `${cohort.planned_conditions} Environment Conditions`;
+  const score = { label: "All-condition Graph F1", rate: cohort.all_condition_micro_f1, basis, description: "Relationship correctness" };
+  const proof = { label: evidenceMetricLabels.complete_proof, rate: cohort.planned_proofs > 0 ? cohort.complete_proofs / cohort.planned_proofs : null,
+    basis: `${cohort.complete_proofs}/${cohort.planned_proofs} formal targets`, description: "All members of an approved proof matched" };
+  return <EvaluationPanel runNumber={runNumber}>
+    <p className="evaluation-state">Evaluation Protocol v1 · {basis}</p>
+    <div className="evaluation-performance" role="group" aria-label="Performance metrics">
+      <PerformanceMetricCard metric={score} loading={false} detailLabel="Relationship confusion matrix">
+        <RunRelationshipMatrix counts={cohort.all_conditions} expectedEdgesWithoutGraph={cohort.expected_edges_without_graph} />
+      </PerformanceMetricCard>
+      {proof.rate !== null && <dl className="evaluation-performance-value"><MetricValues metric={proof} loading={false} /></dl>}
+    </div>
+  </EvaluationPanel>;
+}
+
+type MetricValue = { label: string; rate: number | null; basis: string; description: string };
 
 function evaluationMetrics(
   scope: GraphScope,
   graph: DeliveredGraphMetrics | null | undefined,
   evaluation?: SemanticRunSummary,
   run?: RunDetail,
-) {
+): MetricValue[] {
   const qualifiedInputs = run?.quality?.qualified_inputs ?? run?.benchmark_v4?.qualified?.inputs ?? evaluation?.graph_f1?.inputs;
   const graphBasis = graph ? graphScopeLabel(scope, graph.inputs, qualifiedInputs) : "";
   const adjusted = evaluation?.evidence_adjusted_f1;
@@ -135,33 +160,34 @@ function EvaluationCards({ run, evaluation, waiting, scope }: {
   const evidenceGraph = evaluation?.graph_f1;
   const graph = scopedGraph(scope, run.benchmark_v4, run.quality, evidenceGraph);
   const [graphMetric, adjustedMetric, ...evidence] = evaluationMetrics(scope, graph, evaluation, run);
+  const supporting = evidence.filter(metric => metric.rate !== null || waiting);
   const qualifiedMissingEdges = run.benchmark?.cohort.expected_edges_without_graph;
   return (
     <>
       <div className="evaluation-performance" role="group" aria-label="Performance metrics">
-        <PerformanceMetricCard metric={graphMetric} loading={waiting} detailLabel="Relationship confusion matrix">
+        {(graphMetric.rate !== null || waiting) && <PerformanceMetricCard metric={graphMetric} loading={waiting} detailLabel="Relationship confusion matrix">
           {graph ? <EvaluationRelationshipMatrix graph={graph} scope={graphMetric.basis}
             expectedEdgesWithoutGraph={scope === "qualified_graph" ? qualifiedMissingEdges : undefined} />
             : <p>{waiting ? "Loading graph counts…" : "Graph counts are unavailable for this Run."}</p>}
-        </PerformanceMetricCard>
-        <PerformanceMetricCard metric={adjustedMetric} loading={waiting} detailLabel="Evidence-aware confusion matrix" scope="Qualified Conditions">
+        </PerformanceMetricCard>}
+        {(adjustedMetric.rate !== null || waiting) && <PerformanceMetricCard metric={adjustedMetric} loading={waiting} detailLabel="Evidence-aware confusion matrix" scope="Qualified Conditions">
           {evidenceGraph && evaluation.evidence_adjusted_f1 && evaluation.proof_population
             ? <EvaluationRelationshipMatrix graph={evidenceGraph} evaluation={evaluation}
               scope={graphScopeLabel("qualified_graph", evidenceGraph.inputs)} expectedEdgesWithoutGraph={qualifiedMissingEdges} />
             : <p>{waiting ? "Loading evidence breakdown…" : "The evidence breakdown is unavailable for this Run."}</p>}
-        </PerformanceMetricCard>
+        </PerformanceMetricCard>}
       </div>
-      <h3 className="evaluation-metric-heading">Supporting evidence metrics <small>Qualified Conditions</small></h3>
-      <dl className="quality-card-grid evaluation-evidence" aria-label="Supporting evidence metrics">
-        {evidence.map((metric) => <div key={metric.label}><MetricValues metric={metric} loading={waiting} /></div>)}
-      </dl>
+      {supporting.length > 0 && <>
+        <h3 className="evaluation-metric-heading">Supporting evidence metrics <small>Qualified Conditions</small></h3>
+        <dl className="quality-card-grid evaluation-evidence" aria-label="Supporting evidence metrics">
+          {supporting.map((metric) => <div key={metric.label}><MetricValues metric={metric} loading={waiting} /></div>)}
+        </dl>
+      </>}
     </>
   );
 }
 
-type MetricValue = ReturnType<typeof evaluationMetrics>[number];
-
-function PerformanceMetricCard({ metric, loading, detailLabel, children, scope }: {
+export function PerformanceMetricCard({ metric, loading, detailLabel, children, scope }: {
   metric: MetricValue; loading: boolean; detailLabel: string; children: ReactNode; scope?: string;
 }) {
   const detailId = useId();
@@ -182,7 +208,7 @@ function PerformanceMetricCard({ metric, loading, detailLabel, children, scope }
   );
 }
 
-function MetricValues({ metric: { label, rate, basis, description }, loading, scope }: {
+export function MetricValues({ metric: { label, rate, basis, description }, loading, scope }: {
   metric: MetricValue; loading: boolean; scope?: string;
 }) {
   return <>

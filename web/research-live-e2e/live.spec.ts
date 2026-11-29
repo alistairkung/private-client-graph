@@ -1,3 +1,4 @@
+import { inspectMissingRelationship, openApprovedQuotation } from "../research-e2e/evidence-explorer";
 import { test, expect } from "@playwright/test";
 
 test("failed freeze and start commands can be retried and unused runs can be removed", async ({ page }) => {
@@ -109,40 +110,15 @@ test("explicit approval, checkpoint, continuation and exact Evidence with substi
   await expect(
     page.getByRole("heading", { name: "Execution · complete", exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("region", { name: "Relationship evaluation", exact: true }),
-  ).toBeVisible();
-  await page
-    .getByRole("combobox", { name: "Treatment repetition", exact: true })
-    .selectOption("generative_full_source-2");
-  await page
-    .getByRole("link", { name: "Baseline missing: 1", exact: true })
-    .click();
-  await expect(
-    page.getByRole("combobox", { name: "Treatment repetition", exact: true }),
-  ).toHaveValue("generative_full_source-2");
+  await expect(page.getByRole("heading", { name: "PCG Evaluation" })).toBeVisible();
+  const observation = page.getByRole("combobox", { name: "Observation", exact: true });
+  await observation.selectOption("generative_full_source-2");
+  await expect(observation).toHaveValue("generative_full_source-2");
   await page.getByRole("link", { name: "Inspect persisted results" }).click();
-  await expect(page.locator(".experiment-heading")).toContainText(
-    "Live experiment",
-  );
-  await page.getByRole("link", { name: "Investigate", exact: true }).click();
-  await page
-    .getByRole("link", { name: "Baseline Missing: 1", exact: true })
-    .click();
-  await page.locator(".relationship-list a").first().click();
-  await expect(
-    page.getByText("No predicted relationship", { exact: true }),
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: "View expected in Source" })
-    .first()
-    .click();
-  await expect(
-    page
-      .getByRole("article", { name: "Frozen Source" })
-      .locator("mark")
-      .first(),
-  ).toBeVisible();
+  await expect(page.locator(".workspace-heading")).toContainText("Live experiment");
+  await observation.selectOption("noop-0");
+  await inspectMissingRelationship(page);
+  await openApprovedQuotation(page);
 });
 
 test("workspace authorizes before separate start and explicitly continues provisional coverage", async ({

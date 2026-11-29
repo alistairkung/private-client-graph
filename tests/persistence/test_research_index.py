@@ -2,7 +2,7 @@ import shutil
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, delete, text
+from sqlalchemy import create_engine, delete, text, update
 
 from private_client_graph.workbench.api import create_app
 from private_client_graph.workbench.artifacts import artifact_digest
@@ -26,6 +26,16 @@ def test_migration_rebuild_restart_search_and_readonly_api(database, tmp_path, m
     detail = client.get(endpoint).json()
     assert detail['history']['freshness'] == 'current'
     assert len(detail['samples']) == 11
+    # Existing deployments may have indexed these archives before graph inspection was added.
+    previous_projection = client.get(endpoint).json()
+    for sample in previous_projection['samples']:
+        sample.pop('expected_graph')
+        sample.pop('sources')
+        for observation in sample['observations']:
+            observation.pop('predicted_graph')
+    with engine.begin() as connection:
+        connection.execute(update(experiments).where(experiments.c.id == pilot['id']).values(detail=previous_projection))
+    assert client.get(endpoint).json() == detail
     assert client.get('/api/research/v1/experiments?q=ISSUE-92&limit=1').json()['total'] == 1
     assert client.get('/api/research/v1/experiments?kind=demonstration').json()['total'] == 1
     assert client.get('/api/research/v1/experiments?lifecycle=complete&offset=1&limit=1').json()['items'][0]['id'] != page['items'][0]['id']

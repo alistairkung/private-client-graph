@@ -2,12 +2,13 @@ import { useId, type ReactNode } from "react";
 
 export type WorkbenchRunOption = { id: string; label: string; lifecycle: string };
 
-export function WorkbenchRunBar({ options, selected, select, activity, record, draft, selectionLabel = "Selected Run" }: {
+export function WorkbenchRunBar({ options, selected, select, activity, record, recordOpen, draft, selectionLabel = "Selected Run" }: {
   options: WorkbenchRunOption[];
   selected?: string;
   select: (id: string) => void;
   activity?: ReactNode;
   record?: ReactNode;
+  recordOpen?: boolean;
   draft?: { target: string; open: () => void };
   selectionLabel?: string;
 }) {
@@ -27,7 +28,7 @@ export function WorkbenchRunBar({ options, selected, select, activity, record, d
       {activity}
       <div className="workbench-run-actions">
         {record && (
-          <details className="workbench-run-record" name="workbench-run-panels">
+          <details className="workbench-run-record" name="workbench-run-panels" open={recordOpen}>
             <summary aria-controls={recordId}>Run record</summary>
             <div id={recordId} className="workbench-record-panel">{record}</div>
           </details>

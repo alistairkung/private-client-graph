@@ -308,7 +308,8 @@ it("shows loading for missing provisional scores and settles them when a Run sto
   expect(screen.getAllByText("Loading…", { exact: true })).toHaveLength(5);
   expect(screen.queryByText("Unavailable", { exact: true })).not.toBeInTheDocument();
   rerender(<PCGEvaluation {...view} run={{ ...run, lifecycle: "stopped" }} />);
-  expect(screen.getAllByText("Unavailable", { exact: true })).toHaveLength(5);
+  expect(screen.queryByText("Qualified Graph F1", { exact: true })).not.toBeInTheDocument();
+  expect(screen.queryByText("Evidence-Adjusted F1", { exact: true })).not.toBeInTheDocument();
   expect(screen.queryByText("Loading…", { exact: true })).not.toBeInTheDocument();
 });
 
@@ -329,7 +330,7 @@ it("distinguishes missing scores during a read from unavailable results", () => 
   });
   rerender(<PCGEvaluation {...view} assessment={{ summary }} />);
   expect(screen.getByText("62.00%", { exact: true })).toBeVisible();
-  expect(screen.getByText("Unavailable", { exact: true })).toBeVisible();
+  expect(screen.queryByText("Evidence Support", { exact: true })).not.toBeInTheDocument();
   expect(screen.queryByText("Loading…", { exact: true })).not.toBeInTheDocument();
 
   rerender(<PCGEvaluation {...view} assessment={{ error: "Read failed" }} />);

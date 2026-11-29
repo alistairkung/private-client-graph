@@ -81,6 +81,7 @@ export function EvidenceComparison({
   expected,
   predicted,
   sources,
+  note,
   onBack,
 }: {
   edge: Edge;
@@ -89,6 +90,7 @@ export function EvidenceComparison({
   expected: EvidenceQuote[];
   predicted: EvidenceQuote[];
   sources: Source[];
+  note?: string;
   onBack: () => void;
 }) {
   const [reader, setReader] = useState<{
@@ -122,6 +124,7 @@ export function EvidenceComparison({
       <p className="evidence-edge">
         {edge[0]} · {edge[1].replaceAll("_", " ")} · {edge[2]}
       </p>
+      {note && <p>{note}</p>}
       {target ? (
         <ProofAlternatives
           target={target}

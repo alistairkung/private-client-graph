@@ -4,7 +4,10 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 
 from private_client_graph.models import EvaluationResult
+from private_client_graph.models.entity import Entity
 from private_client_graph.models.evaluation_result import SemanticEdge
+from private_client_graph.models.relationship import Relationship
+from private_client_graph.models.source import Source
 
 
 class HistoryItem(BaseModel):
@@ -52,6 +55,11 @@ class RelationshipOutcome(BaseModel):
     predicted: list[EvidenceQuote]
 
 
+class InspectionGraph(BaseModel):
+    entities: list[Entity]
+    relationships: list[Relationship]
+
+
 class Observation(BaseModel):
     id: str
     configuration: str
@@ -64,6 +72,7 @@ class Observation(BaseModel):
     identity: dict[str, Any] | None = None
     identity_reason: str | None = None
     relationships: list[RelationshipOutcome] = Field(default_factory=list)
+    predicted_graph: InspectionGraph | None = None
     execution: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -72,6 +81,8 @@ class Sample(BaseModel):
     case_id: str
     cohort: str
     source: str | None
+    sources: list[Source] = Field(default_factory=list)
+    expected_graph: InspectionGraph | None = None
     source_digest: str | None
     truth_digest: str | None
     extraction_digest: str | None

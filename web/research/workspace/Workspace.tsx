@@ -125,7 +125,7 @@ export function Workspace({
   const run =
     runs.find((item) => item.id === (selected ?? defaultRunId)) ??
     (selected ? undefined : runs.at(-1));
-  const resultsRun = run?.benchmark_v4 ? run : undefined;
+  const resultsRun = run && (run.benchmark_v4 || run.benchmark) ? run : undefined;
   const activeId = availability?.active_run_id;
   const activeRun = runs.find(item => item.id === activeId)
     ?? runs.find(item => ["running", "stopping"].includes(item.lifecycle));
@@ -277,7 +277,7 @@ export function Workspace({
               selected={run?.id}
               select={selectRunInPlace}
               activity={runActivity}
-              record={run?.benchmark_v4 && run.benchmark && <BenchmarkRunSummary key={run.id} run={run} benchmark={run.benchmark} />}
+              record={run?.benchmark && <BenchmarkRunSummary key={run.id} run={run} benchmark={run.benchmark} />}
               draft={editCapabilities ? { target: draftTarget, open: () => setDraftOpen(true) } : undefined}
             />
           )}

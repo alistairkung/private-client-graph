@@ -6,7 +6,7 @@ import { PlanSummary } from "./PlanSummary";
 import "./configuration.css";
 
 import { Pipeline } from "./Pipeline";
-import { Results } from "../results/Results";
+import { ArchivedStudy } from "../workspace/ArchivedStudy";
 
 export function Run({
   id,
@@ -276,7 +276,7 @@ export function Run({
           </div>
         </div>
       </div>
-      <Results
+      <ArchivedStudy
         id={data.result_id}
         params={params}
         historyLink="#browse=1"
