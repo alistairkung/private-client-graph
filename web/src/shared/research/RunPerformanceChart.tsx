@@ -9,7 +9,7 @@ export { metric } from "./presentation";
 type MetricDefinition = { key: string; label: string; description?: string };
 type Comparison = {
   graph: MetricDefinition;
-  adjusted: MetricDefinition;
+  adjusted?: MetricDefinition;
   supporting: readonly MetricDefinition[];
   compactScores?: boolean;
 };
@@ -80,6 +80,8 @@ export function RunPerformanceChart({
   const [metricTab, setMetricTab] = useState("f1");
   const chartId = useId();
   const supportingMetric = comparison?.supporting.find(metric => metric.key === metricTab);
+  const activeTab = supportingMetric?.key ?? "f1";
+  const hasMetricTabs = !!comparison?.supporting.length;
   const visible = runs.filter(run => inputMode === "all" || run.inputMode === inputMode);
   const legacyCandidates = comparison ? [] : visible.filter(run => isEligible(run, tab));
   const pricedRuns = comparison && tab === "cost"
@@ -104,7 +106,7 @@ export function RunPerformanceChart({
   const plotProps = { ticks, axis, selected, select, t };
   const empty = t("No Runs are eligible for this chart yet. Inspect their status below.");
   const activeMetrics = supportingMetric ? [supportingMetric] : comparison
-    ? [comparison.graph, comparison.adjusted]
+    ? [comparison.graph, ...(comparison.adjusted ? [comparison.adjusted] : [])]
     : [];
   const series = activeMetrics.map(definition => {
     const graph = definition.key === comparison?.graph.key;
@@ -127,8 +129,8 @@ export function RunPerformanceChart({
   const metricTabs = comparison ? [{ key: "f1", label: "F1 scores" }, ...comparison.supporting] : [];
   const metricTabId = `${chartId}-metric`;
   const metricPanelId = `${metricTabId}-panel`;
-  const metricPanel = comparison ? {
-    id: metricPanelId, role: "tabpanel", "aria-labelledby": `${metricTabId}-${metricTab}`,
+  const metricPanel = hasMetricTabs ? {
+    id: metricPanelId, role: "tabpanel", "aria-labelledby": `${metricTabId}-${activeTab}`,
   } : {};
 
   const inputFilter = <label className="chart-filter">
@@ -150,9 +152,9 @@ export function RunPerformanceChart({
         {scopesDiffer && <p className="scope-notice">
           {t("These Runs use different benchmark scopes. Inspect scope differences before comparing outcomes.")}
         </p>}
-        {comparison && <ChartTabs
+        {hasMetricTabs && <ChartTabs
           id={metricTabId} panelId={metricPanelId} label="Performance metrics"
-          className="performance-metric-tabs" tabs={metricTabs} selected={metricTab} select={setMetricTab}
+          className="performance-metric-tabs" tabs={metricTabs} selected={activeTab} select={setMetricTab}
         />}
         <div {...metricPanel}>
           <div className={comparison ? "comparison-controls" : undefined}>
