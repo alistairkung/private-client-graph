@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { openSamples } from "./evidence-explorer";
-import type { BenchmarkV4Comparison, BenchmarkV4Summary, EvidenceQuality, SemanticEvidenceReport, SemanticComparison } from "../research/shared/contracts";
+import type { BenchmarkV4Comparison, BenchmarkV4Summary, EvidenceQuality, SemanticEvidenceReport, SemanticComparison, SemanticRunSummary } from "../research/shared/contracts";
 
 const experiment = "e".repeat(32);
 const control = "1".repeat(32);
@@ -833,11 +833,15 @@ test("active unified Run changes stage before publishing all five scores", async
       scored: stage === "inputs" ? 24 : 35, failed: 0, uncertain: 0, unavailable: 0 },
   } }));
   await page.route(`**/api/research/v2/semantic-evidence/runs/${control}/summary`, route => route.fulfill({ json: {
-    run_id: control, state: stage === "complete" ? "complete" : "pending",
+    run_id: control, state: stage === "complete" ? "complete" : "pending", plan_sha256: "fixture",
     graph_f1: graph,
     proof_population: { true_positives_without_formal_targets: 30, unrecovered_formal_targets: 10 },
-    evidence_adjusted_f1: { f1: 0.8, incomplete_recovered_proofs: 9 },
+    evidence_adjusted_f1: { f1: 0.8, incomplete_recovered_proofs: 9, penalty_units: 5.65,
+      weight_numerator: 71, weight_denominator: 113, proofs_completed_by_equivalence: 22 },
     target_summary: {
+      formal_targets: 71, semantic_outcomes: {}, pair_verdicts: {}, candidate_pairs: 48,
+      exact_matched_members: 16, unmatched_required_members: 40, targets_with_added_matches: 22,
+      additional_matched_members: 22, newly_completed_proofs: 22,
       proof_completion: { count: 36, targets: 71, rate: 36 / 71 },
       evidence_support: { count: 55, targets: 71, rate: 55 / 71 },
       multi_source_evidence_coverage: { targets: 30, matched_target_equivalents: 6, mean: 0.2 },
@@ -845,8 +849,9 @@ test("active unified Run changes stage before publishing all five scores", async
     operations: stage === "preparing" ? null : {
       planned_attempts: 28, reserved_attempts: stage === "complete" ? 28 : 18,
       completed_attempts: stage === "complete" ? 28 : 17, reused_judgments: 20,
+      known_estimated_peak_usd: null, reserved_attempts_without_usage: 0, mean_latency_seconds: null,
     },
-  } }));
+  } satisfies SemanticRunSummary }));
 
   await page.goto(`/#workspace=${experiment}&run=${control}`);
   const progress = page.getByRole("region", { name: "Run progress" });
