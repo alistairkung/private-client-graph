@@ -170,7 +170,8 @@ body:has(.rounded-workbench) .new-experiment { border-radius: 999px; }
 }
 
 .rounded-workbench > .benchmark-run-summary,
-.rounded-workbench :is(.run-chart, .verified-run-scores) {
+.rounded-workbench .verified-run-scores,
+.rounded-workbench .research-visual.run-chart {
   margin-block: 1rem;
   padding: clamp(0.85rem, 2vw, 1.25rem);
   border: 0;
@@ -514,6 +515,7 @@ body:has(.rounded-workbench) .new-experiment { border-radius: 999px; }
 .draft-configuration[hidden], .draft-step[hidden], .inline-case-choices[hidden] { display: none; }
 
 @media (width <= 520px) {
+  :root:has(.next-run-dialog[open]) { scrollbar-gutter: auto; }
   .rounded-workbench .next-run-dialog {
     inset: 0;
     width: 100%;

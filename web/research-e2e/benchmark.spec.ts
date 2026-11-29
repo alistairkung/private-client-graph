@@ -401,6 +401,7 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   const evaluation = page.getByRole("region", { name: "PCG Evaluation", exact: true });
   await page.getByText("Run history and selection", { exact: true }).click();
   const history = page.getByRole("region", { name: "Run history and performance" });
+  await expect(history).toHaveCSS("border-radius", "16px");
   const scope = evaluation.getByRole("radiogroup", { name: "Graph scope" });
   const combined = scope.getByRole("radio", { name: "Combined" });
   const qualified = scope.getByRole("radio", { name: "Qualified" });
@@ -687,6 +688,7 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   });
   activity = "running";
   await page.reload();
+  await expect(history).toHaveCSS("border-radius", "16px");
   const nextRun = controls.getByRole("button", { name: "Next run", exact: true });
   await expect(nextRun).toHaveAttribute("aria-haspopup", "dialog");
   const setup = page.getByRole("dialog", { name: "Next run", exact: true });
