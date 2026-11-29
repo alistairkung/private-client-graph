@@ -1,6 +1,6 @@
 # Parallel Discovery implementation specification
 
-**Status** — Awaiting implementation approval. Paid execution requires separate approval of the frozen Run plans.
+**Status** — Approved for implementation. Paid execution requires separate approval of the frozen Run plans.
 
 Parallel Discovery tests whether the complete two-worker design improves documentary evidence completeness while preserving graph accuracy on the frozen PCG Benchmark v4 workload. The approved workflow is two independent calls, a deterministic merge, one canonical graph per successful Condition, and the existing unified evaluation. Reasoned reconciliation, reflection, RAG and the two-call Graph Worker control are deferred.
 

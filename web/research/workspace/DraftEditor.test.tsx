@@ -208,7 +208,10 @@ it("selects a Benchmark v4 Agent Design and offers only compatible origins for t
     benchmark_v4: { state: "complete" }, plan: { task_id: "task", preview: { proposal: { ...configuration, timeout_seconds } } },
   }) as RunDetail;
   render(
-    <DraftEditor id="experiment" draft={{ ...draft, configuration, copied_from_run: "copied" }} cases={[]}
+    <DraftEditor id="experiment" draft={{
+      ...draft, configuration: { ...configuration, agent_design_id: discovery.id, invocation_cap: 70 },
+      copied_from_run: "copied",
+    }} cases={[]}
       capabilities={live} runIds={["copied", "other", "incompatible"]}
       extractorRuns={[extractor("copied", 120), extractor("other", 180), extractor("incompatible", 90)]}
       saved={() => {}} saving={() => {}} frozen={() => {}} />,

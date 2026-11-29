@@ -165,6 +165,7 @@ export function DraftEditor({
     update({
       agent_design_id: selected.id,
       input_mode: selected.reuse_extraction_from ? "saved" : "fresh",
+      invocation_cap: configuration.input_ids.length,
       retained_experiment_id: origin ? id : null,
       retained_run_id: origin?.id ?? null,
       temperature: settings?.temperature ?? null,
