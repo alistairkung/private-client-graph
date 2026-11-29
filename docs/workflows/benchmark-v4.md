@@ -148,11 +148,11 @@ candidates before construction. References and adjudication stay scorer-side.
 Both Runs use the same v4 scorer and private roster. Freeze A and B on this
 revision to share the same scorer commitment.
 
-Use `uv run python -m private_client_graph.research summarize RUN_DIRECTORY`
-to print the metrics to stdout without writing to Run custody or including
-raw provider requests or responses. Keep the
-parent Run, child Run and original task ledger in private custody so the
-candidate lineage and receipts remain verifiable.
+Use `uv run python -m private_client_graph.research.semantic_evidence report ARTIFACT_ROOT --run-id RUN_ID`
+to read the canonical evaluation. The `private_client_graph.research summarize`
+command exports graph delivery, deterministic evidence diagnostics and usage.
+Keep the parent Run, child Run and original task ledger in private custody so
+the candidate lineage and receipts remain verifiable.
 
 To verify the exact references and historical numbers offline, set
 `PCG_V3_PRIVATE_BASELINE_CUSTODY` to the existing custody root, and set
