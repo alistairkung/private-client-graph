@@ -89,8 +89,10 @@ Inspect the frozen reference graph and Sources before running an experiment.
 
 Choose **PCG Benchmark v4** as the input origin, then choose an **Agent Design**.
 The Workbench shows the design's description, its reviewed execution plan and
-the design responsible for each retained Run. See [Agent Designs](agent-designs.md)
-for the catalog and [Extractor v2](extractor-v2.md) for its evaluation plan.
+the design responsible for each retained Run. See the
+[Agent Design catalogue](../agent_architectures/README.md) for the architectures,
+the [Agent Design workflow](agent-designs.md) for operating instructions, and
+[Extractor v2](extractor-v2.md) for its evaluation plan.
 
 ## Run and approve Benchmark v4
 
