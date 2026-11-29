@@ -293,7 +293,7 @@ test("persistent Experiment: changed and repeated Runs retain frozen Evidence an
 });
 
 test("an active Run exposes progress and execution controls above the results", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("/#new=1");
   await page.getByLabel("Experiment name", { exact: true }).fill("Active Run progress fixture");
   await page.getByRole("button", { name: "Create experiment", exact: true }).click();
   await page.getByRole("button", { name: "Review run", exact: true }).click();
