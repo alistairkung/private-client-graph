@@ -17,6 +17,7 @@ export function BenchmarkRunSummary({
       className="benchmark-run-summary"
       aria-label={mixed ? "Benchmark diagnostics and provenance" : "Evaluation Protocol v1 results"}
     >
+      {mixed && <p>Extractor {run.plan.preview.proposal.extractor_version ?? "v1"}</p>}
       {mixed ? (
         <details>
           <summary>Additional Benchmark v4 diagnostics</summary>

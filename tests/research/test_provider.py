@@ -1,10 +1,13 @@
 import json
+from hashlib import sha256
 
 import httpx
 import pytest
 
+from private_client_graph.models.source import Source
+from private_client_graph.research.demo import recorded_response, recording_key
 from private_client_graph.research.fixtures import load_inputs
-from private_client_graph.research.provider import ModelRequest, ModelSettings, invoke_deepseek
+from private_client_graph.research.provider import ModelRequest, ModelSettings, invoke_deepseek, request_messages
 
 
 def test_real_sdk_sends_only_source_candidates_and_preserves_usage_and_raw_response():
@@ -122,3 +125,59 @@ def test_extraction_uses_original_prompt_and_exact_source_and_transport_never_re
             invoke_deepseek(ModelRequest(stage='extraction', source='Exact {Source}\n', settings=ModelSettings()),
                             api_key='secret', http_client=client)
     assert len(calls) == 1
+
+
+def test_versioned_full_context_prompt_changes_only_the_system_message():
+    sources = [Source(id='appointment', title='Deed', text='Exact {Source} text.')]
+    bodies = []
+
+    def respond(request):
+        body = json.loads(request.content)
+        bodies.append(body)
+        tool = body['tools'][0]['function']['name']
+        return httpx.Response(200, json={
+            'id': 'recorded_response', 'model': 'deepseek-flash', 'object': 'chat.completion', 'created': 0,
+            'choices': [{'index': 0, 'finish_reason': 'tool_calls', 'message': {'role': 'assistant', 'content': '',
+                'tool_calls': [{'id': 'extraction', 'type': 'function',
+                                'function': {'name': tool, 'arguments': '{"relationships": []}'}}]}}],
+        })
+
+    original_request = ModelRequest(stage='extraction', source=sources[0].text, sources=sources,
+                                    settings=ModelSettings())
+    treatment_request = ModelRequest.model_validate({
+        **original_request.model_dump(), 'extractor_version': 'v2',
+    })
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        for request in (original_request, treatment_request):
+            result = invoke_deepseek(request, api_key='test-only', http_client=client)
+            assert result.payload == {'relationships': []}
+            assert [message['content'] for message in bodies[-1]['messages']] == [
+                content for _, content in request_messages(request)
+            ]
+
+    original, treatment = bodies
+    assert original.keys() == treatment.keys()
+    assert {k: v for k, v in original.items() if k != 'messages'} == {
+        k: v for k, v in treatment.items() if k != 'messages'}
+    original_system, original_sources = original['messages']
+    treatment_system, treatment_sources = treatment['messages']
+    assert original_sources == treatment_sources
+    assert json.loads(treatment_sources['content']) == [source.model_dump() for source in sources]
+    assert sha256(original_system['content'].encode()).hexdigest() == (
+        'd67afaeb19c26448a6779d9576800cc50ca399c634ad81a1a02b847be0a9dfae')
+    assert sha256(treatment_system['content'].encode()).hexdigest() == (
+        '171e3667000940230ee954b2994fae4d7d57de1325440173f23fb6260ebaed27')
+    assert 'every materially necessary' in treatment_system['content']
+    assert 'one candidate row per quotation' in treatment_system['content']
+    assert 'Repeated mentions need only one candidate' not in treatment_system['content']
+
+
+def test_recorded_extraction_cannot_reuse_the_v1_response_for_v2():
+    source = Source(id='deed', title='Deed', text='Alice is trustee of Harbour Trust.')
+    original = ModelRequest(stage='extraction', source=source.text, sources=[source], settings=ModelSettings())
+    treatment = ModelRequest.model_validate({**original.model_dump(), 'extractor_version': 'v2'})
+    baseline_response = {'relationships': []}
+    records = {'extraction': {recording_key(original): baseline_response}}
+    assert recorded_response(original, records=records).payload == baseline_response
+    with pytest.raises(ValueError, match='No deterministic response recorded'):
+        recorded_response(treatment, records=records)

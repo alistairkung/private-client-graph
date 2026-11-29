@@ -22,6 +22,7 @@ def recording_key(request: ModelRequest) -> str:
     """Keep attributed recordings distinct from legacy source-string snapshots."""
     if request.sources is not None:
         raw = json.dumps([source.model_dump() for source in request.sources], sort_keys=True)
-        return 'sourced:' + checksum(raw.encode())
+        prefix = 'sourced:' if request.extractor_version == 'v1' else f'sourced:{request.extractor_version}:'
+        return prefix + checksum(raw.encode())
     extraction = json.dumps(request.extraction.model_dump() if request.extraction else None, sort_keys=True)
     return checksum(request.source.encode()) + ':' + checksum(extraction.encode())

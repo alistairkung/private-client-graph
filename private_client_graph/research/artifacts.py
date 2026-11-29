@@ -17,7 +17,7 @@ from .fixtures import ROOT
 from .plan import ExperimentPlan, FiniteExperimentPlan
 from .run_plan import RunPlan
 from private_client_graph.resolution import RESOLUTION_PROMPT
-from private_client_graph.extraction import EXTRACTION_PROMPT, SOURCED_EXTRACTION_PROMPT
+from private_client_graph.extraction import EXTRACTION_PROMPT, ExtractorVersion, sourced_extraction_prompt
 
 
 class BudgetExceeded(ValueError):
@@ -77,26 +77,40 @@ def benchmark_v4_scoring_digest() -> str:
     return checksum(json.dumps(files, sort_keys=True).encode())
 
 
+# The extractor-version verifier changed how prompt provenance is checked.
+# These two exact code revisions use the same graph and proof scoring rules.
+_LEGACY_V4_SCORING_DIGEST = '348fb75728cfbf2375bb2c69c5196da101288908d68867b4a1c553ca85d77efd'
+_V2_PROMPT_COMPATIBLE_SCORING_DIGEST = '8af40f2e1fcc516880a3086c2f2cace56569216c12a8d940fa7f2aeabf181030'
+
+
+def benchmark_v4_scoring_identity(digest: str) -> str:
+    """Group reviewed compatible scoring revisions without changing frozen digests."""
+    if digest == _V2_PROMPT_COMPATIBLE_SCORING_DIGEST:
+        return _LEGACY_V4_SCORING_DIGEST
+    return digest
+
+
 def dependency_versions() -> dict[str, str]:
     packages = ('pydantic', 'pydantic-core', 'langchain-core', 'langchain-deepseek',
                 'langchain-openai', 'openai', 'langsmith', 'httpx', 'httpcore')
     return {package: importlib.metadata.version(package) for package in packages}
 
 
-def _provenance() -> dict[str, Any]:
+def _provenance(extractor_version: ExtractorVersion = 'v1') -> dict[str, Any]:
     def git(*args: str) -> str | None:
         try:
             result = subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True)
         except FileNotFoundError:
             return None
         return result.stdout.strip() if result.returncode == 0 else None
+    sourced_prompt = sourced_extraction_prompt(extractor_version)
     return {'git_sha': git('rev-parse', 'HEAD'),
             'dirty': bool(git('status', '--porcelain')),
             'dependencies': dependency_versions(),
             'code': code_snapshot(),
-            'prompts': {'extraction': EXTRACTION_PROMPT, 'sourced_extraction': SOURCED_EXTRACTION_PROMPT, 'resolution': RESOLUTION_PROMPT},
+            'prompts': {'extraction': EXTRACTION_PROMPT, 'sourced_extraction': sourced_prompt, 'resolution': RESOLUTION_PROMPT},
             'prompt_hashes': {'extraction': checksum(EXTRACTION_PROMPT.encode()),
-                              'sourced_extraction': checksum(SOURCED_EXTRACTION_PROMPT.encode()),
+                              'sourced_extraction': checksum(sourced_prompt.encode()),
                               'resolution': checksum(RESOLUTION_PROMPT.encode())}}
 
 
@@ -123,8 +137,9 @@ class Bundle:
         manifest: dict[str, Any] = {'schema_version': plan.plan_version if isinstance(plan, FiniteExperimentPlan) else 1, 'experiment_id': uuid4().hex,
                     'created_at': utc_now(), 'plan': plan.model_dump(mode='json'),
                     'task_ledger': str((task_ledger or ROOT / 'runs/research/task-ledgers' / plan.task_id).resolve()),
-                    'provenance': _provenance()}
+                    'provenance': _provenance(plan.extractor_version if isinstance(plan, RunPlan) else 'v1')}
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256:
+            manifest['provenance']['extractor_version'] = plan.extractor_version
             manifest['provenance']['benchmark_v4_scoring_sha256'] = benchmark_v4_scoring_digest()
         write_json_once(path / 'manifest.json', manifest)
         write_json_once(path / 'manifest-checksum.json', checksum((path / 'manifest.json').read_bytes()))

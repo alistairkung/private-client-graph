@@ -504,6 +504,7 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   const record = controls.getByText("Run record", { exact: true });
   await record.press("Enter");
   await expect(controls.getByText("Accounting and verified provenance")).toBeVisible();
+  await expect(controls.getByText("Extractor v1", { exact: true })).toBeVisible();
   await record.press("Enter");
 
   const cases = page.getByText("Cases & evidence", { exact: true });
