@@ -595,7 +595,8 @@ def test_private_workbench_semantic_evidence_is_read_only_on_loopback(tmp_path, 
         summary = client.get(f'{path}/summary').raise_for_status()
         assert summary.headers['cache-control'] == 'no-store'
         assert summary.json() == {key: response.json()[key] for key in (
-            'run_id', 'plan_sha256', 'state', 'graph_f1', 'evidence_adjusted_f1', 'target_summary', 'operations'
+            'run_id', 'plan_sha256', 'state', 'graph_f1', 'evidence_adjusted_f1', 'target_summary', 'operations',
+            'proof_population',
         )}
     with TestClient(app, client=('192.0.2.1', 1234)) as client:
         assert client.get(path).status_code == 403

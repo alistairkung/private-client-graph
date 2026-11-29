@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 
-export function useRead<T>(load: (signal: AbortSignal) => Promise<T>) {
+export function useRead<T>(
+  load: (signal: AbortSignal) => Promise<T>,
+  { retainData = false }: { retainData?: boolean } = {},
+) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string>();
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     const controller = new AbortController();
-    setData(undefined);
+    if (!retainData) setData(undefined);
     setError(undefined);
     load(controller.signal)
       .then((value) => {
@@ -19,6 +22,6 @@ export function useRead<T>(load: (signal: AbortSignal) => Promise<T>) {
           );
       });
     return () => controller.abort();
-  }, [load, revision]);
+  }, [load, retainData, revision]);
   return { data, error, retry: () => setRevision((value) => value + 1) };
 }

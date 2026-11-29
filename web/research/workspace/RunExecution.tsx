@@ -4,6 +4,8 @@ import { authorizeRun, controlRun } from "./api";
 import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
 import { ArchiveRun } from "./ArchiveRun";
+import { RunProgress } from "./RunProgress";
+import { WorkbenchRunActivity } from "./WorkbenchRunActivity";
 
 export function RunExecution({
   run,
@@ -13,6 +15,8 @@ export function RunExecution({
   number,
   copy,
   archived,
+  delayed = false,
+  compact = false,
 }: {
   run: RunDetail;
   availability: ExecutionAvailability | null;
@@ -21,6 +25,8 @@ export function RunExecution({
   number: number;
   copy?: () => void;
   archived?: () => void;
+  delayed?: boolean;
+  compact?: boolean;
 }) {
   const [pending, setPending] = useState<"authorize" | "start" | "continue" | "stop" | null>(null);
   const busy = pending !== null;
@@ -40,6 +46,7 @@ export function RunExecution({
     run.lifecycle,
   );
   const active = availability?.active_run_id;
+  const inProgress = active === run.id || ["running", "stopping"].includes(run.lifecycle);
   const ready = run.lifecycle === "frozen" || continuing;
   const budget = availability?.task_budget;
   const proposedCap = plan.preview.proposal.task_call_cap;
@@ -112,12 +119,35 @@ export function RunExecution({
       </button>}
     </p>
   );
+  const stop = run.lifecycle === "running" && (
+    <button disabled={busy || delayed} onClick={() => void act("stop")}>
+      {pending === "stop" ? "Stopping…" : "Stop after current attempt"}
+    </button>
+  );
+  const coverage = run.execution_progress ?? run.evaluation?.aggregate.coverage;
+  if (compact) {
+    return (
+      <WorkbenchRunActivity number={number} lifecycle={run.lifecycle} coverage={coverage} delayed={delayed}>
+        <details className="workbench-activity-actions" name="workbench-run-panels">
+          <summary>Execution details</summary>
+          <div className="workbench-activity-panel">
+            {run.execution_message && <p role="status">{run.execution_message}</p>}
+            <div className="run-actions">
+              {stop}
+              <button className="secondary" disabled={busy} onClick={refresh}>Refresh status</button>
+            </div>
+            {failure}
+          </div>
+        </details>
+      </WorkbenchRunActivity>
+    );
+  }
   return (
-    <section className="run-execution" aria-label="Run execution">
+    <section className="run-execution" aria-label="Run execution" data-progress={inProgress || undefined}>
       <div className="section-heading">
-        <h3>
-          Run {number} · Execution · {run.lifecycle}
-        </h3>
+        <h2>
+          Run {number} · Execution · <span className="run-progress-state">{run.lifecycle}</span>
+        </h2>
         <div className="run-actions">
           {ready && (
             <button disabled={busy} onClick={() => setReview(true)}>
@@ -129,11 +159,7 @@ export function RunExecution({
           {ready && copy && (
             <button className="secondary" disabled={busy} onClick={copy}>Use configuration in draft</button>
           )}
-          {run.lifecycle === "running" && (
-            <button disabled={busy} onClick={() => void act("stop")}>
-              Stop after current attempt
-            </button>
-          )}
+          {stop}
           <button className="secondary" disabled={busy} onClick={refresh}>
             Refresh status
           </button>
@@ -142,11 +168,10 @@ export function RunExecution({
           )}
         </div>
       </div>
-      {active && (
+      {inProgress && <RunProgress coverage={coverage} delayed={delayed} lifecycle={run.lifecycle} />}
+      {active && active !== run.id && (
         <p role="status">
-          {active === run.id
-            ? "This Run is active. Closing the browser will not stop it."
-            : `Another Run is active: ${active}. Wait for it to finish before starting.`}
+          Another Run is active. Wait for it to finish before starting.
         </p>
       )}
       {continuing && run.execution_message && <p role="status">{run.execution_message}</p>}

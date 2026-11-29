@@ -56,15 +56,14 @@ export function Sidebar({
     media.addEventListener("change", change);
     return () => media.removeEventListener("change", change);
   }, []);
-  const content = (
-    <>
+  const identity = (
+    <div className="experiment-sidebar-identity">
       <strong>Private Client Graph</strong>
       <p>Research Workbench</p>
-      {narrow && (
-        <button className="secondary" onClick={close}>
-          Close experiments
-        </button>
-      )}
+    </div>
+  );
+  const content = (
+    <>
       {executable && (
         <a
           className="new-experiment"
@@ -179,68 +178,87 @@ export function Sidebar({
       <p className="muted">Local · Synthetic research</p>
     </>
   );
+  if (!narrow) {
+    const action = collapsed ? "Expand experiments" : "Collapse experiments";
+    return (
+      <div className="experiment-sidebar" data-collapsed={collapsed}>
+        <header className="experiment-sidebar-header">
+          {!collapsed && identity}
+          <button
+            type="button"
+            className="experiment-sidebar-icon"
+            aria-label={action}
+            title={action}
+            aria-expanded={!collapsed}
+            aria-controls="experiment-sidebar"
+            onClick={toggle}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="16" rx="2" />
+              <path d="M9 4v16" />
+              <path d={collapsed ? "m14 9 3 3-3 3" : "m17 9-3 3 3 3"} />
+            </svg>
+          </button>
+        </header>
+        <aside id="experiment-sidebar" className="experiment-sidebar-content" aria-label="Experiment sidebar" hidden={collapsed}>
+          {content}
+        </aside>
+      </div>
+    );
+  }
   return (
     <>
       <button
+        type="button"
         className="workspace-sidebar-toggle secondary"
         ref={trigger}
-        aria-expanded={narrow ? open : !collapsed}
+        aria-expanded={open}
+        aria-haspopup="dialog"
         aria-controls="experiment-sidebar"
         onClick={() => {
-          if (narrow) {
-            if (open) close();
-            else {
-              drawer.current?.showModal();
-              setOpen(true);
-            }
-          } else toggle();
+          drawer.current?.showModal();
+          setOpen(true);
         }}
       >
-        {narrow
-          ? "Experiments"
-          : collapsed
-            ? "Expand experiments"
-            : "Collapse experiments"}
+        Experiments
       </button>
-      {narrow ? (
-        <dialog
-          id="experiment-sidebar"
-          ref={drawer}
-          className="experiment-drawer"
-          aria-label="Experiments"
-          onKeyDown={(event) => {
-            if (event.key !== "Tab") return;
-            const controls = Array.from(
-              event.currentTarget.querySelectorAll<HTMLElement>(
-                "button:not(:disabled), a[href], input:not(:disabled)",
-              ),
-            );
-            const first = controls[0],
-              last = controls.at(-1);
-            if (event.shiftKey && document.activeElement === first) {
-              event.preventDefault();
-              last?.focus();
-            } else if (!event.shiftKey && document.activeElement === last) {
-              event.preventDefault();
-              first?.focus();
-            }
-          }}
-          onClose={() => {
-            setOpen(false);
-            trigger.current?.focus();
-          }}
-        >
-          {content}
-        </dialog>
-      ) : (
-        <aside
-          id="experiment-sidebar"
-          className="experiment-sidebar"
-          hidden={collapsed}
-        >
-          {content}
-        </aside>
-      )}
+      <dialog
+        id="experiment-sidebar"
+        ref={drawer}
+        className="experiment-drawer"
+        aria-label="Experiments"
+        onKeyDown={(event) => {
+          if (event.key !== "Tab") return;
+          const controls = Array.from(
+            event.currentTarget.querySelectorAll<HTMLElement>(
+              "button:not(:disabled), a[href], input:not(:disabled)",
+            ),
+          );
+          const first = controls[0],
+            last = controls.at(-1);
+          if (event.shiftKey && document.activeElement === first) {
+            event.preventDefault();
+            last?.focus();
+          } else if (!event.shiftKey && document.activeElement === last) {
+            event.preventDefault();
+            first?.focus();
+          }
+        }}
+        onClose={() => {
+          setOpen(false);
+          trigger.current?.focus();
+        }}
+      >
+        <header className="experiment-sidebar-header">
+          {identity}
+          <button type="button" className="experiment-sidebar-icon" aria-label="Close experiments" onClick={close}>
+            <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true">
+              <path d="m5 5 10 10M15 5 5 15" />
+            </svg>
+          </button>
+        </header>
+        {content}
+      </dialog>
     </>
   );
 }

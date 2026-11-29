@@ -32,6 +32,7 @@ export function Pipeline({ proposal, capabilities, update, busy = false, persist
     });
   }
   return <AnalysisPipeline
+    appearance={persistent ? "persistent" : "standard"}
     configuration={configuration}
     editing={mutable ? { busy, changeResolver } : undefined}
     extractionSettings={mutable ? <InputFields persistent={persistent} proposal={proposal!} capabilities={capabilities!} update={update!} busy={busy} /> : proposal ? <>

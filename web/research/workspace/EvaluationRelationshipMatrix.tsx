@@ -1,10 +1,11 @@
-import type { DeliveredGraphMetrics, EvidenceAdjustedF1, SemanticEvidenceReport } from "../shared/contracts";
+import type { DeliveredGraphMetrics, EvidenceAdjustedF1, SemanticRunSummary } from "../shared/contracts";
 import { RunRelationshipMatrix } from "./RunRelationshipMatrix";
 
-export function EvaluationRelationshipMatrix({ graph, evaluation, expectedEdgesWithoutGraph }: {
+export function EvaluationRelationshipMatrix({ graph, evaluation, scope, expectedEdgesWithoutGraph = 0 }: {
   graph: DeliveredGraphMetrics;
-  evaluation?: SemanticEvidenceReport;
-  expectedEdgesWithoutGraph: number;
+  evaluation?: SemanticRunSummary;
+  scope: string;
+  expectedEdgesWithoutGraph?: number;
 }) {
   const adjusted = evaluation?.evidence_adjusted_f1;
   const population = evaluation?.proof_population;
@@ -20,7 +21,7 @@ export function EvaluationRelationshipMatrix({ graph, evaluation, expectedEdgesW
       <RunRelationshipMatrix
         counts={graph.counts}
         expectedEdgesWithoutGraph={expectedEdgesWithoutGraph}
-        scope={`${graph.inputs} qualified Conditions`}
+        scope={scope}
         caption={breakdown ? "Evidence-aware confusion matrix" : undefined}
         proofBreakdown={breakdown}
       />

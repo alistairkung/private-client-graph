@@ -1,3 +1,80 @@
+.evaluation-heading,
+.evaluation-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.evaluation-heading h2 { margin: 0; }
+.evaluation-heading span { color: var(--muted); font-size: 0.875rem; }
+
+.evaluation-toolbar { align-items: center; gap: 0.35rem 1rem; padding-block: 0.55rem 0.2rem; }
+.evaluation-toolbar .evaluation-state { margin: 0; }
+.evaluation-controls { display: flex; align-items: center; gap: 0.45rem; }
+.evaluation-scope {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  background: var(--workbench-track, #e3e8e3);
+  border-radius: 999px;
+  box-shadow: inset 0 1px 2px #16352c16;
+}
+.evaluation-scope label { position: relative; cursor: pointer; }
+.evaluation-scope input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+}
+.evaluation-scope label span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 44px;
+  padding-inline: 0.75rem;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: 650;
+}
+.evaluation-scope label:hover span { background: #f1f6f0; }
+.evaluation-scope input:checked + span {
+  background: var(--workbench-paper, #f9fbf8);
+  box-shadow: var(--workbench-shadow, 0 1px 3px #16352c19);
+}
+.evaluation-scope input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 1px; }
+.evaluation-controls .evaluation-menu-trigger {
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0;
+  border-radius: 50%;
+}
+.evaluation-menu-positioner { z-index: 20; }
+.evaluation-menu {
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 12px;
+  background: #f9fbf8;
+  color: var(--ink);
+  box-shadow: 0 4px 14px #16352c24;
+}
+.evaluation-menu-action {
+  display: flex;
+  align-items: center;
+  min-block-size: 44px;
+  padding-inline: 0.75rem;
+  border-radius: 8px;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+.evaluation-menu-action[data-highlighted] { background: #e3e8e3; }
+.evaluation-menu-action[data-disabled] { color: var(--muted); cursor: default; }
+.history-evaluation-controls { display: flex; justify-content: end; margin-block-start: 0.75rem; }
+.benchmark-run-summary .score-loading { font-size: 0.52em; vertical-align: middle; }
+.evaluation-metric-heading small { display: inline; margin-inline-start: 0.4rem; font-size: 0.8em; font-weight: 500; }
+
 .semantic-diagnostics {
   grid-template-columns: minmax(0, 1fr);
   gap: 0.5rem 1rem;
@@ -37,59 +114,10 @@
   min-inline-size: 0;
 }
 
-.semantic-evidence-content p,
-.semantic-metadata dd {
-  overflow-wrap: anywhere;
-}
-
-.semantic-target-content p {
-  margin-block: 0.45rem;
-}
-
-.semantic-note {
-  color: var(--muted, #46564a);
-  max-inline-size: 70ch;
-}
-
-.semantic-counts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 1rem;
-  padding: 0;
-  margin-block: 0.45rem;
-  list-style: none;
-  font-variant-numeric: tabular-nums;
-}
+.semantic-evidence-content p { overflow-wrap: anywhere; }
 
 .semantic-target {
   border-block-start: 1px solid var(--line, #c7d3c8);
-}
-
-.semantic-target summary strong {
-  font-weight: 650;
-  margin-inline-start: 0.4rem;
-}
-
-.semantic-target-content {
-  padding: 0 0.5rem 0.75rem;
-  max-inline-size: 75ch;
-}
-
-.semantic-target-content blockquote {
-  margin: 0.75rem 0;
-  padding: 0.35rem 0.75rem;
-  border-inline-start: 1px solid var(--line, #c7d3c8);
-  white-space: pre-wrap;
-}
-
-.semantic-metadata {
-  display: grid;
-  gap: 0.35rem 0.9rem;
-  grid-template-columns: max-content minmax(0, 1fr);
-}
-
-.semantic-metadata dd {
-  margin: 0;
 }
 
 .semantic-filter {
@@ -98,11 +126,6 @@
   align-items: center;
   gap: 0.5rem;
   margin-block: 0.75rem;
-}
-
-.semantic-filter select {
-  max-inline-size: 100%;
-  min-block-size: 44px;
 }
 
 .semantic-comparison {
@@ -114,19 +137,4 @@
 
 .semantic-comparison h4 {
   margin-block: 0.4rem;
-}
-
-.semantic-response {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.semantic-member + .semantic-member {
-  border-block-start: 1px solid var(--rule);
-  margin-block-start: 1rem;
-  padding-block-start: 0.5rem;
-}
-
-.semantic-pair {
-  margin-inline-start: 0.75rem;
 }
