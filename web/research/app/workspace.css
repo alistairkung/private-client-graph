@@ -1,25 +1,80 @@
 /* Continuous research workspace, scoped away from the practitioner application. */
+:root {
+  --experiment-sidebar-width: 248px;
+  --experiment-sidebar-rail-width: 64px;
+}
 .continuous-workspace {
-  margin-left: 248px;
+  margin-inline-start: var(--experiment-sidebar-width);
   padding: 32px;
   max-width: 1700px;
   min-width: 0;
 }
+.continuous-workspace.sidebar-collapsed {
+  margin-inline-start: var(--experiment-sidebar-rail-width);
+}
 .experiment-sidebar {
   position: fixed;
-  inset: 0 auto 0 0;
-  width: 248px;
-  overflow: auto;
-  padding: 28px 20px;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: var(--experiment-sidebar-width);
+  display: flex;
+  flex-direction: column;
   background: #eef1e9;
-  border-right: 1px solid #cbd4c6;
+  border-inline-end: 1px solid #cbd4c6;
   z-index: 10;
 }
-.experiment-sidebar > strong {
-  font-size: 17px;
+.experiment-sidebar[data-collapsed="true"] {
+  width: var(--experiment-sidebar-rail-width);
 }
-.experiment-sidebar > p {
+.experiment-sidebar-header {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.experiment-sidebar > .experiment-sidebar-header { padding: 16px 12px 12px 20px; }
+.experiment-sidebar[data-collapsed="true"] > .experiment-sidebar-header {
+  justify-content: center;
+  padding-inline: 0;
+}
+.experiment-sidebar-identity strong {
+  display: block;
+  font-size: 16px;
+  line-height: 1.25;
+}
+.experiment-sidebar-identity p {
+  margin: 4px 0 0;
+  color: var(--muted);
   font-size: 12px;
+}
+.experiment-sidebar-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink);
+}
+.experiment-sidebar-icon:hover,
+.experiment-sidebar-icon[aria-expanded="false"] {
+  background: #f9fbf8;
+  border-color: #b5c5b8;
+  color: var(--ink);
+}
+.experiment-sidebar-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 20px 24px;
+}
+.workspace-sidebar-toggle {
+  margin: 12px 16px 0;
+  border-radius: 999px;
 }
 .experiment-sidebar h2 {
   font:
@@ -72,9 +127,7 @@
   text-align: center;
   border-radius: 5px;
 }
-.sidebar-toggle {
-  display: none;
-}
+.experiment-sidebar-content > .new-experiment { margin-block: 0 16px; }
 .continuous-workspace h1 {
   font-size: 36px;
 }
@@ -187,100 +240,6 @@
 .execution-review details {
   margin: 16px 0;
 }
-.historical-console {
-  border-block: 1px solid #a8b8ac;
-  padding: 20px 0;
-  margin: 30px 0;
-}
-.bench-selectors {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin: 20px 0;
-}
-.bench-selectors label {
-  font-size: 12px;
-}
-.bench-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 26px;
-}
-.bench-comparison,
-.bench-inspection {
-  min-width: 0;
-}
-.outcome-matrix {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-.outcome-matrix th {
-  background: #edf1e8;
-}
-.outcome-matrix td {
-  padding: 0;
-}
-.outcome-matrix td a {
-  display: block;
-  padding: 16px;
-  font-size: 27px;
-  text-decoration: none;
-  background: #f0e9e1;
-  color: #694a3c;
-}
-.outcome-matrix td:nth-child(2) a {
-  background: #e7eddf;
-  color: #173e38;
-}
-.outcome-matrix td a[aria-current="true"] {
-  background: #173e38;
-  color: white;
-}
-.outcome-matrix small {
-  display: block;
-  font-size: 10px;
-  margin-top: 6px;
-}
-.bench-metrics {
-  font-size: 12px;
-  width: 100%;
-  margin: 14px 0;
-}
-.bench-inspection {
-  background: #edf1e8;
-  padding: 22px;
-}
-.bench-inspection .relationship-list a {
-  border: 0;
-  border-bottom: 1px solid #bac8b7;
-  padding: 14px 8px;
-}
-.bench-inspection .relationship-list a[aria-current="true"] {
-  background: #173e38;
-  color: white;
-}
-.bench-inspection .evidence-inspector {
-  position: static;
-  max-height: none;
-  border: 0;
-  padding: 20px 0;
-}
-.bench-inspection blockquote {
-  font-family: Newsreader, Georgia, serif;
-  font-size: 21px;
-  background: #fafbf5;
-  padding: 18px;
-}
-.bench-inspection .source {
-  max-height: 440px;
-  overflow: auto;
-}
-.comparison-bench {
-  border-top: 1px solid #a8b8ac;
-  padding-top: 24px;
-}
 .continuous-workspace button:focus-visible,
 .continuous-workspace a:focus-visible,
 .continuous-workspace input:focus-visible,
@@ -289,15 +248,9 @@
   outline-offset: 3px;
 }
 @media (max-width: 1100px) {
+  :root { --experiment-sidebar-width: 210px; }
   .continuous-workspace {
-    margin-left: 210px;
     padding: 24px;
-  }
-  .experiment-sidebar {
-    width: 210px;
-  }
-  .bench-columns {
-    grid-template-columns: 1fr;
   }
   .execution-bench {
     grid-template-columns: 240px minmax(0, 1fr);
@@ -305,23 +258,11 @@
 }
 @media (width < 760px) {
   .continuous-workspace {
-    margin-left: 0;
     padding: 20px 16px;
   }
+  .continuous-workspace, .continuous-workspace.sidebar-collapsed { margin-inline-start: 0; }
   .experiment-sidebar {
     display: none;
-    width: 280px;
-    box-shadow: 10px 0 24px #173e3833;
-  }
-  .experiment-sidebar.open {
-    display: block;
-  }
-  .sidebar-toggle {
-    display: block;
-    margin: 12px 16px;
-  }
-  .experiment-sidebar .sidebar-toggle {
-    margin: 12px 0;
   }
   .continuous-workspace h1 {
     font-size: 30px;
@@ -331,21 +272,6 @@
   }
   .benchmark-selection {
     align-items: flex-start;
-  }
-  .bench-selectors {
-    display: block;
-  }
-  .bench-selectors select {
-    width: 100%;
-  }
-  .bench-inspection {
-    padding: 15px;
-  }
-  .outcome-matrix td a {
-    padding: 12px 7px;
-  }
-  .outcome-matrix th {
-    padding: 8px;
   }
   .plan-summary > dl {
     grid-template-columns: 1fr 1fr;
@@ -424,30 +350,7 @@
 .continuous-workspace .breadcrumb[hidden] {
   display: none;
 }
-.usage-summary dl {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
-}
-.usage-summary dt {
-  font-size: 12px;
-}
-.usage-summary dd {
-  margin: 5px 0 0;
-  font-size: 20px;
-  font-variant-numeric: tabular-nums;
-}
-.usage-summary p {
-  font-size: 12px;
-}
-.historical-console .run-status {
-  margin: 0;
-}
 
 .experiment-sidebar nav a[aria-current="page"] small {
   color: #d5e2d0;
-}
-
-.outcome-matrix td a[aria-current="true"] small {
-  color: inherit;
 }

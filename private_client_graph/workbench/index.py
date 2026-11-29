@@ -101,6 +101,16 @@ def experiment_detail(engine: Engine, root: Path, identity: str) -> ExperimentDe
     if detail.history.freshness != 'current':
         detail.samples = []
         detail.history.integrity_reason = 'Artifacts changed or disappeared after indexing. Rebuild the index to inspect results.'
+    elif detail.history.integrity == 'verified' and any(
+            'expected_graph' not in sample for sample in row.get('samples', ())):
+        # Older index entries predate the graph inspection projection.
+        retained = read_artifact(root / detail.history.artifact_path, detail.history.artifact_path)
+        if retained.history.digest == detail.history.digest and retained.history.integrity == 'verified':
+            retained.history.indexed_at = detail.history.indexed_at
+            return retained
+        detail.samples = []
+        detail.history.freshness = 'changed'
+        detail.history.integrity_reason = 'Artifacts changed during inspection. Rebuild the index to inspect results.'
     return detail
 
 

@@ -576,6 +576,11 @@ export type InputChoice = {
   hashes: Record<string, string>;
 };
 
+export type InspectionGraph = {
+  entities: Array<Entity>;
+  relationships: Array<Relationship>;
+};
+
 export type JointCoverage = {
   targets: number;
   mean: number | null;
@@ -668,6 +673,7 @@ export type Observation = {
   identity: Record<string, unknown> | null;
   identity_reason: string | null;
   relationships: Array<RelationshipOutcome>;
+  predicted_graph: InspectionGraph | null;
   execution: Record<string, unknown>;
 };
 
@@ -905,6 +911,7 @@ export type RunDetail = {
   execution_message?: string | null;
   can_archive?: boolean;
   evaluation: RunEvaluation;
+  execution_progress?: Coverage | null;
   family_context: RunFamilyContext | null;
   benchmark: BenchmarkRun | null;
   benchmark_v4?: BenchmarkV4Summary | null;
@@ -982,6 +989,8 @@ export type Sample = {
   case_id: string;
   cohort: string;
   source: string | null;
+  sources: Array<Source>;
+  expected_graph: InspectionGraph | null;
   source_digest: string | null;
   truth_digest: string | null;
   extraction_digest: string | null;
@@ -1032,10 +1041,10 @@ export type SemanticEvidenceReport = {
   evidence_adjusted_f1: EvidenceAdjustedF1 | null;
   target_summary: SemanticSummary;
   operations: SemanticOperations | null;
+  proof_population: ProofPopulation | null;
   methodology: string;
   scope_note: string;
   evaluator: SemanticEvaluator;
-  proof_population: ProofPopulation | null;
   targets: Array<SemanticTarget>;
 };
 
@@ -1106,6 +1115,7 @@ export type SemanticRunSummary = {
   evidence_adjusted_f1: EvidenceAdjustedF1 | null;
   target_summary: SemanticSummary;
   operations: SemanticOperations | null;
+  proof_population?: ProofPopulation | null;
 };
 
 export type SemanticSummary = {

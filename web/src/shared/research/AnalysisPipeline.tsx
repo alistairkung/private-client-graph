@@ -154,6 +154,7 @@ export function AnalysisPipeline({
                     className="resolver-menu"
                     onKeyDown={(e) => {
                       if (e.key === "Escape") {
+                        e.preventDefault();
                         setMenu(false);
                         add.current?.focus();
                       }

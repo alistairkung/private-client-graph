@@ -1,0 +1,20 @@
+.score-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  color: var(--muted, #476157);
+  font-weight: 600;
+}
+.score-loading > i {
+  box-sizing: border-box;
+  flex: 0 0 auto;
+  inline-size: 0.9em;
+  block-size: 0.9em;
+  border: 0.125em solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .score-loading > i { animation: score-loading-turn 1s linear infinite; }
+}
+@keyframes score-loading-turn { to { transform: rotate(1turn); } }

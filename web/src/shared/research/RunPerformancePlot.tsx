@@ -2,17 +2,19 @@ import { useId } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { metric, percentMetric, type ResearchText } from "./presentation";
 import type { PerformanceRun } from "./RunPerformanceChart";
+import { ScoreLoading } from "./ScoreLoading";
 
 export type PlotTick = { at: number; label: string };
 export type PlotPoint = { run: PerformanceRun; number: number; x: number };
 
 export function RunPerformancePlot({
-  title, description, note, message, points, ticks, axis, selected, select, inspect, tooltipId, tactile, t,
+  title, description, note, message, loading = false, points, ticks, axis, selected, select, inspect, tooltipId, tactile, t,
 }: {
   title?: string;
   description?: string;
   note?: string;
   message?: string;
+  loading?: boolean;
   points: PlotPoint[];
   ticks: PlotTick[];
   axis: string;
@@ -75,6 +77,7 @@ export function RunPerformancePlot({
         {ticks.map(({ at, label }) => (
           <span className="plot-tick" key={at} style={{ left: `${at * 100}%` }} aria-hidden="true">{label}</span>
         ))}
+        {loading && <p role="status" className="plot-loading"><ScoreLoading label={message} /></p>}
       </div>
       <div className="plot-axis">{axis}</div>
     </>
@@ -88,7 +91,7 @@ export function RunPerformancePlot({
         <p>{description}</p>
         {note && <p className="plot-evaluation-basis">{note}</p>}
       </figcaption>
-      {message ? <p role="status" className="plot-status">{message}</p> : plot}
+      {message && !loading ? <p role="status" className="plot-status">{message}</p> : plot}
     </figure>
   );
 }

@@ -1,20 +1,19 @@
+import { inspectMissingRelationship, openApprovedQuotation } from "../research-e2e/evidence-explorer";
 import { test, expect } from "@playwright/test";
 
-test("failed commands close review and unused runs can be removed", async ({ page }) => {
+test("failed freeze and start commands can be retried and unused runs can be removed", async ({ page }) => {
   await page.goto("/#new=1");
   await page.getByLabel("Experiment name", { exact: true }).fill("Execution recovery");
   await page.getByRole("button", { name: "Create experiment", exact: true }).click();
   const review = page.getByRole("dialog");
-  const run = page.getByRole("button", { name: "Run", exact: true });
+  const run = page.getByRole("button", { name: "Review run", exact: true });
   await run.click();
 
   const freeze = review.getByRole("button", { name: "Freeze Run", exact: true });
   await page.route("**/api/research/v2/experiments/*/runs", (route) =>
     route.fulfill({ status: 409, json: { detail: "Substituted freeze conflict" } }), { times: 1 });
   await freeze.click();
-  await expect(review).toHaveCount(0);
-  await expect(page.getByRole("alert")).toContainText("Substituted freeze conflict");
-  await run.click();
+  await expect(review.getByRole("alert")).toContainText("Substituted freeze conflict");
   await freeze.click();
 
   const start = review.getByRole("button", { name: "Start Run", exact: true });
@@ -111,40 +110,15 @@ test("explicit approval, checkpoint, continuation and exact Evidence with substi
   await expect(
     page.getByRole("heading", { name: "Execution · complete", exact: true }),
   ).toBeVisible();
-  await expect(
-    page.getByRole("region", { name: "Relationship evaluation", exact: true }),
-  ).toBeVisible();
-  await page
-    .getByRole("combobox", { name: "Treatment repetition", exact: true })
-    .selectOption("generative_full_source-2");
-  await page
-    .getByRole("link", { name: "Baseline missing: 1", exact: true })
-    .click();
-  await expect(
-    page.getByRole("combobox", { name: "Treatment repetition", exact: true }),
-  ).toHaveValue("generative_full_source-2");
+  await expect(page.getByRole("heading", { name: "PCG Evaluation" })).toBeVisible();
+  const observation = page.getByRole("combobox", { name: "Observation", exact: true });
+  await observation.selectOption("generative_full_source-2");
+  await expect(observation).toHaveValue("generative_full_source-2");
   await page.getByRole("link", { name: "Inspect persisted results" }).click();
-  await expect(page.locator(".experiment-heading")).toContainText(
-    "Live experiment",
-  );
-  await page.getByRole("link", { name: "Investigate", exact: true }).click();
-  await page
-    .getByRole("link", { name: "Baseline Missing: 1", exact: true })
-    .click();
-  await page.locator(".relationship-list a").first().click();
-  await expect(
-    page.getByText("No predicted relationship", { exact: true }),
-  ).toBeVisible();
-  await page
-    .getByRole("button", { name: "View expected in Source" })
-    .first()
-    .click();
-  await expect(
-    page
-      .getByRole("article", { name: "Frozen Source" })
-      .locator("mark")
-      .first(),
-  ).toBeVisible();
+  await expect(page.locator(".workspace-heading")).toContainText("Live experiment");
+  await observation.selectOption("noop-0");
+  await inspectMissingRelationship(page);
+  await openApprovedQuotation(page);
 });
 
 test("workspace authorizes before separate start and explicitly continues provisional coverage", async ({
@@ -172,7 +146,7 @@ test("workspace authorizes before separate start and explicitly continues provis
   await page
     .getByRole("spinbutton", { name: "Proposed total task call cap" })
     .fill("20");
-  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Review run", exact: true }).click();
   await page.getByRole("button", { name: "Freeze Run", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Authorize invocation" }),
@@ -202,20 +176,17 @@ test("workspace authorizes before separate start and explicitly continues provis
   await expect(
     page.getByText("Provisional evaluation", { exact: true }),
   ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Review continuation" }).click();
   await page.getByRole("checkbox", { name: /I approve this task cap/ }).check();
   await page.getByRole("button", { name: "Authorize invocation" }).click();
   await page.getByRole("button", { name: "Continue Run", exact: true }).click();
-  await expect(
-    page.getByRole("heading", {
-      name: "Run 1 · Execution · complete",
-      exact: true,
-    }),
-  ).toBeVisible();
+  await expect(page.getByRole("region", { name: "Run controls" }).getByText("complete", { exact: true })).toBeVisible();
   await expect(page.locator(".chart-point")).toHaveCount(1);
   await expect(page.locator(".chart-point.provisional")).toHaveCount(0);
-  await page.getByRole("button", { name: "Use as next draft" }).click();
-  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Next run", exact: true }).click();
+  await page.getByRole("button", { name: "Copy Run 1 configuration" }).click();
+  await page.getByRole("button", { name: "Review run", exact: true }).click();
   await page.getByRole("button", { name: "Freeze Run", exact: true }).click();
   await expect(
     page.getByRole("button", { name: "Authorize invocation" }),

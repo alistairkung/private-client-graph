@@ -4,6 +4,7 @@ import { request } from "../workspace/api";
 import { history } from "../shared/api";
 import { useRead } from "../shared/useRead";
 import { mode, ReadState } from "../shared/presentation";
+import { ExperimentIndexFrame } from "../workspace/ExperimentIndexFrame";
 
 export function History({ params }: { params: URLSearchParams }) {
   const query = params.toString();
@@ -32,13 +33,9 @@ export function History({ params }: { params: URLSearchParams }) {
     return `#${next}`;
   };
   return (
-    <>
-      <h1>Experiments</h1>
-      <p className="lede">
-        Trace a result from the experiment to its exact supporting Evidence.
-      </p>
+    <ExperimentIndexFrame collection="archive">
       <form
-        className="history-filters"
+        className="workbench-index-tools"
         onSubmit={(event) => {
           event.preventDefault();
           update("q", String(new FormData(event.currentTarget).get("q") ?? ""));
@@ -54,7 +51,7 @@ export function History({ params }: { params: URLSearchParams }) {
             type="search"
           />
         </label>
-        <button type="submit">Search</button>
+        <button className="secondary archive-search" type="submit">Search</button>
         <label>
           Execution status
           <select
@@ -103,7 +100,7 @@ export function History({ params }: { params: URLSearchParams }) {
         </label>
       </form>
       {entries.length > 0 && (
-        <div className="comparison-selection">
+        <div className="workbench-index-footer">
           <p>Selected: {entries.map(([, name]) => name).join(" and ")}</p>
           {entries.length === 2 ? (
             <a
@@ -121,7 +118,7 @@ export function History({ params }: { params: URLSearchParams }) {
       {!data ? (
         <ReadState error={error} retry={retry} />
       ) : data.total === 0 ? (
-        <section className="empty">
+        <section className="workbench-index-empty">
           <h2>
             {query ? "No matching experiments" : "No experiments indexed"}
           </h2>
@@ -130,11 +127,11 @@ export function History({ params }: { params: URLSearchParams }) {
         </section>
       ) : (
         <>
-          <p role="status">
+          <p className="workbench-index-count" role="status">
             {data.total} experiments · {data.offset + 1}–
             {Math.min(data.offset + data.limit, data.total)} shown
           </p>
-          <div className="table-scroll">
+          <div className="table-scroll" tabIndex={0} role="region" aria-label="Archived studies table">
             <table className="history-table">
               <thead>
                 <tr>
@@ -224,7 +221,7 @@ export function History({ params }: { params: URLSearchParams }) {
               </tbody>
             </table>
           </div>
-          <nav aria-label="History pages" className="pagination">
+          <nav aria-label="History pages" className="workbench-index-footer">
             {data.offset > 0 && (
               <a href={page(Math.max(0, data.offset - data.limit))}>
                 Previous page
@@ -236,6 +233,6 @@ export function History({ params }: { params: URLSearchParams }) {
           </nav>
         </>
       )}
-    </>
+    </ExperimentIndexFrame>
   );
 }

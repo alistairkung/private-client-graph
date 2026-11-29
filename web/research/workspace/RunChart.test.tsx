@@ -1,7 +1,12 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import type { ComponentProps } from "react";
 import type { RunDetail, WorkspaceDetail } from "../shared/contracts";
-import { RunChart } from "./RunChart";
+import { RunChart as WorkbenchRunChart } from "./RunChart";
+
+function RunChart(props: Omit<ComponentProps<typeof WorkbenchRunChart>, "scope">) {
+  return <WorkbenchRunChart {...props} scope={{ value: "combined_graph", select: vi.fn() }} />;
+}
 
 function run(
   id: string,

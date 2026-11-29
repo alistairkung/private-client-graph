@@ -1,4 +1,5 @@
 """Project retained Benchmark v4 outcomes into the existing graph and Evidence inspector."""
+from collections import Counter
 from typing import TYPE_CHECKING
 
 from benchmark_v3.evaluation_protocol import ConditionResult
@@ -14,6 +15,7 @@ from .benchmark_contracts import (
     condition_relationship_outcomes, project_qualified_condition, attributed_quotes,
 )
 from .benchmark_v4 import load_private_workload, run_pricing, workload_metadata
+from .run_evaluation_contracts import Coverage
 
 if TYPE_CHECKING:
     from .run_inspection import RunDetail, RunObservation
@@ -39,6 +41,7 @@ def attach_benchmark_v4(detail: 'RunDetail', bundle: Bundle) -> None:
                                                   workload.family_details, results, include_coverage=True)
     projections = [*detail.benchmark.observations,
                    _consensus_condition(workload, mixed.consensus, results.get(mixed.consensus.condition))]
+    detail.execution_progress = _execution_progress(projections)
     for observation, condition, template in zip(detail.observations, projections, bundle.plan.inputs, strict=True):
         consensus = condition.role == 'consensus'
         outcome = mixed.consensus if consensus else mixed.qualified.conditions[condition.condition]
@@ -48,6 +51,13 @@ def attach_benchmark_v4(detail: 'RunDetail', bundle: Bundle) -> None:
         observation.reason = condition.failure_detail
         observation.relationships = condition_relationship_outcomes(condition, outcome.graph,
             observation.result.state if observation.result else None, score_provenance=not consensus)
+
+
+def _execution_progress(conditions: list[BenchmarkCondition]) -> Coverage:
+    outcomes = Counter(condition.outcome for condition in conditions)
+    return Coverage(planned=len(conditions), scored=outcomes['scored'],
+        pending=outcomes['not_attempted'], uncertain=outcomes['uncertain'],
+        failed=outcomes['provider_failure'] + outcomes['parse_failure'] + outcomes['validation_failure'])
 
 
 def _attach_reference_cost(detail: 'RunDetail', bundle: Bundle, retained: VerifiedV4Run) -> None:

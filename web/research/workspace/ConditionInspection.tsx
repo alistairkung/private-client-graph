@@ -1,21 +1,33 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   CanonicalState,
+  Observation,
   RelationshipOutcome,
   RunObservation,
+  Source,
 } from "../shared/contracts";
 import { useLocale } from "../../src/shared/locale";
 import { alignComparisonEntities, graphDrawing } from "../../src/features/review/graph-layout";
 import { GraphDrawing } from "../../src/features/review/GraphDrawing";
 import { edgeKey, graphEdgeKeys } from "./benchmarkEdges";
-import { RelationshipEvidence } from "./RelationshipEvidence";
+import { EvidenceComparison, RelationshipEvidence } from "./RelationshipEvidence";
 import { UnavailablePrediction } from "./UnavailablePrediction";
 import "./condition-inspection.css";
 import "./condition-workbench.css";
 
-type Status = "correct" | "missing" | "unsupported" | "expected";
+export type Status = "correct" | "missing" | "unsupported" | "expected" | "provenance_failure";
 type Side = "expected" | "predicted";
 type Relationship = [string, string, string];
+export type ComparisonView = "graphs" | "relationships";
+export type ArchiveInspection = {
+  id: string;
+  label: string;
+  expected?: CanonicalState;
+  prediction?: CanonicalState;
+  recorded?: Observation;
+  sources: Source[];
+};
+export type InspectionInput = { observation: RunObservation; archive?: never } | { archive: ArchiveInspection; observation?: never };
 
 function outcomesFor(
   graph: CanonicalState,
@@ -29,7 +41,7 @@ function outcomesFor(
     if (!status || status === "expected") return undefined;
     if (side === "expected" && status === "unsupported") return undefined;
     if (side === "predicted" && status === "missing") return undefined;
-    return status;
+    return status === "provenance_failure" ? "correct" : status;
   });
 }
 
@@ -58,6 +70,7 @@ const presentation: Record<Status, { label: string; mark: string }> = {
   missing: { label: "Missing", mark: "−" },
   unsupported: { label: "Unsupported", mark: "+" },
   expected: { label: "Expected", mark: "○" },
+  provenance_failure: { label: "Provenance failure", mark: "!" },
 };
 
 function outcomeStatus(outcome: RelationshipOutcome["outcome"]): Status {
@@ -69,34 +82,43 @@ function outcomeStatus(outcome: RelationshipOutcome["outcome"]): Status {
 export function ConditionInspection({
   runId,
   observation,
+  archive,
+  initialFilter = "all",
   selectedEdgeKey: savedEdgeKey,
   onSelectedEdgeChange,
-}: {
+  sampleExplorer,
+}: InspectionInput & {
   runId: string;
-  observation: RunObservation;
+  initialFilter?: "all" | Status;
   selectedEdgeKey?: string | null;
   onSelectedEdgeChange?: (edgeKey: string | null) => void;
+  sampleExplorer?: {
+    view: ComparisonView;
+    selectView: (view: ComparisonView) => void;
+    browser: ReactNode;
+  };
 }) {
   const { t } = useLocale();
-  const benchmark = observation.benchmark;
-  const expected = benchmark?.expected;
-  const prediction = observation.result?.state ?? undefined;
+  const benchmark = observation?.benchmark;
+  const inspectionId = observation ? observation.id : archive.id;
+  const expected = archive?.expected ?? benchmark?.expected;
+  const prediction = archive?.prediction ?? observation?.result?.state ?? undefined;
   const predictionAvailable = Boolean(
-    prediction && benchmark?.outcome === "scored",
+    prediction && (archive || benchmark?.outcome === "scored"),
   );
-  const comparison = predictionAvailable ? observation.relationships : [];
+  const comparison = archive ? archive.recorded?.relationships : predictionAvailable ? observation?.relationships : undefined;
   const rows = useMemo(() => {
-    if (predictionAvailable) {
+    if (comparison) {
       return comparison.map((relationship) => ({
         edge: relationship.edge as Relationship,
-        status: outcomeStatus(relationship.outcome),
+        status: archive && relationship.outcome === "provenance_failure" ? "provenance_failure" as const : outcomeStatus(relationship.outcome),
       }));
     }
     return (benchmark?.expected_relationships ?? []).map((relationship) => ({
       edge: relationship.edge as Relationship,
       status: "expected" as const,
     }));
-  }, [benchmark?.expected_relationships, comparison, predictionAvailable]);
+  }, [archive, benchmark?.expected_relationships, comparison]);
   const rowByKey = useMemo(
     () => new Map(rows.map((row) => [edgeKey(...row.edge), row])),
     [rows],
@@ -143,8 +165,11 @@ export function ConditionInspection({
   }, [expected, prediction, predictionAvailable, rowByKey, t, visibleExpected, visiblePrediction]);
   const [localSelectedKey, setLocalSelectedKey] = useState<string | null>(null);
   const selectedKey = savedEdgeKey === undefined ? localSelectedKey : savedEdgeKey;
-  const [filter, setFilter] = useState<"all" | Status>("all");
-  const [view, setView] = useState<"graphs" | "relationships">("graphs");
+  const [filter, setFilter] = useState<"all" | Status>(initialFilter);
+  const [localView, setLocalView] = useState<ComparisonView>("graphs");
+  const hasGraphs = !!expected || predictionAvailable;
+  const view = hasGraphs ? sampleExplorer?.view ?? localView : "relationships";
+  const setView = sampleExplorer?.selectView ?? setLocalView;
   const relationshipList = useRef<HTMLElement>(null);
   const [side, setSide] = useState<Side>("expected");
   const [locateRequest, setLocateRequest] = useState<{
@@ -161,18 +186,21 @@ export function ConditionInspection({
   useEffect(() => {
     invokingControl.current = null;
     if (savedEdgeKey === undefined) setLocalSelectedKey(null);
-    setFilter("all");
+    setFilter(initialFilter);
     setShowIsolatedEntities(false);
     setSide("expected");
-    setView("graphs");
+    setLocalView("graphs");
     setLocateRequest(null);
-  }, [observation.id]);
+  }, [inspectionId, initialFilter]);
 
-  const selectedEdge = selectedKey ? rowByKey.get(selectedKey)?.edge : undefined;
   const counts = rows.reduce((total, row) => {
     total[row.status] += 1;
     return total;
-  }, { correct: 0, missing: 0, unsupported: 0, expected: 0 });
+  }, { correct: 0, missing: 0, unsupported: 0, expected: 0, provenance_failure: 0 });
+  const compared = archive ? !!archive.recorded?.evaluation : predictionAvailable;
+  const statuses: Status[] = compared ? ["correct", "missing", "unsupported"] : archive ? [] : ["expected"];
+  const hasOutcomeCounts = !archive || compared;
+  if (archive && compared && counts.provenance_failure > 0) statuses.push("provenance_failure");
   const expectedIsolated = (expected?.entities.length ?? 0) -
     (connectedExpected?.entities.length ?? 0);
   const predictedIsolated = predictionAvailable
@@ -187,6 +215,14 @@ export function ConditionInspection({
 
   function focusRelationshipEvidence() {
     sourceRegion.current?.querySelector<HTMLElement>(".relationship-evidence")?.focus();
+  }
+
+  function returnToRelationship() {
+    const trigger = invokingControl.current;
+    const target = trigger?.isConnected && trigger.getClientRects().length
+      ? trigger
+      : relationshipList.current?.querySelector<HTMLButtonElement>(".relationship-index-row[aria-pressed='true']");
+    target?.focus();
   }
 
   function inspectRelationships(nextFilter: "all" | Status, focusEvidence = false) {
@@ -214,7 +250,7 @@ export function ConditionInspection({
     const selectedIndex = selectedKey ? keys.indexOf(selectedKey) : -1;
     const outcomes = graphOutcomes(state, graphSide);
     const view = showIsolatedEntities ? "all-entities" : "connected";
-    const memoryKey = `benchmark:${runId}:${observation.id}:${graphSide}:${view}`;
+    const memoryKey = `benchmark:${runId}:${inspectionId}:${graphSide}:${view}`;
     return (
       <section
         ref={graphSide === "expected" ? expectedGraphRef : predictedGraphRef}
@@ -280,25 +316,120 @@ export function ConditionInspection({
     requestAnimationFrame(() => canvas?.scrollIntoView?.({ block: "nearest", behavior: "instant" }));
   }
 
-  if (!benchmark || !expected || !visibleExpected) {
+  if (!archive && (!benchmark || !expected)) {
     return <p role="status">Expected graph unavailable for this condition.</p>;
   }
 
   const filteredRows = rows.filter((row) => filter === "all" || row.status === filter);
-  const inspectedEdge = filteredRows.some((row) => edgeKey(...row.edge) === selectedKey)
-    ? selectedEdge
-    : undefined;
+  const inspectedEdge = filteredRows.find((row) => edgeKey(...row.edge) === selectedKey)?.edge
+    ?? (sampleExplorer ? filteredRows[0]?.edge : undefined);
+  const inspectedKey = inspectedEdge ? edgeKey(...inspectedEdge) : null;
+  const comparisonContent = (
+    <>
+      <div hidden={view !== "graphs"} className="comparison-graph-view">
+        <div className="comparison-graph-settings">
+          <div className="graph-side-tabs" role="group" aria-label="Graph side">
+            <button aria-pressed={side === "expected"} disabled={!expected} onClick={() => setSide("expected")}>Expected</button>
+            <button aria-pressed={side === "predicted"} disabled={!predictionAvailable} onClick={() => setSide("predicted")}>Predicted</button>
+          </div>
+
+          {comparisonLayout && !comparisonLayout.aligned && (
+            <span className="layout-note">Independent layouts</span>
+          )}
+        </div>
+        <div className="condition-graphs" data-side={side}>
+          {visibleExpected && graph(visibleExpected, "expected")}
+          {predictionAvailable && visiblePrediction && graph(visiblePrediction, "predicted")}
+          {!predictionAvailable && observation && <UnavailablePrediction observation={observation} />}
+          {!predictionAvailable && archive && <p role="status">Prediction unavailable for this observation.</p>}
+        </div>
+      </div>
+
+      <div className="comparison-inspector" hidden={view !== "relationships"}>
+        <section ref={relationshipList} tabIndex={-1} className="relationship-index" aria-label="Relationship list">
+          <div className="inspector-list-heading">
+            <h4>{filter === "all" ? "Relationships" : `${presentation[filter].label} relationships`}</h4>
+            {hasOutcomeCounts && <span>{filteredRows.length} of {rows.length}</span>}
+          </div>
+          {sampleExplorer && hasOutcomeCounts && <div className="relationship-filters" role="group" aria-label="Filter relationships">
+            <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All {rows.length}</button>
+            {statuses.map(status => (
+              <button type="button" key={status} aria-pressed={filter === status} onClick={() => setFilter(status)}>
+                {presentation[status].label} {counts[status]}
+              </button>
+            ))}
+          </div>}
+          <ul aria-label="Relationship outcomes">
+            {filteredRows.map((row) => {
+              const key = edgeKey(...row.edge);
+              return (
+                <li key={key}>
+                  <button
+                    type="button"
+                    className="relationship-index-row"
+                    aria-pressed={inspectedKey === key}
+                    onClick={(event) => {
+                      setSide(row.status === "unsupported" ? "predicted" : "expected");
+                      selectEdge(row.edge, event.currentTarget);
+                      requestAnimationFrame(focusRelationshipEvidence);
+                    }}
+                  >
+                    <span aria-hidden="true" className={`outcome-mark outcome-${row.status}`}>
+                      {presentation[row.status].mark}
+                    </span>
+                    <span className="relationship-index-edge">
+                      <strong>{row.edge[0]}</strong><span>{row.edge[1].replaceAll("_", " ")}</span><strong>{row.edge[2]}</strong>
+                    </span>
+                    <span className={`outcome-text outcome-${row.status}`}>{presentation[row.status].label}</span>
+                    {proofStates.has(key) && <small className="relationship-row-proof">{proofStates.get(key)}</small>}
+                  </button>
+                  <button
+                    type="button"
+                    className="locate-relationship"
+                    onClick={(event) => locateRelationship(row.edge, row.status, event.currentTarget)}
+                    aria-label={`Locate ${row.edge.join(" ")} in graph`}
+                    hidden={inspectedKey !== key}
+                  >Locate in graph</button>
+                </li>
+              );
+            })}
+          </ul>
+          {!filteredRows.length && <p>{archive && !compared
+            ? "Relationship evaluation was not recorded for this observation."
+            : "No relationships match this outcome."}</p>}
+        </section>
+
+        {inspectedEdge ? (
+          <div ref={sourceRegion} className="selected-relationship-evidence">
+            {observation ? <RelationshipEvidence key={`${inspectionId}-${inspectedKey}`} observation={observation}
+              edge={inspectedEdge} onBack={returnToRelationship} /> : archive && (
+              <ArchivedRelationshipEvidence key={`${inspectionId}-${inspectedKey}`} archive={archive}
+                edge={inspectedEdge} onBack={returnToRelationship} />
+            )}
+          </div>
+        ) : (
+          <section className="comparison-evidence-empty">
+            <h4>Supporting evidence</h4>
+            <p>{benchmark?.role === "consensus"
+              ? "Select a relationship to inspect its adjudicated quotations and Sources."
+              : "Select a relationship to inspect its proof and Sources."}</p>
+          </section>
+        )}
+      </div>
+    </>
+  );
   return (
-    <section className="condition-inspection condition-graph-first" aria-label={`${benchmark.role === "consensus" ? "Evaluation input" : "Environment Condition"} ${benchmark.condition} graph comparison`}>
+    <section className="condition-inspection condition-graph-first" aria-label={archive ? `${archive.label} evidence` : `${benchmark?.role === "consensus" ? "Evaluation input" : "Environment Condition"} ${benchmark?.condition} graph comparison`}>
       <div className="comparison-toolbar">
         <div className="comparison-views" role="group" aria-label="Comparison view">
-          <button type="button" aria-pressed={view === "graphs"} onClick={() => setView("graphs")}>Graphs</button>
-          <button type="button" aria-pressed={view === "relationships"} onClick={() => inspectRelationships("all")}>
-            Relationships <span>{rows.length}</span>
+          {hasGraphs && <button type="button" aria-pressed={view === "graphs"} onClick={() => setView("graphs")}>Graphs</button>}
+          <button type="button" aria-pressed={view === "relationships"} onClick={() => sampleExplorer ? setView("relationships") : inspectRelationships("all")}>
+            Relationships {hasOutcomeCounts && <span>{rows.length}</span>}
           </button>
         </div>
-        <div className="comparison-legend" role="group" aria-label="Relationship outcomes">
-          {(predictionAvailable ? (["correct", "missing", "unsupported"] as const) : (["expected"] as const)).map((status) => (
+        <div className="comparison-legend" role="group" aria-label="Relationship outcomes"
+          hidden={!!sampleExplorer && view === "relationships"}>
+          {statuses.map((status) => (
             <button
               type="button"
               className={`outcome outcome-${status}`}
@@ -335,103 +466,30 @@ export function ConditionInspection({
               </p>
             )}
             <div className="comparison-rosters">
-              {matterRoster(expected, "Expected")}
+              {expected && matterRoster(expected, "Expected")}
               {predictionAvailable && prediction && matterRoster(prediction, "Predicted")}
             </div>
           </details>
         )}
       </div>
 
-      <div hidden={view !== "graphs"} className="comparison-graph-view">
-        <div className="comparison-graph-settings">
-          <div className="graph-side-tabs" role="group" aria-label="Graph side">
-            <button aria-pressed={side === "expected"} onClick={() => setSide("expected")}>Expected</button>
-            <button aria-pressed={side === "predicted"} disabled={!predictionAvailable} onClick={() => setSide("predicted")}>Predicted</button>
-          </div>
-
-          {comparisonLayout && !comparisonLayout.aligned && (
-            <span className="layout-note">Independent layouts</span>
-          )}
+      {sampleExplorer ? (
+        <div className="comparison-content">
+          {sampleExplorer.browser}
+          <div className="comparison-content-main">{comparisonContent}</div>
         </div>
-        <div className="condition-graphs" data-side={side}>
-          {graph(visibleExpected, "expected")}
-          {predictionAvailable && visiblePrediction && graph(visiblePrediction, "predicted")}
-          {!predictionAvailable && <UnavailablePrediction observation={observation} />}
-        </div>
-      </div>
-
-      <div className="comparison-inspector" hidden={view !== "relationships"}>
-        <section ref={relationshipList} tabIndex={-1} className="relationship-index" aria-label="Relationship list">
-          <div className="inspector-list-heading">
-            <h4>{filter === "all" ? "Relationships" : `${presentation[filter].label} relationships`}</h4>
-            <span>{filteredRows.length} of {rows.length}</span>
-          </div>
-          <ul aria-label="Relationship outcomes">
-            {filteredRows.map((row) => {
-              const key = edgeKey(...row.edge);
-              return (
-                <li key={key}>
-                  <button
-                    type="button"
-                    className="relationship-index-row"
-                    aria-pressed={selectedKey === key}
-                    onClick={(event) => {
-                      setSide(row.status === "unsupported" ? "predicted" : "expected");
-                      selectEdge(row.edge, event.currentTarget);
-                      requestAnimationFrame(focusRelationshipEvidence);
-                    }}
-                  >
-                    <span aria-hidden="true" className={`outcome-mark outcome-${row.status}`}>
-                      {presentation[row.status].mark}
-                    </span>
-                    <span className="relationship-index-edge">
-                      <strong>{row.edge[0]}</strong><span>{row.edge[1].replaceAll("_", " ")}</span><strong>{row.edge[2]}</strong>
-                    </span>
-                    <span className={`outcome-text outcome-${row.status}`}>{presentation[row.status].label}</span>
-                    {proofStates.has(key) && <small className="relationship-row-proof">{proofStates.get(key)}</small>}
-                  </button>
-                  <button
-                    type="button"
-                    className="locate-relationship"
-                    onClick={(event) => locateRelationship(row.edge, row.status, event.currentTarget)}
-                    aria-label={`Locate ${row.edge.join(" ")} in graph`}
-                    hidden={selectedKey !== key}
-                  >Locate in graph</button>
-                </li>
-              );
-            })}
-          </ul>
-          {!filteredRows.length && <p>No relationships match this outcome.</p>}
-        </section>
-
-        {inspectedEdge ? (
-          <div ref={sourceRegion} className="selected-relationship-evidence">
-            <RelationshipEvidence
-              key={`${observation.id}-${selectedKey}`}
-              observation={observation}
-              edge={inspectedEdge}
-              onBack={() => {
-                const target = invokingControl.current?.isConnected &&
-                  invokingControl.current.getClientRects().length > 0
-                  ? invokingControl.current
-                  : relationshipList.current?.querySelector<HTMLButtonElement>(
-                      ".relationship-index-row[aria-pressed='true']",
-                    );
-                target?.focus();
-              }}
-            />
-          </div>
-        ) : (
-          <section className="comparison-evidence-empty">
-            <h4>Supporting evidence</h4>
-            <p>{benchmark.role === "consensus"
-              ? "Select a relationship to inspect its adjudicated quotations and Sources."
-              : "Select a relationship to inspect its proof and Sources."}</p>
-          </section>
-        )}
-      </div>
+      ) : comparisonContent}
     </section>
   );
+}
+
+function ArchivedRelationshipEvidence({ archive, edge, onBack }: {
+  archive: ArchiveInspection; edge: Relationship; onBack: () => void;
+}) {
+  const key = edgeKey(...edge);
+  const row = archive.recorded?.relationships.find(item => edgeKey(...item.edge) === key);
+  return <EvidenceComparison edge={edge} expected={row?.expected ?? []} predicted={row?.predicted ?? []}
+    sources={archive.sources} note={row?.outcome === "missing" ? "No predicted relationship" : undefined} onBack={onBack} />;
 }
 
 function matterRoster(state: CanonicalState, side: "Expected" | "Predicted") {

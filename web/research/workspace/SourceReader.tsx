@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { sourceSegments } from "../results/EvidenceInspector";
+import { sourceSegments } from "../../src/shared/research/EvidenceInspector";
 import type { EvidenceQuote, Source } from "../shared/contracts";
 
 export type Passage = Pick<EvidenceQuote, "source_id" | "text" | "occurrences">;

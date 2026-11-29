@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Literal, TypeVar
 
 from fastapi import FastAPI, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from private_client_graph.models.evaluation_result import SemanticEdge
 from private_client_graph.research.benchmark_v4_scoring import DeliveredGraphMetrics
@@ -115,6 +115,11 @@ class EvidenceAdjustedF1(BaseModel):
     proofs_completed_by_equivalence: int
 
 
+class ProofPopulation(BaseModel):
+    true_positives_without_formal_targets: int
+    unrecovered_formal_targets: int
+
+
 class SemanticRunSummary(BaseModel):
     run_id: str
     plan_sha256: str | None
@@ -123,11 +128,7 @@ class SemanticRunSummary(BaseModel):
     evidence_adjusted_f1: EvidenceAdjustedF1 | None
     target_summary: SemanticSummary
     operations: SemanticOperations | None
-
-
-class ProofPopulation(BaseModel):
-    true_positives_without_formal_targets: int
-    unrecovered_formal_targets: int
+    proof_population: ProofPopulation | None = Field(default=None, json_schema_extra={'x-typescript-optional': True})
 
 
 class SemanticEvidenceReport(SemanticRunSummary):

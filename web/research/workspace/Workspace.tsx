@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type {
   BenchmarkRoster,
   Capabilities,
   CaseMetadata,
   ExecutionAvailability,
   RunDetail,
+  RunDraft,
   WorkspaceDetail,
 } from "../shared/contracts";
 import {
@@ -18,6 +19,12 @@ import { DraftEditor } from "./DraftEditor";
 import { RunChart } from "./RunChart";
 import { RunInspection } from "./RunInspection";
 import { RunExecution } from "./RunExecution";
+import { reconcileRuns, runsToRead } from "./workspace-snapshots";
+import { WorkbenchRunActivity } from "./WorkbenchRunActivity";
+import { WorkbenchRunBar } from "./WorkbenchRunBar";
+import type { GraphScope } from "./benchmark-metrics";
+import { WorkbenchFrame } from "./WorkbenchFrame";
+import { BenchmarkRunSummary } from "./BenchmarkRunSummary";
 import { benchmarkExtractors } from "./run-presets";
 
 export function Workspace({
@@ -41,18 +48,24 @@ export function Workspace({
 }) {
   const [workspace, setWorkspace] = useState<WorkspaceDetail>();
   const [runs, setRuns] = useState<RunDetail[]>([]);
+  const [graphScope, setGraphScope] = useState<GraphScope>("combined_graph");
+  const [defaultRunId, setDefaultRunId] = useState<string>();
+  const retainedRuns = useRef<RunDetail[]>([]);
   const [cases, setCases] = useState<CaseMetadata[]>([]);
   const [availability, setAvailability] =
     useState<ExecutionAvailability | null>(null);
   const [failures, setFailures] = useState<string[]>([]);
-  const [error, setError] = useState("");
+  const [readError, setReadError] = useState("");
+  const [copyError, setCopyError] = useState("");
   const [retry, setRetry] = useState(0);
-  const [draftKey, setDraftKey] = useState(0);
+  const [copiedDraft, setCopiedDraft] = useState<RunDraft>();
   const [draftBusy, setDraftBusy] = useState(true);
   const [copying, setCopying] = useState(false);
   const [executionId, setExecutionId] = useState<string | null>(() => openFrozenReview ? selected : null);
+  const [trackedRunId, setTrackedRunId] = useState<string | null>(null);
   const evaluation = useRef<HTMLDivElement>(null);
-  const draftArea = useRef<HTMLDivElement>(null);
+  const draftTarget = useId();
+  const [draftOpen, setDraftOpen] = useState(false);
   const focusRun = useRef<string | null>(null);
   const [selectionRevision, setSelectionRevision] = useState(0);
   const copyCommand = useRef<string | null>(null);
@@ -62,42 +75,42 @@ export function Workspace({
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    let refreshAll = true;
+    let failed = new Set<string>();
     async function load() {
       let shouldPoll = true;
       try {
-        const [detail, catalog, status] = await Promise.all([
+        const [detail, status, catalog] = await Promise.all([
           getWorkspace(id, controller.signal),
-          getCases(controller.signal),
           getAvailability(controller.signal),
+          refreshAll ? getCases(controller.signal) : undefined,
         ]);
+        const requested = runsToRead(detail.run_ids, retainedRuns.current, failed, status.active_run_id, refreshAll);
         const results = await Promise.allSettled(
-          detail.run_ids.map((run) => getRun(id, run, controller.signal)),
+          requested.map(run => getRun(id, run, controller.signal)),
         );
         if (controller.signal.aborted) return;
+        const reads = new Map(requested.map((run, index) => [run, results[index]]));
+        failed = new Set(requested.filter(run => reads.get(run)?.status === "rejected"));
+        const verifiedRuns = reconcileRuns(retainedRuns.current, detail.run_ids, reads);
+        retainedRuns.current = verifiedRuns;
+        setDefaultRunId(previous => previous && detail.run_ids.includes(previous)
+          ? previous
+          : (verifiedRuns.filter(run => run.lifecycle === "complete").at(-1) ?? verifiedRuns.at(-1))?.id);
         setWorkspace((previous) =>
           previous ? { ...detail, draft: previous.draft } : detail,
         );
-        setCases(catalog);
+        if (catalog) setCases(catalog);
         setAvailability(status);
-        setError("");
-        setRuns(
-          results.flatMap((result) =>
-            result.status === "fulfilled" ? [result.value] : [],
-          ),
-        );
-        setFailures(
-          results.flatMap((result, index) =>
-            result.status === "rejected"
-              ? [
-                  `Run ${detail.run_ids[index]}: ${result.reason.message}. Retry inspection.`,
-                ]
-              : [],
-          ),
-        );
+        if (status.active_run_id && detail.run_ids.includes(status.active_run_id)) setTrackedRunId(status.active_run_id);
+        setReadError("");
+        setRuns(verifiedRuns);
+        setFailures([...failed]);
+        refreshAll = false;
         // Imported Runs are immutable and are verified again on each explicit read.
         shouldPoll = !detail.read_only_import;
       } catch (error) {
-        if (!controller.signal.aborted) setError((error as Error).message);
+        if (!controller.signal.aborted) setReadError((error as Error).message);
       }
       if (shouldPoll && !controller.signal.aborted)
         timer = setTimeout(load, 2000);
@@ -110,9 +123,22 @@ export function Workspace({
   }, [id, retry]);
   const editCapabilities = workspace?.read_only_import ? null : capabilities;
   const run =
-    runs.find((item) => item.id === selected) ??
+    runs.find((item) => item.id === (selected ?? defaultRunId)) ??
     (selected ? undefined : runs.at(-1));
-  const executionRun = runs.find((item) => item.id === executionId) ?? run;
+  const resultsRun = run && (run.benchmark_v4 || run.benchmark) ? run : undefined;
+  const activeId = availability?.active_run_id;
+  const activeRun = runs.find(item => item.id === activeId)
+    ?? runs.find(item => ["running", "stopping"].includes(item.lifecycle));
+  const awaitingActive = !activeRun && activeId && workspace?.run_ids.includes(activeId);
+  const progressRun = activeRun ?? runs.find(item => item.id === trackedRunId);
+  const progressId = progressRun?.id;
+  const reviewedRun = runs.find(item => item.id === executionId);
+  const executionRun = reviewedRun ?? activeRun ?? progressRun ?? run;
+  const topExecutionRuns = activeRun ? [activeRun] : [];
+  if (executionRun && executionRun !== activeRun && (reviewedRun || progressId === executionRun.id)) {
+    topExecutionRuns.push(executionRun);
+  }
+  const delayed = !!readError || failures.length > 0;
   useEffect(() => {
     if (!run || focusRun.current !== run.id) return;
     focusRun.current = null;
@@ -129,18 +155,21 @@ export function Workspace({
     focusRun.current = id;
     setSelectionRevision((value) => value + 1);
     setExecutionId(null);
+    setTrackedRunId(null);
     select(id);
   }
   function selectRunInPlace(id: string) {
     focusRun.current = null;
     setExecutionId(null);
+    setTrackedRunId(null);
     select(id);
   }
   async function useRunConfiguration(runId: string) {
     if (!workspace || copyLock.current) return;
     copyLock.current = true;
+    setDraftOpen(true);
     setCopying(true);
-    setError("");
+    setCopyError("");
     copyCommand.current ??= crypto.randomUUID();
     try {
       const draft = await copyDraft(id, {
@@ -149,112 +178,126 @@ export function Workspace({
         run_id: runId,
       });
       setWorkspace((value) => value && { ...value, draft });
-      setDraftKey((value) => value + 1);
+      setCopiedDraft(draft);
       copyCommand.current = null;
-      draftArea.current?.focus();
     } catch (error) {
-      setError((error as Error).message);
+      setCopyError((error as Error).message);
     } finally {
       copyLock.current = false;
       setCopying(false);
     }
   }
   function removeFromHistory(runId: string) {
-    setRuns((value) => value.filter((item) => item.id !== runId));
+    retainedRuns.current = retainedRuns.current.filter(item => item.id !== runId);
+    setRuns(retainedRuns.current);
     setWorkspace((value) => value && { ...value, run_ids: value.run_ids.filter((id) => id !== runId) });
     setExecutionId(null);
     if (selected === runId) select(null);
     refresh();
     changed();
   }
-  const runChart = workspace && (
-    <RunChart workspace={workspace} runs={runs} selected={run?.id ?? null} select={selectEvaluation} selectInPlace={selectRunInPlace} />
+  const runNumber = (runId: string) =>
+    workspace ? workspace.run_numbers?.[runId] ?? workspace.run_ids.indexOf(runId) + 1 : 0;
+  const renderExecution = (executionRun: RunDetail, compact = false) => workspace && editCapabilities && (
+    <RunExecution
+      key={executionRun.id}
+      run={executionRun}
+      number={runNumber(executionRun.id)}
+      compact={compact}
+      reviewRequested={executionId === executionRun.id && executionRun.lifecycle === "frozen"}
+      availability={availability}
+      refresh={refresh}
+      delayed={delayed}
+      copy={draftBusy || copying ? undefined : () => void useRunConfiguration(executionRun.id)}
+      archived={() => removeFromHistory(executionRun.id)}
+    />
   );
+  const draftEditor = workspace && editCapabilities && (
+    <DraftEditor
+      id={id}
+      disabled={copying}
+      copiedDraft={copiedDraft}
+      dialog={workspace.run_ids.length ? { id: draftTarget, open: draftOpen, close: () => setDraftOpen(false), copyError } : undefined}
+      copyConfiguration={run ? {
+        label: `Copy Run ${runNumber(run.id)} configuration`,
+        disabled: draftBusy,
+        copy: () => void useRunConfiguration(run.id),
+      } : undefined}
+      draft={workspace.draft}
+      runIds={workspace.run_ids}
+      runNumbers={workspace.run_numbers}
+      extractorRuns={benchmarkExtractors(runs)}
+      benchmark={benchmark}
+      cases={cases}
+      capabilities={editCapabilities}
+      saving={(busy) => {
+        setDraftBusy(busy);
+        saving(busy);
+      }}
+      saved={(draft) =>
+        setWorkspace((value) => value && { ...value, draft })
+      }
+      frozen={(id) => {
+        setDraftOpen(false);
+        select(run?.id ?? id);
+        setExecutionId(id);
+        refresh();
+        changed();
+      }}
+    />
+  );
+  const activeProgressRun = activeRun && ["running", "stopping"].includes(activeRun.lifecycle) ? activeRun : undefined;
+  const activeProgressId = activeProgressRun?.id ?? (awaitingActive ? activeId : undefined);
+  const runActivity = activeProgressId && (editCapabilities && activeProgressRun
+    ? renderExecution(activeProgressRun, true)
+    : <WorkbenchRunActivity key={activeProgressId} number={runNumber(activeProgressId)}
+        lifecycle={activeProgressRun?.lifecycle ?? "running"}
+        coverage={activeProgressRun?.execution_progress ?? activeProgressRun?.evaluation.aggregate.coverage}
+        delayed={delayed} />);
+  const needsExecutionControls = (item: RunDetail) =>
+    item !== activeProgressRun && (["frozen", "stopped", "interrupted", "failed"].includes(item.lifecycle) || item.can_archive);
+  const executionControls = [...new Set([...topExecutionRuns, run].filter((item): item is RunDetail => !!item && !!needsExecutionControls(item)))];
   return (
     <>
-      {error && (
-        <p role="alert">
-          {error} <button onClick={refresh}>Retry workspace</button>
-        </p>
-      )}
       {!workspace ? (
-        <p role="status">Loading experiment…</p>
+        readError ? <p role="alert">{readError} <button onClick={refresh}>Retry workspace</button></p>
+          : <p role="status">Loading experiment…</p>
       ) : (
-        <>
-          <header className="workspace-heading">
-            <h1>{workspace.name}</h1>
-            <p>{workspace.run_ids.length} Runs</p>
-            {(workspace.hypothesis || workspace.description) && (
-              <details>
-                <summary>About this experiment</summary>
-                <p>{workspace.hypothesis}</p>
-                <p>{workspace.description}</p>
-                <small>{workspace.id}</small>
-              </details>
-            )}
-          </header>
-          {editCapabilities ? (
-            <div ref={draftArea} tabIndex={-1}>
-              <DraftEditor
-                key={draftKey}
-                id={id}
-                disabled={copying}
-                draft={workspace.draft}
-                runIds={workspace.run_ids}
-                runNumbers={workspace.run_numbers}
-                extractorRuns={benchmarkExtractors(runs)}
-                benchmark={benchmark}
-                cases={cases}
-                capabilities={editCapabilities}
-                saving={(busy) => {
-                  setDraftBusy(busy);
-                  saving(busy);
-                }}
-                saved={(draft) =>
-                  setWorkspace((value) => value && { ...value, draft })
-                }
-                frozen={(id) => {
-                  select(run?.id ?? id);
-                  setExecutionId(id);
-                  refresh();
-                  changed();
-                }}
-              />
-            </div>
-          ) : workspace.read_only_import ? null : (
-            <p>
-              This workspace is read-only. Retained Runs and Evidence remain
-              available.
-            </p>
+        <WorkbenchFrame
+          title={workspace.name}
+          summary={`${workspace.run_ids.length} Runs${editCapabilities ? "" : " · Read-only"}`}
+          about={(workspace.hypothesis || workspace.description) && <>
+            {workspace.hypothesis && <p>{workspace.hypothesis}</p>}
+            {workspace.description && <p>{workspace.description}</p>}
+          </>}
+        >
+          {workspace.run_ids.length > 0 && (
+            <WorkbenchRunBar
+              options={runs.map(item => ({ id: item.id, label: `Run ${runNumber(item.id)}`, lifecycle: item.lifecycle }))}
+              selected={run?.id}
+              select={selectRunInPlace}
+              activity={runActivity}
+              record={run?.benchmark && <BenchmarkRunSummary key={run.id} run={run} benchmark={run.benchmark} />}
+              draft={editCapabilities ? { target: draftTarget, open: () => setDraftOpen(true) } : undefined}
+            />
           )}
-          {availability?.active_run_id && (
-            <p role="status">Active Run: {availability.active_run_id}</p>
+          {draftEditor}
+          {executionControls.map(item => renderExecution(item))}
+          {workspace.run_ids.length > 0 && (
+            <RunChart
+              workspace={workspace}
+              runs={runs}
+              selected={run?.id ?? null}
+              select={selectEvaluation}
+              selectInPlace={selectRunInPlace}
+              resultsFirst
+              scope={{ value: graphScope, select: setGraphScope }}
+              overview={resultsRun ? { run: resultsRun, number: runNumber(resultsRun.id) } : undefined}
+              collapseHistory={workspace.read_only_import && !!run?.benchmark}
+            />
           )}
-          {workspace.read_only_import && run?.benchmark ? (
-            <details className="imported-run-history">
-              <summary>Run history and selection</summary>
-              {runChart}
-            </details>
-          ) : runChart}
-          {failures.map((failure) => (
-            <p role="alert" key={failure}>
-              {failure} <button onClick={refresh}>Retry read</button>
-            </p>
-          ))}
           {selected && !run && !failures.length && (
             <p role="status">Loading selected Run…</p>
-          )}
-          {executionRun && editCapabilities && (
-            <RunExecution
-              key={`execution-${executionRun.id}`}
-              run={executionRun}
-              number={workspace.run_numbers?.[executionRun.id] ?? workspace.run_ids.indexOf(executionRun.id) + 1}
-              reviewRequested={executionId === executionRun.id}
-              availability={availability}
-              refresh={refresh}
-              copy={draftBusy || copying ? undefined : () => void useRunConfiguration(executionRun.id)}
-              archived={() => removeFromHistory(executionRun.id)}
-            />
           )}
           {run && (
             <div
@@ -268,14 +311,19 @@ export function Workspace({
                 key={`inspection-${run.id}`}
                 workspace={workspace}
                 run={run}
-                number={workspace.run_numbers?.[run.id] ?? workspace.run_ids.indexOf(run.id) + 1}
+                number={runNumber(run.id)}
                 runs={runs}
-                busy={copying || draftBusy}
-                copy={editCapabilities ? () => void useRunConfiguration(run.id) : undefined}
+                graphScope={graphScope}
               />
             </div>
           )}
-        </>
+          {delayed && (
+            <p role="status">
+              Refresh delayed. {runs.length ? "Showing the last verified results." : "Run results could not be read."}{" "}
+              <button onClick={refresh}>Retry read</button>
+            </p>
+          )}
+        </WorkbenchFrame>
       )}
     </>
   );
