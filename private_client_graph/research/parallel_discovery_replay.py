@@ -31,9 +31,9 @@ def build_parallel_result(template: ResearchInput, slot: ObservationSlot,
     parsed: list[WorkerOutput] = []
     workers: dict[WorkerRole, DiscoveryWorkerAudit] = {}
     for role in WORKER_ROLES:
-        worker, output = _read_worker(slot.worker_attempt_ids[role], attempts.get(role), template.sources, pricing)
+        worker, output = read_worker_receipt(slot.worker_attempt_ids[role], attempts.get(role), template.sources, pricing)
         workers[role] = worker
-        if output is not None:
+        if worker.status == 'completed' and output is not None:
             parsed.append(output)
 
     pair_seconds = _retained_pair_seconds(attempts)
@@ -68,8 +68,8 @@ def _retained_pair_seconds(attempts: Mapping[WorkerRole, Mapping[str, Any]]) -> 
     return durations[0] if durations else None
 
 
-def _read_worker(attempt_id: str, attempt: Mapping[str, Any] | None, sources: list[Source],
-                 pricing: Pricing | None) -> tuple[DiscoveryWorkerAudit, WorkerOutput | None]:
+def read_worker_receipt(attempt_id: str, attempt: Mapping[str, Any] | None, sources: list[Source],
+                        pricing: Pricing | None = None) -> tuple[DiscoveryWorkerAudit, WorkerOutput | None]:
     if attempt is None:
         return DiscoveryWorkerAudit(attempt_id=attempt_id, status='not_attempted'), None
     if attempt.get('attempt_id') != attempt_id:
@@ -92,8 +92,8 @@ def _read_worker(attempt_id: str, attempt: Mapping[str, Any] | None, sources: li
     try:
         _validate_finding_citations(output, sources)
     except ValueError as error:
+        # The original structured output remains inspectable even when a citation fails.
         audit.status, audit.error_type, audit.error_detail = 'parse_error', 'InvalidFindingCitation', str(error)
-        return audit, None
     return audit, output
 
 

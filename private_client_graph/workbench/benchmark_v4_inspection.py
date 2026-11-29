@@ -53,8 +53,9 @@ def attach_benchmark_v4(detail: 'RunDetail', bundle: Bundle) -> None:
         observation.status = condition.outcome
         observation.reason = condition.failure_detail
         if slot.worker_attempt_ids is not None:
+            assert template.sources is not None
             observation.parallel_discovery = project_parallel_discovery(
-                slot.worker_attempt_ids, worker_attempts, observation.result)
+                slot.worker_attempt_ids, worker_attempts, template.sources, observation.result)
         observation.relationships = condition_relationship_outcomes(condition, outcome.graph,
             observation.result.state if observation.result else None, score_provenance=not consensus)
 

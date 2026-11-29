@@ -292,7 +292,8 @@ def test_parallel_discovery_replays_two_workers_into_one_scored_graph(tmp_path, 
     assert verified.predictions['A0'] == _qualified(SECOND, FIRST)
     slot = plan.planned_slots[0]
     inspection = project_parallel_discovery(
-        slot.worker_attempt_ids, {row['attempt_id']: row for row in attempts}, verified.results['A0'])
+        slot.worker_attempt_ids, {row['attempt_id']: row for row in attempts},
+        workload.inputs[0].sources, verified.results['A0'])
     assert [worker.role for worker in inspection.workers] == ['graph_worker', 'evidence_worker']
     assert [len(worker.payload.relationships) for worker in inspection.workers] == [1, 2]
     assert inspection.merge.duplicates_removed == 1
@@ -321,11 +322,17 @@ def _parallel_response(request: ModelRequest, **_) -> ModelResponse:
         usage=TokenUsage(input_tokens=25, cached_tokens=5, output_tokens=10), returned_model='test-provider')
 
 
-@pytest.mark.parametrize(('sealed_error', 'outcome'), [
-    ({'status': 'provider_error', 'error_type': 'TimeoutError'}, 'provider_failure'),
-    ({'status': 'completed', 'response': {'payload': {'relationships': []}}}, 'parse_failure'),
+@pytest.mark.parametrize(('sealed_error', 'outcome', 'worker_status'), [
+    ({'status': 'provider_error', 'error_type': 'TimeoutError'}, 'provider_failure', 'provider_error'),
+    ({'status': 'completed', 'response': {'payload': {'relationships': []}}}, 'parse_failure', 'parse_error'),
+    ({'status': 'completed', 'response': {'payload': {'relationships': [], 'findings': [{
+        'source_name': 'Tess', 'relationship_type': 'trustee_of', 'target_name': 'Dale Trust',
+        'kind': 'condition', 'explanation': 'The quotation is from a different Source.',
+        'quotations': [{**FIRST, 'source_id': SECOND['source_id']}],
+    }]}}}, 'parse_failure', 'parse_error'),
 ])
-def test_parallel_retained_failures_visible_before_merge_publication(tmp_path, workload, sealed_error, outcome):
+def test_parallel_retained_failures_visible_before_merge_publication(
+        tmp_path, workload, sealed_error, outcome, worker_status):
     plan = RunPlan(benchmark_v4_sha256=workload.roster.sha256, inputs=list(workload.inputs),
         agent_design=get_agent_design('parallel-discovery').commit(), execution_mode='recorded',
         input_mode='fresh', fresh_extractions=1, max_calls=70, invocation_cap=70)
@@ -340,6 +347,13 @@ def test_parallel_retained_failures_visible_before_merge_publication(tmp_path, w
     retained = evaluate_retained_run(bundle, workload, attempts=bundle.attempts())
     assert retained.results == {}
     assert retained.evaluation.qualified.conditions['A0'].outcome == outcome
+    inspection = project_parallel_discovery(slot.worker_attempt_ids,
+        {row['attempt_id']: row for row in bundle.attempts()}, workload.inputs[0].sources, None)
+    assert inspection.merge is None
+    graph, evidence = inspection.workers
+    assert graph.status == 'completed' and evidence.status == worker_status and evidence.failure_detail
+    if evidence.payload is not None:
+        assert evidence.payload.findings and 'verbatim quotation' in evidence.failure_detail
 
 
 @pytest.mark.parametrize('extractor_version', ['v1', 'v2'])

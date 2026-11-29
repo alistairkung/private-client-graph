@@ -2,11 +2,14 @@
 from collections.abc import Mapping
 from typing import Any
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field
 
 from private_client_graph.extraction.parallel_discovery import DocumentaryFinding, WorkerOutput, WorkerRole
+from private_client_graph.models.source import Source
 from private_client_graph.models.sourced_extraction import SourcedRelationshipCandidate
+from private_client_graph.research.parallel_discovery_replay import read_worker_receipt
 from private_client_graph.research.results import DiscoveryWorkerStatus, ResearchResult
+
 
 class ParallelWorkerInspection(BaseModel):
     role: WorkerRole
@@ -35,8 +38,8 @@ class ParallelDiscoveryInspection(BaseModel):
 
 
 def project_parallel_discovery(attempt_ids: dict[WorkerRole, str], attempts: Mapping[str, dict],
-                               result: ResearchResult | None) -> ParallelDiscoveryInspection:
-    workers = [_worker(role, identity, attempts.get(identity), result) for role, identity in attempt_ids.items()]
+                               sources: list[Source], result: ResearchResult | None) -> ParallelDiscoveryInspection:
+    workers = [_worker(role, identity, attempts.get(identity), sources) for role, identity in attempt_ids.items()]
     audit = result.parallel_discovery if result is not None else None
     if result is None or audit is None or result.sourced_extraction is None:
         return ParallelDiscoveryInspection(workers=workers, merge=None, pair_seconds=audit.pair_seconds if audit else None)
@@ -55,21 +58,8 @@ def project_parallel_discovery(attempt_ids: dict[WorkerRole, str], attempts: Map
 
 
 def _worker(role: WorkerRole, identity: str, attempt: dict | None,
-            result: ResearchResult | None) -> ParallelWorkerInspection:
-    if attempt is None:
-        return ParallelWorkerInspection(role=role, attempt_id=identity, status='not_attempted',
-                                        payload=None, failure_detail=None)
-    response = attempt.get('response', {})
-    raw = None
-    try:
-        payload = WorkerOutput.model_validate(response.get('payload'))
-    except ValidationError:
-        payload = None
-        raw = response.get('raw_response')
-    audit = result.parallel_discovery if result is not None else None
-    worker = audit.workers.get(role) if audit is not None else None
-    status: DiscoveryWorkerStatus = 'parse_error' if attempt['status'] == 'completed' and payload is None else attempt['status']
+            sources: list[Source]) -> ParallelWorkerInspection:
+    audit, payload = read_worker_receipt(identity, attempt, sources)
+    raw = attempt.get('response', {}).get('raw_response') if attempt is not None and payload is None else None
     return ParallelWorkerInspection(role=role, attempt_id=identity, payload=payload, raw_response=raw,
-        status=worker.status if worker is not None else status,
-        failure_detail=(worker.error_detail or worker.error_type) if worker is not None else
-            attempt.get('error_type') or response.get('error_type'))
+        status=audit.status, failure_detail=audit.error_detail or audit.error_type)
