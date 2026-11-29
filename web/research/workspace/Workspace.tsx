@@ -18,7 +18,6 @@ import { DraftEditor } from "./DraftEditor";
 import { RunChart } from "./RunChart";
 import { RunInspection } from "./RunInspection";
 import { RunExecution } from "./RunExecution";
-import { benchmarkExtractors } from "./run-presets";
 
 export function Workspace({
   id,
@@ -202,7 +201,7 @@ export function Workspace({
                 draft={workspace.draft}
                 runIds={workspace.run_ids}
                 runNumbers={workspace.run_numbers}
-                extractorRuns={benchmarkExtractors(runs)}
+                extractorRuns={runs}
                 benchmark={benchmark}
                 cases={cases}
                 capabilities={editCapabilities}

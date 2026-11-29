@@ -57,18 +57,17 @@ starts with its own attempts and snapshots.
 
 ## Workbench operation
 
-Use the owner-only [Benchmark v4 Workbench](benchmark-v4.md#open-the-private-workbench)
+Use the [local Benchmark v4 Workbench](benchmark-v4.md#open-the-private-workbench)
 and its [existing authorization workflow](persistent-research-workspaces.md).
-In **New run**, select **Benchmark v4 · Extractor v1** or
-**Benchmark v4 · Extractor v2**. From an existing Experiment's **Next run**
-draft, select **PCG Benchmark v4**, leave **Benchmark v4 resolver** on
-**Extractor only**, and choose the **Extractor version**. The review shows
-the version, 35 frozen inputs, 35 extraction attempts and zero resolver attempts.
+In **New run** or an existing Experiment's **Next run** draft, select
+**PCG Benchmark v4** as the input origin. Choose **Extractor v1** or
+**Extractor v2** under **Agent Design**. The review shows the design,
+35 frozen inputs, 35 extraction attempts and zero resolver attempts.
 Set the cumulative task cap for the approved stage in the draft's
 **Run settings and invocation limits**. Freeze each Run separately. Review
 its exact plan digest before authorizing and starting the invocation.
 
-The Run heading shows the extractor version. The *Accounting and verified
+The Run heading shows the Agent Design. The *Accounting and verified
 provenance* section shows the exact prompt and its SHA-256. Historical Run
 previews default to v1 and their stored prompt commitment is checked during
 replay. The manifest retains the exact scoring and verification code digest.

@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from private_client_graph.extraction import ExtractorVersion
+from private_client_graph.research.agent_designs import AgentDesign
 from private_client_graph.models import ExtractionResult
 from private_client_graph.research.artifacts import Bundle, checksum
 from private_client_graph.research.case_metadata import CaseMetadata
@@ -19,12 +19,12 @@ from .workspaces import experiment_path, read_experiment, read_record
 
 def load_benchmark_v4_lineage(root: Path, experiment: str, run: str, workload: BenchmarkWorkload,
                              settings: ModelSettings, task_id: str, *,
-                             extractor_version: ExtractorVersion) -> RetainedInputLineage:
+                             design: AgentDesign) -> RetainedInputLineage:
     if run not in read_experiment(root, experiment).run_ids:
         raise ValueError('Extraction origin must belong to this Experiment')
     _verify_execution_binding(root / run)
     origin = load_extraction_origin(root, experiment, run, workload, settings, task_id,
-                                    extractor_version=extractor_version)
+                                    design=design)
     membership = read_record(experiment_path(root, experiment) / 'runs' / f'{run}.json')
     if membership['plan_digest'] != origin.lineage.plan_digest:
         raise ValueError('Extraction origin differs from its Run membership')

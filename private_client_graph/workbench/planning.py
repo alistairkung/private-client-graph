@@ -151,6 +151,9 @@ def open_executable(root: Path, identity: str) -> tuple[Bundle, FrozenPlan]:
     frozen = FrozenPlan.model_validate_json((path / 'execution.json').read_text())
     if frozen.task_id != bundle.plan.task_id or frozen.preview.invocation_cap != bundle.plan.invocation_cap:
         raise ValueError('Frozen accounting or invocation cap mismatch')
+    if (isinstance(bundle.plan, RunPlan) and bundle.plan.agent_design is not None
+            and frozen.preview.agent_design != bundle.plan.benchmark_design().label):
+        raise ValueError('Frozen preview does not describe its Agent Design')
     if frozen.id != identity or frozen.digest != _plan_digest(path):
         raise ValueError('Frozen plan digest mismatch')
     if Preview.model_validate(authority['preview']) != frozen.preview:

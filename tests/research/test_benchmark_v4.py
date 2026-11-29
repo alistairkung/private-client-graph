@@ -34,7 +34,7 @@ from private_client_graph.workbench.execution_contracts import TaskBudget
 from private_client_graph.workbench.run_inspection import read_run
 from private_client_graph.workbench.run_planning import freeze_run, preview_run
 from private_client_graph.workbench.supervisor import event
-from private_client_graph.workbench.workspace_contracts import CreateExperiment, FreezeRun
+from private_client_graph.workbench.workspace_contracts import CreateExperiment, FreezeRun, RunConfiguration
 from private_client_graph.workbench.workspaces import create_experiment
 
 DIGEST = 'a' * 64
@@ -212,7 +212,24 @@ def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
         assert len(inspection['benchmark']['expected']['relationships']) == quantity
     assert client.get(f'{url}/inputs/unknown').status_code == 404
 
+    from private_client_graph.workbench.execution_api import create_execution_app
+    execution = TestClient(create_execution_app(), client=('127.0.0.1', 54321))
+    catalogue = execution.get('/api/research/v1/capabilities').raise_for_status().json()['agent_designs']
+    assert [row['id'] for row in catalogue] == ['extractor-v1', 'extractor-v2', 'extractor-v1-generative-resolver']
+    assert all(row['description'] for row in catalogue)
     draft = workbench.default_benchmark_draft(tmp_path)
+    configuration = draft.configuration.model_dump()
+    for unavailable in ('collaborative-v1', 'extractor-v2-generative-resolver', ''):
+        with pytest.raises(ValueError, match='Agent Design is unavailable'):
+            RunConfiguration.model_validate({**configuration, 'agent_design_id': unavailable})
+    with pytest.raises(ValueError, match='compatible verified extraction origin'):
+        RunConfiguration.model_validate({
+            **configuration, 'agent_design_id': 'extractor-v1-generative-resolver',
+        })
+    v2 = preview_run(RunConfiguration.model_validate({
+        **configuration, 'agent_design_id': 'extractor-v2',
+    }), tmp_path)
+    assert v2.agent_design.name == 'Extractor v2' and v2.proposal.extractor_version == 'v2'
     preview = preview_run(draft.configuration, tmp_path)
     assert preview.extraction_call_maximum == preview.planned_observations == 35
     assert preview.resolution_call_maximum == 0
@@ -228,6 +245,12 @@ def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
     assert retained.benchmark.cohort.planned_conditions == 34
     assert len(retained.observations[-1].sources) == 65
     assert retained.attempts == []
+    assert retained.agent_design.id == 'extractor-v1'
+    assert retained.agent_design.version == 1
+    commitment = Bundle.open(tmp_path / frozen.id).plan.agent_design
+    assert commitment.id == 'extractor-v1'
+    assert commitment.prompt_hashes['sourced_extraction'] == (
+        'd67afaeb19c26448a6779d9576800cc50ca399c634ad81a1a02b847be0a9dfae')
 
 
 @pytest.mark.parametrize('extractor_version', ['v1', 'v2'])
@@ -253,6 +276,12 @@ def test_shared_runner_substitution_keeps_reference_out_of_requests(tmp_path, mo
                                        settings=plan.settings, extractor_version=extractor_version)
     reopened = Bundle.open(bundle.path)
     assert reopened.plan.extractor_version == extractor_version
+    assert reopened.plan.agent_design.id == f'extractor-{extractor_version}'
+    assert reopened.plan.agent_design.stages == ('extraction', 'canonical_graph')
+    invalid = reopened.plan.model_dump(mode='json')
+    invalid['agent_design']['implementation'] = 'changed-implementation'
+    with pytest.raises(ValueError, match='Agent Design commitment'):
+        RunPlan.model_validate(invalid)
     provenance = reopened.manifest['provenance']
     system_prompt = request_messages(requests[0])[0][1]
     assert provenance['prompts']['sourced_extraction'] == system_prompt
@@ -436,7 +465,7 @@ def test_paired_resolver_retains_input_lineage_and_resumes_without_repeating_att
     from private_client_graph.research.summary import summarize
     from private_client_graph.workbench.execution_contracts import LiveApproval
     from private_client_graph.workbench.planning import live_budget, open_executable
-    from private_client_graph.workbench.workspace_contracts import CopyRunDraft, DraftUpdate, RunConfiguration
+    from private_client_graph.workbench.workspace_contracts import CopyRunDraft, DraftUpdate
     from private_client_graph.workbench.run_planning import copy_run_draft
     from private_client_graph.workbench.workspaces import update_draft
     from private_client_graph.workbench.workspace_execution import prepare_authorization
@@ -448,12 +477,13 @@ def test_paired_resolver_retains_input_lineage_and_resumes_without_repeating_att
     initialize_task(tmp_path, 'Substituted pair')
     draft = workbench.default_benchmark_draft(tmp_path)
     draft.configuration = RunConfiguration.model_validate(
-        dict(draft.configuration.model_dump(), extractor_version=extractor_version))
+        dict(draft.configuration.model_dump(), agent_design_id=f'extractor-{extractor_version}'))
     workspace = create_experiment(tmp_path, CreateExperiment(request_id='new', name='Pair'), initial_draft=draft)
     identity = workspace.id
     first = freeze_run(tmp_path, identity, FreezeRun(request_id='first', expected_revision=0))
     second_config = dict(draft.configuration.model_dump(), input_mode='saved', resolver='generative',
-                         retained_run_id=first.id, retained_experiment_id=identity, task_call_cap=70)
+                         retained_run_id=first.id, retained_experiment_id=identity, task_call_cap=70,
+                         agent_design_id='extractor-v1-generative-resolver' if extractor_version == 'v1' else None)
     paired = RunConfiguration.model_validate(second_config)
     with pytest.raises(ValueError, match='completed Run'):
         preview_run(paired, tmp_path)
@@ -468,6 +498,23 @@ def test_paired_resolver_retains_input_lineage_and_resumes_without_repeating_att
         return bundle
 
     first_bundle = open_authorized(first, 'extract')
+    if extractor_version == 'v2':
+        from private_client_graph.research.cli import main
+        from private_client_graph.workbench.supervisor import status
+        monkeypatch.setenv('DEEPSEEK_API_KEY', 'substituted-test-key')
+
+        def command_start(root, run_id, command, *, continuation, origin):
+            assert (root, run_id, command.request_id, command.plan_digest) == (
+                tmp_path, first.id, 'extract', first.digest)
+            assert not continuation and origin == 'http://localhost'
+            current = status(root, run_id)
+            assert current.plan.preview.agent_design.id == 'extractor-v2'
+            return current
+
+        monkeypatch.setattr('private_client_graph.workbench.workspace_execution.start_run', command_start)
+        with pytest.raises(ValueError, match='authorized --invocation'):
+            main(['run', str(first_bundle.path), '--live'])
+        main(['run', str(first_bundle.path), '--live', '--invocation', 'extract'])
     expected_requests, resolution_calls = [], []
     alias_input = _qualified(FIRST, SECOND)
     alias_input.relationships[0].source_name = 'T.'
@@ -497,8 +544,10 @@ def test_paired_resolver_retains_input_lineage_and_resumes_without_repeating_att
     assert copied.configuration.resolver == 'none'
     assert copied.configuration.extractor_version == extractor_version
     opposite_version = 'v2' if extractor_version == 'v1' else 'v1'
+    incompatible_id = 'extractor-v1-generative-resolver' if extractor_version == 'v2' else None
     with pytest.raises(ValueError, match='extractor version'):
-        preview_run(RunConfiguration.model_validate(dict(second_config, extractor_version=opposite_version)), tmp_path)
+        preview_run(RunConfiguration.model_validate(dict(second_config, extractor_version=opposite_version,
+            agent_design_id=incompatible_id)), tmp_path)
     with pytest.raises(ValueError, match='matching live Extractor-only'):
         preview_run(RunConfiguration.model_validate(dict(second_config, temperature=0.4)), tmp_path)
     other = create_experiment(tmp_path, CreateExperiment(request_id='other', name='Other'), initial_draft=draft)
@@ -576,6 +625,11 @@ def test_paired_resolver_retains_input_lineage_and_resumes_without_repeating_att
     assert treatment.pipeline_usage.full_pipeline.provider_seconds is None
     comparison = compare_benchmark_v4_runs(control, treatment)
     assert comparison.matched_inputs == 35 and comparison.benchmark_v4.shared_extraction_run_id == first.id
+    assert comparison.benchmark_v4.left_design.id == f'extractor-{extractor_version}'
+    assert comparison.benchmark_v4.right_design.id == f'extractor-{extractor_version}-generative-resolver'
+    assert treatment.agent_design.reuse_extraction_from == control.agent_design.id
+    assert second_bundle.plan.agent_design.stages == ('extraction', 'resolution', 'canonical_graph')
+    assert second_bundle.plan.agent_design.execution_modes == ('live',)
     assert summarize(second_bundle)['pipeline_usage'] == treatment.pipeline_usage.model_dump(mode='json')
     assert summarize(second_bundle)['benchmark_v4'] == treatment.benchmark_v4.model_dump(mode='json')
     assert all(result['evaluation'] is None for result in second_bundle.results())

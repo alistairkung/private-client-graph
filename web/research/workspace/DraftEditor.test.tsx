@@ -188,29 +188,39 @@ it("rejects an unfinished retained Run without replacing the saved draft", async
 });
 
 
-it("defaults the Benchmark v4 resolver to the copied extraction and keeps the frozen roster", async () => {
+it("selects a Benchmark v4 Agent Design and offers only compatible origins for the frozen roster", async () => {
+  const v1 = { id: "extractor-v1", version: 1, name: "Extractor v1",
+    description: "Original single-pass relationship extraction.", reuse_extraction_from: null };
+  const resolver = { id: "extractor-v1-generative-resolver", version: 1,
+    name: "Extractor v1 + Generative Resolver", description: "Original extraction followed by entity-name resolution.",
+    reuse_extraction_from: v1.id };
+  const live: Capabilities = { ...capabilities, agent_designs: [v1, resolver], live_enabled: true,
+    live_task: { task_id: "task", label: "Test task", used: 35, cap: 70, remaining: 35 } };
   const roster = Array.from({ length: 35 }, (_, index) => `input_${index}`);
   const configuration: RunDraft["configuration"] = {
     ...draft.configuration, benchmark_v4_sha256: "a".repeat(64), input_ids: roster,
     input_mode: "fresh", execution_mode: "live", resolver: "none", invocation_cap: 35, task_call_cap: 70,
   };
   const extractor = (id: string, timeout_seconds: number) => ({
-    id, plan: { preview: { proposal: { ...configuration, timeout_seconds } } },
+    id, agent_design: id === "incompatible" ? { ...v1, id: "extractor-v2" } : v1,
+    benchmark_v4: { state: "complete" }, plan: { task_id: "task", preview: { proposal: { ...configuration, timeout_seconds } } },
   }) as RunDetail;
   render(
     <DraftEditor id="experiment" draft={{ ...draft, configuration, copied_from_run: "copied" }} cases={[]}
-      capabilities={capabilities} runIds={["copied", "other"]}
-      extractorRuns={[extractor("copied", 120), extractor("other", 180)]}
+      capabilities={live} runIds={["copied", "other", "incompatible"]}
+      extractorRuns={[extractor("copied", 120), extractor("other", 180), extractor("incompatible", 90)]}
       saved={() => {}} saving={() => {}} frozen={() => {}} />,
   );
-  fireEvent.change(screen.getByRole("combobox", { name: "Benchmark v4 resolver" }), {
-    target: { value: "generative" },
+  fireEvent.change(screen.getByRole("combobox", { name: "Agent Design" }), {
+    target: { value: resolver.id },
   });
   const origin = screen.getByRole("combobox", { name: "Verified extraction origin" });
   expect(origin).toHaveValue("copied");
+  expect(screen.getByText(resolver.description)).toBeVisible();
+  expect(origin.querySelector('option[value="incompatible"]')).toBeNull();
   await waitFor(() => expect(api.saveDraft).toHaveBeenCalledWith("experiment",
     expect.objectContaining({ configuration: expect.objectContaining({
-      input_ids: roster, input_mode: "saved", resolver: "generative",
+      input_ids: roster, input_mode: "saved", agent_design_id: resolver.id,
       retained_experiment_id: "experiment", retained_run_id: "copied",
       execution_mode: "live", invocation_cap: 35, timeout_seconds: 120,
     }) })));

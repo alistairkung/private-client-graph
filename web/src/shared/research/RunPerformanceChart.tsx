@@ -29,6 +29,8 @@ type PerformanceMeasure = {
 export type PerformanceRun = {
   id: string;
   displayName?: string;
+  designName?: string;
+  designId?: string;
   lifecycle: string | null;
   resolver: boolean;
   inputMode: string | null;
@@ -119,6 +121,7 @@ export function RunPerformanceChart({
       empty: definition.key === graphKey ? empty : `No ${definition.label} scores are available to plot.`,
     };
   });
+  const agentDesigns = new Map(visible.flatMap(run => run.designId ? [[run.designId, run] as const] : []));
   const plottedRuns = comparison ? series.flatMap(item => item.points.map(point => point.run)) : legacyEligible;
   const references = tab === "cost" && plottedRuns.some(run => run.costBasis === "reference_rate_estimate");
   const scopesDiffer = new Set(runs.map(run => run.scopeIdentity).filter(Boolean)).size > 1;
@@ -177,9 +180,14 @@ export function RunPerformanceChart({
             {!comparison && inputFilter}
             {comparison ? (
               visible.length ? <>
-                <div className="comparison-legend" aria-label="Resolver configurations">
-                  <span><i className="performance-marker baseline" aria-hidden="true" />{t("No resolver")}</span>
-                  <span><i className="performance-marker" aria-hidden="true" />{t("Generative resolver")}</span>
+                <div className="comparison-legend" aria-label={agentDesigns.size ? "Agent Designs" : "Resolver configurations"}>
+                  {agentDesigns.size ? [...agentDesigns].map(([id, run]) =>
+                    <span key={id}><i className={`performance-marker${run.resolver ? "" : " baseline"}`}
+                      data-agent-design={id} aria-hidden="true" />{run.designName}</span>
+                  ) : <>
+                    <span><i className="performance-marker baseline" aria-hidden="true" />{t("No resolver")}</span>
+                    <span><i className="performance-marker" aria-hidden="true" />{t("Generative resolver")}</span>
+                  </>}
                   {plottedRuns.some(run => run.scoreState === "provisional") &&
                     <span><i className="performance-marker provisional" aria-hidden="true" />{t("Provisional")}</span>}
                 </div>

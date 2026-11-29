@@ -36,10 +36,11 @@ export function PerformanceRunTable({
             <tr key={run.id}>
               <th scope="row">
                 <button type="button" aria-pressed={selected === run.id} onClick={() => select(run.id)}>
-                  <i className={`performance-marker${run.resolver ? "" : " baseline"}`} aria-hidden="true" />
+                  <i className={`performance-marker${run.resolver ? "" : " baseline"}`}
+                    data-agent-design={run.designId} aria-hidden="true" />
                   <span>
                     {run.displayName ?? `Run ${number}`}
-                    <small>{run.resolver ? "Generative resolver" : "No resolver"}</small>
+                    <small>{run.designName ?? (run.resolver ? "Generative resolver" : "No resolver")}</small>
                     {run.recorded && <small>Recorded demonstration</small>}
                     {run.scoreState === "provisional" && <small>Provisional</small>}
                   </span>

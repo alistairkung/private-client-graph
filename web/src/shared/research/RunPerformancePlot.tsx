@@ -46,6 +46,7 @@ export function RunPerformancePlot({
                 type="button"
                 className={`chart-point ${run.resolver ? "resolved" : "baseline"} ${run.scoreState === "provisional" ? "provisional" : ""}`}
                 style={position}
+                data-agent-design={run.designId}
                 aria-label={pointLabel(run, number, score, t)}
                 aria-pressed={pressed}
                 aria-describedby={tooltipId}
@@ -98,7 +99,8 @@ function pointLabel(run: PerformanceRun, number: number, score: string, t: Resea
     const name = run.displayName ?? t("Run {run}", { run: number });
     const basis = run.scoreBasis ?? (run.coverageLabel ? `${run.coverage.scored}/${run.coverage.planned} ${run.coverageLabel}` : "");
     const qualifier = run.scoreQualifier ? `, ${run.scoreQualifier}` : "";
-    return `${name}, ${run.metricLabel} ${score}, ${t(run.scoreState)}${basis ? `, ${basis}` : ""}${qualifier}`;
+    const labelled = run.designName ? `${name} · ${run.designName}` : name;
+    return `${labelled}, ${run.metricLabel} ${score}, ${t(run.scoreState)}${basis ? `, ${basis}` : ""}${qualifier}`;
   }
   const values = { f1: score, state: t(run.scoreState), scored: run.coverage.scored, planned: run.coverage.planned };
   return run.displayName

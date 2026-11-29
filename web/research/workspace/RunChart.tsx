@@ -121,6 +121,8 @@ function performanceRun(run: RunDetail, assessment?: SemanticRunSummary | null):
     return {
       id: run.id,
       lifecycle: run.lifecycle,
+      designName: run.agent_design?.name,
+      designId: run.agent_design?.id,
       resolver: run.plan.preview.proposal.resolver === "generative",
       inputMode: run.plan.preview.proposal.input_mode,
       model: run.plan.preview.proposal.model,

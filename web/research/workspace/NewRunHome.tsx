@@ -6,7 +6,8 @@ import { createWorkspace, freezeDraft, getCases, getRuns, getWorkspace, previewD
 import { CasePicker } from "./CasePicker";
 import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
-import { benchmarkExtractors, runPresetConfiguration, type RunPreset } from "./run-presets";
+import { benchmarkConfiguration, compatibleExtractionRuns, fixtureConfiguration } from "./run-configuration";
+import { AgentDesignSelect } from "./AgentDesignSelect";
 
 const newExperiment = "new";
 
@@ -57,7 +58,8 @@ export function NewRunHome({
   );
   const [name, setName] = useState("");
   const [createdWorkspace, setCreatedWorkspace] = useState<WorkspaceDetail>();
-  const [preset, setPreset] = useState<RunPreset>();
+  const [inputOrigin, setInputOrigin] = useState<"benchmark" | "fixtures">();
+  const [designId, setDesignId] = useState<string>();
   const [retainedId, setRetainedId] = useState("");
   const [limit, setLimit] = useState("");
   const [caseSelection, setCaseSelection] = useState<string[]>();
@@ -70,11 +72,12 @@ export function NewRunHome({
   const nameInput = useRef<HTMLInputElement>(null);
   const reviewButton = useRef<HTMLButtonElement>(null);
   const headingId = useId();
-  const noteId = useId();
   const creating = experiment === newExperiment;
-  const canUseBenchmark = !!benchmark && capabilities.live_enabled;
-  const mode = preset ?? (canUseBenchmark ? "extract" : "fixtures");
-  const needsCases = mode === "fixtures" && (!benchmarkLoading || !capabilities.live_enabled || preset === "fixtures");
+  const designs = capabilities.agent_designs ?? [];
+  const canUseBenchmark = !!benchmark && capabilities.live_enabled && designs.length > 0;
+  const usingBenchmark = canUseBenchmark && inputOrigin !== "fixtures";
+  const design = designId ? designs.find(item => item.id === designId) : designs[0];
+  const needsCases = !usingBenchmark && (!benchmarkLoading || !capabilities.live_enabled || inputOrigin === "fixtures");
   const loadWorkspace = useCallback(
     (signal: AbortSignal) => experiment === newExperiment ? Promise.resolve(null) : getWorkspace(experiment, signal),
     [experiment],
@@ -89,9 +92,8 @@ export function NewRunHome({
   );
   const retained = useRead(loadRuns);
   const taskId = capabilities.live_task?.task_id;
-  const extractors = taskId && retained.data?.experiment === experiment
-    ? benchmarkExtractors(retained.data.runs, benchmark).filter(run =>
-      run.plan.task_id === taskId && run.plan.preview.proposal.execution_mode === "live")
+  const extractors = usingBenchmark && retained.data?.experiment === experiment
+    ? compatibleExtractionRuns(retained.data.runs, design, taskId, benchmark)
     : [];
   const origin = extractors.find(run => run.id === retainedId) ?? extractors.at(-1);
   const cases = useRead(useCallback(
@@ -100,9 +102,11 @@ export function NewRunHome({
   ));
   const caseIds = caseSelection ?? cases.data?.filter(item => item.kind === "benchmark").map(item => item.id) ?? [];
   const invocationLimit = limit === "" ? undefined : Number(limit);
-  const configuration = runPresetConfiguration(mode, capabilities, caseIds, benchmark,
-    mode === "resolve" ? origin : undefined, invocationLimit);
-  const pendingBenchmark = benchmarkLoading && capabilities.live_enabled && preset === undefined;
+  const benchmarkReady = benchmark && design && (!design.reuse_extraction_from || origin);
+  const configuration = usingBenchmark
+    ? benchmarkReady ? benchmarkConfiguration(design, benchmark, capabilities, origin, invocationLimit) : null
+    : caseIds.length ? fixtureConfiguration(caseIds) : null;
+  const pendingBenchmark = benchmarkLoading && capabilities.live_enabled && inputOrigin === undefined;
   const canReview = !!configuration && !pendingBenchmark && (creating ? !!name.trim() : workspace?.read_only_import === false);
 
   useEffect(() => {
@@ -124,7 +128,6 @@ export function NewRunHome({
     setExperiment(id);
     setRetainedId("");
     setError("");
-    if (mode === "resolve") setPreset("extract");
     if (id === newExperiment) requestAnimationFrame(() => nameInput.current?.focus());
   }
 
@@ -189,11 +192,10 @@ export function NewRunHome({
     return `Run ${number}`;
   }
 
-  const description = pendingBenchmark ? "Checking available presets…"
-    : mode === "fixtures" ? caseIds.length ? `${caseIds.length} benchmark inputs · Saved replay` : ""
-    : mode === "resolve" && origin ? `${benchmark?.definition.input_count} frozen inputs · Uses verified extraction from ${runLabel(origin.id)}`
-    : benchmark ? `${benchmark.definition.input_count} frozen inputs · Fresh extraction` : "";
-
+  const description = pendingBenchmark ? "Checking benchmark availability…"
+    : !usingBenchmark ? caseIds.length ? `${caseIds.length} benchmark inputs · Saved replay` : ""
+    : design?.reuse_extraction_from && !origin ? "Select an Experiment with a compatible verified extraction."
+    : `${benchmark.definition.input_count} frozen inputs`;
   return (
     <div className="workbench-home-theme">
       <section className="new-run-home" aria-labelledby={headingId}>
@@ -213,33 +215,34 @@ export function NewRunHome({
             {creating && <label>Experiment name
               <input ref={nameInput} value={name} required maxLength={200} onChange={event => setName(event.target.value)} />
             </label>}
-            <label>Run preset
-              <select value={mode} aria-describedby={description ? noteId : undefined} onChange={event => {
-                setPreset(event.target.value as RunPreset);
+            <label>Input origin
+              <select value={usingBenchmark ? "benchmark" : "fixtures"} onChange={event => {
+                setInputOrigin(event.target.value === "benchmark" ? "benchmark" : "fixtures");
                 setLimit("");
                 setError("");
               }}>
-                {canUseBenchmark && <>
-                  <option value="extract">Benchmark v4 · Extractor v1</option>
-                  <option value="extract-v2">Benchmark v4 · Extractor v2</option>
-                </>}
-                {canUseBenchmark && <option value="resolve" disabled={!origin}>Benchmark v4 · Generative Resolver</option>}
+                {canUseBenchmark && <option value="benchmark">PCG Benchmark v4</option>}
                 <option value="fixtures">Repository case fixtures</option>
               </select>
             </label>
-            {mode === "resolve" && extractors.length > 1 && <label>Verified extraction
+            {usingBenchmark && <AgentDesignSelect designs={designs} selected={design} change={id => {
+              setDesignId(id);
+              setRetainedId("");
+              setError("");
+            }} />}
+            {usingBenchmark && design?.reuse_extraction_from && extractors.length > 0 && <label>Verified extraction origin
               <select value={origin?.id ?? ""} onChange={event => setRetainedId(event.target.value)}>
-                {extractors.map(run => <option key={run.id} value={run.id}>{runLabel(run.id)}</option>)}
+                {extractors.map(run => <option key={run.id} value={run.id}>{runLabel(run.id)} · {run.agent_design?.name}</option>)}
               </select>
             </label>}
-            {description && <p className="new-run-note" id={noteId}>{description}</p>}
+            {description && <p className="new-run-note">{description}</p>}
             <details className="new-run-settings">
               <summary>Advanced settings</summary>
-              {mode === "fixtures" ? (
+              {!usingBenchmark ? (
                 cases.data ? <CasePicker cases={cases.data} selected={caseIds} update={setCaseSelection} disabled={!!busy} />
                   : <span>Reading benchmark cases…</span>
               ) : <label>Maximum provider calls for this invocation
-                <input type="number" min={1} max={38} value={limit} placeholder="Use preset default"
+                <input type="number" min={1} max={38} value={limit} placeholder="Use Run default"
                   onChange={event => setLimit(event.target.value)} />
               </label>}
             </details>
@@ -247,7 +250,7 @@ export function NewRunHome({
             {target.error && <ReadState error={target.error} retry={target.retry} />}
             {retained.error && <p role="status">Could not check for verified extractions.{" "}
               <button type="button" className="secondary" onClick={retained.retry}>Retry</button></p>}
-            {mode === "fixtures" && cases.error && <ReadState error={cases.error} retry={cases.retry} />}
+            {!usingBenchmark && cases.error && <ReadState error={cases.error} retry={cases.retry} />}
             {error && <p role="alert">{error}</p>}
           </fieldset>
           <div className="new-run-actions">

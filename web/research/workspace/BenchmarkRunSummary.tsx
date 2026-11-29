@@ -45,6 +45,19 @@ export function BenchmarkRunSummary({
           )}
         </pre>
       </details>
+      {mixed && run.attempts?.length > 0 && <details>
+        <summary>Retained stage outputs</summary>
+        <p>The evaluation uses the final graph.</p>
+        {run.pipeline_usage?.origin_run_id && <p>Extraction receipts are retained in Run {run.pipeline_usage.origin_run_id}.</p>}
+        {run.attempts.map((attempt, index) => {
+          const request = attempt.request as { stage?: string } | undefined;
+          const response = attempt.response as { payload?: unknown; error_type?: string } | undefined;
+          return <details key={String(attempt.attempt_id ?? index)}>
+            <summary>{request?.stage ?? "Provider stage"} · {String(attempt.attempt_id)} · {String(attempt.status)}</summary>
+            <pre>{JSON.stringify(response?.payload ?? { error: response?.error_type ?? attempt.error_type ?? null }, null, 2)}</pre>
+          </details>;
+        })}
+      </details>}
     </section>
   );
 }

@@ -1,7 +1,7 @@
 """Paired execution over frozen inputs, with explicit live gates and no retries."""
 import time
 from collections.abc import Callable, Iterator
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 from uuid import uuid4
 
 from private_client_graph.evaluation import evaluate_graph
@@ -27,12 +27,28 @@ from .source_attribution import diagnose_source_attribution
 Provider = Callable[[ModelRequest], ModelResponse]
 
 
+class MatrixExecutor(Protocol):
+    def __call__(self, bundle: Bundle, *, provider: Provider, origin: ExtractionOrigin | None,
+                 max_new_attempts: int | None, should_stop: Callable[[], bool],
+                 tracing: trace.ResearchTracing | None) -> dict[str, Any]: ...
+
+
 def execute(bundle: Bundle, *, provider: Provider, live: bool = False,
             max_new_attempts: int | None = None,
             should_stop: Callable[[], bool] = lambda: False,
             tracing: trace.ResearchTracing | None = None) -> dict[str, Any]:
     """Resume recorded attempts without reissuing them, including uncertain calls."""
     origin = validate_execution(bundle, live)
+    plan = bundle.plan
+    entry_point = (plan.benchmark_design().entry_point
+                   if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256 else execute_shared_pipeline)
+    return entry_point(bundle, provider=provider, origin=origin, max_new_attempts=max_new_attempts,
+                       should_stop=should_stop, tracing=tracing)
+
+
+def execute_shared_pipeline(bundle: Bundle, *, provider: Provider, origin: ExtractionOrigin | None,
+                            max_new_attempts: int | None, should_stop: Callable[[], bool],
+                            tracing: trace.ResearchTracing | None) -> dict[str, Any]:
     initial_count = bundle.attempt_count
     stop_reason = 'matrix_complete'
     with bundle.execution_lock():

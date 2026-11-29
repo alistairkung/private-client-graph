@@ -5,6 +5,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from private_client_graph.research.agent_designs import AgentDesignLabel
 from private_client_graph.research.benchmark_v4_scoring import BenchmarkV4Summary
 from private_client_graph.research.evidence_quality import EvidenceQuality
 from private_client_graph.research.benchmark_v4_operations import BenchmarkV4Operations
@@ -76,6 +77,8 @@ class RunDetail(BaseModel):
     authorized_invocations: list[str]
     attempts: list[dict[str, Any]]
     pricing: dict[str, Any] | None = None
+    agent_design: AgentDesignLabel | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
 
 
 def read_run(root: Path, experiment_id: str, identity: str) -> RunDetail:
@@ -102,6 +105,8 @@ def read_run(root: Path, experiment_id: str, identity: str) -> RunDetail:
     state = event['state']
     provenance = {key: value for key, value in bundle.manifest['provenance'].items() if key != 'code'}
     provenance['code_digest'] = checksum(json.dumps(bundle.manifest['provenance']['code'], sort_keys=True).encode())
+    if bundle.plan.agent_design is not None:
+        provenance['agent_design'] = bundle.plan.agent_design.model_dump(mode='json')
     evaluation = evaluate_run(bundle)
     result = RunDetail(id=identity, experiment_id=experiment_id, plan=frozen,
         lifecycle=state, execution_message=event.get('message'), can_archive=can_archive(bundle, state),
@@ -111,6 +116,7 @@ def read_run(root: Path, experiment_id: str, identity: str) -> RunDetail:
         attempts=retained_attempts(bundle)[0], pricing=bundle.plan.pricing.model_dump() if bundle.plan.pricing else None)
     if bundle.plan.benchmark_v4_sha256:
         from .benchmark_v4_inspection import attach_benchmark_v4
+        result.agent_design = bundle.plan.benchmark_design().label
         attach_benchmark_v4(result, bundle)
     if artifact_digest(path) != digest:
         raise ValueError('Run artifacts changed during inspection; retry the read')

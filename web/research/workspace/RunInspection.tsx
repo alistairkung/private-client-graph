@@ -293,6 +293,8 @@ function RunComparisonPanel({
       ))}
       {data.benchmark_v4 && (
         <section aria-label="Benchmark v4 comparison">
+          {data.benchmark_v4.left_design && data.benchmark_v4.right_design &&
+            <p>{data.benchmark_v4.left_design.name} compared with {data.benchmark_v4.right_design.name}</p>}
           {data.benchmark_v4.left.state === "complete" && data.benchmark_v4.right.state === "complete"
             ? <PCGEvaluationComparison left={left} right={right} />
             : <p>The four-metric comparison becomes available after both Benchmark Runs finish.</p>}
@@ -458,7 +460,7 @@ function BenchmarkRunInspection({
           <h2>Run {number} · Benchmark {mixed ? "v4" : "v3"}</h2>
           <small>
             {workspace.name} · {mixed
-              ? `Extractor ${run.plan.preview.proposal.extractor_version ?? "v1"} · Mixed references`
+              ? [run.agent_design?.name, "Mixed references"].filter(Boolean).join(" · ")
               : "Verified read-only Run"} · {benchmark.scope.split}{" "}
             split ·{" "}
             {mixed?.state === "unmeasured"
@@ -502,6 +504,7 @@ function BenchmarkRunInspection({
             .map((value) => (
               <option key={value.id} value={value.id}>
                 Run {workspace.run_numbers?.[value.id] ?? workspace.run_ids.indexOf(value.id) + 1}
+                {value.agent_design && ` · ${value.agent_design.name}`}
               </option>
             ))}
         </select>
