@@ -13,13 +13,17 @@ from private_client_graph.models.source import Source
 from .inputs import ResearchInput
 from .metrics import estimate_cost
 from .plan import Pricing
-from .provider import ModelResponse
+from .provider import ModelRequest, ModelResponse, ModelSettings
 from .results import DirectedDiscoveryConflict, DiscoveryWorkerAudit, ParallelDiscoveryAudit, ResearchResult
 from .retained_inputs import value_digest
 from .run_plan import ObservationSlot
-from .runner import _legacy_projection
 
 _CandidateKey = tuple[str, RelationshipType, str, str, str]
+
+
+def worker_request(role: WorkerRole, template: ResearchInput, settings: ModelSettings) -> ModelRequest:
+    """Both requests see the same frozen Sources, in their original order."""
+    return ModelRequest(stage=role, source='', sources=template.sources, settings=settings)
 
 
 def build_parallel_result(template: ResearchInput, slot: ObservationSlot,
@@ -49,7 +53,6 @@ def build_parallel_result(template: ResearchInput, slot: ObservationSlot,
     audit.duplicate_candidates = duplicate_candidates
     audit.directed_conflicts = conflicts
     result.sourced_extraction = merged
-    result.extraction = _legacy_projection(merged)
     try:
         result.state = build_canonical_state(merged.relationships, sources=template.sources)
     except ValueError as error:

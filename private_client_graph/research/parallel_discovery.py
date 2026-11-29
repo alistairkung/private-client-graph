@@ -12,8 +12,8 @@ from . import tracing as trace
 from .artifacts import BudgetExceeded, Bundle, utc_now, write_json_once
 from .benchmark_v4_origin import ExtractionOrigin
 from .inputs import ResearchInput
-from .parallel_discovery_replay import build_parallel_result
-from .provider import ModelRequest, ModelSettings
+from .parallel_discovery_replay import build_parallel_result, worker_request
+from .provider import ModelRequest
 from .run_plan import ObservationSlot, RunPlan
 from .runner import Provider, _checkpoint, _invoke_provider, _trace_result
 
@@ -49,11 +49,6 @@ def execute_parallel_discovery(bundle: Bundle, *, provider: Provider, origin: Ex
                    'task_attempts_total': bundle.task_attempt_count}
         write_json_once(bundle.path / 'sessions' / f'{uuid4().hex}.json', session)
     return session
-
-
-def worker_request(role: WorkerRole, template: ResearchInput, settings: ModelSettings) -> ModelRequest:
-    """Both requests see the same frozen Sources, in their original order."""
-    return ModelRequest(stage=role, source='', sources=template.sources, settings=settings)
 
 
 def _observe_condition(bundle: Bundle, template: ResearchInput, slot: ObservationSlot, provider: Provider,

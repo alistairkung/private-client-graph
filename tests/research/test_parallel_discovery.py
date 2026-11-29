@@ -14,8 +14,8 @@ from private_client_graph.research.agent_designs import PARALLEL_DISCOVERY, get_
 from private_client_graph.research.artifacts import Bundle, write_json_once
 from private_client_graph.research.inputs import ResearchInput
 from private_client_graph.research.live_accounting import initialize_task, plan_digest
-from private_client_graph.research.parallel_discovery import execute_parallel_discovery, worker_request
-from private_client_graph.research.parallel_discovery_replay import build_parallel_result
+from private_client_graph.research.parallel_discovery import execute_parallel_discovery
+from private_client_graph.research.parallel_discovery_replay import build_parallel_result, worker_request
 from private_client_graph.research.plan import Pricing
 from private_client_graph.research.provider import ModelResponse, ModelSettings, TokenUsage, invoke_deepseek
 from private_client_graph.research.results import ResearchResult

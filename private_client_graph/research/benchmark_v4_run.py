@@ -148,8 +148,7 @@ def _take_attempt(bundle: Bundle, retained: dict[str, dict], attempt_id: str,
 def _retained_parallel(plan: RunPlan, template: ResearchInput, slot: ObservationSlot,
                        result: ResearchResult | None, attempts: Mapping[WorkerRole, Mapping[str, Any]],
                        active: str | None) -> Prediction | None:
-    from .parallel_discovery import worker_request
-    from .parallel_discovery_replay import build_parallel_result
+    from .parallel_discovery_replay import build_parallel_result, worker_request
 
     for role, attempt in attempts.items():
         _verify_request(attempt, worker_request(role, template, plan.settings))

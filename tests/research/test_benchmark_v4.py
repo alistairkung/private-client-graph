@@ -25,7 +25,7 @@ from private_client_graph.research.benchmark_v4_scoring import evaluate_benchmar
 from private_client_graph.research.evidence_quality import report_evidence_quality
 from private_client_graph.research.exploratory_reference import ConsensusReference
 from private_client_graph.research.inputs import ResearchInput
-from private_client_graph.research.parallel_discovery import worker_request
+from private_client_graph.research.parallel_discovery_replay import worker_request
 from private_client_graph.research.provider import ModelRequest, ModelResponse, TokenUsage, request_messages
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.runner import execute
