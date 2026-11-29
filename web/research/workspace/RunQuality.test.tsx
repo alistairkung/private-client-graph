@@ -1,14 +1,30 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useState, type ComponentProps } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { BenchmarkV4Summary, DeliveredGraphMetrics, EvidenceQuality, RunDetail, SemanticRunSummary, SemanticSummary, WorkspaceDetail } from "../shared/contracts";
 import { GraphMetrics } from "./BenchmarkV4Summary";
-import { RunChart } from "./RunChart";
+import { RunChart as WorkbenchRunChart } from "./RunChart";
+import type { GraphScope } from "./benchmark-metrics";
 import { PCGEvaluation } from "./PCGEvaluation";
 import { getEvaluationSummary } from "./api";
 
 vi.mock("./api", () => ({ getEvaluationSummary: vi.fn() }));
 const readSummary = vi.mocked(getEvaluationSummary);
 beforeEach(() => readSummary.mockReset());
+
+function RunChart(props: Omit<ComponentProps<typeof WorkbenchRunChart>, "scope">) {
+  const [value, select] = useState<GraphScope>("combined_graph");
+  return <WorkbenchRunChart {...props} scope={{ value, select }} />;
+}
+
+function qualifiedScope() {
+  return screen.getByRole("radio", { name: "Qualified" });
+}
+
+function refreshEvaluation(label = "Refresh evidence scores") {
+  fireEvent.click(screen.getByRole("button", { name: "Evaluation actions" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: label }));
+}
 
 function scoreSummary(
   runId: string,
@@ -99,11 +115,17 @@ it("plots both scores against a reference-rate estimate with the original Run nu
     <RunChart
       workspace={workspace}
       runs={[retained]} selected={retained.id} select={vi.fn()}
+      overview={{ run: retained, number: 3 }}
     />,
   );
-  fireEvent.change(screen.getByRole("combobox", { name: "Graph metric" }), {
-    target: { value: "qualified_graph" },
-  });
+  const evaluation = within(screen.getByRole("region", { name: "PCG Evaluation" }));
+  expect(screen.getAllByRole("radiogroup", { name: "Graph scope" })).toHaveLength(1);
+  expect(evaluation.getByText("80.00%", { exact: true })).toBeVisible();
+  fireEvent.click(evaluation.getByRole("button", { name: "Relationship confusion matrix" }));
+  expect(evaluation.getByRole("table", { name: /35 evaluation inputs/ })).toBeVisible();
+  fireEvent.click(qualifiedScope());
+  expect(evaluation.getByText("75.00%", { exact: true })).toBeVisible();
+  expect(evaluation.getByRole("table", { name: /34 qualified Conditions/ })).toBeVisible();
   fireEvent.click(screen.getByRole("tab", { name: "Vs Cost" }));
   expect(screen.getByRole("button", {
     name: /Run 3 · Extractor v2, Qualified Graph F1.*75\.00%/,
@@ -138,11 +160,8 @@ it("keeps both plots in sync while filtering, changing axes and switching graph 
       runs={runs} selected="provisional" select={select}
     />,
   );
-  const metric = screen.getByRole("combobox", { name: "Graph metric" });
-  expect(within(metric).getAllByRole("option").map((option) => option.textContent)).toEqual([
-    "Combined Graph F1", "Qualified Graph F1",
-  ]);
-  expect(metric).toHaveValue("combined_graph");
+  const metric = qualifiedScope();
+  expect(screen.getByRole("radio", { name: "Combined" })).toBeChecked();
   expect(screen.getByRole("button", { name: /Run 2, Combined Graph F1 · 35 evaluation inputs.*provisional/ })).toHaveAttribute("aria-pressed", "true");
   const evidence = within(screen.getByRole("figure", { name: "Evidence-Adjusted F1" }));
   const adjusted = await evidence.findByRole("button", { name: /Run 1, Evidence-Adjusted F1.*0\.00%/ });
@@ -150,12 +169,12 @@ it("keeps both plots in sync while filtering, changing axes and switching graph 
   expect(evidence.queryByRole("button", { name: /^Run [23],/ })).not.toBeInTheDocument();
   expect(readSummary.mock.calls.map(([id]) => id)).toEqual(["priced", "offline", "unpriced"]);
 
-  fireEvent.change(metric, { target: { value: "qualified_graph" } });
+  fireEvent.click(metric);
   const graphPlot = within(screen.getByRole("figure", { name: "Qualified Graph F1" }));
   expect(graphPlot.getAllByRole("button")).toHaveLength(3);
   fireEvent.keyDown(screen.getByRole("tab", { name: "By Run" }), { key: "ArrowRight" });
   expect(screen.getByRole("tab", { name: "Vs Cost" })).toHaveFocus();
-  expect(metric).toHaveValue("qualified_graph");
+  expect(metric).toBeChecked();
   expect(select).not.toHaveBeenCalled();
   expect(screen.getAllByText("Estimated full pipeline cost (USD)")).toHaveLength(2);
   expect(graphPlot.getAllByRole("button")).toHaveLength(1);
@@ -177,7 +196,7 @@ it("keeps both plots in sync while filtering, changing axes and switching graph 
   expect(table.getByRole("row", { name: /Run 3/ })).toHaveTextContent("Unavailable");
   expect(evidence.getByRole("status")).toHaveTextContent("No Evidence-Adjusted F1 scores");
   readSummary.mockResolvedValue(scoreSummary("offline", 0.71));
-  fireEvent.click(screen.getByRole("button", { name: "Refresh evidence scores" }));
+  refreshEvaluation();
   await waitFor(() => expect(table.getByRole("row", { name: /Run 3/ })).toHaveTextContent("71.00%"));
   expect(evidence.queryByRole("button")).not.toBeInTheDocument();
 });
@@ -198,7 +217,7 @@ it("plots retained evidence rates and their bases across tabs without resetting 
   const tabs = within(screen.getByRole("tablist", { name: "Performance metrics" }));
   const f1 = tabs.getByRole("tab", { name: "F1 scores" });
   expect(f1).toHaveAttribute("aria-selected", "true");
-  fireEvent.change(screen.getByRole("combobox", { name: "Graph metric" }), { target: { value: "qualified_graph" } });
+  fireEvent.click(qualifiedScope());
   fireEvent.click(screen.getByRole("tab", { name: "Vs Cost" }));
   fireEvent.keyDown(f1, { key: "ArrowRight" });
   expect(tabs.getByRole("tab", { name: "Evidence Support" })).toHaveFocus();
@@ -206,7 +225,7 @@ it("plots retained evidence rates and their bases across tabs without resetting 
   expect(await support.findByRole("button", { name: /Run 1.*0\.00%.*0 of 71 formal targets.*Exact-only/ }))
     .toHaveAttribute("aria-pressed", "true");
   expect(support.getByRole("button", { name: /Run 2.*28\.17%.*20 of 71.*Exact and equivalent/ })).toBeVisible();
-  expect(screen.queryByRole("combobox", { name: "Graph metric" })).not.toBeInTheDocument();
+  expect(qualifiedScope()).toBeChecked();
   expect(screen.getByRole("tab", { name: "Vs Cost" })).toHaveAttribute("aria-selected", "true");
   const table = within(screen.getByRole("table", { name: "Run scores and cost estimates" }));
   expect(table.getByRole("row", { name: /Run 2/ })).toHaveTextContent("20 of 71 formal targets");
@@ -228,20 +247,101 @@ it("plots retained evidence rates and their bases across tabs without resetting 
 
   fireEvent.keyDown(tabs.getByRole("tab", { name: "Multi-Source Evidence Coverage" }), { key: "Home" });
   expect(f1).toHaveFocus();
-  expect(screen.getByRole("combobox", { name: "Graph metric" })).toHaveValue("qualified_graph");
+  expect(qualifiedScope()).toBeChecked();
   expect(screen.getByRole("combobox", { name: "Input mode" })).toHaveValue("fresh");
   expect(screen.getByRole("tab", { name: "Vs Cost" })).toHaveAttribute("aria-selected", "true");
   expect(readSummary).toHaveBeenCalledTimes(2);
 });
 
-it("shows one provisional evaluation with five unavailable values before qualified observations", () => {
-  render(<PCGEvaluation run={qualityRun("provisional", provisional)} expectedEdgesWithoutGraph={0} />);
+it("keeps verified plot values while an assessment refresh fails", async () => {
+  const retained = qualityRun("retained", quality, { live: true });
+  readSummary.mockResolvedValueOnce(scoreSummary(retained.id, 0.62, "exact_only"));
+  readSummary.mockRejectedValueOnce(new Error("Evaluation refresh failed"));
+  render(<RunChart workspace={{ name: "Synthetic comparison", run_ids: [retained.id] } as WorkspaceDetail}
+    runs={[retained]} selected={retained.id} select={vi.fn()} resultsFirst />);
+  const adjusted = within(screen.getByRole("figure", { name: "Evidence-Adjusted F1" }));
+  expect(await adjusted.findByRole("button", { name: /62\.00%/ })).toBeVisible();
+  refreshEvaluation();
+  await waitFor(() => expect(readSummary).toHaveBeenCalledTimes(2));
+  expect(adjusted.getByRole("button", { name: /62\.00%/ })).toBeVisible();
+  fireEvent.click(screen.getByRole("tab", { name: "Evidence Support" }));
+  expect(within(screen.getByRole("figure", { name: "Evidence Support" }))
+    .getByRole("button", { name: /28\.17%/ })).toBeVisible();
+  expect(screen.getByText("Exact run scores", { exact: true }).closest("details")).not.toHaveAttribute("open");
+});
+
+it("keeps the graph scope control for Benchmark v4 runs without a quality projection", async () => {
+  const run = { ...qualityRun("retained", quality), quality: undefined };
+  readSummary.mockResolvedValue(scoreSummary(run.id, 0.62));
+  render(<RunChart workspace={{ name: "Synthetic comparison", run_ids: [run.id] } as WorkspaceDetail}
+    runs={[run]} selected={run.id} select={vi.fn()} resultsFirst />);
+  expect(screen.getByRole("region", { name: "Run history and performance" })).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Verified results" })).not.toBeInTheDocument();
+  fireEvent.click(qualifiedScope());
+  expect(await screen.findByRole("button", { name: /Run 1, Qualified Graph F1.*75\.00%/ })).toBeVisible();
+});
+
+it("keeps chart axes in place while a Run is waiting for scores", () => {
+  const run = { ...qualityRun("provisional", provisional), lifecycle: "running" as const };
+  const view = {
+    workspace: { name: "Synthetic comparison", run_ids: [run.id] } as WorkspaceDetail,
+    selected: run.id,
+    select: vi.fn(),
+  };
+  const { rerender } = render(<RunChart {...view} runs={[run]} />);
+  fireEvent.click(qualifiedScope());
+  const plot = within(screen.getByRole("figure", { name: "Qualified Graph F1" }));
+  expect(plot.getByRole("status")).toHaveTextContent("Loading Qualified Graph F1 scores…");
+  expect(plot.getByText("Run number within this experiment")).toBeVisible();
+  rerender(<RunChart {...view} runs={[{ ...run, lifecycle: "stopped" }]} />);
+  expect(plot.getByRole("status")).toHaveTextContent("No Runs are eligible for this chart yet");
+});
+
+const qualifiedEvaluation = { value: "qualified_graph", select: vi.fn() } as const;
+
+it("shows loading for missing provisional scores and settles them when a Run stops", () => {
+  const run = qualityRun("provisional", provisional);
+  const view = { runNumber: 1, scope: qualifiedEvaluation, actions: [] };
+  const { rerender } = render(<PCGEvaluation {...view} run={{ ...run, lifecycle: "running" }} />);
   expect(screen.getByRole("heading", { name: "PCG Evaluation" })).toBeVisible();
   expect(screen.getByRole("status")).toHaveTextContent("Evaluation is provisional");
-  for (const label of ["Graph F1", "Evidence-Adjusted F1", "Evidence Support", "Proof Completion", "Multi-Source Evidence Coverage"]) {
+  for (const label of ["Qualified Graph F1", "Evidence-Adjusted F1", "Evidence Support", "Proof Completion", "Multi-Source Evidence Coverage"]) {
     expect(screen.getByText(label, { exact: true })).toBeVisible();
   }
+  expect(screen.getAllByText("Loading…", { exact: true })).toHaveLength(5);
+  expect(screen.queryByText("Unavailable", { exact: true })).not.toBeInTheDocument();
+  rerender(<PCGEvaluation {...view} run={{ ...run, lifecycle: "stopped" }} />);
   expect(screen.getAllByText("Unavailable", { exact: true })).toHaveLength(5);
+  expect(screen.queryByText("Loading…", { exact: true })).not.toBeInTheDocument();
+});
+
+it("distinguishes missing scores during a read from unavailable results", () => {
+  const run = qualityRun("completed", quality);
+  const refresh = vi.fn();
+  const view = { run, runNumber: 1, scope: qualifiedEvaluation, actions: [{ label: "Refresh evaluation", activate: refresh }] };
+  const { rerender } = render(<PCGEvaluation {...view} assessment={{ loading: true }} />);
+  expect(screen.getByRole("status")).toHaveTextContent("Loading evaluation");
+  expect(screen.getAllByText("Loading…", { exact: true })).toHaveLength(2);
+  expect(screen.getByText("75.00%", { exact: true })).toBeVisible();
+  expect(screen.queryByText("Unavailable", { exact: true })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Evidence-aware confusion matrix" }));
+  expect(screen.getByText("Loading evidence breakdown…")).toBeVisible();
+
+  const summary = scoreSummary(run.id, 0.62, "complete", {
+    evidence_support: { count: 0, targets: 0, rate: null },
+  });
+  rerender(<PCGEvaluation {...view} assessment={{ summary }} />);
+  expect(screen.getByText("62.00%", { exact: true })).toBeVisible();
+  expect(screen.getByText("Unavailable", { exact: true })).toBeVisible();
+  expect(screen.queryByText("Loading…", { exact: true })).not.toBeInTheDocument();
+
+  rerender(<PCGEvaluation {...view} assessment={{ error: "Read failed" }} />);
+  expect(screen.getByRole("status")).toHaveTextContent("Evaluation unavailable");
+  expect(screen.getByRole("alert")).toHaveTextContent("Read failed");
+  expect(screen.queryByRole("menuitem", { name: "Refresh evaluation" })).not.toBeInTheDocument();
+  refreshEvaluation("Refresh evaluation");
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText("Loading…", { exact: true })).not.toBeInTheDocument();
 });
 
 it("uses unavailable qualified scope from quality even if the raw graph projection has zero", () => {

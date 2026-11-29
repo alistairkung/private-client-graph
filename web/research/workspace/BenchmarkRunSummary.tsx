@@ -3,7 +3,6 @@ import { metric, money } from "./RunChart";
 import { evidenceMetricLabels, formatF1Basis, multiSourceProofCompletionLabel } from "./benchmark-metrics";
 import { RunRelationshipMatrix } from "./RunRelationshipMatrix";
 import { BenchmarkV4Summary } from "./BenchmarkV4Summary";
-import { PCGEvaluation } from "./PCGEvaluation";
 import "./run-relationship-matrix.css";
 
 export function BenchmarkRunSummary({
@@ -17,16 +16,14 @@ export function BenchmarkRunSummary({
   return (
     <section
       className="benchmark-run-summary"
-      aria-label={mixed ? "PCG Evaluation" : "Evaluation Protocol v1 results"}
+      aria-label={mixed ? "Benchmark diagnostics and provenance" : "Evaluation Protocol v1 results"}
     >
+      {run.agent_design && <p>Agent Design · {run.agent_design.name}</p>}
       {mixed ? (
-        <>
-          <PCGEvaluation key={run.id} run={run} expectedEdgesWithoutGraph={benchmark.cohort.expected_edges_without_graph} />
-          <details>
-            <summary>Additional Benchmark v4 diagnostics</summary>
-            <BenchmarkV4Summary run={run} />
-          </details>
-        </>
+        <details>
+          <summary>Additional Benchmark v4 diagnostics</summary>
+          <BenchmarkV4Summary run={run} />
+        </details>
       ) : <LegacyEvaluation benchmark={benchmark} />}
       <details>
         <summary>Accounting and verified provenance</summary>

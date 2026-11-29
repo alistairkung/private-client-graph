@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   CanonicalState,
   RelationshipOutcome,
@@ -16,6 +16,7 @@ import "./condition-workbench.css";
 type Status = "correct" | "missing" | "unsupported" | "expected";
 type Side = "expected" | "predicted";
 type Relationship = [string, string, string];
+export type ComparisonView = "graphs" | "relationships";
 
 function outcomesFor(
   graph: CanonicalState,
@@ -71,11 +72,17 @@ export function ConditionInspection({
   observation,
   selectedEdgeKey: savedEdgeKey,
   onSelectedEdgeChange,
+  sampleExplorer,
 }: {
   runId: string;
   observation: RunObservation;
   selectedEdgeKey?: string | null;
   onSelectedEdgeChange?: (edgeKey: string | null) => void;
+  sampleExplorer?: {
+    view: ComparisonView;
+    selectView: (view: ComparisonView) => void;
+    browser: ReactNode;
+  };
 }) {
   const { t } = useLocale();
   const benchmark = observation.benchmark;
@@ -144,7 +151,9 @@ export function ConditionInspection({
   const [localSelectedKey, setLocalSelectedKey] = useState<string | null>(null);
   const selectedKey = savedEdgeKey === undefined ? localSelectedKey : savedEdgeKey;
   const [filter, setFilter] = useState<"all" | Status>("all");
-  const [view, setView] = useState<"graphs" | "relationships">("graphs");
+  const [localView, setLocalView] = useState<ComparisonView>("graphs");
+  const view = sampleExplorer?.view ?? localView;
+  const setView = sampleExplorer?.selectView ?? setLocalView;
   const relationshipList = useRef<HTMLElement>(null);
   const [side, setSide] = useState<Side>("expected");
   const [locateRequest, setLocateRequest] = useState<{
@@ -164,11 +173,10 @@ export function ConditionInspection({
     setFilter("all");
     setShowIsolatedEntities(false);
     setSide("expected");
-    setView("graphs");
+    setLocalView("graphs");
     setLocateRequest(null);
   }, [observation.id]);
 
-  const selectedEdge = selectedKey ? rowByKey.get(selectedKey)?.edge : undefined;
   const counts = rows.reduce((total, row) => {
     total[row.status] += 1;
     return total;
@@ -285,19 +293,120 @@ export function ConditionInspection({
   }
 
   const filteredRows = rows.filter((row) => filter === "all" || row.status === filter);
-  const inspectedEdge = filteredRows.some((row) => edgeKey(...row.edge) === selectedKey)
-    ? selectedEdge
-    : undefined;
+  const inspectedEdge = filteredRows.find((row) => edgeKey(...row.edge) === selectedKey)?.edge
+    ?? (sampleExplorer ? filteredRows[0]?.edge : undefined);
+  const inspectedKey = inspectedEdge ? edgeKey(...inspectedEdge) : null;
+  const comparisonContent = (
+    <>
+      <div hidden={view !== "graphs"} className="comparison-graph-view">
+        <div className="comparison-graph-settings">
+          <div className="graph-side-tabs" role="group" aria-label="Graph side">
+            <button aria-pressed={side === "expected"} onClick={() => setSide("expected")}>Expected</button>
+            <button aria-pressed={side === "predicted"} disabled={!predictionAvailable} onClick={() => setSide("predicted")}>Predicted</button>
+          </div>
+
+          {comparisonLayout && !comparisonLayout.aligned && (
+            <span className="layout-note">Independent layouts</span>
+          )}
+        </div>
+        <div className="condition-graphs" data-side={side}>
+          {graph(visibleExpected, "expected")}
+          {predictionAvailable && visiblePrediction && graph(visiblePrediction, "predicted")}
+          {!predictionAvailable && <UnavailablePrediction observation={observation} />}
+        </div>
+      </div>
+
+      <div className="comparison-inspector" hidden={view !== "relationships"}>
+        <section ref={relationshipList} tabIndex={-1} className="relationship-index" aria-label="Relationship list">
+          <div className="inspector-list-heading">
+            <h4>{filter === "all" ? "Relationships" : `${presentation[filter].label} relationships`}</h4>
+            <span>{filteredRows.length} of {rows.length}</span>
+          </div>
+          {sampleExplorer && <div className="relationship-filters" role="group" aria-label="Filter relationships">
+            <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All {rows.length}</button>
+            {(predictionAvailable ? (["correct", "missing", "unsupported"] as const) : (["expected"] as const)).map(status => (
+              <button type="button" key={status} aria-pressed={filter === status} onClick={() => setFilter(status)}>
+                {presentation[status].label} {counts[status]}
+              </button>
+            ))}
+          </div>}
+          <ul aria-label="Relationship outcomes">
+            {filteredRows.map((row) => {
+              const key = edgeKey(...row.edge);
+              return (
+                <li key={key}>
+                  <button
+                    type="button"
+                    className="relationship-index-row"
+                    aria-pressed={inspectedKey === key}
+                    onClick={(event) => {
+                      setSide(row.status === "unsupported" ? "predicted" : "expected");
+                      selectEdge(row.edge, event.currentTarget);
+                      requestAnimationFrame(focusRelationshipEvidence);
+                    }}
+                  >
+                    <span aria-hidden="true" className={`outcome-mark outcome-${row.status}`}>
+                      {presentation[row.status].mark}
+                    </span>
+                    <span className="relationship-index-edge">
+                      <strong>{row.edge[0]}</strong><span>{row.edge[1].replaceAll("_", " ")}</span><strong>{row.edge[2]}</strong>
+                    </span>
+                    <span className={`outcome-text outcome-${row.status}`}>{presentation[row.status].label}</span>
+                    {proofStates.has(key) && <small className="relationship-row-proof">{proofStates.get(key)}</small>}
+                  </button>
+                  <button
+                    type="button"
+                    className="locate-relationship"
+                    onClick={(event) => locateRelationship(row.edge, row.status, event.currentTarget)}
+                    aria-label={`Locate ${row.edge.join(" ")} in graph`}
+                    hidden={inspectedKey !== key}
+                  >Locate in graph</button>
+                </li>
+              );
+            })}
+          </ul>
+          {!filteredRows.length && <p>No relationships match this outcome.</p>}
+        </section>
+
+        {inspectedEdge ? (
+          <div ref={sourceRegion} className="selected-relationship-evidence">
+            <RelationshipEvidence
+              key={`${observation.id}-${inspectedKey}`}
+              observation={observation}
+              edge={inspectedEdge}
+              onBack={() => {
+                const target = invokingControl.current?.isConnected &&
+                  invokingControl.current.getClientRects().length > 0
+                  ? invokingControl.current
+                  : relationshipList.current?.querySelector<HTMLButtonElement>(
+                      ".relationship-index-row[aria-pressed='true']",
+                    );
+                target?.focus();
+              }}
+            />
+          </div>
+        ) : (
+          <section className="comparison-evidence-empty">
+            <h4>Supporting evidence</h4>
+            <p>{benchmark.role === "consensus"
+              ? "Select a relationship to inspect its adjudicated quotations and Sources."
+              : "Select a relationship to inspect its proof and Sources."}</p>
+          </section>
+        )}
+      </div>
+    </>
+  );
   return (
     <section className="condition-inspection condition-graph-first" aria-label={`${benchmark.role === "consensus" ? "Evaluation input" : "Environment Condition"} ${benchmark.condition} graph comparison`}>
       <div className="comparison-toolbar">
         <div className="comparison-views" role="group" aria-label="Comparison view">
           <button type="button" aria-pressed={view === "graphs"} onClick={() => setView("graphs")}>Graphs</button>
-          <button type="button" aria-pressed={view === "relationships"} onClick={() => inspectRelationships("all")}>
+          <button type="button" aria-pressed={view === "relationships"} onClick={() => sampleExplorer ? setView("relationships") : inspectRelationships("all")}>
             Relationships <span>{rows.length}</span>
           </button>
         </div>
-        <div className="comparison-legend" role="group" aria-label="Relationship outcomes">
+        <div className="comparison-legend" role="group" aria-label="Relationship outcomes"
+          hidden={!!sampleExplorer && view === "relationships"}>
           {(predictionAvailable ? (["correct", "missing", "unsupported"] as const) : (["expected"] as const)).map((status) => (
             <button
               type="button"
@@ -342,94 +451,12 @@ export function ConditionInspection({
         )}
       </div>
 
-      <div hidden={view !== "graphs"} className="comparison-graph-view">
-        <div className="comparison-graph-settings">
-          <div className="graph-side-tabs" role="group" aria-label="Graph side">
-            <button aria-pressed={side === "expected"} onClick={() => setSide("expected")}>Expected</button>
-            <button aria-pressed={side === "predicted"} disabled={!predictionAvailable} onClick={() => setSide("predicted")}>Predicted</button>
-          </div>
-
-          {comparisonLayout && !comparisonLayout.aligned && (
-            <span className="layout-note">Independent layouts</span>
-          )}
+      {sampleExplorer ? (
+        <div className="comparison-content">
+          {sampleExplorer.browser}
+          <div className="comparison-content-main">{comparisonContent}</div>
         </div>
-        <div className="condition-graphs" data-side={side}>
-          {graph(visibleExpected, "expected")}
-          {predictionAvailable && visiblePrediction && graph(visiblePrediction, "predicted")}
-          {!predictionAvailable && <UnavailablePrediction observation={observation} />}
-        </div>
-      </div>
-
-      <div className="comparison-inspector" hidden={view !== "relationships"}>
-        <section ref={relationshipList} tabIndex={-1} className="relationship-index" aria-label="Relationship list">
-          <div className="inspector-list-heading">
-            <h4>{filter === "all" ? "Relationships" : `${presentation[filter].label} relationships`}</h4>
-            <span>{filteredRows.length} of {rows.length}</span>
-          </div>
-          <ul aria-label="Relationship outcomes">
-            {filteredRows.map((row) => {
-              const key = edgeKey(...row.edge);
-              return (
-                <li key={key}>
-                  <button
-                    type="button"
-                    className="relationship-index-row"
-                    aria-pressed={selectedKey === key}
-                    onClick={(event) => {
-                      setSide(row.status === "unsupported" ? "predicted" : "expected");
-                      selectEdge(row.edge, event.currentTarget);
-                      requestAnimationFrame(focusRelationshipEvidence);
-                    }}
-                  >
-                    <span aria-hidden="true" className={`outcome-mark outcome-${row.status}`}>
-                      {presentation[row.status].mark}
-                    </span>
-                    <span className="relationship-index-edge">
-                      <strong>{row.edge[0]}</strong><span>{row.edge[1].replaceAll("_", " ")}</span><strong>{row.edge[2]}</strong>
-                    </span>
-                    <span className={`outcome-text outcome-${row.status}`}>{presentation[row.status].label}</span>
-                    {proofStates.has(key) && <small className="relationship-row-proof">{proofStates.get(key)}</small>}
-                  </button>
-                  <button
-                    type="button"
-                    className="locate-relationship"
-                    onClick={(event) => locateRelationship(row.edge, row.status, event.currentTarget)}
-                    aria-label={`Locate ${row.edge.join(" ")} in graph`}
-                    hidden={selectedKey !== key}
-                  >Locate in graph</button>
-                </li>
-              );
-            })}
-          </ul>
-          {!filteredRows.length && <p>No relationships match this outcome.</p>}
-        </section>
-
-        {inspectedEdge ? (
-          <div ref={sourceRegion} className="selected-relationship-evidence">
-            <RelationshipEvidence
-              key={`${observation.id}-${selectedKey}`}
-              observation={observation}
-              edge={inspectedEdge}
-              onBack={() => {
-                const target = invokingControl.current?.isConnected &&
-                  invokingControl.current.getClientRects().length > 0
-                  ? invokingControl.current
-                  : relationshipList.current?.querySelector<HTMLButtonElement>(
-                      ".relationship-index-row[aria-pressed='true']",
-                    );
-                target?.focus();
-              }}
-            />
-          </div>
-        ) : (
-          <section className="comparison-evidence-empty">
-            <h4>Supporting evidence</h4>
-            <p>{benchmark.role === "consensus"
-              ? "Select a relationship to inspect its adjudicated quotations and Sources."
-              : "Select a relationship to inspect its proof and Sources."}</p>
-          </section>
-        )}
-      </div>
+      ) : comparisonContent}
     </section>
   );
 }

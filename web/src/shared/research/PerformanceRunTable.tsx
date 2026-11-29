@@ -1,5 +1,6 @@
 import { percentMetric } from "./presentation";
 import type { PerformanceRun } from "./RunPerformanceChart";
+import { ScoreLoading } from "./ScoreLoading";
 
 export type PerformanceTableRun = {
   run: PerformanceRun;
@@ -49,7 +50,7 @@ export function PerformanceRunTable({
               {scores.map(({ key, value, basis, qualifier, loading }) => {
                 const available = value !== null && Number.isFinite(value);
                 return <td key={key}>
-                  {loading && !available ? "Loading…" : percentMetric(available ? value : null)}
+                  {loading && !available ? <ScoreLoading /> : percentMetric(available ? value : null)}
                   {available && basis && <small>{basis}</small>}
                   {available && qualifier && <small>{qualifier}</small>}
                 </td>;

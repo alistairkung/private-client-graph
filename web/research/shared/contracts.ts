@@ -919,6 +919,7 @@ export type RunDetail = {
   execution_message?: string | null;
   can_archive?: boolean;
   evaluation: RunEvaluation;
+  execution_progress?: Coverage | null;
   family_context: RunFamilyContext | null;
   benchmark: BenchmarkRun | null;
   benchmark_v4?: BenchmarkV4Summary | null;
@@ -1048,10 +1049,10 @@ export type SemanticEvidenceReport = {
   evidence_adjusted_f1: EvidenceAdjustedF1 | null;
   target_summary: SemanticSummary;
   operations: SemanticOperations | null;
+  proof_population: ProofPopulation | null;
   methodology: string;
   scope_note: string;
   evaluator: SemanticEvaluator;
-  proof_population: ProofPopulation | null;
   targets: Array<SemanticTarget>;
 };
 
@@ -1122,6 +1123,7 @@ export type SemanticRunSummary = {
   evidence_adjusted_f1: EvidenceAdjustedF1 | null;
   target_summary: SemanticSummary;
   operations: SemanticOperations | null;
+  proof_population?: ProofPopulation | null;
 };
 
 export type SemanticSummary = {

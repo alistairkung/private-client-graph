@@ -14,10 +14,15 @@ export function CreateExperiment({
   const command = useRef(crypto.randomUUID());
   const locked = useRef(false);
   return (
-    <section className="create-workspace">
-      <h1>New experiment</h1>
-      <p>Name the question you want to investigate.</p>
+    <section className="rounded-workbench create-workspace">
+      <header className="workspace-heading">
+        <h1>New experiment</h1>
+        <p>Name the question you want to investigate.</p>
+      </header>
       <form
+        className="workbench-form"
+        aria-label="New experiment details"
+        aria-busy={busy}
         onSubmit={async (event) => {
           event.preventDefault();
           if (locked.current) return;
@@ -46,7 +51,7 @@ export function CreateExperiment({
             command.current = crypto.randomUUID();
           }}
         >
-          <label>
+          <label className="experiment-name">
             Experiment name
             <input
               required
@@ -71,9 +76,11 @@ export function CreateExperiment({
               onChange={(e) => setDescription(e.target.value)}
             />
           </label>
-          <button disabled={!name.trim() || busy}>
-            {busy ? "Creating…" : "Create experiment"}
-          </button>
+          <div className="experiment-form-actions">
+            <button type="submit" disabled={!name.trim() || busy}>
+              {busy ? "Creating…" : "Create experiment"}
+            </button>
+          </div>
         </fieldset>
         {error && <p role="alert">{error}</p>}
       </form>

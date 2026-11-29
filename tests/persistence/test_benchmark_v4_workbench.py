@@ -96,7 +96,11 @@ def test_exact_v4_workbench_freezes_authorizes_starts_and_indexes(database, tmp_
         assert response.status_code == 200
         plan = response.json()
         run_url = f"{workspace_url}/{workspace['id']}/runs/{plan['id']}"
-        assert client.get(run_url).json()['benchmark_v4']['state'] == 'unmeasured'
+        frozen_run = client.get(run_url).json()
+        assert frozen_run['benchmark_v4']['state'] == 'unmeasured'
+        assert frozen_run['execution_progress'] == {
+            'planned': 35, 'scored': 0, 'pending': 35, 'failed': 0, 'uncertain': 0, 'unavailable': 0,
+        }
 
         command = {'request_id': 'approve', 'plan_digest': plan['digest']}
         response = client.post(f'{run_url}/authorize', json={
@@ -162,9 +166,15 @@ def test_exact_v4_workbench_freezes_authorizes_starts_and_indexes(database, tmp_
         run_resolver('resolve', 35, 35)
         stopped = client.get(paired_url).json()
         assert stopped['lifecycle'] == 'stopped' and len(stopped['attempts']) == 18
+        assert stopped['execution_progress'] == {
+            'planned': 35, 'scored': 18, 'pending': 17, 'failed': 0, 'uncertain': 0, 'unavailable': 0,
+        }
         run_resolver('resume', 53, 70, continuation=True)
         resolved = client.get(paired_url).json()
         assert resolved['lifecycle'] == 'complete' and len(resolved['attempts']) == 35
+        assert resolved['execution_progress'] == {
+            'planned': 35, 'scored': 35, 'pending': 0, 'failed': 0, 'uncertain': 0, 'unavailable': 0,
+        }
         assert {attempt['request']['stage'] for attempt in resolved['attempts']} == {'resolution'}
         assert len({attempt['attempt_id'] for attempt in resolved['attempts']}) == 35
         assert resolved['benchmark_v4'] == mixed['benchmark_v4']

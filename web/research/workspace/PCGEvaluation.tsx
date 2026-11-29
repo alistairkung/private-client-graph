@@ -1,23 +1,25 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useId, useState, type ReactNode } from "react";
 import { percentMetric } from "../../src/shared/research/presentation";
+import { ScoreLoading } from "../../src/shared/research/ScoreLoading";
 import type {
-  RunDetail, SemanticEvidenceReport, SemanticOperations, SemanticOutcome, SemanticQuotation, SemanticRunSummary, SemanticSummary,
-  SemanticTarget, SemanticTransition,
+  BenchmarkV4Comparison, DeliveredGraphMetrics, RunDetail, SemanticOperations, SemanticOutcome, SemanticRunSummary, SemanticSummary,
+  SemanticTransition,
 } from "../shared/contracts";
 import { ReadState } from "../shared/presentation";
 import { useRead } from "../shared/useRead";
-import { compareEvaluations, getEvaluation } from "./api";
-import { evidenceMetricLabels } from "./benchmark-metrics";
+import { compareEvaluations } from "./api";
+import type { AssessmentRead } from "./use-retained-assessments";
+import { awaitingRunScores, evidenceMetricLabels, graphScopeLabel, scopedGraph, type GraphScope } from "./benchmark-metrics";
+import { EvaluationControls, type EvaluationAction, type EvaluationScope } from "./EvaluationControls";
 import { EvaluationRelationshipMatrix } from "./EvaluationRelationshipMatrix";
 import "./semantic-evidence.css";
 
 const stateLabels = {
-  exact_only: "Exact-only baseline · combined evaluation pending",
-  pending: "Exact-only baseline · combined evaluation pending or interrupted",
-  complete: "Combined evaluation complete",
-  complete_with_failures: "Combined evaluation finished with failures",
+  exact_only: "Exact-only baseline · evidence equivalence pending",
+  pending: "Exact-only baseline · evidence equivalence pending or interrupted",
+  complete: "Evidence equivalence evaluation complete",
+  complete_with_failures: "Evidence equivalence evaluation finished with failures",
 };
-const verdicts = ["Equivalent", "Partially Equivalent", "Not Equivalent", "Uncertain"] as const;
 const statuses = {
   judged: "Judged",
   no_eligible_comparison: "No eligible comparison",
@@ -28,10 +30,8 @@ const statuses = {
   interrupted: "Interrupted attempt",
   provider_failed: "Provider failure",
 };
-const readable = (value: string) => value.replaceAll("_", " ");
 const number = new Intl.NumberFormat("en", { maximumFractionDigits: 3 });
 const usd = new Intl.NumberFormat("en", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
-const graphF1Label = "Graph F1";
 
 function Disclosure({ label, children }: { label: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
@@ -43,46 +43,46 @@ function Disclosure({ label, children }: { label: string; children: ReactNode })
   );
 }
 
-type EvaluationProps = { run: RunDetail; expectedEdgesWithoutGraph: number };
+export function PCGEvaluation({ run, runNumber, scope, assessment, actions }: {
+  run: RunDetail;
+  runNumber: number;
+  scope: EvaluationScope;
+  assessment?: AssessmentRead;
+  actions: EvaluationAction[];
+}) {
+  const heading = useId();
+  const complete = run.benchmark_v4?.state === "complete";
+  const { summary, error } = assessment ?? {};
+  const waiting = complete ? !summary && !error : awaitingRunScores(run.lifecycle);
+  const status = !complete ? "Evaluation is provisional until the Benchmark Run finishes."
+    : error ? (summary ? "Refresh delayed. Showing the last verified evaluation." : "Evaluation unavailable")
+    : summary ? stateLabels[summary.state]
+    : "Loading evaluation";
 
-export function PCGEvaluation({ run, expectedEdgesWithoutGraph }: EvaluationProps) {
   return (
-    <>
-      <h3>PCG Evaluation</h3>
-      {run.benchmark_v4?.state === "complete" ? <CompletedRunEvaluation run={run} expectedEdgesWithoutGraph={expectedEdgesWithoutGraph} /> : (
-        <>
-          <p role="status">Evaluation is provisional until the Benchmark Run finishes.</p>
-          <EvaluationCards run={run} expectedEdgesWithoutGraph={expectedEdgesWithoutGraph} />
-        </>
-      )}
-    </>
+    <section className="benchmark-run-summary" aria-labelledby={heading}>
+      <header className="evaluation-heading">
+        <h2 id={heading}>PCG Evaluation</h2>
+        <span>Run {runNumber}</span>
+      </header>
+      <div className="evaluation-toolbar">
+        <p role="status" className="evaluation-state">{status}</p>
+        <EvaluationControls scope={scope} actions={actions} />
+      </div>
+      <EvaluationCards run={run} scope={scope.value} evaluation={complete ? summary : undefined} waiting={waiting} />
+      {complete && error && !summary && <p role="alert">{error}</p>}
+    </section>
   );
 }
 
-function CompletedRunEvaluation({ run, expectedEdgesWithoutGraph }: EvaluationProps) {
-  const load = useCallback((signal: AbortSignal) => getEvaluation(run.id, signal), [run.id]);
-  const { data, error, retry } = useRead(load);
-  return (
-    <>
-      <p role="status" className="evaluation-state">
-        {data ? stateLabels[data.state] : error ? "Evaluation unavailable" : "Loading evaluation"}
-      </p>
-      <EvaluationCards run={run} evaluation={data} expectedEdgesWithoutGraph={expectedEdgesWithoutGraph} />
-      {error && <ReadState error={error} retry={retry} />}
-      {data && <Disclosure label="Evidence diagnostics">
-        <AssessmentDetails assessment={data} />
-        <button className="secondary" onClick={retry}>Refresh evaluation</button>
-      </Disclosure>}
-    </>
-  );
-}
-
-function evaluationGraph(evaluation?: SemanticRunSummary, run?: RunDetail) {
-  return evaluation ? evaluation.graph_f1 : run?.quality ? run.quality.qualified_graph : run?.benchmark_v4?.qualified;
-}
-
-function evaluationMetrics(evaluation?: SemanticRunSummary, run?: RunDetail) {
-  const graph = evaluationGraph(evaluation, run);
+function evaluationMetrics(
+  scope: GraphScope,
+  graph: DeliveredGraphMetrics | null | undefined,
+  evaluation?: SemanticRunSummary,
+  run?: RunDetail,
+) {
+  const qualifiedInputs = run?.quality?.qualified_inputs ?? run?.benchmark_v4?.qualified?.inputs ?? evaluation?.graph_f1?.inputs;
+  const graphBasis = graph ? graphScopeLabel(scope, graph.inputs, qualifiedInputs) : "";
   const adjusted = evaluation?.evidence_adjusted_f1;
   const summary = evaluation?.target_summary;
   const support = summary?.evidence_support;
@@ -92,7 +92,7 @@ function evaluationMetrics(evaluation?: SemanticRunSummary, run?: RunDetail) {
   const exactCoverage = run?.quality?.joint_only_coverage;
   return [
     {
-      label: graphF1Label, rate: graph?.f1 ?? null, basis: graph ? `${graph.inputs} qualified Conditions` : "",
+      label: evidenceMetricLabels[scope], rate: graph?.f1 ?? null, basis: graphBasis,
       description: "Relationship correctness",
     },
     {
@@ -126,28 +126,34 @@ function adjustmentBasis(state: SemanticRunSummary["state"]) {
   return state === "exact_only" || state === "pending" ? "Exact-only" : "Exact and equivalent";
 }
 
-function EvaluationCards({ run, evaluation, expectedEdgesWithoutGraph }: EvaluationProps & {
-  evaluation?: SemanticEvidenceReport;
+function EvaluationCards({ run, evaluation, waiting, scope }: {
+  run: RunDetail;
+  scope: GraphScope;
+  evaluation?: SemanticRunSummary;
+  waiting: boolean;
 }) {
-  const [graphMetric, adjustedMetric, ...evidence] = evaluationMetrics(evaluation, run);
-  const graph = evaluationGraph(evaluation, run);
+  const evidenceGraph = evaluation?.graph_f1;
+  const graph = scopedGraph(scope, run.benchmark_v4, run.quality, evidenceGraph);
+  const [graphMetric, adjustedMetric, ...evidence] = evaluationMetrics(scope, graph, evaluation, run);
+  const qualifiedMissingEdges = run.benchmark?.cohort.expected_edges_without_graph;
   return (
     <>
-      <h4 className="evaluation-metric-heading">Performance metrics</h4>
       <div className="evaluation-performance" role="group" aria-label="Performance metrics">
-        <PerformanceMetricCard metric={graphMetric} detailLabel="Relationship confusion matrix">
-          {graph ? <EvaluationRelationshipMatrix graph={graph} expectedEdgesWithoutGraph={expectedEdgesWithoutGraph} />
-            : <p>Qualified graph counts are unavailable for this Run.</p>}
+        <PerformanceMetricCard metric={graphMetric} loading={waiting} detailLabel="Relationship confusion matrix">
+          {graph ? <EvaluationRelationshipMatrix graph={graph} scope={graphMetric.basis}
+            expectedEdgesWithoutGraph={scope === "qualified_graph" ? qualifiedMissingEdges : undefined} />
+            : <p>{waiting ? "Loading graph counts…" : "Graph counts are unavailable for this Run."}</p>}
         </PerformanceMetricCard>
-        <PerformanceMetricCard metric={adjustedMetric} detailLabel="Evidence-aware confusion matrix">
-          {graph && evaluation?.evidence_adjusted_f1 && evaluation.proof_population
-            ? <EvaluationRelationshipMatrix graph={graph} evaluation={evaluation} expectedEdgesWithoutGraph={expectedEdgesWithoutGraph} />
-            : <p>The evidence breakdown is available once the evaluation report loads.</p>}
+        <PerformanceMetricCard metric={adjustedMetric} loading={waiting} detailLabel="Evidence-aware confusion matrix" scope="Qualified Conditions">
+          {evidenceGraph && evaluation.evidence_adjusted_f1 && evaluation.proof_population
+            ? <EvaluationRelationshipMatrix graph={evidenceGraph} evaluation={evaluation}
+              scope={graphScopeLabel("qualified_graph", evidenceGraph.inputs)} expectedEdgesWithoutGraph={qualifiedMissingEdges} />
+            : <p>{waiting ? "Loading evidence breakdown…" : "The evidence breakdown is unavailable for this Run."}</p>}
         </PerformanceMetricCard>
       </div>
-      <h4 className="evaluation-metric-heading">Supporting evidence metrics</h4>
+      <h3 className="evaluation-metric-heading">Supporting evidence metrics <small>Qualified Conditions</small></h3>
       <dl className="quality-card-grid evaluation-evidence" aria-label="Supporting evidence metrics">
-        {evidence.map((metric) => <div key={metric.label}><MetricValues metric={metric} /></div>)}
+        {evidence.map((metric) => <div key={metric.label}><MetricValues metric={metric} loading={waiting} /></div>)}
       </dl>
     </>
   );
@@ -155,25 +161,34 @@ function EvaluationCards({ run, evaluation, expectedEdgesWithoutGraph }: Evaluat
 
 type MetricValue = ReturnType<typeof evaluationMetrics>[number];
 
-function PerformanceMetricCard({ metric, detailLabel, children }: {
-  metric: MetricValue; detailLabel: string; children: ReactNode;
+function PerformanceMetricCard({ metric, loading, detailLabel, children, scope }: {
+  metric: MetricValue; loading: boolean; detailLabel: string; children: ReactNode; scope?: string;
 }) {
+  const detailId = useId();
+  const [expanded, setExpanded] = useState(false);
   return (
     <div className="evaluation-performance-card">
-      <dl className="evaluation-performance-value"><MetricValues metric={metric} /></dl>
-      <details className="evaluation-performance-detail">
-        <summary>{detailLabel}</summary>
-        <div className="evaluation-performance-content">{children}</div>
-      </details>
+      <dl className="evaluation-performance-value"><MetricValues metric={metric} loading={loading} scope={scope} /></dl>
+      <div className="evaluation-performance-detail">
+        <button type="button" aria-expanded={expanded} aria-controls={detailId}
+          onClick={() => setExpanded(open => !open)}>
+          {detailLabel}
+        </button>
+        <div id={detailId} className="evaluation-performance-content" hidden={!expanded}>
+          {children}
+        </div>
+      </div>
     </div>
   );
 }
 
-function MetricValues({ metric: { label, rate, basis, description } }: { metric: MetricValue }) {
+function MetricValues({ metric: { label, rate, basis, description }, loading, scope }: {
+  metric: MetricValue; loading: boolean; scope?: string;
+}) {
   return <>
     <dt>{label}</dt>
-    <dd>{percentMetric(rate)}</dd>
-    <dd className="quality-scope">{description}{basis && <small>{basis}</small>}</dd>
+    <dd>{loading && rate === null ? <ScoreLoading /> : percentMetric(rate)}</dd>
+    <dd className="quality-scope">{description}{scope && <small>{scope}</small>}{basis && <small>{basis}</small>}</dd>
   </>;
 }
 
@@ -199,37 +214,6 @@ function EvidenceCounts({ summary }: { summary: SemanticSummary }) {
   );
 }
 
-function AssessmentDetails({ assessment }: { assessment: SemanticEvidenceReport }) {
-  const { target_summary: summary, evaluator } = assessment;
-  return (
-    <>
-      <p className="semantic-note">{assessment.scope_note}</p>
-      {assessment.state === "pending" && <p>Retained decisions are shown below. The headline scores still use exact matches.</p>}
-      {assessment.state === "complete_with_failures" && <p>Invalid responses and provider failures earned no additional evidence credit.</p>}
-      <EvidenceCounts summary={summary} />
-      {assessment.operations && <ExecutionUsage operations={assessment.operations} />}
-      <VerdictCounts verdictCounts={summary.pair_verdicts} />
-      <Targets targets={assessment.targets} />
-      <details>
-        <summary>Evaluator and execution record</summary>
-        <dl className="semantic-metadata">
-          <dt>Methodology</dt><dd>{assessment.methodology}</dd>
-          <dt>Matching contract</dt><dd>{evaluator.version}</dd>
-          <dt>Judge</dt><dd>DeepSeek · {evaluator.model} · temperature {evaluator.settings.temperature} · {evaluator.settings.max_retries} retries</dd>
-          <dt>Prompt SHA-256</dt><dd>{evaluator.prompt_sha256}</dd>
-          <dt>Plan SHA-256</dt><dd>{assessment.plan_sha256 ?? "Evaluation plan not prepared"}</dd>
-        </dl>
-      </details>
-    </>
-  );
-}
-
-function VerdictCounts({ verdictCounts }: { verdictCounts: SemanticSummary["pair_verdicts"] }) {
-  return <ul className="semantic-counts" aria-label="Semantic verdict distribution">
-    {verdicts.map((verdict) => <li key={verdict}>{verdict} <strong>{verdictCounts[verdict] ?? 0}</strong></li>)}
-  </ul>;
-}
-
 function countLabel(count: number, label: string) {
   return `${count} ${label}${count === 1 ? "" : "s"}`;
 }
@@ -250,106 +234,16 @@ function ExecutionUsage({ operations }: { operations: SemanticOperations }) {
     {operations.mean_latency_seconds != null && ` · ${operations.mean_latency_seconds.toFixed(1)}s mean latency`}</p>;
 }
 
-function Targets({ targets }: { targets: SemanticTarget[] }) {
-  const [filter, setFilter] = useState("all");
-  const visible = targets.filter((item) => filter === "all" || item.status === filter ||
-    item.decisions.some((decision) => decision.verdict === filter) || (filter === "added" && item.semantic_members.length > 0));
-  return (
-    <details>
-      <summary>Inspect formal targets ({targets.length})</summary>
-      <label className="semantic-filter">Filter formal targets
-        <select value={filter} onChange={(event) => setFilter(event.target.value)}>
-          <option value="all">All outcomes</option>
-          <option value="added">Added semantic matches</option>
-          {verdicts.map((verdict) => <option key={verdict}>{verdict}</option>)}
-          {Object.entries(statuses).filter(([state]) => state !== "judged").map(([state, label]) =>
-            <option key={state} value={state}>{label}</option>)}
-        </select>
-      </label>
-      <p role="status">{visible.length} of {targets.length} formal targets</p>
-      {visible.map((row) => <Target key={row.id} row={row} />)}
-    </details>
-  );
+function relationship([from, label, to]: SemanticTransition["edge"]) {
+  return `${from} · ${label.replaceAll("_", " ")} · ${to}`;
 }
 
-function relationship(edge: SemanticTarget["edge"]) {
-  return `${edge[0]} · ${readable(edge[1])} · ${edge[2]}`;
-}
-
-function Target({ row }: { row: SemanticTarget }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <details className="semantic-target" onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary>
-        {row.condition} · {relationship(row.edge)}{" "}
-        <strong>{row.routes.some((route) => route.complete) ? "Complete proof" : "Incomplete proof"}</strong>
-      </summary>
-      {open && <div className="semantic-target-content">
-        <p>Exact outcome · {readable(row.deterministic.exact_outcome)} · {statuses[row.status]}</p>
-        {row.reuse && <p>Reused from Run <code>{row.reuse.origin_run}</code></p>}
-        {row.provider && <p className="semantic-usage">
-          {row.provider.returned_model ?? "Provider response"} · {row.provider.latency_seconds.toFixed(1)}s
-          {row.provider.status_code != null && ` · HTTP ${row.provider.status_code}`}
-        </p>}
-        {row.error && <p>{row.error}</p>}
-        {row.invalid_response != null && <details>
-          <summary>Retained invalid response</summary>
-          <pre className="semantic-response">{row.invalid_response || "The response was empty."}</pre>
-        </details>}
-        <h4>Approved proof alternatives</h4>
-        <ol>{row.routes.map((route, index) => (
-          <li key={index}><strong>{route.complete ? "Complete" : "Incomplete"}</strong> · {route.matched_members.length}/{route.members.length} members matched · {route.members.join(", ")}</li>
-        ))}</ol>
-        <h4>Required evidence and matches</h4>
-        {row.members.map((member) => <RequiredMember key={member.id} member={member} row={row} />)}
-        <OtherQuotations row={row} />
-      </div>}
-    </details>
-  );
-}
-
-function OtherQuotations({ row }: { row: SemanticTarget }) {
-  if (row.quotations.length === 0) return <p>No quotations were attached.</p>;
-  const shown = new Set([...Object.values(row.exact_matches), ...row.candidate_pairs.map((pair) => pair.quotation_id)]);
-  const other = row.quotations.filter((quote) => !shown.has(quote.id));
-  if (other.length === 0) return null;
-  return <details>
-    <summary>Other attached quotations ({other.length})</summary>
-    {other.map((quote) => <Quotation key={quote.id} quote={quote} label="Actual PCG quotation" />)}
-  </details>;
-}
-
-function RequiredMember({ member, row }: { member: SemanticQuotation; row: SemanticTarget }) {
-  const exact = row.quotations.find((quote) => quote.id === row.exact_matches[member.id]);
-  const pairs = row.candidate_pairs.filter((pair) => pair.member_id === member.id);
-  const credited = !!exact || row.semantic_members.includes(member.id);
-  return (
-    <section className="semantic-member">
-      <Quotation quote={member} label={credited ? "Required evidence" : "Required evidence · Unmatched"} />
-      {exact ? <Quotation quote={exact} label="Exact match · actual PCG quotation" /> :
-        pairs.length === 0 ? <p>No attached quotation from this Source.</p> :
-          pairs.map((pair) => {
-            const quote = row.quotations.find((item) => item.id === pair.quotation_id);
-            const decision = row.decisions.find((item) => item.member_id === member.id && item.quotation_id === pair.quotation_id);
-            return <div key={pair.quotation_id} className="semantic-pair">
-              {quote && <Quotation quote={quote} label="Actual PCG quotation" />}
-              <p><strong>{decision?.verdict ?? statuses[row.status]}</strong>{decision && ` · ${decision.reason}`}</p>
-              {!!decision?.material_differences.length && <ul>{decision.material_differences.map((difference, index) =>
-                <li key={index}>{difference}</li>)}</ul>}
-            </div>;
-          })}
-    </section>
-  );
-}
-
-function Quotation({ quote, label }: { quote: SemanticQuotation; label: string }) {
-  return <blockquote>
-    <p><strong>{label} · {quote.id}</strong> · Source <code>{quote.source_id}</code></p>
-    <p>{quote.text}</p>
-  </blockquote>;
-}
-
-export function PCGEvaluationComparison({ left, right }: { left: string; right: string }) {
+export function PCGEvaluationComparison({ left, right, scope, benchmark }: {
+  left: string;
+  right: string;
+  scope: GraphScope;
+  benchmark: BenchmarkV4Comparison;
+}) {
   const [all, setAll] = useState(false);
   const load = useCallback((signal: AbortSignal) => compareEvaluations(left, right, signal), [left, right]);
   const { data, error, retry } = useRead(load);
@@ -357,7 +251,7 @@ export function PCGEvaluationComparison({ left, right }: { left: string; right: 
   const rows = all ? data.transitions : data.transitions.filter(changed);
   return (
     <>
-      <EvaluationComparisonTable left={data.left} right={data.right} comparable={data.comparable} />
+      <EvaluationComparisonTable left={data.left} right={data.right} comparable={data.comparable} scope={scope} benchmark={benchmark} />
       {!data.comparable && <p>Evidence metric changes are available after both combined evaluations complete without invalid responses or provider failures.</p>}
       <button className="secondary" onClick={retry}>Refresh comparison</button>
       <Disclosure label="Evidence comparison diagnostics">
@@ -395,10 +289,13 @@ export function PCGEvaluationComparison({ left, right }: { left: string; right: 
   );
 }
 
-function EvaluationComparisonTable({ left, right, comparable }: {
+function EvaluationComparisonTable({ left, right, comparable, scope, benchmark }: {
   left: SemanticRunSummary; right: SemanticRunSummary; comparable: boolean;
+  scope: GraphScope; benchmark: BenchmarkV4Comparison;
 }) {
-  const comparisonMetrics = evaluationMetrics(left);
+  const leftGraph = scopedGraph(scope, benchmark.left, benchmark.left_quality, left.graph_f1);
+  const rightGraph = scopedGraph(scope, benchmark.right, benchmark.right_quality, right.graph_f1);
+  const comparisonMetrics = evaluationMetrics(scope, leftGraph, left);
   return (
     <div className="table-scroll semantic-metric-comparison">
       <table>
@@ -409,7 +306,7 @@ function EvaluationComparisonTable({ left, right, comparable }: {
           <th scope="col">Selected Run<small>{stateLabels[right.state]}</small></th>
           <th scope="col">Change</th>
         </tr></thead>
-        <tbody>{evaluationMetrics(right).map((metric, index) => {
+        <tbody>{evaluationMetrics(scope, rightGraph, right).map((metric, index) => {
           const before = comparisonMetrics[index];
           return (
             <tr key={metric.label}>
@@ -417,7 +314,7 @@ function EvaluationComparisonTable({ left, right, comparable }: {
               {[before, metric].map(({ rate, basis }, side) => (
                 <td key={side}><strong>{percentMetric(rate)}</strong><small>{basis}</small></td>
               ))}
-              <td>{metric.label === graphF1Label || comparable ? percentagePointChange(before.rate, metric.rate) : "Unavailable"}</td>
+              <td>{index === 0 || comparable ? percentagePointChange(before.rate, metric.rate) : "Unavailable"}</td>
             </tr>
           );
         })}</tbody>

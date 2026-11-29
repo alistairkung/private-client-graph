@@ -239,12 +239,6 @@
 .run-chart-comparison .chart-tabs button[aria-selected="true"] {
   background: #eef1e9;
 }
-.run-chart-comparison .comparison-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 12px;
-}
 .run-chart-comparison .chart-filter {
   margin: 0;
   max-width: 100%;
@@ -328,6 +322,18 @@
   min-height: 170px;
   place-content: center;
   text-align: center;
+}
+.run-chart-comparison .plot-loading {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+}
+.run-chart-comparison .plot-loading .score-loading {
+  padding: 0.35rem 0.55rem;
+  border-radius: 999px;
+  background: var(--workbench-paper, white);
 }
 .run-chart-comparison .chart-point[aria-pressed="true"],
 .run-chart-comparison .chart-point:hover {
@@ -418,7 +424,6 @@
   cursor: pointer;
 }
 .performance-cost-exclusions ul { margin: 0; }
-.run-chart-comparison .comparison-refresh { margin-top: 12px; }
 
 @container performance-chart (width < 600px) {
   .run-chart-comparison .performance-metric-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
@@ -434,7 +439,6 @@
   .run-chart-comparison .plot-status { min-height: 100px; }
 }
 @container performance-chart (width < 380px) {
-  .run-chart-comparison .comparison-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.28fr); }
   .run-chart-comparison .plot-area { margin-inline-end: 17px; }
   .performance-run-table :is(th, td) { padding-inline: 4px; }
   .performance-run-table button .performance-marker { display: none; }

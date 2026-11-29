@@ -4,6 +4,9 @@ test("persistent Experiment: changed and repeated Runs retain frozen Evidence an
   page,
 }, info) => {
   await page.goto("/#new=1");
+  const form = page.getByRole("form", { name: "New experiment details" });
+  await expect(form.getByRole("button", { name: "Create experiment" })).toBeDisabled();
+  await expect(form).toHaveCSS("border-radius", "16px");
   await page
     .getByLabel("Experiment name", { exact: true })
     .fill("Does alias resolution improve identity consistency?");
@@ -16,18 +19,33 @@ test("persistent Experiment: changed and repeated Runs retain frozen Evidence an
   await expect(
     page.getByRole("heading", { name: "Next run", exact: true }),
   ).toBeVisible();
+  await expect(page.getByRole("region", { name: "Run history and performance" })).toHaveCount(0);
   await expect(page.getByText("5 benchmark inputs selected")).toBeVisible();
-  await page.getByRole("button", { name: "Choose cases" }).click();
+  const chooseCases = page.getByRole("button", { name: "Choose cases" });
+  await chooseCases.click();
+  const caseDialog = page.getByRole("dialog", { name: "Benchmark cases" });
+  await expect(caseDialog).toHaveCSS("border-radius", "16px");
+  await page.keyboard.press("Escape");
+  await expect(chooseCases).toBeFocused();
+  await chooseCases.click();
   await page.getByRole("button", { name: "Clear selection" }).click();
   await page.getByRole("checkbox", { name: /case_03_fixture/ }).check();
   await page.getByRole("button", { name: "Apply cases" }).click();
+  const nextRun = page.getByRole("button", { name: "Next run", exact: true });
+  const setup = page.getByRole("dialog", { name: "Next run", exact: true });
+  const reviewRun = page.getByRole("button", { name: "Review run", exact: true });
+  async function openSetup() {
+    if (!(await setup.isVisible())) await nextRun.click();
+  }
   let created = 0;
   async function run() {
-    await page.getByRole("button", { name: "Run", exact: true }).click();
-    await expect(
-      page.getByRole("dialog", { name: "Review next Run" }),
-    ).toBeVisible();
+    if (created) await openSetup();
     const review = page.getByRole("dialog", { name: "Review next Run" });
+    const setupElement = created ? await setup.elementHandle() : null;
+    await reviewRun.click();
+    await expect(review).toBeVisible();
+    await expect(page.locator("dialog[open]")).toHaveCount(1);
+    if (setupElement) expect(await setupElement.evaluate(element => element.matches("dialog[open]"))).toBe(true);
     await expect(
       review.getByRole("button", { name: "Freeze Run", exact: true }),
     ).toBeInViewport();
@@ -36,13 +54,17 @@ test("persistent Experiment: changed and repeated Runs retain frozen Evidence an
       .focus();
     await page.keyboard.press("Tab");
     await expect(
-      review.getByRole("button", { name: "Close review" }),
+      review.getByRole("button", { name: created ? "Close next run" : "Close review" }),
     ).toBeFocused();
+    if (created) {
+      await review.getByRole("button", { name: "Back", exact: true }).click();
+      await expect(setup.getByRole("heading", { name: "Next run" })).toBeFocused();
+      expect(await setupElement?.evaluate(element => element.matches("dialog[open]"))).toBe(true);
+    }
     await page.keyboard.press("Escape");
-    await expect(
-      page.getByRole("button", { name: "Run", exact: true }),
-    ).toBeFocused();
-    await page.getByRole("button", { name: "Run", exact: true }).click();
+    await expect(created ? nextRun : reviewRun).toBeFocused();
+    if (created) await openSetup();
+    await reviewRun.click();
     if (info.project.name !== "research-compact")
       await review.screenshot({
         path: `../.impeccable/review/flow-review-${info.project.name}.png`,
@@ -79,12 +101,8 @@ test("persistent Experiment: changed and repeated Runs retain frozen Evidence an
       frozen.getByRole("button", { name: "Start Run", exact: true }),
     ).toBeInViewport();
     await page.getByRole("button", { name: "Start Run", exact: true }).click();
-    await expect(
-      page.getByRole("heading", {
-        name: /Run \d+ · Execution · complete/,
-        exact: true,
-      }),
-    ).toBeVisible();
+    await expect(page.getByRole("button", { name: new RegExp(`^Run ${created}, F1 .*, complete,`) })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Run controls" })).toBeVisible();
   }
   await run();
   const firstUrl = page.url();
@@ -97,17 +115,52 @@ test("persistent Experiment: changed and repeated Runs retain frozen Evidence an
       `/api/research/v2/experiments/${experiment}/runs/${firstId}`,
     )
   ).json();
+  await nextRun.focus();
+  const resultsPosition = () => page.locator(".run-chart").evaluate(element => ({
+    top: element.getBoundingClientRect().top,
+    scroll: window.scrollY,
+  }));
+  const beforeSetup = await resultsPosition();
+  await openSetup();
+  await expect(setup).toBeVisible();
+  expect(await resultsPosition()).toEqual(beforeSetup);
+  const setupBounds = (await setup.boundingBox())!;
+  if (info.project.name === "research-narrow") {
+    expect(setupBounds.width).toBe(page.viewportSize()?.width);
+    expect(setupBounds.height).toBe(page.viewportSize()?.height);
+  }
+  await setup.getByRole("button", { name: "Choose cases" }).click();
+  const inlineCases = setup.getByRole("group", { name: "Benchmark cases" });
+  await expect(inlineCases).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(reviewRun).toBeDisabled();
+  await inlineCases.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(setup.getByRole("button", { name: "Choose cases" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(nextRun).toBeFocused();
+  expect(await resultsPosition()).toEqual(beforeSetup);
+  await openSetup();
   await page
     .getByRole("button", { name: "Add alias resolution", exact: true })
     .focus();
   await page.keyboard.press("Enter");
-  await page
-    .getByRole("button", { name: "Add generative resolver", exact: true })
-    .click();
+  const addResolver = setup.getByRole("button", { name: "Add generative resolver", exact: true });
+  await addResolver.press("Escape");
+  await expect(addResolver).toBeHidden();
+  await expect(setup).toBeVisible();
+  await setup.getByRole("button", { name: "Add alias resolution", exact: true }).click();
+  await addResolver.click();
+  await page.keyboard.press("Escape");
+  await expect(setup).toBeHidden();
+  await expect.poll(async () => {
+    const response = await page.request.get(`/api/research/v2/experiments/${experiment}`);
+    return (await response.json()).draft.configuration.resolver;
+  }).toBe("generative");
   await run();
   await run();
   await expect(page.locator(".chart-point")).toHaveCount(3);
-  const pipeline = page.locator(".next-run .pipeline-workspace");
+  await openSetup();
+  const pipeline = setup.locator(".pipeline-workspace");
   const expandedResolver = pipeline.getByRole("button", { name: /Resolve aliases/ });
   if (await expandedResolver.getAttribute("aria-expanded") === "true") await expandedResolver.click();
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -117,6 +170,8 @@ test("persistent Experiment: changed and repeated Runs retain frozen Evidence an
   await expect(pipeline.locator(".node-header").first()).toHaveCSS("height", "140px");
   await page.mouse.move(0, 0);
   await pipeline.screenshot({ path: info.outputPath("shared-pipeline-workbench.png") });
+  await page.keyboard.press("Escape");
+  await expect(setup).toBeHidden();
   await page.locator(".run-chart").screenshot({ path: info.outputPath("shared-chart-workbench.png") });
   const history = await (
     await page.request.get(`/api/research/v2/experiments/${experiment}/runs`)
@@ -136,12 +191,15 @@ test("persistent Experiment: changed and repeated Runs retain frozen Evidence an
   ).toBeInViewport();
   await expect(page.locator(".run-inspection")).toHaveCount(1);
   await expect(page.locator(".chart-inspection details")).toHaveCount(0);
-  const resolverNode = page.getByRole("button", { name: /Resolve aliases/ });
+  await openSetup();
+  const resolverNode = setup.getByRole("button", { name: /Resolve aliases/ });
   if ((await resolverNode.getAttribute("aria-expanded")) === "false")
     await resolverNode.click();
   await expect(
-    page.getByRole("region", { name: "Resolve aliases settings" }),
+    setup.getByRole("region", { name: "Resolve aliases settings" }),
   ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(setup).toBeHidden();
   await expect(page.getByLabel("Relationship outcome")).not.toBeVisible();
   await page.getByText("Observations & Evidence", { exact: true }).click();
   await page.getByLabel("Relationship outcome").selectOption("missing");
@@ -179,18 +237,25 @@ test("persistent Experiment: changed and repeated Runs retain frozen Evidence an
       .locator("mark")
       .first(),
   ).toHaveText(expected);
-  await page.getByRole("button", { name: "Use as next draft" }).click();
+  await openSetup();
+  const copyDialog = await setup.elementHandle();
+  const copy = setup.getByRole("button", { name: "Copy Run 1 configuration" });
+  await copy.click();
   await expect(
     page.getByRole("button", { name: "Add alias resolution", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Run", exact: true }),
+    page.getByRole("button", { name: "Review run", exact: true }),
   ).toBeEnabled();
+  expect(await copyDialog?.evaluate(element => element.matches("dialog[open]"))).toBe(true);
   await page.reload();
   await expect(page.locator(".chart-point")).toHaveCount(3);
+  await openSetup();
   await expect(
     page.getByRole("button", { name: "Add alias resolution", exact: true }),
   ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(setup).toBeHidden();
   await page.getByRole("tab", { name: "F1 vs Cost" }).click();
   await expect(page.locator(".chart-point")).toHaveCount(3);
   await page.getByRole("tab", { name: "F1 by Run" }).click();
@@ -198,12 +263,14 @@ test("persistent Experiment: changed and repeated Runs retain frozen Evidence an
   await page.getByLabel("Compare with Run").selectOption(history[1].id);
   await expect(page.getByText(/Comparable benchmark scope/)).toBeVisible();
   await page.getByText("Cost and comparison", { exact: true }).click();
+  await openSetup();
   await expect(
-    page.getByRole("button", { name: "Run", exact: true }),
+    page.getByRole("button", { name: "Review run", exact: true }),
   ).toBeEnabled();
   await expect(page.getByText("Checking draft…", { exact: true })).toHaveCount(
     0,
   );
+  await page.keyboard.press("Escape");
   await expect(
     page.getByRole("navigation", {
       name: "Experiments",
@@ -225,13 +292,76 @@ test("persistent Experiment: changed and repeated Runs retain frozen Evidence an
     });
 });
 
+test("an active Run exposes progress and execution controls above the results", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Experiment name", { exact: true }).fill("Active Run progress fixture");
+  await page.getByRole("button", { name: "Create experiment", exact: true }).click();
+  await page.getByRole("button", { name: "Review run", exact: true }).click();
+  await page.getByRole("button", { name: "Freeze Run", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Ready to start Run 1" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  const params = new URLSearchParams(new URL(page.url()).hash.slice(1));
+  const id = params.get("run");
+  const endpoint = `/api/research/v2/experiments/${params.get("workspace")}/runs/${id}`;
+  const frozen = await (await page.request.get(endpoint)).json();
+  await page.route("**/api/research/v2/status", route => route.fulfill({ json: {
+    active_run_id: id, task_budget: null, accounting_reason: null,
+  } }));
+  await page.route(`**${endpoint}`, route => route.fulfill({ json: {
+    ...frozen, lifecycle: "running", artifact_digest: "active-fixture",
+    evaluation: { ...frozen.evaluation, aggregate: {
+      ...frozen.evaluation.aggregate,
+      coverage: { planned: 5, pending: 3, scored: 2, failed: 0, uncertain: 0, unavailable: 0 },
+    } },
+  } }));
+
+  const execution = page.getByRole("region", { name: "Run progress" });
+  await expect(execution.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "2 of 5 inputs processed");
+  await execution.getByText("Execution details", { exact: true }).click();
+  await expect(execution.getByRole("button", { name: "Stop after current attempt" })).toBeEnabled();
+  await execution.getByText("Execution details", { exact: true }).click();
+  const results = page.locator(".run-chart");
+  await expect(results).toBeVisible();
+  const executionBox = await execution.boundingBox();
+  const resultsBox = await results.boundingBox();
+  expect(executionBox!.y + executionBox!.height).toBeLessThan(resultsBox!.y);
+
+  await page.getByRole("button", { name: "Next run", exact: true }).click();
+  await page.getByRole("button", { name: "Review run", exact: true }).click();
+  await page.getByRole("button", { name: "Freeze Run", exact: true }).click();
+  const nextRun = page.getByRole("dialog", { name: "Ready to start Run 2" });
+  await expect(nextRun.getByRole("button", { name: "Start Run", exact: true })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "2");
+  await execution.getByText("Execution details", { exact: true }).click();
+  await expect(execution.getByRole("button", { name: "Stop after current attempt" })).toBeEnabled();
+});
+
 test("sidebar preserves wide preference and traps focus in narrow drawer", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/#new=1");
-  await page.getByRole("button", { name: "Collapse experiments" }).click();
+  const collapse = page.getByRole("button", { name: "Collapse experiments" });
+  const expand = page.getByRole("button", { name: "Expand experiments" });
+  const create = page.getByRole("link", { name: "New experiment", exact: true });
+  for (const width of [1440, 1024, 760]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect(create).toBeVisible();
+    const iconBox = (await collapse.boundingBox())!;
+    const createBox = (await create.boundingBox())!;
+    expect(iconBox.width).toBeGreaterThanOrEqual(44);
+    expect(iconBox.y + iconBox.height).toBeLessThanOrEqual(createBox.y);
+  }
+  await collapse.press("Enter");
   await expect(page.locator("#experiment-sidebar")).not.toBeVisible();
+  await expect(expand).toBeFocused();
+  const rail = (await page.locator(".experiment-sidebar").boundingBox())!;
+  const workspace = (await page.getByRole("main").boundingBox())!;
+  expect(rail.x + rail.width).toBeLessThanOrEqual(workspace.x);
+  await page.reload();
+  await expect(expand).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
   const trigger = page.getByRole("button", {
     name: "Experiments",
@@ -240,6 +370,10 @@ test("sidebar preserves wide preference and traps focus in narrow drawer", async
   await trigger.click();
   const dialog = page.getByRole("dialog", { name: "Experiments", exact: true });
   await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Close experiments" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await trigger.click();
   await dialog.getByRole("link", { name: "Legacy study history" }).focus();
   await page.keyboard.press("Tab");
   expect(
@@ -254,9 +388,10 @@ test("sidebar preserves wide preference and traps focus in narrow drawer", async
   await expect(dialog).not.toBeVisible();
   await expect(trigger).toBeFocused();
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await expect(
-    page.getByRole("button", { name: "Expand experiments" }),
-  ).toHaveAttribute("aria-expanded", "false");
+  await expect(expand).toHaveAttribute("aria-expanded", "false");
+  await expand.press("Space");
+  await expect(collapse).toBeFocused();
+  await expect(create).toBeVisible();
 });
 
 test("compact insertion preserves rail height and keeps its option visible", async ({
@@ -269,7 +404,7 @@ test("compact insertion preserves rail height and keeps its option visible", asy
   await page
     .getByRole("button", { name: "Create experiment", exact: true })
     .click();
-  await page.getByRole("button", { name: "Run", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Review run", exact: true }).waitFor();
   const rail = page.locator(".pipeline-rail");
   const before = await rail.boundingBox();
   await page
@@ -310,7 +445,7 @@ test("opens the frozen Run review when polling arrives before its freeze respons
   await page.getByRole("button", { name: "Clear selection" }).click();
   await page.getByRole("checkbox", { name: /case_01_fixture/ }).check();
   await page.getByRole("button", { name: "Apply cases" }).click();
-  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await page.getByRole("button", { name: "Review run", exact: true }).click();
   await expect(
     page.getByRole("dialog", { name: "Review next Run" }),
   ).toBeVisible();

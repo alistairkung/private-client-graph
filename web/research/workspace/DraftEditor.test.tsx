@@ -67,7 +67,7 @@ it("opening a persisted draft is read-only; changing input mode preserves select
     />,
   );
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled(),
+    expect(screen.getByRole("button", { name: "Review run" })).toBeEnabled(),
   );
   expect(api.saveDraft).not.toHaveBeenCalled();
   fireEvent.click(
@@ -90,9 +90,9 @@ it("opening a persisted draft is read-only; changing input mode preserves select
   );
   expect(api.freezeDraft).not.toHaveBeenCalled();
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Run" })).toBeEnabled(),
+    expect(screen.getByRole("button", { name: "Review run" })).toBeEnabled(),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Run" }));
+  fireEvent.click(screen.getByRole("button", { name: "Review run" }));
   expect(screen.getByRole("dialog", { name: "Review next Run" })).toBeVisible();
   expect(api.freezeDraft).not.toHaveBeenCalled();
 });

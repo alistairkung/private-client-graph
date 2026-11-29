@@ -6,15 +6,12 @@ import { PerformanceRunTable, type PerformanceTableRun } from "./PerformanceRunT
 import "./run-performance-chart.css";
 
 export { metric } from "./presentation";
-export type PerformanceMetricOptions = Record<string, { label: string; scope?: string }>;
-
 type MetricDefinition = { key: string; label: string; description?: string };
 type Comparison = {
-  metrics: PerformanceMetricOptions;
-  adjusted: MetricDefinition;
+  graph: MetricDefinition;
+  adjusted?: MetricDefinition;
   supporting: readonly MetricDefinition[];
-  loadingEvidence: boolean;
-  refreshEvidence?: () => void;
+  compactScores?: boolean;
 };
 
 type PerformanceMeasure = {
@@ -39,6 +36,8 @@ export type PerformanceRun = {
   f1: number | null;
   metricLabel?: string;
   measures?: Record<string, PerformanceMeasure>;
+  awaitingGraph?: boolean;
+  awaitingEvidence?: boolean;
   coverageLabel?: string;
   scoreState: string;
   scoreQualifier?: string;
@@ -61,7 +60,7 @@ type ComparisonSeries = {
   definition: MetricDefinition;
   scores: PerformanceRun[];
   points: PlotPoint[];
-  loading: boolean;
+  pending: boolean[];
   empty: string;
 };
 
@@ -80,12 +79,11 @@ export function RunPerformanceChart({
   const [tab, setTab] = useState<ChartView>("run");
   const [inspected, setInspected] = useState<string | null>(null);
   const [inputMode, setInputMode] = useState("all");
-  const [metricKey, setMetricKey] = useState<string | null>(null);
   const [metricTab, setMetricTab] = useState("f1");
   const chartId = useId();
-  const graphKey = metricKey ?? (comparison && Object.keys(comparison.metrics)[0]);
-  const graphMetric = graphKey ? comparison?.metrics[graphKey] : undefined;
   const supportingMetric = comparison?.supporting.find(metric => metric.key === metricTab);
+  const activeTab = supportingMetric?.key ?? "f1";
+  const hasMetricTabs = !!comparison?.supporting.length;
   const visible = runs.filter(run => inputMode === "all" || run.inputMode === inputMode);
   const legacyCandidates = comparison ? [] : visible.filter(run => isEligible(run, tab));
   const pricedRuns = comparison && tab === "cost"
@@ -109,16 +107,17 @@ export function RunPerformanceChart({
   }));
   const plotProps = { ticks, axis, selected, select, t };
   const empty = t("No Runs are eligible for this chart yet. Inspect their status below.");
-  const activeMetrics = supportingMetric ? [supportingMetric] : comparison && graphKey && graphMetric
-    ? [{ key: graphKey, label: graphMetric.label, description: graphMetric.scope }, comparison.adjusted]
+  const activeMetrics = supportingMetric ? [supportingMetric] : comparison
+    ? [comparison.graph, ...(comparison.adjusted ? [comparison.adjusted] : [])]
     : [];
   const series = activeMetrics.map(definition => {
+    const graph = definition.key === comparison?.graph.key;
     const scores = visible.map(run => withMetric(run, definition.key));
     const eligible = scores.filter(run => isEligible(run, tab) && !costs.incompatible(run));
     return {
       definition, scores, points: points(eligible),
-      loading: definition.key !== graphKey && !!comparison?.loadingEvidence,
-      empty: definition.key === graphKey ? empty : `No ${definition.label} scores are available to plot.`,
+      pending: scores.map(run => run.f1 === null && !!(graph ? run.awaitingGraph : run.awaitingEvidence)),
+      empty: graph ? empty : `No ${definition.label} scores are available to plot.`,
     };
   });
   const agentDesigns = new Map(visible.flatMap(run => run.designId ? [[run.designId, run] as const] : []));
@@ -133,8 +132,8 @@ export function RunPerformanceChart({
   const metricTabs = comparison ? [{ key: "f1", label: "F1 scores" }, ...comparison.supporting] : [];
   const metricTabId = `${chartId}-metric`;
   const metricPanelId = `${metricTabId}-panel`;
-  const metricPanel = comparison ? {
-    id: metricPanelId, role: "tabpanel", "aria-labelledby": `${metricTabId}-${metricTab}`,
+  const metricPanel = hasMetricTabs ? {
+    id: metricPanelId, role: "tabpanel", "aria-labelledby": `${metricTabId}-${activeTab}`,
   } : {};
 
   const inputFilter = <label className="chart-filter">
@@ -156,9 +155,9 @@ export function RunPerformanceChart({
         {scopesDiffer && <p className="scope-notice">
           {t("These Runs use different benchmark scopes. Inspect scope differences before comparing outcomes.")}
         </p>}
-        {comparison && <ChartTabs
+        {hasMetricTabs && <ChartTabs
           id={metricTabId} panelId={metricPanelId} label="Performance metrics"
-          className="performance-metric-tabs" tabs={metricTabs} selected={metricTab} select={setMetricTab}
+          className="performance-metric-tabs" tabs={metricTabs} selected={activeTab} select={setMetricTab}
         />}
         <div {...metricPanel}>
           <div className={comparison ? "comparison-controls" : undefined}>
@@ -166,15 +165,7 @@ export function RunPerformanceChart({
               id={chartId} panelId={`${chartId}-plot`} label={t("Performance chart")}
               className="chart-tabs" tabs={axisTabs} selected={tab} select={setTab} tactile={tactile}
             />
-            {comparison && <div className="comparison-filters">
-              {inputFilter}
-              {!supportingMetric && <label className="chart-filter">
-                {t("Graph metric")}
-                <select value={graphKey} onChange={event => setMetricKey(event.target.value)}>
-                  {Object.entries(comparison.metrics).map(([key, { label }]) => <option key={key} value={key}>{label}</option>)}
-                </select>
-              </label>}
-            </div>}
+            {comparison && inputFilter}
           </div>
           <div id={`${chartId}-plot`} role="tabpanel" aria-labelledby={`${chartId}-${tab}`}>
             {!comparison && inputFilter}
@@ -200,10 +191,8 @@ export function RunPerformanceChart({
                     run, number: runNumber(run.id),
                     costIssue: tab === "cost" ? exclusionReason(run, tab, costs.incompatible(run), costs.currency, t) : "",
                   }))}
+                  compactScores={comparison.compactScores}
                 />
-                {comparison.refreshEvidence && <button className="secondary comparison-refresh" onClick={comparison.refreshEvidence}>
-                  Refresh evidence scores
-                </button>}
               </> : <p className="chart-empty" role="status">No Runs match this input mode.</p>
             ) : (
               <>
@@ -252,48 +241,54 @@ export function RunPerformanceChart({
   );
 }
 
-function ComparisonResults({ series, showSharedQualifier, plotProps, rows, costNote }: {
+function ComparisonResults({ series, showSharedQualifier, plotProps, rows, costNote, compactScores }: {
   series: ComparisonSeries[];
   showSharedQualifier: boolean;
   plotProps: Pick<ComponentProps<typeof RunPerformancePlot>, "ticks" | "axis" | "selected" | "select" | "t">;
   rows: PerformanceTableRun[];
   costNote: ReactNode;
+  compactScores?: boolean;
 }) {
   const sharedQualifier = showSharedQualifier ? commonQualifier(series[0]?.scores ?? []) : undefined;
+  const table = (
+    <PerformanceRunTable
+      columns={series.map(({ definition }) => ({ key: definition.key, label: definition.label }))}
+      rows={rows.map((row, index) => ({
+        ...row,
+        scores: series.map(({ definition, scores, pending }) => {
+          const score = scores[index];
+          return {
+            key: definition.key,
+            value: score.f1,
+            basis: score.scoreBasis,
+            qualifier: sharedQualifier ? undefined : score.scoreQualifier,
+            loading: pending[index],
+          };
+        }),
+      }))}
+      selected={plotProps.selected}
+      select={plotProps.select}
+    />
+  );
   return (
     <>
       <div className="comparison-plots" data-paired={series.length > 1 || undefined}>
-        {series.map(({ definition, points, loading, empty }) => (
-          <RunPerformancePlot
+        {series.map(({ definition, points, pending, empty }) => {
+          const loading = !points.length && pending.some(Boolean);
+          return <RunPerformancePlot
             key={definition.key}
             {...plotProps}
             title={definition.label}
             description={definition.description}
             note={sharedQualifier === "Exact-only" ? "Exact-only evaluation" : sharedQualifier}
             points={points}
+            loading={loading}
             message={points.length ? undefined : loading ? `Loading ${definition.label} scores…` : empty}
-          />
-        ))}
+          />;
+        })}
       </div>
       {costNote}
-      <PerformanceRunTable
-        columns={series.map(({ definition }) => ({ key: definition.key, label: definition.label }))}
-        rows={rows.map((row, index) => ({
-          ...row,
-          scores: series.map(({ definition, scores, loading }) => {
-            const score = scores[index];
-            return {
-              key: definition.key,
-              value: score.f1,
-              basis: score.scoreBasis,
-              qualifier: sharedQualifier ? undefined : score.scoreQualifier,
-              loading: loading && row.run.scoreState === "complete",
-            };
-          }),
-        }))}
-        selected={plotProps.selected}
-        select={plotProps.select}
-      />
+      {compactScores ? <details className="exact-run-scores"><summary>Exact run scores</summary>{table}</details> : table}
     </>
   );
 }

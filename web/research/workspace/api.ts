@@ -122,10 +122,14 @@ export const getEvaluation = (run: string, signal?: AbortSignal) =>
   request<SemanticEvidenceReport>(
     `/semantic-evidence/runs/${encodeURIComponent(run)}`, undefined, undefined, signal,
   );
-export const getEvaluationSummary = (run: string, signal: AbortSignal) =>
-  request<SemanticRunSummary>(
+export async function getEvaluationSummary(run: string, signal: AbortSignal): Promise<SemanticRunSummary> {
+  const summary = await request<SemanticRunSummary>(
     `/semantic-evidence/runs/${encodeURIComponent(run)}/summary`, undefined, undefined, signal,
   );
+  // Older Workbench servers only include the matrix population in the full report.
+  if (summary.run_id === run && !("proof_population" in summary)) return getEvaluation(run, signal);
+  return summary;
+}
 export const compareEvaluations = (left: string, right: string, signal?: AbortSignal) =>
   request<SemanticComparison>(
     `/semantic-evidence/comparison?${new URLSearchParams({ left, right })}`, undefined, undefined, signal,
