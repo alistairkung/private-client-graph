@@ -1070,8 +1070,8 @@ def test_hybrid_registry_pins_the_refined_contract_and_has_its_own_entry_point()
         'LLM-supported relationship selection and deterministic candidate accounting.')
     assert hybrid.commit().prompt_hashes['reconciliation'] == (
         'b911e681b8f109534079ca60eb25a65684f4aa4775105f2d025e4ce953b726bd')
-    assert hybrid.commit().response_schema_sha256 == value_digest(FinalSupportedResponse.model_json_schema())
-    assert 'response_schema_sha256' not in reasoned.commit().model_dump()
+    assert hybrid.response_schema_sha256 == value_digest(FinalSupportedResponse.model_json_schema())
+    assert reasoned.response_schema_sha256 is None
 
 
 @pytest.mark.parametrize('design_id', ['reasoned-reconciliation', 'hybrid-reconciliation'])
@@ -1136,6 +1136,16 @@ def test_reconciliation_replays_parent_and_publishes_only_verified_decisions(tmp
     child_bundle = approved(child, 'approve-child')
     calls = []
     hybrid = design_id == 'hybrid-reconciliation'
+    if hybrid:
+        from copy import deepcopy
+
+        manifest = deepcopy(child_bundle.manifest)
+        provenance = manifest['provenance']
+        assert provenance.pop('response_schema_sha256') == '43bd6eaf6397184279bbd7d2635f7c5e1c4c02cc500ef02b778046a5ed846cef'
+        assert Bundle(child_bundle.path, manifest).plan == child_bundle.plan
+        provenance['response_schema_sha256'] = '0' * 64
+        with pytest.raises(ValueError, match='Hybrid response schema'):
+            Bundle(child_bundle.path, manifest)
 
     def reconcile(request):
         assert request.stage == 'reconciliation'

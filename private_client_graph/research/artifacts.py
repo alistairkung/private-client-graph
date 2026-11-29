@@ -154,7 +154,9 @@ class Bundle:
                 from private_client_graph.extraction.final_supported_relationships import FinalSupportedResponse
                 from .retained_inputs import value_digest
 
-                if value_digest(FinalSupportedResponse.model_json_schema()) != self.plan.agent_design.response_schema_sha256:
+                expected = self.plan.benchmark_design().response_schema_sha256
+                frozen = manifest['provenance'].get('response_schema_sha256', expected)
+                if frozen != expected or value_digest(FinalSupportedResponse.model_json_schema()) != expected:
                     raise ValueError('Hybrid response schema differs from the frozen Agent Design commitment')
         self.task_ledger = Path(manifest['task_ledger'])
         self.authorization_id: str | None = None
@@ -177,6 +179,8 @@ class Bundle:
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256:
             manifest['provenance']['extractor_version'] = plan.extractor_version
             manifest['provenance']['benchmark_v4_scoring_sha256'] = benchmark_v4_scoring_digest()
+            if plan.is_hybrid_reconciliation:
+                manifest['provenance']['response_schema_sha256'] = plan.benchmark_design().response_schema_sha256
         write_json_once(path / 'manifest.json', manifest)
         write_json_once(path / 'manifest-checksum.json', checksum((path / 'manifest.json').read_bytes()))
         return cls(path, manifest)

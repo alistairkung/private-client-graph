@@ -28,6 +28,7 @@ def compare_reconciliation(left: RunDetail, right: RunDetail) -> ReconciliationC
     conditions = [_compare_condition(row, child_observations[row.sample_id]) for row in baseline.observations
                   if row.sample_id in child_observations]
     evidence = [item for row in conditions for item in row.correct_relationship_evidence]
+    shared = [row for row in conditions if row.parent_outcome == row.child_outcome == 'scored']
     return ReconciliationComparison(parent_run_id=origin, baseline_run_id=baseline.id, child_run_id=child.id,
         recovered_graphs=sum(row.graph_recovered for row in conditions),
         lost_graphs=sum(row.graph_lost for row in conditions),
@@ -38,14 +39,14 @@ def compare_reconciliation(left: RunDetail, right: RunDetail) -> ReconciliationC
         lost_correct_relationships=sum(len(row.lost_correct_relationships) for row in conditions),
         correct_relationships_lost_to_unavailability=sum(len(row.lost_correct_relationships)
                                                          for row in conditions if row.graph_lost),
+        correct_relationships_gained_on_shared_graphs=sum(len(row.gained_correct_relationships) for row in shared),
+        correct_relationships_gained_on_recovered_graphs=sum(len(row.gained_correct_relationships)
+                                                            for row in conditions if row.graph_recovered),
         preserved_evidence_attachments=sum(len(row.preserved) for row in evidence),
         lost_evidence_attachments=sum(len(row.lost) for row in evidence),
         added_evidence_attachments=sum(len(row.added) for row in evidence),
-        verified_attachments=VerifiedAttachmentChanges(
-            preserved=sum(row.verified_attachments.preserved for row in conditions),
-            added=sum(row.verified_attachments.added for row in conditions),
-            omitted=sum(row.verified_attachments.omitted for row in conditions),
-            reassigned=sum(row.verified_attachments.reassigned for row in conditions)),
+        verified_attachments=_sum_attachment_changes(conditions),
+        shared_graph_attachments=_sum_attachment_changes(shared),
         conditions=conditions)
 
 
@@ -83,6 +84,7 @@ def _compare_condition(parent: RunObservation, child: RunObservation) -> Reconci
     parent_correct = _correct_relationships(parent) if parent.status == 'scored' else {}
     child_correct = _correct_relationships(child) if child.status == 'scored' else {}
     row.preserved_correct_relationships = sorted(parent_correct.keys() & child_correct.keys())
+    row.gained_correct_relationships = sorted(child_correct.keys() - parent_correct.keys())
     row.lost_correct_relationships = sorted(parent_correct.keys() - child_correct.keys())
     row.correct_relationship_evidence = [_compare_evidence(edge, parent_correct.get(edge), child_correct.get(edge))
                                          for edge in sorted(parent_correct.keys() | child_correct.keys())]
@@ -113,9 +115,17 @@ def _published_attachments(observation: RunObservation) -> set[tuple[SemanticEdg
 def _attachment_changes(before: RunObservation, after: RunObservation) -> VerifiedAttachmentChanges:
     original, final = _published_attachments(before), _published_attachments(after)
     added = final - original
-    original_quotes = {(source_id, text) for _, source_id, text in original}
-    return VerifiedAttachmentChanges(preserved=len(original & final), added=len(added), omitted=len(original - final),
-        reassigned=sum((source_id, text) in original_quotes for _, source_id, text in added))
+    omitted = original - final
+    omitted_quotes = {(source_id, text) for _, source_id, text in omitted}
+    return VerifiedAttachmentChanges(preserved=len(original & final), added=len(added), omitted=len(omitted),
+        reassigned=sum((source_id, text) in omitted_quotes for _, source_id, text in added))
+
+
+def _sum_attachment_changes(rows: list[ReconciliationConditionComparison]) -> VerifiedAttachmentChanges:
+    changes = [row.verified_attachments for row in rows]
+    return VerifiedAttachmentChanges(preserved=sum(item.preserved for item in changes),
+        added=sum(item.added for item in changes), omitted=sum(item.omitted for item in changes),
+        reassigned=sum(item.reassigned for item in changes))
 
 
 def _corrected_relationships(child: RunObservation, eliminated: set[SemanticEdge],

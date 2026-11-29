@@ -940,9 +940,12 @@ export type ReconciliationComparison = {
   lost_evidence_attachments: number;
   lost_graphs?: number;
   correct_relationships_lost_to_unavailability?: number;
+  correct_relationships_gained_on_shared_graphs?: number;
+  correct_relationships_gained_on_recovered_graphs?: number;
   introduced_incorrect_relationships?: number;
   added_evidence_attachments?: number;
   verified_attachments?: VerifiedAttachmentChanges;
+  shared_graph_attachments?: VerifiedAttachmentChanges;
   conditions: Array<ReconciliationConditionComparison>;
 };
 
@@ -961,6 +964,7 @@ export type ReconciliationConditionComparison = {
   removed_incorrect_relationships: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]>;
   introduced_incorrect_relationships: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]>;
   preserved_correct_relationships: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]>;
+  gained_correct_relationships: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]>;
   lost_correct_relationships: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]>;
   correct_relationship_evidence: Array<ReconciliationRelationshipEvidence>;
   verified_attachments: VerifiedAttachmentChanges;

@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 from private_client_graph.extraction import ExtractorVersion
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES
@@ -31,7 +31,6 @@ class AgentDesignCommitment(BaseModel):
     execution_modes: tuple[Literal['live', 'recorded'], ...]
     prompt_hashes: dict[str, str]
     reuse_extraction_from: str | None
-    response_schema_sha256: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def _shared_pipeline(*args, **kwargs):
@@ -94,7 +93,7 @@ class AgentDesign:
         return AgentDesignCommitment(id=self.label.id, version=self.label.version,
             implementation=self.implementation, stages=self.stages, execution_modes=self.execution_modes,
             prompt_hashes=dict(self.prompt_hashes),
-            reuse_extraction_from=self.label.reuse_extraction_from, response_schema_sha256=self.response_schema_sha256)
+            reuse_extraction_from=self.label.reuse_extraction_from)
 
 
 _V1 = 'extractor-v1'
