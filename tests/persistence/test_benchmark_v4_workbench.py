@@ -1,4 +1,4 @@
-"""Opt-in exact custody and PostgreSQL test through the substituted worker boundary."""
+"""Benchmark v4 Workbench HTTP and PostgreSQL integration tests."""
 import json
 import os
 import subprocess
@@ -33,17 +33,38 @@ runpy.run_module('private_client_graph.workbench.worker', run_name='__main__', a
 '''
 
 
-def test_exact_v4_owner_workbench_freezes_authorizes_starts_and_indexes(database, tmp_path, monkeypatch):
+def test_v4_execution_app_accepts_only_same_origin_local_writes(database, tmp_path, monkeypatch):
+    root = tmp_path / 'workbench'
+    root.mkdir(mode=0o700)
+    monkeypatch.setenv('PCG_RESEARCH_ARTIFACTS', str(root))
+    monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(tmp_path))
+    from private_client_graph.workbench.execution_api import create_execution_app
+
+    app = create_execution_app()
+    url = '/api/research/v2/experiments'
+    command = {'request_id': 'new', 'name': 'Local ablation'}
+    same_origin = {'origin': 'http://testserver'}
+    remote = TestClient(app, client=('192.0.2.2', 50000))
+    assert remote.post(url, json=command, headers=same_origin).status_code == 403
+
+    with TestClient(app, client=('127.0.0.1', 50000)) as client:
+        assert client.post(url, json=command).status_code == 403
+        assert not client.get(url).raise_for_status().json()['items']
+        response = client.post(url, json=command, headers=same_origin).raise_for_status()
+        assert response.headers['cache-control'] == 'no-store'
+        workspace = response.json()
+        assert client.get(f"{url}/{workspace['id']}").raise_for_status().json()['name'] == command['name']
+
+
+def test_exact_v4_workbench_freezes_authorizes_starts_and_indexes(database, tmp_path, monkeypatch):
     location = os.getenv('PCG_V3_PRIVATE_BASELINE_CUSTODY')
     if not location:
         pytest.skip('Set PCG_V3_PRIVATE_BASELINE_CUSTODY for the exact private Workbench test')
     root = tmp_path / 'workbench'
     root.mkdir(mode=0o700)
     task = initialize_task(root, 'Substituted private integration test')
-    owner_token = 'private-v4-integration-test-token'
     monkeypatch.setenv('PCG_RESEARCH_ARTIFACTS', str(root))
     monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(Path(location).resolve()))
-    monkeypatch.setenv('PCG_BENCHMARK_V4_OWNER_TOKEN', owner_token)
     monkeypatch.setenv('PCG_RESEARCH_LIVE_ENABLED', '1')
     monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
     pricing = tmp_path / 'pricing.json'
@@ -64,7 +85,6 @@ def test_exact_v4_owner_workbench_freezes_authorizes_starts_and_indexes(database
 
     monkeypatch.setattr(supervisor.subprocess, 'Popen', launch)
     with TestClient(create_execution_app(), client=('127.0.0.1', 50000)) as client:
-        client.auth = ('owner', owner_token)
         client.headers['origin'] = 'http://testserver'
         workspace_url = '/api/research/v2/experiments'
         response = client.post(workspace_url, json={'request_id': 'new', 'name': 'Benchmark v4 integration'})

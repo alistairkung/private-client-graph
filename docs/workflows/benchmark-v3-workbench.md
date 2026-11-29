@@ -1,6 +1,6 @@
 # Inspect Benchmark v3 in the read-only Research Workbench
 
-The [Benchmark v4 owner Workbench](benchmark-v4.md) uses the original
+The [Benchmark v4 Workbench](benchmark-v4.md) uses the original
 34 Environment Conditions and the frozen U revision 8 input. This page
 covers the separate historical Benchmark v3 Run and earlier exploratory viewer.
 
@@ -63,11 +63,10 @@ consensus-reference input.
 
 Start the read-only Workbench with the custodian's owner-only environment
 file and the usual private artifact root and database. The environment file
-supplies `PCG_EXPLORATORY_WORKLOAD_DIR`, `PCG_EXPLORATORY_MANIFEST_SHA256` and
-`PCG_EXPLORATORY_ACCESS_TOKEN`. The workload directory contains only the
+supplies `PCG_EXPLORATORY_WORKLOAD_DIR` and
+`PCG_EXPLORATORY_MANIFEST_SHA256`. The workload directory contains only the
 approved `manifest.json` and exact ordered `sources.json`. Keep the directory
-and both files owner-only. Keep the access token, review records, and all
-Source content outside Git.
+and both files owner-only. Keep review records and all Source content outside Git.
 
 ~~~sh
 set -a
@@ -76,16 +75,15 @@ set +a
 uv run uvicorn private_client_graph.workbench.api:app --host 127.0.0.1 --port 8080 --no-proxy-headers --no-access-log
 ~~~
 
-Open `http://127.0.0.1:8080/#exploratory=1` and sign in as `owner` with the
-access token from the private environment file. Use the owner instance
-directly on loopback. The Workbench verifies the release manifest and the
+Open `http://127.0.0.1:8080/#exploratory=1` directly on loopback without
+signing in. The Workbench verifies the release manifest and the
 ordered Source file on every read. The separate execution application
 continues to offer only its existing workloads. The private display grants
 no authority to execute a retrieval or extraction experiment.
 
 ### Inspect a separately frozen exploratory reference
 
-The same owner instance can show a consensus reference when both
+The same local instance can show a consensus reference when both
 `PCG_EXPLORATORY_REFERENCE_FILE` and `PCG_EXPLORATORY_REFERENCE_SHA256` identify
 an exact private projection for the installed workload. Keep the projection
 outside the two-file Source release and bind its workload ID and Source

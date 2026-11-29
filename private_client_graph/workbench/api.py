@@ -3,12 +3,14 @@ import os
 from pathlib import Path
 from collections.abc import Callable
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.middleware.base import RequestResponseEndpoint
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.responses import Response
 
 from private_client_graph.persistence.database import database_engine
 from .comparison import compare_experiments
@@ -88,10 +90,20 @@ def create_app(*, refresh: Callable[[], None] | None = None, show_exploratory: b
     from .benchmark_v4_api import mount_benchmark_v4
     from .workspace_api import PREFIX as WORKSPACE_PREFIX, mount_workspace_reads
     mount_workspace_reads(app, root, refresh)
-    has_benchmark_v4 = mount_benchmark_v4(app, root, WORKSPACE_PREFIX)
-    if show_exploratory and not has_benchmark_v4:
-        mount_exploratory_workload(app, PREFIX)
+    has_private_benchmark = mount_benchmark_v4(app, root, WORKSPACE_PREFIX)
+    if show_exploratory and not has_private_benchmark:
+        has_private_benchmark = mount_exploratory_workload(app, PREFIX)
+    if has_private_benchmark:
+        app.middleware('http')(_require_loopback)
     return app
+
+
+async def _require_loopback(request: Request, call_next: RequestResponseEndpoint) -> Response:
+    if request.client is None or request.client.host not in {'127.0.0.1', '::1'}:
+        return JSONResponse({'detail': 'Private Workbench is local only.'}, status_code=403)
+    response = await call_next(request)
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 app = create_app()
