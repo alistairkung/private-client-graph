@@ -26,6 +26,8 @@ test("retained fresh outputs become a zero-call saved replay in the same Experim
   await expect.poll(async () => (await (await page.request.get(runPath)).json()).lifecycle).toBe("complete");
   const original = await (await page.request.get(runPath)).json();
   await page.goto(`/#workspace=${workspace.id}`);
+  const selection = page.getByRole("combobox", { name: "Selected Run" });
+  await expect(selection).toHaveValue(baseline.id);
   await page.getByRole("button", { name: "Next run", exact: true }).click();
   await page.getByRole("combobox", { name: "Input origin" }).selectOption({ label: "Retained extraction · Run 1" });
   await expect(page.getByText(/Using all 1 retained extractions from Run 1/)).toBeVisible();
@@ -35,10 +37,13 @@ test("retained fresh outputs become a zero-call saved replay in the same Experim
   await expect(review).toContainText("Provider-free replay");
   await expect(review).toContainText("0 new attempts maximum");
   await review.getByRole("button", { name: "Freeze Run", exact: true }).click();
-  await page.getByRole("dialog", { name: "Ready to start Run 2", exact: true })
-    .getByRole("button", { name: "Start Run", exact: true }).click();
+  const ready = page.getByRole("dialog", { name: "Ready to start Run 2", exact: true });
+  await expect(ready).toBeVisible();
+  await expect(selection).toHaveValue(baseline.id);
+  await ready.getByRole("button", { name: "Start Run", exact: true }).click();
   await expect(page.getByRole("button", { name: /^Run 2, F1 .*, complete,/ })).toBeVisible();
   const runs = await (await page.request.get(`/api/research/v2/experiments/${workspace.id}/runs`)).json();
+  await expect(selection).toHaveValue(runs[1].id);
   expect(runs[1].attempts).toHaveLength(0);
   expect(runs[1].observations[0].result.sourced_extraction).toEqual(original.observations[0].result.sourced_extraction);
   expect(runs[0].artifact_digest).toEqual(original.artifact_digest);

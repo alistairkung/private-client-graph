@@ -132,6 +132,11 @@ export function Workspace({
   const progressRun = activeRun ?? runs.find(item => item.id === trackedRunId);
   const progressId = progressRun?.id;
   const reviewedRun = runs.find(item => item.id === executionId);
+  useEffect(() => {
+    if (reviewedRun?.lifecycle !== "complete") return;
+    setExecutionId(null);
+    if (run?.id !== reviewedRun.id) select(reviewedRun.id);
+  }, [reviewedRun, run?.id, select]);
   const executionRun = reviewedRun ?? activeRun ?? progressRun ?? run;
   const topExecutionRuns = activeRun ? [activeRun] : [];
   if (executionRun && executionRun !== activeRun && (reviewedRun || progressId === executionRun.id)) {
