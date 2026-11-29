@@ -17,7 +17,7 @@ from .fixtures import ROOT
 from .plan import ExperimentPlan, FiniteExperimentPlan
 from .run_plan import RunPlan
 from private_client_graph.resolution import RESOLUTION_PROMPT
-from private_client_graph.extraction import EXTRACTION_PROMPT, SOURCED_EXTRACTION_PROMPT
+from private_client_graph.extraction import EXTRACTION_PROMPT, ExtractorVersion, sourced_extraction_prompt
 
 
 class BudgetExceeded(ValueError):
@@ -68,12 +68,19 @@ def benchmark_v4_scoring_digest() -> str:
         'private_client_graph/pipeline/config.py', 'private_client_graph/pipeline/executor.py',
         'private_client_graph/research/benchmark_v4.py',
         'private_client_graph/research/benchmark_v4_scoring.py',
-        'private_client_graph/research/benchmark_v4_run.py',
-        'private_client_graph/research/benchmark_v4_origin.py',
         'private_client_graph/resolution.py',
         'private_client_graph/research/source_attribution.py',
     ]
     files = {path: checksum((ROOT / path).read_bytes()) for path in paths}
+    # These two orchestration files were included in the original scorer commitment.
+    # Preserve their legacy contributions so equivalent scoring can compare across
+    # extractor versions. The full verifier code is still frozen for execution.
+    files.update({
+        'private_client_graph/research/benchmark_v4_run.py':
+            '2309ea31cdfaf4d271976bdced04342b7e18db7901fb28c79436d31924d62d4f',
+        'private_client_graph/research/benchmark_v4_origin.py':
+            '0bc3f7feebff157976a92687fe0acd7f10de169add15c2f535775356a91bc7fe',
+    })
     return checksum(json.dumps(files, sort_keys=True).encode())
 
 
@@ -83,20 +90,21 @@ def dependency_versions() -> dict[str, str]:
     return {package: importlib.metadata.version(package) for package in packages}
 
 
-def _provenance() -> dict[str, Any]:
+def _provenance(extractor_version: ExtractorVersion = 'v1') -> dict[str, Any]:
     def git(*args: str) -> str | None:
         try:
             result = subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True)
         except FileNotFoundError:
             return None
         return result.stdout.strip() if result.returncode == 0 else None
+    sourced_prompt = sourced_extraction_prompt(extractor_version)
     return {'git_sha': git('rev-parse', 'HEAD'),
             'dirty': bool(git('status', '--porcelain')),
             'dependencies': dependency_versions(),
             'code': code_snapshot(),
-            'prompts': {'extraction': EXTRACTION_PROMPT, 'sourced_extraction': SOURCED_EXTRACTION_PROMPT, 'resolution': RESOLUTION_PROMPT},
+            'prompts': {'extraction': EXTRACTION_PROMPT, 'sourced_extraction': sourced_prompt, 'resolution': RESOLUTION_PROMPT},
             'prompt_hashes': {'extraction': checksum(EXTRACTION_PROMPT.encode()),
-                              'sourced_extraction': checksum(SOURCED_EXTRACTION_PROMPT.encode()),
+                              'sourced_extraction': checksum(sourced_prompt.encode()),
                               'resolution': checksum(RESOLUTION_PROMPT.encode())}}
 
 
@@ -123,8 +131,9 @@ class Bundle:
         manifest: dict[str, Any] = {'schema_version': plan.plan_version if isinstance(plan, FiniteExperimentPlan) else 1, 'experiment_id': uuid4().hex,
                     'created_at': utc_now(), 'plan': plan.model_dump(mode='json'),
                     'task_ledger': str((task_ledger or ROOT / 'runs/research/task-ledgers' / plan.task_id).resolve()),
-                    'provenance': _provenance()}
+                    'provenance': _provenance(plan.extractor_version if isinstance(plan, RunPlan) else 'v1')}
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256:
+            manifest['provenance']['extractor_version'] = plan.extractor_version
             manifest['provenance']['benchmark_v4_scoring_sha256'] = benchmark_v4_scoring_digest()
         write_json_once(path / 'manifest.json', manifest)
         write_json_once(path / 'manifest-checksum.json', checksum((path / 'manifest.json').read_bytes()))

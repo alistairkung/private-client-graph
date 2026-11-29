@@ -752,6 +752,7 @@ export type Proposal = {
   benchmark_v4_sha256?: string | null;
   retained_experiment_id: string | null;
   retained_run_id: string | null;
+  extractor_version?: "v1" | "v2";
   input_mode: "saved" | "fresh";
   execution_mode: "replay" | "recorded" | "live";
   resolver: "none" | "generative";
@@ -873,6 +874,7 @@ export type RunConfiguration = {
   benchmark_v4_sha256?: string | null;
   retained_experiment_id: string | null;
   retained_run_id: string | null;
+  extractor_version?: "v1" | "v2";
   input_mode: "saved" | "fresh";
   execution_mode: "replay" | "recorded" | "live";
   resolver: "none" | "generative";

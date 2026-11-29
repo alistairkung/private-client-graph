@@ -390,8 +390,10 @@ def _fresh_inputs(bundle: Bundle, provider: Provider, initial_count: int,
                 ModelRequest(stage='extraction', source=source, settings=bundle.plan.settings)))
 
         def extract_sources(sources: list[Source]) -> SourcedExtractionResult:
+            plan = bundle.plan
             return SourcedExtractionResult.model_validate(payload(ModelRequest(stage='extraction',
-                source=sample.source, sources=sources, settings=bundle.plan.settings)))
+                source=sample.source, sources=sources, settings=plan.settings,
+                extractor_version=plan.extractor_version if isinstance(plan, RunPlan) else 'v1')))
 
         baseline_tracing = tracing if include_baseline and not bundle.has_result(baseline_id) else None
         with trace.observation(bundle, baseline_tracing, baseline_id, sample_id=sample_id,

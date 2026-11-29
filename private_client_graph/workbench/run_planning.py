@@ -69,7 +69,8 @@ def _selected_inputs(configuration: RunConfiguration, root: Path, settings: Mode
             from .retained_inputs import load_benchmark_v4_lineage
             assert configuration.retained_experiment_id is not None and task_id is not None
             lineage = load_benchmark_v4_lineage(root, configuration.retained_experiment_id,
-                configuration.retained_run_id, workload, settings, task_id)
+                configuration.retained_run_id, workload, settings, task_id,
+                extractor_version=configuration.extractor_version)
         return list(workload.inputs), workload_metadata(workload.roster), lineage
     if configuration.retained_run_id:
         from .retained_inputs import load_retained_inputs
@@ -89,7 +90,7 @@ def _run_plan(configuration: RunConfiguration, task_id: str, maximum: int,
               inputs: list[ResearchInput], metadata: dict[str, CaseMetadata],
               lineage: RetainedInputLineage | None, settings: ModelSettings) -> RunPlan:
     return RunPlan(task_id=task_id, inputs=inputs, case_metadata=metadata, retained_input_lineage=lineage,
-        benchmark_v4_sha256=configuration.benchmark_v4_sha256,
+        benchmark_v4_sha256=configuration.benchmark_v4_sha256, extractor_version=configuration.extractor_version,
         pricing=run_pricing() if configuration.benchmark_v4_sha256 else None,
         kind='live_experiment' if configuration.execution_mode == 'live' else 'demonstration',
         task_call_cap=configuration.task_call_cap, input_mode=configuration.input_mode,

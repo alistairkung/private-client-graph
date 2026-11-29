@@ -219,7 +219,10 @@ export function NewRunHome({
                 setLimit("");
                 setError("");
               }}>
-                {canUseBenchmark && <option value="extract">Benchmark v4 · Extractor only</option>}
+                {canUseBenchmark && <>
+                  <option value="extract">Benchmark v4 · Extractor v1</option>
+                  <option value="extract-v2">Benchmark v4 · Extractor v2</option>
+                </>}
                 {canUseBenchmark && <option value="resolve" disabled={!origin}>Benchmark v4 · Generative Resolver</option>}
                 <option value="fixtures">Repository case fixtures</option>
               </select>

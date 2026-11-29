@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 
 from benchmark_v3.evaluation_protocol import UnavailablePrediction
+from private_client_graph.extraction import ExtractorVersion
 from private_client_graph.models import ExtractionResult, SourcedExtractionResult
 
 from .artifacts import Bundle, checksum
@@ -26,7 +27,7 @@ class ExtractionOrigin:
 
 
 def load_extraction_origin(root: Path, experiment_id: str, run_id: str, workload: BenchmarkWorkload,
-                           settings: ModelSettings, task_id: str) -> ExtractionOrigin:
+                           settings: ModelSettings, task_id: str, *, extractor_version: ExtractorVersion) -> ExtractionOrigin:
     from .benchmark_v4_run import evaluate_retained_run, require_frozen_plan
 
     if not re.fullmatch(r'[a-f0-9]{32}', run_id):
@@ -40,6 +41,8 @@ def load_extraction_origin(root: Path, experiment_id: str, run_id: str, workload
             or plan.execution_mode != 'live' or plan.input_mode != 'fresh' or plan.resolver != 'none'
             or plan.settings != settings):
         raise ValueError('Benchmark v4 requires a matching live Extractor-only Run in this Experiment')
+    if plan.extractor_version != extractor_version:
+        raise ValueError('Benchmark v4 extraction origin has a different extractor version')
 
     attempts, reasons = retained_run_attempts(parent)
     if reasons:
@@ -83,7 +86,8 @@ def verify_extraction_origin(bundle: Bundle, workload: BenchmarkWorkload) -> Ext
     if bundle.plan.experiment_id != origin.experiment_id:
         raise ValueError('Benchmark v4 extraction origin must belong to this Experiment')
     verified = load_extraction_origin(bundle.path.parent, origin.experiment_id, origin.run_id, workload,
-                                     bundle.plan.settings, bundle.plan.task_id)
+                                     bundle.plan.settings, bundle.plan.task_id,
+                                     extractor_version=bundle.plan.extractor_version)
     if verified.lineage != origin:
         raise ValueError('Benchmark v4 extraction origin differs from its frozen lineage')
     return verified

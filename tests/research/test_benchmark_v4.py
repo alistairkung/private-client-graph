@@ -19,6 +19,7 @@ from private_client_graph.models.sourced_extraction import SourcedRelationshipCa
 from private_client_graph.research import benchmark_v4
 from private_client_graph.research.artifacts import Bundle, checksum
 from private_client_graph.research.benchmark_v4 import BenchmarkWorkload, load_roster, load_workload
+from private_client_graph.research.benchmark_v4_run import evaluate_retained_run
 from private_client_graph.research.benchmark_v4_scoring import evaluate_benchmark_v4
 from private_client_graph.research.evidence_quality import report_evidence_quality
 from private_client_graph.research.exploratory_reference import ConsensusReference
@@ -231,12 +232,14 @@ def test_v4_owner_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
     assert retained.attempts == []
 
 
-def test_shared_runner_substitution_keeps_reference_out_of_requests(tmp_path, monkeypatch, workload):
+@pytest.mark.parametrize('extractor_version', ['v1', 'v2'])
+def test_shared_runner_substitution_keeps_reference_out_of_requests(tmp_path, monkeypatch, workload, extractor_version):
     monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(tmp_path))
     monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
     monkeypatch.setattr(benchmark_v4, 'load_workload', lambda _: workload)
     plan = RunPlan(benchmark_v4_sha256=workload.roster.sha256, inputs=list(workload.inputs),
-        execution_mode='recorded', input_mode='fresh', fresh_extractions=1, max_calls=35, invocation_cap=35)
+        execution_mode='recorded', input_mode='fresh', fresh_extractions=1, max_calls=35, invocation_cap=35,
+        extractor_version=extractor_version)
     bundle = Bundle.create(tmp_path / 'recorded', plan, task_ledger=tmp_path / 'ledger')
     requests: list[ModelRequest] = []
 
@@ -249,7 +252,32 @@ def test_shared_runner_substitution_keeps_reference_out_of_requests(tmp_path, mo
     assert len(requests) == bundle.attempt_count == len(bundle.results()) == 35
     for request, sample in zip(requests, workload.inputs, strict=True):
         assert request == ModelRequest(stage='extraction', source=sample.source, sources=sample.sources,
-                                       settings=plan.settings)
+                                       settings=plan.settings, extractor_version=extractor_version)
+    reopened = Bundle.open(bundle.path)
+    assert reopened.plan.extractor_version == extractor_version
+    provenance = reopened.manifest['provenance']
+    system_prompt = request_messages(requests[0])[0][1]
+    assert provenance['prompts']['sourced_extraction'] == system_prompt
+    assert provenance['prompt_hashes']['sourced_extraction'] == checksum(system_prompt.encode())
+    assert provenance['benchmark_v4_scoring_sha256'] == (
+        '348fb75728cfbf2375bb2c69c5196da101288908d68867b4a1c553ca85d77efd')
+    assert provenance['extractor_version'] == extractor_version
+    retained_attempts = reopened.attempts()
+    retained = evaluate_retained_run(reopened, workload, attempts=retained_attempts)
+    assert retained.evaluation.qualified.cohort.complete_proofs == 34
+    assert retained.evaluation.summary.combined.counts.tp == 35
+    assert retained.evaluation.summary.combined.counts.fp == 1
+    first_receipt = retained_attempts[0]['request']
+    if extractor_version == 'v1':
+        assert 'extractor_version' not in first_receipt
+        first_receipt['extractor_version'] = 'v2'
+    else:
+        assert first_receipt.pop('extractor_version') == 'v2'
+    with pytest.raises(ValueError, match='request differs from its frozen inputs'):
+        evaluate_retained_run(reopened, workload, attempts=retained_attempts)
+    provenance['prompt_hashes']['sourced_extraction'] = '0' * 64
+    with pytest.raises(ValueError, match='extraction prompt differs'):
+        evaluate_retained_run(reopened, workload, attempts=reopened.attempts())
     u8_wire_messages = json.dumps(request_messages(requests[-1]))
     assert 'Reference marker' not in u8_wire_messages
     assert 'reference_sha256' not in u8_wire_messages
@@ -398,7 +426,9 @@ def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_
         read_run(tmp_path, identity, first.id)
 
 
-def test_paired_resolver_retains_input_lineage_and_resumes_without_repeating_attempts(tmp_path, monkeypatch, workload):
+@pytest.mark.parametrize('extractor_version', ['v1', 'v2'])
+def test_paired_resolver_retains_input_lineage_and_resumes_without_repeating_attempts(
+        tmp_path, monkeypatch, workload, extractor_version):
     from private_client_graph.research.live_accounting import initialize_task
     from private_client_graph.research.summary import summarize
     from private_client_graph.workbench.execution_contracts import LiveApproval
@@ -414,6 +444,8 @@ def test_paired_resolver_retains_input_lineage_and_resumes_without_repeating_att
     monkeypatch.setattr(workbench, 'load_workload', lambda _: workload)
     initialize_task(tmp_path, 'Substituted pair')
     draft = workbench.default_benchmark_draft(tmp_path)
+    draft.configuration = RunConfiguration.model_validate(
+        dict(draft.configuration.model_dump(), extractor_version=extractor_version))
     workspace = create_experiment(tmp_path, CreateExperiment(request_id='new', name='Pair'), initial_draft=draft)
     identity = workspace.id
     first = freeze_run(tmp_path, identity, FreezeRun(request_id='first', expected_revision=0))
@@ -460,6 +492,10 @@ def test_paired_resolver_retains_input_lineage_and_resumes_without_repeating_att
     assert len(expected_requests) == 35
     copied = copy_run_draft(tmp_path, identity, CopyRunDraft(request_id='copy', expected_revision=0, run_id=first.id))
     assert copied.configuration.resolver == 'none'
+    assert copied.configuration.extractor_version == extractor_version
+    opposite_version = 'v2' if extractor_version == 'v1' else 'v1'
+    with pytest.raises(ValueError, match='extractor version'):
+        preview_run(RunConfiguration.model_validate(dict(second_config, extractor_version=opposite_version)), tmp_path)
     with pytest.raises(ValueError, match='matching live Extractor-only'):
         preview_run(RunConfiguration.model_validate(dict(second_config, temperature=0.4)), tmp_path)
     other = create_experiment(tmp_path, CreateExperiment(request_id='other', name='Other'), initial_draft=draft)
@@ -529,6 +565,8 @@ def test_paired_resolver_retains_input_lineage_and_resumes_without_repeating_att
     assert treatment.benchmark.cohort.complete_proofs == control.benchmark.cohort.complete_proofs + 1
     assert treatment.benchmark_v4.consensus_evidence == control.benchmark_v4.consensus_evidence
     assert treatment.benchmark_v4.scoring_sha256 == control.benchmark_v4.scoring_sha256
+    assert control.plan.preview.proposal.extractor_version == treatment.plan.preview.proposal.extractor_version == extractor_version
+    assert control.provenance['prompt_hashes']['sourced_extraction'] == treatment.provenance['prompt_hashes']['sourced_extraction']
     assert treatment.pipeline_usage.incremental.attempts == 33
     assert treatment.pipeline_usage.inherited_extraction.attempts == 35
     assert treatment.pipeline_usage.full_pipeline.attempts == 68

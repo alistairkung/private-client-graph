@@ -1,6 +1,6 @@
 import type { BenchmarkRoster, Capabilities, RunConfiguration, RunDetail } from "../shared/contracts";
 
-export type RunPreset = "extract" | "resolve" | "fixtures";
+export type RunPreset = "extract" | "extract-v2" | "resolve" | "fixtures";
 
 export function benchmarkExtractors(runs: RunDetail[], roster?: BenchmarkRoster | null) {
   return runs.filter(({ benchmark_v4, plan }) =>
@@ -44,6 +44,7 @@ export function runPresetConfiguration(
     ...configuration,
     input_ids: roster.inputs.map(({ sample_id }) => sample_id),
     benchmark_v4_sha256: roster.sha256,
+    extractor_version: origin ? model?.extractor_version : preset === "extract-v2" ? "v2" : undefined,
     retained_experiment_id: origin?.experiment_id ?? null,
     retained_run_id: origin?.id ?? null,
     input_mode: origin ? "saved" : "fresh",

@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from private_client_graph.extraction import SOURCED_EXTRACTION_PROMPT
+from private_client_graph.extraction import sourced_extraction_prompt
 from private_client_graph.resolution import EndpointEdits, RESOLUTION_PROMPT, ResolutionRequest, resolve_sourced_generative
 
 from pydantic import ValidationError
@@ -37,10 +37,15 @@ def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
     if not isinstance(plan, RunPlan) or not plan.benchmark_v4_sha256:
         raise ValueError('Expected a frozen Benchmark v4 Run')
     workload.require_plan_inputs(plan.benchmark_v4_sha256, plan.inputs)
-    if bundle.manifest['provenance'].get('benchmark_v4_scoring_sha256') != benchmark_v4_scoring_digest():
+    provenance = bundle.manifest['provenance']
+    if provenance.get('benchmark_v4_scoring_sha256') != benchmark_v4_scoring_digest():
         raise ValueError('Benchmark v4 scorer differs from the frozen Run')
-    prompts = bundle.manifest['provenance']['prompt_hashes']
-    if prompts.get('sourced_extraction') != checksum(SOURCED_EXTRACTION_PROMPT.encode()):
+    if provenance.get('extractor_version', 'v1') != plan.extractor_version:
+        raise ValueError('Benchmark v4 extractor version differs from the frozen Run')
+    prompts = provenance['prompt_hashes']
+    prompt = sourced_extraction_prompt(plan.extractor_version)
+    if (prompts.get('sourced_extraction') != checksum(prompt.encode())
+            or provenance['prompts'].get('sourced_extraction') != prompt):
         raise ValueError('Benchmark v4 extraction prompt differs from the frozen Run')
     if plan.resolver == 'generative' and prompts.get('resolution') != checksum(RESOLUTION_PROMPT.encode()):
         raise ValueError('Benchmark v4 resolution prompt differs from the frozen Run')
@@ -75,7 +80,7 @@ def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
             results[item.id] = result
         if origin is None:
             request = ModelRequest(stage='extraction', source=template.source, sources=template.sources,
-                                   settings=plan.settings)
+                                   settings=plan.settings, extractor_version=plan.extractor_version)
             _verify_request(attempt, request)
             prediction = _retained_prediction(result, attempt, active)
         else:
