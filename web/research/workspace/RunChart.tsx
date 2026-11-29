@@ -4,7 +4,7 @@ import {
   type PerformanceRun,
 } from "../../src/shared/research/RunPerformanceChart";
 import type { BenchmarkStageUsage, RunDetail, SemanticRunSummary, WorkspaceDetail } from "../shared/contracts";
-import { awaitingRunScores, evidenceMetricLabels, graphScopeLabel, graphScopes, scopedGraph, scorePublication, type GraphScope } from "./benchmark-metrics";
+import { awaitingRunScores, evidenceMetricLabels, graphScopeLabel, graphScopes, runStatusLabel, scopedGraph, scorePublication, type GraphScope } from "./benchmark-metrics";
 import { EvaluationControls, type EvaluationAction, type EvaluationScope } from "./EvaluationControls";
 import { useRetainedAssessments, type AssessmentRead } from "./use-retained-assessments";
 import { PCGEvaluation } from "./PCGEvaluation";
@@ -164,7 +164,7 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
     const costReady = published && complete && (!unified || summary?.state === "complete");
     return {
       id: run.id,
-      lifecycle: run.lifecycle,
+      lifecycle: runStatusLabel(run, summary?.state),
       designName: run.agent_design?.name,
       designId: run.agent_design?.id,
       resolver: run.plan.preview.proposal.resolver === "generative",

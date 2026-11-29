@@ -28,7 +28,7 @@ from private_client_graph.research.plan import Pricing
 from private_client_graph.research.provider import ModelResponse, ModelSettings, invoke_deepseek_json
 
 from .inputs import EXPECTED_MULTI_SOURCE, EXPECTED_TARGETS, VERSION, AssessmentInputs, Item, extract_inputs
-from .judging import Judgment, SYSTEM_PROMPT, parse_judgment
+from .judging import Judgment, SYSTEM_PROMPT, judge_prompt_for_commitment, parse_judgment
 from .source_context import Contract
 
 MODEL = 'deepseek-v4-pro'
@@ -119,9 +119,12 @@ def freeze(directory: Path, inputs: AssessmentInputs, *, task_root: Path, task_c
     directory = directory.resolve()
     if run is None and any(_input_envelope(SYSTEM_PROMPT, item) > MAX_INPUT_TOKENS for item in inputs.dispatchable):
         raise ValueError('A frozen request exceeds the input-token envelope')
+    system_prompt = SYSTEM_PROMPT
+    if run is not None and isinstance(run.plan, RunPlan) and run.plan.evidence_stage:
+        system_prompt = judge_prompt_for_commitment(run.plan.evidence_stage.prompt_sha256)
     task = read_task(task_root.resolve())
     plan = Plan(directory=str(directory), task_id=task['task_id'], task_root=task['root'],
-        task_call_ceiling=task_call_ceiling, inputs=inputs, system_prompt=SYSTEM_PROMPT,
+        task_call_ceiling=task_call_ceiling, inputs=inputs, system_prompt=system_prompt,
         request_sha256={}, dependencies=dependency_versions(),
         settings=SETTINGS, pricing=pricing, max_usd=max_usd,
         run_plan_sha256=plan_digest(run) if run else None)
@@ -205,7 +208,8 @@ def _validate_plan(plan: Plan) -> None:
             or not isclose(sum(item.baseline.best_exact_pair_coverage for item in multi_source) / EXPECTED_MULTI_SOURCE,
                            quality.joint_only_coverage.mean, abs_tol=1e-12)):
         raise ValueError('Assessment roster differs from the fixed formal-target scope or deterministic baseline')
-    if (plan.settings != SETTINGS or plan.system_prompt != SYSTEM_PROMPT
+    judge_prompt_for_commitment(checksum(plan.system_prompt.encode()))
+    if (plan.settings != SETTINGS
             or plan.pricing.model != MODEL or plan.pricing.currency != 'USD'
             or not plan.max_calls <= plan.task_limit <= 10000
             or plan.max_calls != len(plan.payable) or not plan.reused.keys() <= plan.request_sha256.keys()
@@ -544,7 +548,7 @@ def validate_judge_response(plan: Plan, item: Item, response: ModelResponse) -> 
         raise ValueError('Reported token usage exceeded the approved envelope')
     packet = item.packet
     assert packet is not None
-    return parse_judgment(packet, response)
+    return parse_judgment(packet, response, system_prompt=plan.system_prompt)
 
 
 def _require_within_envelope(directory: Path, plan: Plan, reservations: ReservationSnapshot) -> None:

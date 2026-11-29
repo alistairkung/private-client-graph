@@ -6,6 +6,7 @@ import { ReviewSummary } from "./ReviewSummary";
 import { ArchiveRun } from "./ArchiveRun";
 import { RunProgress } from "./RunProgress";
 import { WorkbenchRunActivity } from "./WorkbenchRunActivity";
+import { hasPublishedEvaluationWarnings, runStatusLabel } from "./benchmark-metrics";
 import type { AssessmentRead } from "./use-retained-assessments";
 
 export function RunExecution({
@@ -47,9 +48,9 @@ export function RunExecution({
   const plan = run.plan;
   if (!plan || (run.benchmark && !run.benchmark_v4)) return null;
   const live = plan.preview.proposal.execution_mode === "live";
-  const continuing = ["stopped", "interrupted", "failed"].includes(
-    run.lifecycle,
-  );
+  const reportState = assessment?.summary?.state;
+  const continuing = !hasPublishedEvaluationWarnings(run, reportState)
+    && ["stopped", "interrupted", "failed"].includes(run.lifecycle);
   const unified = plan.preview.evidence_call_maximum != null;
   const requiresApproval = live && !authorized && !(continuing && unified);
   const active = availability?.active_run_id;
@@ -168,7 +169,7 @@ export function RunExecution({
     <section className="run-execution" aria-label="Run execution" data-progress={inProgress || undefined}>
       <div className="section-heading">
         <h2>
-          Run {number} · Execution · <span className="run-progress-state">{run.lifecycle}</span>
+          Run {number} · Execution · <span className="run-progress-state">{runStatusLabel(run, reportState)}</span>
         </h2>
         <div className="run-actions">
           {ready && (

@@ -3,6 +3,7 @@ import type { RunDetail, WorkspaceHistoryItem } from "../shared/contracts";
 import { useRead } from "../shared/useRead";
 import { percentMetric } from "../../src/shared/research/presentation";
 import { getEvaluationSummary, getRun } from "./api";
+import { evaluationWarningsLabel, hasPublishedEvaluationWarnings, runStatusLabel } from "./benchmark-metrics";
 import { ExperimentIndexFrame } from "./ExperimentIndexFrame";
 
 const pageSize = 12;
@@ -79,7 +80,7 @@ function ExperimentRow({ item, executable }: { item: WorkspaceHistoryItem; execu
       <a href={`#workspace=${item.id}`}>{item.name}</a>
       {score?.benchmark_v4 ? <small>PCG Benchmark v4</small> : score?.benchmark && <small>Evaluation Protocol v1</small>}
     </th>
-    <td><span className="experiment-status" data-state={status}>{status.replaceAll("_", " ")}</span></td>
+    <td><span className="experiment-status" data-state={status === evaluationWarningsLabel ? "evaluation-warning" : status}>{status.replaceAll("_", " ")}</span></td>
     <td>{item.run_ids.length}</td>
     <td><IndexScore loading={scoresLoading} value={score ? graphF1(score) : undefined} /></td>
     <td><IndexScore loading={scoresLoading || assessmentLoading} value={summary?.evidence_adjusted_f1?.f1} /></td>
@@ -95,8 +96,8 @@ async function readIndexRun(item: WorkspaceHistoryItem, signal: AbortSignal) {
   for (const id of [...item.run_ids].reverse()) {
     try {
       const run = await getRun(item.id, id, signal);
-      latest ??= run.lifecycle;
-      if (run.lifecycle === "complete") return { latest, scoredRun: run };
+      latest ??= runStatusLabel(run);
+      if (run.lifecycle === "complete" || hasPublishedEvaluationWarnings(run)) return { latest, scoredRun: run };
     } catch (error) {
       if (signal.aborted) throw error;
       latest ??= "unavailable";

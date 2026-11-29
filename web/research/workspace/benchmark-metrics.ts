@@ -39,6 +39,21 @@ export function hasUnifiedEvaluation(run: RunDetail) {
   return run.plan?.preview?.evidence_call_maximum != null;
 }
 
+export const evaluationWarningsLabel = "Completed with evaluation warnings";
+
+export function hasPublishedEvaluationWarnings(run: RunDetail, report?: SemanticRunSummary["state"]) {
+  // Retained lifecycle messages identify settled reports before the summary is loaded.
+  return (run.lifecycle === "complete" || run.lifecycle === "failed")
+    && run.benchmark_v4?.state === "complete" && hasUnifiedEvaluation(run)
+    && (report === "complete_with_failures"
+      || run.execution_message === `${evaluationWarningsLabel}.`
+      || run.execution_message === "Evaluation finished with evidence assessment failures.");
+}
+
+export function runStatusLabel(run: RunDetail, report?: SemanticRunSummary["state"]) {
+  return hasPublishedEvaluationWarnings(run, report) ? evaluationWarningsLabel : run.lifecycle;
+}
+
 export type ScorePublication = "published" | "loading" | "unavailable";
 
 export function scorePublication(

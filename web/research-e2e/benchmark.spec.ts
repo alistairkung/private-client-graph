@@ -824,7 +824,7 @@ test("read-only progress preserves the open graph and table through a transient 
   await expect(page.locator(".case-evidence-disclosure")).toHaveAttribute("open", "");
 });
 
-test("active unified Run changes stage before publishing all five scores", async ({ page, request }, testInfo) => {
+test("active unified Run publishes all five scores with an evaluation warning", async ({ page, request }, testInfo) => {
   const detail = await (await request.get(workspace)).json();
   const retained = await (await request.get(`${workspace}/runs/${control}`)).json();
   const graph = { inputs: 35, valid_graphs: 35, without_graph: 0, exact_graphs: 1,
@@ -851,13 +851,14 @@ test("active unified Run changes stage before publishing all five scores", async
       scored: stage === "inputs" ? 24 : 35, failed: 0, uncertain: 0, unavailable: 0 },
   } }));
   await page.route(`**/api/research/v2/semantic-evidence/runs/${control}/summary`, route => route.fulfill({ json: {
-    run_id: control, state: stage === "complete" ? "complete" : "pending", plan_sha256: "fixture",
+    run_id: control, state: stage === "complete" ? "complete_with_failures" : "pending", plan_sha256: "fixture",
     graph_f1: graph,
     proof_population: { true_positives_without_formal_targets: 30, unrecovered_formal_targets: 10 },
     evidence_adjusted_f1: { f1: 0.8, incomplete_recovered_proofs: 9, penalty_units: 5.65,
       weight_numerator: 71, weight_denominator: 113, proofs_completed_by_equivalence: 22 },
     target_summary: {
-      formal_targets: 71, semantic_outcomes: {}, pair_verdicts: {}, candidate_pairs: 48,
+      formal_targets: 71, semantic_outcomes: stage === "complete" ? { invalid_judgment: 1 } : {},
+      pair_verdicts: {}, candidate_pairs: 48,
       exact_matched_members: 16, unmatched_required_members: 40, targets_with_added_matches: 22,
       additional_matched_members: 22, newly_completed_proofs: 22,
       proof_completion: { count: 36, targets: 71, rate: 36 / 71 },
@@ -899,6 +900,8 @@ test("active unified Run changes stage before publishing all five scores", async
 
   stage = "complete";
   await expect(progress).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Selected Run" })).toContainText("Completed with evaluation warnings");
+  await expect(evaluation.getByText("Evaluation published with 1 evidence assessment failure", { exact: true })).toBeVisible();
   await expect(evaluation.getByText("36/71 formal targets", { exact: true })).toBeVisible();
   await expect(evaluation.getByText("85.00%", { exact: true })).toBeVisible();
   await expect(evaluation.getByText("Loading…", { exact: true })).toHaveCount(0);

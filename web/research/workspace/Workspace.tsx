@@ -22,7 +22,7 @@ import { RunExecution } from "./RunExecution";
 import { reconcileRuns, runsToRead } from "./workspace-snapshots";
 import { WorkbenchRunActivity } from "./WorkbenchRunActivity";
 import { WorkbenchRunBar } from "./WorkbenchRunBar";
-import { hasUnifiedEvaluation, scorePublication, type GraphScope } from "./benchmark-metrics";
+import { hasPublishedEvaluationWarnings, hasUnifiedEvaluation, runStatusLabel, scorePublication, type GraphScope } from "./benchmark-metrics";
 import { useRetainedAssessments } from "./use-retained-assessments";
 import { WorkbenchFrame } from "./WorkbenchFrame";
 import { BenchmarkRunSummary } from "./BenchmarkRunSummary";
@@ -97,7 +97,7 @@ export function Workspace({
         retainedRuns.current = verifiedRuns;
         setDefaultRunId(previous => previous && detail.run_ids.includes(previous)
           ? previous
-          : (verifiedRuns.filter(run => run.lifecycle === "complete").at(-1) ?? verifiedRuns.at(-1))?.id);
+          : (verifiedRuns.filter(run => run.lifecycle === "complete" || hasPublishedEvaluationWarnings(run)).at(-1) ?? verifiedRuns.at(-1))?.id);
         setWorkspace((previous) =>
           previous ? { ...detail, draft: previous.draft } : detail,
         );
@@ -295,7 +295,7 @@ export function Workspace({
               options={runs.map(item => ({
                 id: item.id,
                 label: [`Run ${runNumber(item.id)}`, item.agent_design?.name].filter(Boolean).join(" · "),
-                lifecycle: item.lifecycle,
+                lifecycle: runStatusLabel(item, assessments.reads.get(item.id)?.summary?.state),
               }))}
               selected={run?.id}
               select={selectRunInPlace}

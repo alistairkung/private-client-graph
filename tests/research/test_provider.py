@@ -64,6 +64,32 @@ def test_bad_structured_output_keeps_raw_message_and_does_not_retry():
     assert result.usage.input_tokens == 20
 
 
+def test_full_context_extraction_rejects_an_incomplete_candidate_without_retrying():
+    source = Source(id='notice', title='Notice', text='The beneficiary is subject to a nomination.')
+    candidate = {'source_name': 'Example Person', 'target_name': '', 'relationship_type': 'beneficiary_of',
+                 'supporting_text': '', 'source_id': ''}
+    arguments = {'relationships': [candidate]}
+    calls = []
+
+    def respond(request):
+        calls.append(request)
+        tool = json.loads(request.content)['tools'][0]['function']['name']
+        return httpx.Response(200, json={
+            'id': 'incomplete-extraction', 'model': 'deepseek-flash', 'object': 'chat.completion', 'created': 0,
+            'choices': [{'index': 0, 'finish_reason': 'tool_calls', 'message': {'role': 'assistant', 'content': '',
+                'tool_calls': [{'id': 'extraction', 'type': 'function',
+                                'function': {'name': tool, 'arguments': json.dumps(arguments)}}]}}],
+        })
+
+    request = ModelRequest(stage='extraction', source=source.text, sources=[source],
+                           settings=ModelSettings(), extractor_version='v2')
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        result = invoke_deepseek(request, api_key='test-only', http_client=client)
+    assert len(calls) == 1
+    assert result.payload is None and result.error_type == 'ValidationError'
+    assert result.raw_response['tool_calls'][0]['args'] == arguments
+
+
 def test_persistable_response_uses_safe_fields_and_redacts_credentials():
     sample = load_inputs()[-2]
     api_key = 'credential-that-must-not-persist'

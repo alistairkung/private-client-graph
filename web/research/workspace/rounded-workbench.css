@@ -88,8 +88,9 @@ body:has(.rounded-workbench) .new-experiment { border-radius: 999px; }
   color: var(--muted);
   font-size: 0.8rem;
   font-weight: 400;
-  text-transform: capitalize;
+  line-height: 1.25;
 }
+.selected-run-state::first-letter { text-transform: uppercase; }
 .workbench-run-caret,
 .workbench-run-check { display: grid; place-items: center; }
 .workbench-run-caret { flex: none; }
