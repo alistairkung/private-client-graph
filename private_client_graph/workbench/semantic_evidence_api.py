@@ -14,7 +14,7 @@ from private_client_graph.research.semantic_evidence.judging import CandidatePai
 from private_client_graph.research.semantic_evidence.reporting import EvaluationState, report_run
 from private_client_graph.research.semantic_evidence.source_context import QuotationOccurrence, SourceContextSpan
 
-SemanticStatus = Literal['judged', 'invalid_judgment', 'deterministic_delivery_failure', 'no_eligible_comparison',
+SemanticStatus = Literal['judged', 'invalid_judgment', 'request_over_limit', 'deterministic_delivery_failure', 'no_eligible_comparison',
                          'unattempted', 'awaiting_receipt', 'interrupted', 'provider_failed']
 
 

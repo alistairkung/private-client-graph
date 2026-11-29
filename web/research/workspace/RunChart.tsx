@@ -52,7 +52,8 @@ export function RunChart(props: RunChartProps) {
   const metric = graphMetric(runs, scope.value);
   const completedRuns = runs.filter(run => run.benchmark_v4?.state === "complete");
   const completed = completedRuns.map(run => run.id).join(" ");
-  const assessments = useRetainedAssessments(completed);
+  const lifecycle = completedRuns.map(run => run.lifecycle).join(" ");
+  const assessments = useRetainedAssessments(completed, lifecycle);
   const overviewRead = overview && assessments.reads.get(overview.run.id);
   const actions: EvaluationAction[] = [];
   if (overview?.run.benchmark_v4?.state === "complete") {
@@ -159,6 +160,8 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
     const waitingForRun = awaitingRunScores(run.lifecycle);
     const assessmentReady = mixed.state === "complete";
     const summary = assessmentReady ? assessment?.summary : undefined;
+    const unified = run.plan.preview.evidence_call_maximum != null;
+    const costReady = complete && (!unified || summary?.state === "complete");
     return {
       id: run.id,
       lifecycle: run.lifecycle,
@@ -185,10 +188,10 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
       scopeIdentity: `${mixed.scope_sha256}:${mixed.scoring_sha256}:${mixed.observation_origin}`,
       eligibility: {
         f1_by_run: quality ? state !== "unmeasured" : complete,
-        f1_vs_cost: complete && cost !== null,
+        f1_vs_cost: costReady && cost !== null,
         f1_reasons: complete ? [] : ["Benchmark v4 coverage is incomplete."],
-        cost_reasons: !cost ? ["F1 vs Cost needs complete provider token usage and pricing for the full pipeline."]
-          : complete ? [] : ["Cost points require a complete Run."],
+        cost_reasons: !costReady ? ["Cost points require a complete evaluation."]
+          : !cost ? ["F1 vs Cost needs complete provider token usage and pricing for the full pipeline."] : [],
       },
     };
   }

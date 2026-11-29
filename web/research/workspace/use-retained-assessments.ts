@@ -8,7 +8,7 @@ export type AssessmentRead = {
   loading?: boolean;
 };
 
-export function useRetainedAssessments(completed: string) {
+export function useRetainedAssessments(completed: string, lifecycle: string) {
   const [reads, setReads] = useState(new Map<string, AssessmentRead>());
   const inFlight = useRef(new Map<string, AbortController>());
   const refresh = useCallback((id: string) => {
@@ -43,7 +43,7 @@ export function useRetainedAssessments(completed: string) {
       requests.forEach(controller => controller.abort());
       requests.clear();
     };
-  }, [refreshAll]);
+  }, [refreshAll, lifecycle]);
 
   return { reads, refresh, refreshAll };
 }

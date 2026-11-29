@@ -1,14 +1,17 @@
 """Resolve next-run drafts into immutable, single-configuration executable plans."""
 import json
+from math import isfinite
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-from private_client_graph.research.artifacts import Bundle, write_json_once
+from private_client_graph.research.artifacts import Bundle, checksum, write_json_once
 from .benchmark_v4 import load_private_workload, workload_metadata, run_pricing
 from .case_catalog import repository_inputs, frozen_case_metadata
 from private_client_graph.research.provider import ModelSettings
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.inputs import ResearchInput
+from private_client_graph.research.plan import Pricing
+from private_client_graph.research.evidence_stage import EvidenceStage, AGENT_PEAK_PRICING, JUDGE_PRICING, JUDGE_MODEL
 from private_client_graph.research.case_metadata import CaseMetadata
 from private_client_graph.research.retained_inputs import RetainedInputLineage
 from .execution_contracts import FrozenPlan, InputChoice, Preview
@@ -33,12 +36,24 @@ def _planned_run(configuration: RunConfiguration, root: Path) -> tuple[Preview, 
         raise ValueError('Select distinct repository-owned input identities')
     if configuration.input_mode == 'saved' and configuration.extraction_samples != 1:
         raise ValueError('Saved inputs have fixed extraction identities')
-    if budget and configuration.task_call_cap < budget.cap:
-        raise ValueError('Proposed task cap cannot reduce the existing allowance')
+
     extractions = len(configuration.input_ids) * configuration.extraction_samples if configuration.input_mode == 'fresh' else 0
     observations = extractions or len(configuration.input_ids)
     resolutions = observations * configuration.resolver_repetitions if configuration.resolver == 'generative' else 0
     maximum = extractions + resolutions
+    pricing = run_pricing() if configuration.benchmark_v4_sha256 else None
+    if configuration.benchmark_v4_sha256 and budget:
+        pricing = pricing or AGENT_PEAK_PRICING
+        stage = _evidence_stage(configuration, inputs, pricing)
+    else:
+        stage = None
+    if stage and budget:
+        task_cap = max(configuration.task_call_cap, budget.cap, budget.used + maximum + stage.judge_calls)
+        if task_cap > 10000:
+            raise ValueError('The task cannot cover the complete Benchmark v4 Run within its supported ceiling')
+        configuration = configuration.model_copy(update={'invocation_cap': maximum, 'task_call_cap': task_cap})
+    elif budget and configuration.task_call_cap < budget.cap:
+        raise ValueError('Proposed task cap cannot reduce the existing allowance')
     reviewed = Preview(proposal=configuration,
         agent_design=configuration.benchmark_design().label if configuration.benchmark_v4_sha256 else None,
         inputs=[InputChoice(id=samples[i].sample_id, case_id=samples[i].case_id,
@@ -46,17 +61,45 @@ def _planned_run(configuration: RunConfiguration, root: Path) -> tuple[Preview, 
         extraction_call_maximum=extractions, resolution_call_maximum=resolutions,
         eligible_resolution_inputs=len(lineage.samples) if configuration.benchmark_v4_sha256 and lineage else None,
         matrix_call_maximum=maximum, planned_observations=resolutions or observations,
-        invocation_cap=configuration.invocation_cap)
+        invocation_cap=configuration.invocation_cap,
+        evidence_judge_model=stage.settings.model if stage else None,
+        evidence_call_maximum=stage.judge_calls if stage else None,
+        total_call_maximum=maximum + stage.judge_calls if stage else None,
+        maximum_cost_usd=float(stage.maximum_usd(maximum)) if stage else None,
+        agent_token_limits=(stage.agent_input_tokens, stage.agent_output_tokens) if stage else None,
+        evidence_token_limits=(stage.judge_input_tokens, stage.judge_output_tokens) if stage else None)
     if budget:
         reviewed.task_id, reviewed.task_label = budget.task_id, budget.label
         reviewed.task_paid_usage, reviewed.task_paid_allowance = budget.used, budget.cap
         reviewed.task_paid_remaining = budget.remaining
         reviewed.cost_reason = 'Pricing is unavailable; live attempt costs remain explicitly unpriced.'
     plan = _run_plan(configuration, reviewed.task_id or 'offline-preview',
-                     maximum, inputs, metadata, lineage, settings)
-    if plan.pricing:
+                     maximum, inputs, metadata, lineage, settings, stage, pricing)
+    if stage:
+        reviewed.cost_reason = 'Maximum estimate uses peak rates and the frozen token and call ceilings for the whole Run.'
+    elif plan.pricing:
         reviewed.cost_reason = f'Cost uses frozen {plan.pricing.currency} pricing and returned token usage.'
     return reviewed, plan
+
+
+def _evidence_stage(configuration: RunConfiguration, inputs: list[ResearchInput], pricing: Pricing) -> EvidenceStage:
+    from private_client_graph.research.semantic_evidence.judging import SYSTEM_PROMPT
+    # The workload commitment covers the approved quotes, proof alternatives and ordered Sources.
+    assert configuration.benchmark_v4_sha256 is not None
+    rates = (pricing.input_per_million, pricing.output_per_million, pricing.cached_input_per_million or 0)
+    if not all(isfinite(rate) for rate in rates) or pricing.currency != 'USD' or pricing.model != configuration.model:
+        raise ValueError('Unified Run pricing must be in USD and match the selected agent model')
+    peak = AGENT_PEAK_PRICING.model_copy(update={
+        'input_per_million': max(AGENT_PEAK_PRICING.input_per_million, pricing.input_per_million,
+                                 pricing.cached_input_per_million or 0),
+        'output_per_million': max(AGENT_PEAK_PRICING.output_per_million, pricing.output_per_million),
+    })
+    if not all(item.sources is not None for item in inputs):
+        raise ValueError('Evidence judgement requires verified Benchmark v4 Sources')
+    return EvidenceStage(prompt_sha256=checksum(SYSTEM_PROMPT.encode()),
+        reference_sha256=configuration.benchmark_v4_sha256,
+        settings=ModelSettings(model=JUDGE_MODEL, temperature=0),
+        pricing=JUDGE_PRICING, agent_peak_pricing=peak)
 
 
 def _selected_inputs(configuration: RunConfiguration, root: Path, settings: ModelSettings,
@@ -90,18 +133,20 @@ def _selected_inputs(configuration: RunConfiguration, root: Path, settings: Mode
 
 def _run_plan(configuration: RunConfiguration, task_id: str, maximum: int,
               inputs: list[ResearchInput], metadata: dict[str, CaseMetadata],
-              lineage: RetainedInputLineage | None, settings: ModelSettings) -> RunPlan:
+              lineage: RetainedInputLineage | None, settings: ModelSettings, stage: EvidenceStage | None,
+              pricing: Pricing | None) -> RunPlan:
     return RunPlan(task_id=task_id, inputs=inputs, case_metadata=metadata, retained_input_lineage=lineage,
         benchmark_v4_sha256=configuration.benchmark_v4_sha256, extractor_version=configuration.extractor_version,
         agent_design=configuration.benchmark_design().commit() if configuration.benchmark_v4_sha256 else None,
-        pricing=run_pricing() if configuration.benchmark_v4_sha256 else None,
+        pricing=pricing,
+        evidence_stage=stage,
         kind='live_experiment' if configuration.execution_mode == 'live' else 'demonstration',
         task_call_cap=configuration.task_call_cap, input_mode=configuration.input_mode,
         execution_mode=configuration.execution_mode, resolver=configuration.resolver,
         repetitions=configuration.resolver_repetitions,
         fresh_extractions=configuration.extraction_samples if configuration.input_mode == 'fresh' else 0,
         settings=settings,
-        max_calls=maximum, invocation_cap=configuration.invocation_cap)
+        max_calls=maximum + (stage.judge_calls if stage else 0), invocation_cap=configuration.invocation_cap)
 
 
 def freeze_run(root: Path, experiment_id: str, command: FreezeRun) -> FrozenPlan:

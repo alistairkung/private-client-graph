@@ -37,10 +37,10 @@ export function PlanSummary({
       <details>
         <summary>Invocation limits and task allowance</summary>
         <dl>
-          <dt>Full matrix maximum</dt>
+          <dt>{preview.total_call_maximum == null ? "Full matrix maximum" : "Agent call maximum"}</dt>
           <dd>{preview.matrix_call_maximum}</dd>
           <dt>Invocation cap</dt>
-          <dd>{preview.invocation_cap}</dd>
+          <dd>{preview.total_call_maximum ?? preview.invocation_cap}</dd>
 
           <dt>
             Task paid calls used / allowance

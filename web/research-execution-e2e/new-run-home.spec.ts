@@ -139,8 +139,6 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
   const origin = page.getByRole("combobox", { name: "Verified extraction origin" });
   await expect(origin.getByRole("option")).toHaveText(["Run 1 · Extractor v1"]);
   await expect(origin).toHaveValue(verified);
-  await page.getByText("Advanced settings").click();
-  await page.getByRole("spinbutton", { name: "Maximum provider calls for this invocation" }).fill("3");
   const [preview] = await Promise.all([
     page.waitForRequest(request => new URL(request.url()).pathname === "/api/research/v2/preview"),
     page.getByRole("button", { name: "Review run" }).click(),
@@ -148,11 +146,63 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
   expect(preview.postDataJSON()).toMatchObject({
     input_ids: inputs.map(item => item.sample_id), input_mode: "saved", execution_mode: "live",
     agent_design_id: "extractor-v1-generative-resolver", retained_experiment_id: experiment, retained_run_id: verified,
-    invocation_cap: 3, task_call_cap: 72, temperature: 0.25, timeout_seconds: 70,
+    invocation_cap: 35, task_call_cap: 72, temperature: 0.25, timeout_seconds: 70,
   });
   await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");
   await page.getByRole("combobox", { name: "Experiment", exact: true }).selectOption("new");
   await expect(design).toHaveValue("extractor-v1-generative-resolver");
   await expect(origin).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Review run" })).toBeDisabled();
+});
+
+test("Benchmark v4 confirms the whole Run with one approval", async ({ page }) => {
+  const experiment = "e".repeat(32);
+  const run = "a".repeat(32);
+  const commitment = "c".repeat(64);
+  const inputs = Array.from({ length: 35 }, (_, index) => ({ sample_id: `sample_${index}` }));
+  const workspace = { id: experiment, name: "Unified evaluation", draft: { revision: 0 },
+    read_only_import: false, integrity: "verified", run_ids: [] };
+  let preview: Record<string, unknown>;
+  await page.route("**/api/research/v1/capabilities", async route => {
+    const response = await route.fetch();
+    await route.fulfill({ json: { ...await response.json(), live_enabled: true, live_task: { task_id: "fixture-task", cap: 120 } } });
+  });
+  await page.route("**/api/research/v2/benchmark-v4", route =>
+    route.fulfill({ json: { sha256: commitment, definition: { input_count: 35 }, inputs } }),
+  );
+  await page.route("**/api/research/v2/experiments", route => route.fulfill({ json: { items: [workspace] } }));
+  await page.route(`**/api/research/v2/experiments/${experiment}`, route => route.fulfill({ json: workspace }));
+  await page.route("**/api/research/v2/preview", async route => {
+    preview = {
+      proposal: { ...route.request().postDataJSON(), task_call_cap: 206 },
+      inputs: [], matrix_call_maximum: 35, planned_observations: 35, invocation_cap: 35,
+      extraction_call_maximum: 35, resolution_call_maximum: 0, evidence_call_maximum: 71,
+      evidence_judge_model: "deepseek-v4-pro", total_call_maximum: 106, maximum_cost_usd: 13.61,
+      task_id: "fixture-task", task_paid_usage: 100, task_paid_allowance: 120, task_paid_remaining: 20,
+      agent_token_limits: [1048576, 8192], evidence_token_limits: [12000, 4000],
+    };
+    await route.fulfill({ json: preview });
+  });
+  await page.route(`**/api/research/v2/experiments/${experiment}/draft`, route =>
+    route.fulfill({ json: { revision: 1 } }),
+  );
+  await page.route(`**/api/research/v2/experiments/${experiment}/runs`, route =>
+    route.fulfill({ json: route.request().method() === "POST" ? { id: run, digest: commitment, preview } : [] }),
+  );
+  const approvals: unknown[] = [];
+  await page.route(`**/api/research/v2/experiments/${experiment}/runs/${run}/authorize-and-start`, async route => {
+    approvals.push(route.request().postDataJSON());
+    await route.fulfill({ json: { state: "running" } });
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Review run", exact: true }).click();
+  const review = page.getByRole("dialog", { name: "Review run" });
+  await expect(review.getByText("106 calls · USD $13.61 estimated maximum")).toBeVisible();
+  await expect(review.getByText("100 used · cap 120 → 206")).toBeVisible();
+  await expect(review.getByText("deepseek-v4-pro")).toBeVisible();
+  await review.getByRole("button", { name: "Authorize and Run" }).click();
+  await expect.poll(() => approvals.length).toBe(1);
+  expect(approvals[0]).toMatchObject({ approved: true, continuation: false, plan_digest: commitment,
+    task_id: "fixture-task", expected_task_usage: 100, expected_task_cap: 120, task_cap: 206 });
+  await expect(page.getByRole("button", { name: "Start Run", exact: true })).toHaveCount(0);
 });

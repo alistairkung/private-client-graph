@@ -258,9 +258,16 @@ def _validate_external_identity(authorization: str, attempt_id: str) -> None:
         raise ValueError('Invalid external authorization or attempt identity')
 
 
-def retained_run_attempts(bundle: 'Bundle') -> tuple[list[dict], list[str]]:
+def is_graph_attempt(row: dict) -> bool:
+    return row.get('request', {}).get('stage') != 'evidence_equivalence'
+
+
+def retained_run_attempts(bundle: 'Bundle', *, include_evidence: bool = False) -> tuple[list[dict], list[str]]:
     """Read shared-only reservations without invoking mutating crash recovery."""
-    local = bundle.attempts()
+    def is_in_scope(row: dict) -> bool:
+        return include_evidence or is_graph_attempt(row)
+
+    local = [row for row in bundle.attempts() if is_in_scope(row)]
     if bundle.plan.kind != 'live_experiment':
         return local, []
     if not bundle.task_ledger.is_dir():
@@ -268,8 +275,17 @@ def retained_run_attempts(bundle: 'Bundle') -> tuple[list[dict], list[str]]:
     prefix = bundle.manifest['experiment_id']
     shared = [json.loads(path.read_text()) for path in
               sorted((bundle.task_ledger / 'reservations').glob(f'{prefix}-*.json'))]
-    shared_ids = {row['attempt_id'] for row in shared}
-    missing = any(row['attempt_id'] not in shared_ids for row in local)
+    shared = [row for row in shared if is_in_scope(row)]
+    shared_by_id = {row['attempt_id']: row for row in shared}
+    missing = any(row['attempt_id'] not in shared_by_id for row in local)
+    mismatched = include_evidence and any(
+        any(row.get(key) != value for key, value in shared_by_id.get(row['attempt_id'], {}).items()
+            if key != 'status')
+        for row in local if not is_graph_attempt(row)
+    )
+    reasons = (['Authoritative task ledger is incomplete.'] if missing else [])
+    if mismatched:
+        reasons.append('Evidence attempt differs from its authoritative task reservation.')
     local_ids = {row['attempt_id'] for row in local}
     return [*local, *(row for row in shared if row['attempt_id'] not in local_ids)], (
-        ['Authoritative task ledger is incomplete.'] if missing else [])
+        reasons)

@@ -77,8 +77,8 @@ Graph F1 is **92.11%** and Evidence-Adjusted F1 is **79.79%**. Model-assessed
 proof completions only enter the headline once the evaluation finishes.
 
 Missing relationships and unavailable graphs contribute zero. Exact credit
-survives all review outcomes. Before a plan exists the report shows an exact-only
-baseline. A pending assessment also shows that baseline, even if some pairs
+survives all review outcomes. Historical Runs without an assessment display
+an exact-only baseline. A new Run awaiting its evidence stage displays a pending baseline. A pending assessment also shows that baseline, even if some pairs
 already have decisions. Interrupted or unsealed attempts keep the assessment
 pending. After all eligible targets have retained outcomes, the report combines
 exact and Equivalent matches. Invalid responses and provider failures add no
@@ -106,7 +106,20 @@ DeepSeek V4 Pro (`deepseek-v4-pro`). Reports retain its settings and prompt
 commitment and record the returned model and token usage. Model-assessed
 equivalence has no independent verification.
 
-## Plan, approve, and inspect
+## Run approval and retained reports
+
+New [Benchmark v4 Workbench Runs](benchmark-v4.md) freeze the evidence
+scorer, prompt, benchmark and model commitments alongside the Agent Design.
+The Run approval includes the judge's share of the call and token budget.
+Once the final graphs are retained, the worker builds the eligible comparison
+packets and automatically reuses validated judgments with identical request,
+Source attribution and benchmark commitments. Exact matching runs first.
+Judge receipts and reservations use the Run's approved ledger. Continuation
+uses the original approval and skips every already reserved item.
+
+The CLI `report` and `compare` commands read retained Workbench evaluations
+without provider access. The separate CLI `plan` and `run` commands apply only
+to older retained Runs with no integrated evidence stage.
 
 Use the existing private Workbench artifact root and set
 `PCG_BENCHMARK_V4_CUSTODY` to the verified frozen workload. This stage reads

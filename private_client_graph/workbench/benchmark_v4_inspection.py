@@ -29,12 +29,12 @@ def attach_benchmark_v4(detail: 'RunDetail', bundle: Bundle) -> None:
     detail.benchmark_v4 = mixed.summary
     detail.quality = report_evidence_quality(mixed.qualified, workload.qualified, results, mixed=mixed.summary).quality
     detail.pipeline_usage = benchmark_v4_operations(retained, detail.attempts, bundle.plan.pricing,
-                                                   live=bundle.plan.kind == 'live_experiment')
-    if mixed.summary.state == 'complete' and mixed.summary.observation_origin == 'live':
+                                                   live=bundle.plan.kind == 'live_experiment', bundle=bundle)
+    if not bundle.plan.evidence_stage and mixed.summary.state == 'complete' and mixed.summary.observation_origin == 'live':
         _attach_reference_cost(detail, bundle, retained)
     detail.evaluation.full_pipeline_cost = detail.pipeline_usage.full_pipeline.estimated_cost
     detail.evaluation.full_pipeline_cost_reason = (
-        'Estimate includes inherited extraction and incurred resolver calls when applicable.'
+        'Estimate includes all incurred pipeline calls and any inherited extraction.'
         if detail.evaluation.full_pipeline_cost is not None else
         'Full pipeline estimate requires pricing and usage for every incurred attempt.')
     detail.benchmark = BenchmarkRun.from_protocol(mixed.qualified, workload.qualified,

@@ -17,12 +17,23 @@ from private_client_graph.workbench import supervisor
 # before importing the worker. Keep the credential unset as a second boundary.
 SUBSTITUTED_WORKER = '''
 import runpy
+import sys
+from pathlib import Path
 from private_client_graph.research import provider
+from private_client_graph.research.artifacts import write_json_once
 
-def substitute(request, *, api_key):
+resolution_calls = 0
+
+def substitute(request, *, api_key, max_output_tokens):
+    global resolution_calls
+    assert max_output_tokens == 8192
     assert not api_key
     if request.stage == 'resolution':
         assert request.extraction.relationships == []
+        resolution_calls += 1
+        if sys.argv[3] == 'resolve' and resolution_calls == 18:
+            stop = Path(sys.argv[1]) / sys.argv[2] / 'stops' / 'resolve.json'
+            write_json_once(stop, {'reason': 'substituted checkpoint'})
         return provider.ModelResponse(payload={'edits': []},
             usage=provider.TokenUsage(input_tokens=3, output_tokens=4), returned_model='test-provider')
     return provider.ModelResponse(payload={'relationships': []},
@@ -103,14 +114,13 @@ def test_exact_v4_workbench_freezes_authorizes_starts_and_indexes(database, tmp_
         }
 
         command = {'request_id': 'approve', 'plan_digest': plan['digest']}
-        response = client.post(f'{run_url}/authorize', json={
-            **command, 'approved': True, 'task_id': task['task_id'], 'expected_task_usage': 0,
-            'expected_task_cap': 0, 'task_cap': 35,
-        })
-        assert response.status_code == 200
-        assert response.json()['started'] is False
+        approval = {**command, 'approved': True, 'task_id': task['task_id'], 'expected_task_usage': 0,
+                    'expected_task_cap': 0, 'task_cap': 106}
+        assert client.post(f'{run_url}/authorize', json=approval).status_code == 409
         assert children == []
-        response = client.post(f'{run_url}/start', json=command)
+        assert plan['preview']['total_call_maximum'] == 106
+        assert plan['preview']['maximum_cost_usd'] > 35
+        response = client.post(f'{run_url}/authorize-and-start', json=approval)
         assert response.status_code == 200
         child, = children
         assert child.wait(timeout=30) == 0
@@ -151,25 +161,20 @@ def test_exact_v4_workbench_freezes_authorizes_starts_and_indexes(database, tmp_
         subprocess.run([sys.executable, '-m', 'private_client_graph.research', 'summarize', str(root / plan['id'])],
                        check=True, capture_output=True)
 
-        def run_resolver(invocation, previous_usage, previous_cap, *, continuation=False):
-            command = {'request_id': invocation, 'plan_digest': paired['digest']}
-            authorized = client.post(f'{paired_url}/authorize', json={
-                **command, 'approved': True, 'task_id': task['task_id'], 'expected_task_usage': previous_usage,
-                'expected_task_cap': previous_cap, 'task_cap': 70, 'continuation': continuation,
-            })
-            assert authorized.status_code == 200
-            path = f"{paired_url}/{'continue' if continuation else 'start'}"
-            response = client.post(path, json=command)
-            assert response.status_code == 200
-            assert children[-1].wait(timeout=30) == 0
-
-        run_resolver('resolve', 35, 35)
+        command = {'request_id': 'resolve', 'plan_digest': paired['digest']}
+        approval = {**command, 'approved': True, 'task_id': task['task_id'], 'expected_task_usage': 35,
+                    'expected_task_cap': 106, 'task_cap': 141}
+        client.post(f'{paired_url}/authorize-and-start', json=approval).raise_for_status()
+        assert children[-1].wait(timeout=30) == 0
         stopped = client.get(paired_url).json()
         assert stopped['lifecycle'] == 'stopped' and len(stopped['attempts']) == 18
         assert stopped['execution_progress'] == {
             'planned': 35, 'scored': 18, 'pending': 17, 'failed': 0, 'uncertain': 0, 'unavailable': 0,
         }
-        run_resolver('resume', 53, 70, continuation=True)
+        resume = {'request_id': 'resume', 'plan_digest': paired['digest']}
+        client.post(f'{paired_url}/continue', json=resume).raise_for_status()
+        assert children[-1].wait(timeout=30) == 0
+        assert len(list((root / paired['id'] / 'authorizations').glob('*.json'))) == 1
         resolved = client.get(paired_url).json()
         assert resolved['lifecycle'] == 'complete' and len(resolved['attempts']) == 35
         assert resolved['execution_progress'] == {
@@ -178,19 +183,12 @@ def test_exact_v4_workbench_freezes_authorizes_starts_and_indexes(database, tmp_
         assert {attempt['request']['stage'] for attempt in resolved['attempts']} == {'resolution'}
         assert len({attempt['attempt_id'] for attempt in resolved['attempts']}) == 35
         assert resolved['benchmark_v4'] == mixed['benchmark_v4']
-        from private_client_graph.research.semantic_evidence import assessment, store
-
-        ledger = store.initialize(root)
         for run_id in (plan['id'], paired['id']):
             url = f'/api/research/v2/semantic-evidence/runs/{run_id}'
-            exact = client.get(url).raise_for_status().json()
-            assert exact['state'] == 'exact_only'
-            assert exact['graph_f1'] == resolved['benchmark_v4']['qualified']
-            assert exact['target_summary']['evidence_support']['targets'] == 71
-            assert exact['target_summary']['multi_source_evidence_coverage']['targets'] == 30
-            assessment.prepare(root / run_id, store.entry(root, run_id),
-                               task_root=Path(ledger['root']), task_call_ceiling=73)
-            view = client.get(f'/api/research/v2/semantic-evidence/runs/{run_id}').raise_for_status().json()
+            view = client.get(url).raise_for_status().json()
+            assert view['graph_f1'] == resolved['benchmark_v4']['qualified']
+            assert view['target_summary']['evidence_support']['targets'] == 71
+            assert view['target_summary']['multi_source_evidence_coverage']['targets'] == 30
             assert view['state'] == 'complete'
             assert len(view['targets']) == 71
             assert all(target['status'] == 'deterministic_delivery_failure' for target in view['targets'])
@@ -228,12 +226,12 @@ def test_exact_v4_workbench_freezes_authorizes_starts_and_indexes(database, tmp_
         assert summary['pipeline_usage'] == usage
         assert summary['benchmark_v4'] == resolved['benchmark_v4']
 
-        assert resolved['reference_cost']['total'] == pytest.approx(0.00056)
+        assert 'reference_cost' not in resolved
         reference_pricing = json.loads(pricing.read_text())
         reference_pricing['output_per_million'] *= 2
         pricing.write_text(json.dumps(reference_pricing))
         at_new_rate = client.get(paired_url).json()
-        assert at_new_rate['reference_cost']['total'] == pytest.approx(0.00098)
+        assert 'reference_cost' not in at_new_rate
         assert at_new_rate['pipeline_usage'] == usage
 
         unused = client.post(f'{experiment_url}/runs', json={

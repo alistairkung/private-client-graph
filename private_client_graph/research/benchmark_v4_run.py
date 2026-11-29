@@ -53,6 +53,15 @@ def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
     return plan
 
 
+def graph_stage_complete(bundle: Bundle) -> bool:
+    checkpoint = bundle.path / 'graph-complete.json'
+    if not checkpoint.is_file():
+        return False
+    if json.loads(checkpoint.read_text()) != checksum((bundle.path / 'manifest.json').read_bytes()):
+        raise ValueError('Graph completion does not match the frozen Run')
+    return True
+
+
 def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
                           attempts: Sequence[dict]) -> VerifiedV4Run:
     plan = require_frozen_plan(bundle, workload)
@@ -94,7 +103,7 @@ def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
 
     mixed = evaluate_benchmark_v4(workload, predictions,
         observation_origin='live' if plan.execution_mode == 'live' else 'offline_fixture',
-        complete=current['state'] == 'complete')
+        complete=current['state'] == 'complete' or (plan.evidence_stage is not None and graph_stage_complete(bundle)))
     mixed.summary.scoring_sha256 = benchmark_v4_scoring_identity(
         bundle.manifest['provenance']['benchmark_v4_scoring_sha256'])
     for item, template in zip(workload.roster.inputs, plan.inputs, strict=True):

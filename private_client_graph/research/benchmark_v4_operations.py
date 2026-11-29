@@ -1,9 +1,12 @@
 """Account for this Run's attempts and the extraction work it inherits."""
 from collections.abc import Sequence
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
+from .artifacts import Bundle
 from .benchmark_v4_run import VerifiedV4Run
+from .live_accounting import is_graph_attempt, retained_run_attempts
+from .run_plan import RunPlan
 from .metrics import estimate_cost
 from .plan import Pricing
 from .provider import TokenUsage
@@ -22,24 +25,77 @@ class BenchmarkV4Operations(BaseModel):
     origin_run_id: str | None
     incremental: BenchmarkStageUsage
     inherited_extraction: BenchmarkStageUsage | None
+    evidence_assessment: BenchmarkStageUsage | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     full_pipeline: BenchmarkStageUsage
     full_pipeline_seconds: float | None
 
 
 def benchmark_v4_operations(retained: VerifiedV4Run, attempts: list[dict], pricing: Pricing | None,
-                            *, live: bool) -> BenchmarkV4Operations:
+                            *, live: bool, bundle: Bundle | None = None) -> BenchmarkV4Operations:
     origin = retained.origin
     inherited = [(row, origin.pricing) for row in origin.attempts] if origin else []
     own = [(row, pricing) for row in attempts]
-    full = _usage([*inherited, *own], live=live)
+    stage = bundle.plan.evidence_stage if bundle and isinstance(bundle.plan, RunPlan) else None
+    evidence = []
+    if bundle and stage:
+        all_attempts, reasons = accounted_run_attempts(bundle)
+        live = live and not reasons
+        evidence = [(row, stage.pricing) for row in all_attempts if not is_graph_attempt(row)]
+    full = _usage([*inherited, *own, *evidence], live=live)
     # The composed pipeline constructs one final graph, using the current Run's local timings.
     local_seconds = sum((row.edit_seconds or 0) + (row.graph_seconds or 0)
                         for row in retained.results.values())
     return BenchmarkV4Operations(origin_run_id=origin.lineage.run_id if origin else None,
-        incremental=_usage(own, live=live),
+        incremental=_usage([*own, *evidence], live=live),
+        evidence_assessment=_usage(evidence, live=live) if stage else None,
         inherited_extraction=_usage(inherited, live=live) if origin else None,
         full_pipeline=full,
         full_pipeline_seconds=(full.provider_seconds + local_seconds if full.provider_seconds is not None else None))
+
+
+def accounted_run_attempts(bundle: Bundle) -> tuple[list[dict], list[str]]:
+    """Include reserved judge calls, with usage and outcome taken from sealed judge receipts."""
+    from .semantic_evidence.assessment import receipt_status, open_plan, read_receipt, reservation_snapshot
+    from .semantic_evidence.store import find
+
+    rows, reasons = retained_run_attempts(bundle, include_evidence=True)
+    evidence = [row for row in rows if not is_graph_attempt(row)]
+    for row in evidence:
+        row['status'] = 'uncertain'
+        row.pop('response', None)
+        row.pop('provider_seconds', None)
+    if reasons or not evidence:
+        return rows, reasons
+    try:
+        directory = find(bundle.path.parent, bundle.path.name)
+        if directory is None:
+            raise ValueError('Run assessment plan is missing')
+        plan, digest, task = open_plan(directory)
+        snapshot = reservation_snapshot(plan, digest, task)
+    except (KeyError, OSError, ValueError):
+        return rows, [*reasons, 'Evidence assessment authority could not be verified.']
+    items = {f'evidence-{item.id}': item for item in plan.payable}
+    for row in evidence:
+        try:
+            item = items[row['attempt_id']]
+            receipt = read_receipt(directory, plan, item, snapshot)
+        except (KeyError, OSError, ValueError):
+            reasons.append(f"{row['attempt_id']}: retained judge receipt could not be verified.")
+            continue
+        if receipt is None:
+            continue
+        row['status'] = receipt_status(plan, item, receipt)
+        row['provider_seconds'] = receipt.latency_seconds
+        if receipt.response is not None:
+            row['response'] = receipt.response.model_dump(mode='json')
+    return rows, reasons
+
+
+def attempt_pricing(bundle: Bundle, row: dict) -> Pricing | None:
+    if isinstance(bundle.plan, RunPlan) and bundle.plan.evidence_stage and not is_graph_attempt(row):
+        return bundle.plan.evidence_stage.pricing
+    return bundle.plan.pricing
 
 
 def estimate_at_reference_rate(retained: VerifiedV4Run, attempts: list[dict], pricing: Pricing) -> float | None:

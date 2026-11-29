@@ -4,6 +4,7 @@ from pathlib import Path
 
 from private_client_graph.research.artifacts import Bundle, utc_now, write_json_once
 from private_client_graph.research.live_accounting import task_lock, task_state
+from private_client_graph.research.run_plan import RunPlan
 from .execution_contracts import FrozenPlan, LiveApproval
 
 
@@ -17,26 +18,37 @@ def authorize(bundle: Bundle, plan: FrozenPlan, approval: LiveApproval, origin: 
     key = f'{plan.id}-{approval.request_id}'
     shared = bundle.task_ledger / 'authorizations' / f'{key}.json'
     local = bundle.path / 'authorizations' / f'{approval.request_id}.json'
+    stage = bundle.plan.evidence_stage if isinstance(bundle.plan, RunPlan) else None
     with task_lock(bundle.task_ledger):
-        if shared.exists():
+        if stage and (approval.continuation or any(
+                path != shared for path in _unified_authorizations(bundle))):
+            raise ValueError('A unified Run can have only one original approval')
+        existing = shared.exists()
+        state = task_state(bundle.task_ledger) if stage or not existing else None
+        if stage and state is not None and approval.task_cap - state['used'] < bundle.plan.max_calls - bundle.attempt_count:
+            raise ValueError('The approved task has insufficient allowance for the complete Run')
+        if existing:
             record = json.loads(shared.read_text())
             if record.get('replay_gate_digest') != replay_gate_digest:
                 raise ValueError('Replay control differs from the original authorization')
             if record['request'] != approval.model_dump() or record['origin'] != origin:
                 raise ValueError('Approval replay differs from the original authorization')
         else:
-            state = task_state(bundle.task_ledger)
+            assert state is not None
             if state['used'] != approval.expected_task_usage or state['cap'] != approval.expected_task_cap:
                 raise ValueError('Task budget changed; refresh status and review a new approval')
             if approval.task_cap < state['cap']:
                 raise ValueError('Task cap cannot be reduced; freeze a new plan')
             if approval.task_cap <= state['used']:
                 raise ValueError('Task allowance exhausted; freeze and explicitly approve a larger cap')
+            invocation_cap = plan.preview.invocation_cap
+            if stage:
+                invocation_cap = bundle.plan.max_calls
             record = {'version': 1, 'authorization': key, 'at': utc_now(),
                 'origin': origin, 'actor': 'explicit-local-browser',
                 'task_id': plan.task_id, 'task_cap': approval.task_cap,
                 'plan_digest': plan.digest, 'bundle_path': str(bundle.path.resolve()),
-                'invocation': approval.request_id, 'invocation_cap': plan.preview.invocation_cap,
+                'invocation': approval.request_id, 'invocation_cap': invocation_cap,
                 'request': approval.model_dump()}
             if replay_gate_digest is not None:
                 record['replay_gate_digest'] = replay_gate_digest
@@ -46,6 +58,26 @@ def authorize(bundle: Bundle, plan: FrozenPlan, approval: LiveApproval, origin: 
             write_json_once(local, record)
         elif json.loads(local.read_text()) != record:
             raise ValueError('Local approval differs from task authority')
+
+
+def recover_unified_approval(bundle: Bundle, approval: LiveApproval, origin: str) -> LiveApproval:
+    """Recover the grant if publication stopped before its command was retained."""
+    with task_lock(bundle.task_ledger):
+        records = _unified_authorizations(bundle)
+        if not records:
+            return approval
+        if len(records) != 1:
+            raise ValueError('A unified Run requires exactly one original approval')
+        record = json.loads(records[0].read_text())
+    existing = LiveApproval.model_validate(record['request'])
+    if (record['origin'] != origin or existing.plan_digest != approval.plan_digest
+            or existing.task_id != approval.task_id or existing.task_cap != approval.task_cap):
+        raise ValueError('Submitted approval differs from the retained Run approval')
+    return existing
+
+
+def _unified_authorizations(bundle: Bundle) -> list[Path]:
+    return sorted((bundle.task_ledger / 'authorizations').glob(f'{bundle.path.name}-*.json'))
 
 
 def main() -> None:

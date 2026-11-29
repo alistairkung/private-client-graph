@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ExecutionAvailability, RunDetail } from "../shared/contracts";
-import { authorizeRun, controlRun } from "./api";
+import { authorizeAndStartRun, authorizeRun, controlRun } from "./api";
 import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
 import { ArchiveRun } from "./ArchiveRun";
@@ -45,12 +45,19 @@ export function RunExecution({
   const continuing = ["stopped", "interrupted", "failed"].includes(
     run.lifecycle,
   );
+  const unified = plan.preview.evidence_call_maximum != null;
+  const requiresApproval = live && !authorized && !(continuing && unified);
   const active = availability?.active_run_id;
   const inProgress = active === run.id || ["running", "stopping"].includes(run.lifecycle);
   const ready = run.lifecycle === "frozen" || continuing;
   const budget = availability?.task_budget;
   const proposedCap = plan.preview.proposal.task_call_cap;
-  const capBlocked = live && !!budget && (proposedCap < budget.cap || proposedCap <= budget.used);
+  const capBlocked = live && !!budget && (
+    (!unified || !continuing) && proposedCap < budget.cap ||
+    (unified && !continuing
+      ? proposedCap - budget.used < (plan.preview.total_call_maximum ?? 0)
+      : !unified && proposedCap <= budget.used)
+  );
   const act = async (action: "authorize" | "start" | "continue" | "stop") => {
     if (lock.current) return;
     lock.current = true;
@@ -65,17 +72,25 @@ export function RunExecution({
       if (action === "authorize") {
         if (!budget)
           throw new Error("Task accounting unavailable. Refresh status.");
-        const approval = await authorizeRun(run.experiment_id, run.id, {
+        const approval = {
           request_id,
           plan_digest: plan.digest,
-          approved: true,
+          approved: true as const,
           continuation: continuing,
           task_id: budget.task_id,
           expected_task_usage: budget.used,
           expected_task_cap: budget.cap,
           task_cap: plan.preview.proposal.task_call_cap,
-        });
-        setAuthorized(approval.invocation_id);
+        };
+        if (unified) {
+          await authorizeAndStartRun(run.experiment_id, run.id, approval);
+          command.current = null;
+          setReview(false);
+          setChecked(false);
+        } else {
+          const result = await authorizeRun(run.experiment_id, run.id, approval);
+          setAuthorized(result.invocation_id);
+        }
       } else {
         await controlRun(run.experiment_id, run.id, action, {
           request_id,
@@ -127,11 +142,10 @@ export function RunExecution({
   const coverage = run.execution_progress ?? run.evaluation?.aggregate.coverage;
   if (compact) {
     return (
-      <WorkbenchRunActivity number={number} lifecycle={run.lifecycle} coverage={coverage} delayed={delayed}>
+      <WorkbenchRunActivity number={number} lifecycle={run.lifecycle} coverage={coverage} delayed={delayed} message={run.execution_message}>
         <details className="workbench-activity-actions" name="workbench-run-panels">
           <summary>Execution details</summary>
           <div className="workbench-activity-panel">
-            {run.execution_message && <p role="status">{run.execution_message}</p>}
             <div className="run-actions">
               {stop}
               <button className="secondary" disabled={busy} onClick={refresh}>Refresh status</button>
@@ -174,7 +188,7 @@ export function RunExecution({
           Another Run is active. Wait for it to finish before starting.
         </p>
       )}
-      {continuing && run.execution_message && <p role="status">{run.execution_message}</p>}
+      {(continuing || inProgress) && run.execution_message && <p role="status">{run.execution_message}</p>}
       {capBlocked && ready && (
         <p role="status">This frozen task cap cannot cover more attempts. Use the configuration in the draft and review a new total task cap.</p>
       )}
@@ -187,16 +201,19 @@ export function RunExecution({
           actions={
             <>
               <small>
-                {live && !authorized
-                  ? "Authorization applies only to this frozen Run and invocation."
-                  : "Execution begins only when you start this invocation."}
+                {unified ? (continuing
+                  ? "Continues within the original Run approval."
+                  : "One approval covers the Agent Design and evidence assessment.")
+                  : live && !authorized
+                    ? "Authorization applies only to this frozen Run and invocation."
+                    : "Execution begins only when you start this invocation."}
               </small>
-              {live && !authorized ? (
+              {requiresApproval ? (
                 <button
                   disabled={!checked || !budget || capBlocked || busy || !!active}
                   onClick={() => void act("authorize")}
                 >
-                  {pending === "authorize" ? "Authorizing…" : "Authorize invocation"}
+                  {pending === "authorize" ? "Authorizing…" : unified ? "Run" : "Authorize invocation"}
                 </button>
               ) : (
                 <button
@@ -217,7 +234,7 @@ export function RunExecution({
               and will not be retried.
             </p>
           )}
-          {live && !authorized && (
+          {requiresApproval && (
             <section className="live-review">
               {budget ? (
                 <>
@@ -233,7 +250,7 @@ export function RunExecution({
                     <dt>Proposed total task cap</dt>
                     <dd>{plan.preview.proposal.task_call_cap}</dd>
                   </dl>
-                  <p>A call cap is not a guaranteed dollar cap.</p>
+                  {!unified && <p>A call cap is not a guaranteed dollar cap.</p>}
                   <label className="approval-choice">
                     <input
                       type="checkbox"

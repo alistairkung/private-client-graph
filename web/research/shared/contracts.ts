@@ -150,6 +150,7 @@ export type BenchmarkV4Operations = {
   origin_run_id: string | null;
   incremental: BenchmarkStageUsage;
   inherited_extraction: BenchmarkStageUsage | null;
+  evidence_assessment?: BenchmarkStageUsage | null;
   full_pipeline: BenchmarkStageUsage;
   full_pipeline_seconds: number | null;
 };
@@ -737,6 +738,12 @@ export type Preview = {
   resolution_call_maximum: number;
   eligible_resolution_inputs?: number | null;
   matrix_call_maximum: number;
+  evidence_judge_model?: string | null;
+  evidence_call_maximum?: number | null;
+  total_call_maximum?: number | null;
+  maximum_cost_usd?: number | null;
+  agent_token_limits?: [number, number] | null;
+  evidence_token_limits?: [number, number] | null;
   planned_observations: number;
   invocation_cap: number;
   task_paid_usage: number;
@@ -1125,7 +1132,7 @@ export type SemanticOperations = {
 };
 
 export type SemanticOutcome = {
-  status: "judged" | "invalid_judgment" | "deterministic_delivery_failure" | "no_eligible_comparison" | "unattempted" | "awaiting_receipt" | "interrupted" | "provider_failed";
+  status: "judged" | "invalid_judgment" | "request_over_limit" | "deterministic_delivery_failure" | "no_eligible_comparison" | "unattempted" | "awaiting_receipt" | "interrupted" | "provider_failed";
   exact_outcome: "complete" | "incomplete" | "missing_relationship" | "unavailable_graph";
   complete: boolean;
   reused: boolean;
@@ -1191,7 +1198,7 @@ export type SemanticTarget = {
   condition: string;
   edge: [string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string];
   deterministic: Baseline;
-  status: "judged" | "invalid_judgment" | "deterministic_delivery_failure" | "no_eligible_comparison" | "unattempted" | "awaiting_receipt" | "interrupted" | "provider_failed";
+  status: "judged" | "invalid_judgment" | "request_over_limit" | "deterministic_delivery_failure" | "no_eligible_comparison" | "unattempted" | "awaiting_receipt" | "interrupted" | "provider_failed";
   members: Array<SemanticQuotation>;
   quotations: Array<SemanticQuotation>;
   exact_matches: Record<string, string>;

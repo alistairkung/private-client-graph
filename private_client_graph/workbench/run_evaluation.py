@@ -5,6 +5,7 @@ import json
 from typing import Literal
 
 from private_client_graph.research.artifacts import Bundle
+from private_client_graph.research.benchmark_v4_operations import accounted_run_attempts, attempt_pricing
 from private_client_graph.research.live_accounting import retained_run_attempts as retained_attempts
 from private_client_graph.research.metrics import estimate_cost
 from private_client_graph.research.provider import TokenUsage
@@ -34,6 +35,8 @@ def evaluate_run(bundle: Bundle) -> RunEvaluation:
     lifecycle.sort(key=lambda row: row['at'])
     current = lifecycle[-1] if lifecycle else {'state': 'frozen'}
     aggregate = aggregate_observations(slots, results, _slot_statuses(slots, attempts, current, bundle.path.name))
+    if bundle.plan.evidence_stage:
+        attempts, authority_reasons = accounted_run_attempts(bundle)
     cost = _bundle_cost(bundle, attempts, authority_reasons)
     if bundle.plan.benchmark_v4_sha256:
         aggregate = RunAggregate(reasons=['Graph delivery is evaluated under the Benchmark v4 mixed-reference contract.'])
@@ -187,11 +190,13 @@ def _digest(value: object) -> str:
 def _bundle_cost(bundle: Bundle, attempts: list[dict], reasons: list[str]) -> RunCost:
     if bundle.plan.kind != 'live_experiment':
         return incurred_cost([])
-    pricing = bundle.plan.pricing
-    costs = [AttemptCost(attempt_id=row['attempt_id'],
-        cost=estimate_cost(TokenUsage.model_validate(row.get('response', {}).get('usage', {})), pricing),
-        currency=pricing.currency if pricing else None,
-        reason='Retained usage or pricing unavailable.') for row in attempts]
+    costs = []
+    for row in attempts:
+        pricing = attempt_pricing(bundle, row)
+        costs.append(AttemptCost(attempt_id=row['attempt_id'],
+            cost=estimate_cost(TokenUsage.model_validate(row.get('response', {}).get('usage', {})), pricing),
+            currency=pricing.currency if pricing else None,
+            reason='Retained usage or pricing unavailable.'))
     value = incurred_cost(costs)
     if reasons:
         value.total = None

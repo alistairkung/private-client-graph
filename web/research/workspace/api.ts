@@ -86,6 +86,23 @@ export const freezeDraft = (id: string, body: FreezeRun) =>
   request<FrozenPlan>(`${workspacePath(id)}/runs`, body);
 export const authorizeRun = (id: string, run: string, body: LiveApproval) =>
   request<RunAuthorization>(`${runPath(id, run)}/authorize`, body);
+export const authorizeAndStartRun = (id: string, run: string, body: LiveApproval) =>
+  request<RunStatus>(`${runPath(id, run)}/authorize-and-start`, body);
+export function authorizeReviewedRun(id: string, run: FrozenPlan, reviewed: Preview, request_id: string) {
+  if (!reviewed.task_id || JSON.stringify(reviewed) !== JSON.stringify(run.preview)) {
+    throw new Error("The frozen Run differs from this review. Review the current Run before authorizing.");
+  }
+  return authorizeAndStartRun(id, run.id, {
+    request_id,
+    approved: true,
+    plan_digest: run.digest,
+    continuation: false,
+    task_id: reviewed.task_id,
+    expected_task_usage: reviewed.task_paid_usage,
+    expected_task_cap: reviewed.task_paid_allowance,
+    task_cap: reviewed.proposal.task_call_cap,
+  });
+}
 export const archiveRun = (id: string, run: string) =>
   request<WorkspaceDetail>(`${runPath(id, run)}/archive`, {});
 export const controlRun = (

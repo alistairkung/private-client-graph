@@ -12,7 +12,7 @@ import type { ConditionProofAssessment } from "./proof-assessment";
 export function BenchmarkSampleExplorer({ run }: { run: RunDetail }) {
   const evaluationId = run.benchmark_v4?.state === "complete" ? run.id : undefined;
   const load = useCallback((signal: AbortSignal) =>
-    evaluationId ? getEvaluation(evaluationId, signal) : Promise.resolve(undefined), [evaluationId]);
+    evaluationId ? getEvaluation(evaluationId, signal) : Promise.resolve(undefined), [evaluationId, run.lifecycle]);
   const { data, error } = useRead(load);
   const report = data?.run_id === evaluationId ? data : undefined;
   const byCondition = useMemo(() => {

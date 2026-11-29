@@ -233,6 +233,9 @@ def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
     preview = preview_run(draft.configuration, tmp_path)
     assert preview.extraction_call_maximum == preview.planned_observations == 35
     assert preview.resolution_call_maximum == 0
+    assert preview.evidence_call_maximum == 71
+    assert preview.total_call_maximum == 106
+    assert preview.maximum_cost_usd > 0
     with pytest.raises(ValueError, match='all 35'):
         preview_run(draft.configuration.model_copy(update={'input_ids': draft.configuration.input_ids[:-1]}), tmp_path)
     workspace = create_experiment(tmp_path, CreateExperiment(request_id='create', name='Test'), initial_draft=draft)
@@ -357,7 +360,7 @@ def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_
     from private_client_graph.workbench.execution_contracts import LiveApproval
     from private_client_graph.workbench.planning import live_budget, open_executable
     from private_client_graph.workbench.retained_inputs import load_retained_inputs
-    from private_client_graph.workbench.workspace_execution import prepare_authorization
+    from private_client_graph.workbench.approval import authorize
 
     monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(tmp_path))
     monkeypatch.setenv('PCG_RESEARCH_LIVE_ENABLED', '1')
@@ -376,8 +379,8 @@ def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_
         execute(bundle, live=True, provider=lambda request: calls.append(request))
     assert calls == []
 
-    prepare_authorization(tmp_path, first.id, LiveApproval(request_id='approve', plan_digest=first.digest,
-        approved=True, task_id=first.task_id, expected_task_usage=0, expected_task_cap=0, task_cap=35),
+    authorize(bundle, first, LiveApproval(request_id='approve', plan_digest=first.digest,
+        approved=True, task_id=first.task_id, expected_task_usage=0, expected_task_cap=0, task_cap=106),
         'http://localhost')
     bundle.authorization_id = 'approve'
 
@@ -468,7 +471,7 @@ def test_paired_resolver_retains_input_lineage_and_resumes_without_repeating_att
     from private_client_graph.workbench.workspace_contracts import CopyRunDraft, DraftUpdate
     from private_client_graph.workbench.run_planning import copy_run_draft
     from private_client_graph.workbench.workspaces import update_draft
-    from private_client_graph.workbench.workspace_execution import prepare_authorization
+    from private_client_graph.workbench.approval import authorize
 
     monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(tmp_path))
     monkeypatch.setenv('PCG_RESEARCH_LIVE_ENABLED', '1')
@@ -490,10 +493,10 @@ def test_paired_resolver_retains_input_lineage_and_resumes_without_repeating_att
 
     def open_authorized(frozen, invocation, continuation=False):
         budget = live_budget(tmp_path)
-        prepare_authorization(tmp_path, frozen.id, LiveApproval(request_id=invocation, plan_digest=frozen.digest,
+        bundle, _ = open_executable(tmp_path, frozen.id)
+        authorize(bundle, frozen, LiveApproval(request_id=invocation, plan_digest=frozen.digest,
             approved=True, task_id=frozen.task_id, expected_task_usage=budget.used, expected_task_cap=budget.cap,
             task_cap=frozen.preview.proposal.task_call_cap, continuation=continuation), 'http://localhost')
-        bundle, _ = open_executable(tmp_path, frozen.id)
         bundle.authorization_id = invocation
         return bundle
 
@@ -599,7 +602,8 @@ def test_paired_resolver_retains_input_lineage_and_resumes_without_repeating_att
     assert partial.benchmark_v4.state == 'provisional'
     assert partial.observations[3].status == 'uncertain'
 
-    second_bundle = open_authorized(second, 'continue', continuation=True)
+    second_bundle, _ = open_executable(tmp_path, second.id)
+    second_bundle.authorization_id = 'resolve'
     execute(second_bundle, live=True, provider=resolve)
     event(second_bundle, 'complete', 'Substituted resolution finished', 'continue')
     assert len(resolution_calls) == second_bundle.attempt_count == 33
@@ -668,3 +672,210 @@ def test_retained_live_pair_evidence_quality_replays_exact_members(monkeypatch):
         assert report['benchmark_v4']['consensus_evidence']['matched_citations'] == 4
         assert report['pipeline_usage']['full_pipeline']['estimated_cost'] is None
     assert coverages[0] == coverages[1]
+
+
+def _full_evidence_fixture(template):
+    """Build public substitutes with the production formal-target counts."""
+    from dataclasses import replace
+
+    qualified, inputs, predictions = [], [], {}
+    target_number = 0
+    for index, condition in enumerate(template.qualified):
+        saved = condition.frozen.saved.model_dump(mode='json')
+        truth = {'entities': [], 'relationships': []}
+        proofs, approvals, sources, exact, semantic = [], [], [], [], []
+        for _ in range(3 if index < 3 else 2):
+            n = target_number
+            target_number += 1
+            parent, child = f'Parent {n}', f'Child {n}'
+            truth['entities'].extend([{'id': name, 'name': name, 'type': 'person'} for name in (parent, child)])
+            truth['relationships'].append({'source': parent, 'target': child, 'type': 'parent_of',
+                                           'approved_evidence': []})
+            joint = 1 <= n <= 30
+            route = []
+            for suffix, text in [
+                ('note', f'{parent} is the parent of {child}.'),
+                *([('register', f'The register lists {parent} as parent of {child}.')] if joint else []),
+            ]:
+                identifier = f'{n}-{suffix}'
+                short = text.rstrip('.')
+                sources.append(Source(id=identifier, title=identifier, text=text))
+                route.append({'source_id': identifier, 'supporting_text': text})
+                exact.append(_candidate(parent, child, 'parent_of', source_id=identifier, supporting_text=text))
+                semantic.append(_candidate(parent, child, 'parent_of', source_id=identifier,
+                    supporting_text=short if n < 2 and suffix == 'note' else text))
+            if not joint:
+                truth['relationships'][-1]['approved_evidence'] = [route[0]['supporting_text']]
+                approvals.append({'source': parent, 'target': child, 'type': 'parent_of', 'approved_evidence': route})
+            proofs.append({'edge': [parent, 'parent_of', child], 'joint_only': joint, 'alternatives': [route]})
+        saved.update(truth=truth, source_approval={'relationships': approvals}, sufficient_evidence=proofs)
+        qualified.append(PlannedCondition(condition.family, replace(condition.frozen,
+            saved=SavedIdeal.model_validate(saved), sources=sources)))
+        inputs.append(_template(template.roster.inputs[index], sources, truth))
+        predictions[saved['condition']] = (SourcedExtractionResult(relationships=exact),
+                                           SourcedExtractionResult(relationships=semantic))
+    return replace(template, qualified=tuple(qualified), inputs=(*inputs, template.inputs[-1])), predictions
+
+
+@pytest.mark.parametrize('judge_mode', ['exact', 'equivalent', 'failed', 'interrupt', 'over_limit'])
+def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_path, monkeypatch, workload, judge_mode):
+    from private_client_graph.research import provider
+    from private_client_graph.research.live_accounting import initialize_task
+    from private_client_graph.research.semantic_evidence import assessment
+    from private_client_graph.research.semantic_evidence.reporting import report_run
+    from private_client_graph.workbench import supervisor, worker
+    from private_client_graph.workbench.execution_contracts import Command, LiveApproval
+    from private_client_graph.workbench.planning import live_budget
+
+    workload, predictions = _full_evidence_fixture(workload)
+    monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(tmp_path))
+    monkeypatch.setenv('PCG_RESEARCH_LIVE_ENABLED', '1')
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'provider-free-fixture')
+    monkeypatch.setattr(benchmark_v4, 'load_workload', lambda _: workload)
+    monkeypatch.setattr(workbench, 'load_workload', lambda _: workload)
+    monkeypatch.setattr(assessment, 'load_workload', lambda _: workload)
+    monkeypatch.setattr('private_client_graph.research.semantic_evidence.reporting.load_workload', lambda _: workload)
+    if judge_mode == 'over_limit':
+        envelope = assessment._input_envelope
+        monkeypatch.setattr(assessment, '_input_envelope',
+            lambda prompt, item: 12_001 if item.edge[0] == 'Parent 0' else envelope(prompt, item))
+    initialize_task(tmp_path, 'Unified evaluation on substituted providers')
+    workspace = create_experiment(tmp_path, CreateExperiment(request_id='new', name='Unified'),
+                                  initial_draft=workbench.default_benchmark_draft(tmp_path))
+    events, launches, extraction_calls, judge_calls = [], [], [], []
+
+    def capture_launch(root, bundle, identity, invocation, lock):
+        (root / '.active.json').write_text(json.dumps({'plan_id': identity}))
+        launches.append((identity, invocation, os.dup(lock.fileno())))
+
+    def capture_event(bundle, state, message, invocation):
+        events.append((state, message, invocation))
+        event(bundle, state, message, invocation)
+
+    def extract(request, **_):
+        extraction_calls.append(request)
+        if len(request.sources) == 65:
+            result = _consensus()
+        else:
+            index = next(i for i, sample in enumerate(workload.inputs) if sample.sources == request.sources)
+            result = predictions[workload.roster.inputs[index].id][judge_mode != 'exact']
+        return ModelResponse(payload=result.model_dump(), returned_model=request.settings.model,
+            usage=provider.TokenUsage(input_tokens=100, cached_tokens=0, output_tokens=20))
+
+    def judge(_system, user, **_):
+        packet = json.loads(user)
+        judge_calls.append(packet)
+        if judge_mode == 'failed':
+            raise RuntimeError('Substituted provider failure')
+        if judge_mode == 'interrupt' and len(judge_calls) == 1:
+            raise KeyboardInterrupt
+        judgment = {
+            'decisions': [{**pair, 'verdict': 'Equivalent', 'reason': 'The same claim.',
+                'material_differences': [], 'occurrences': [
+                    {'id': occurrence['id'], 'basis': 'standalone', 'citations': []}
+                    for occurrence in packet['occurrences'][pair['quotation_id']]]}
+                for pair in packet['pairs']],
+            'exact_context_reviews': [{**pair, 'flags': []} for pair in packet['exact_context_pairs']],
+        }
+        return ModelResponse(returned_model='deepseek-v4-pro',
+            raw_response={'content': json.dumps(judgment), 'response_metadata': {'finish_reason': 'stop'}},
+            usage=provider.TokenUsage(input_tokens=200, cached_tokens=0, output_tokens=40))
+
+    monkeypatch.setattr(supervisor, '_launch_worker', capture_launch)
+    monkeypatch.setattr(supervisor, 'event', capture_event)
+    monkeypatch.setattr(worker, 'event', capture_event)
+    monkeypatch.setattr('private_client_graph.workbench.index.rebuild_index', lambda *_: None)
+    monkeypatch.setattr('private_client_graph.persistence.database.database_engine', lambda: None)
+    monkeypatch.setattr(provider, 'invoke_deepseek', extract)
+    monkeypatch.setattr(assessment, 'invoke_deepseek_json', judge)
+
+    def create_and_approve(key, revision=0):
+        frozen = freeze_run(tmp_path, workspace.id, FreezeRun(request_id=key, expected_revision=revision))
+        budget = live_budget(tmp_path)
+        command = Command(request_id=f'approve-{key}', plan_digest=frozen.digest)
+        approval = LiveApproval(**command.model_dump(), approved=True, continuation=False,
+            task_id=budget.task_id, expected_task_usage=budget.used, expected_task_cap=budget.cap,
+            task_cap=frozen.preview.proposal.task_call_cap)
+        if judge_mode == 'exact':
+            from private_client_graph.workbench.approval import authorize
+            from private_client_graph.workbench.planning import open_executable
+            bundle, _ = open_executable(tmp_path, frozen.id)
+            authorize(bundle, frozen, approval, 'http://localhost')
+            # Simulate a fresh browser after grant publication and before command publication.
+            command = command.model_copy(update={'request_id': 'recovered'})
+            approval = approval.model_copy(update={'request_id': 'recovered', 'expected_task_cap': 106})
+        assert supervisor.start(tmp_path, frozen.id, command, approval=approval,
+                                origin='http://localhost').state == 'running'
+        assert supervisor.start(tmp_path, frozen.id, command, approval=approval,
+                                origin='http://localhost').state == 'running'
+        return frozen
+
+    def run_launched():
+        identity, invocation, fd = launches.pop()
+        try:
+            monkeypatch.setattr(worker.os, 'getppid', lambda: 12345)
+            worker.run(tmp_path, identity, invocation, 12345)
+        finally:
+            os.close(fd)
+
+    first = create_and_approve('first')
+    if judge_mode == 'interrupt':
+        with pytest.raises(KeyboardInterrupt):
+            run_launched()
+        assert supervisor.status(tmp_path, first.id).state == 'interrupted'
+        assert report_run(tmp_path, first.id)['state'] == 'pending'
+        from private_client_graph.workbench.workspace_execution import start_run
+        command = Command(request_id='resume', plan_digest=first.digest)
+        with pytest.raises(ValueError, match='uses the original approval'):
+            supervisor.start(tmp_path, first.id, command, continuation=True, origin='http://localhost')
+        assert start_run(tmp_path, first.id, command, continuation=True, origin='http://localhost').state == 'running'
+    run_launched()
+    result = report_run(tmp_path, first.id)
+    detail = read_run(tmp_path, workspace.id, first.id)
+    assert len(extraction_calls) == len(detail.attempts) == 35
+    assert len(judge_calls) == {'exact': 0, 'over_limit': 1}.get(judge_mode, 2)
+    assert live_budget(tmp_path).used == 35 + len(judge_calls)
+    assert len(list((tmp_path / first.id / 'authorizations').glob('*.json'))) == 1
+    assert detail.pipeline_usage.full_pipeline.attempts == 35 + len(judge_calls)
+    assert detail.pipeline_usage.evidence_assessment.attempts == len(judge_calls)
+    assert any('Assessing evidence equivalence' in message for _, message, _ in events)
+    if judge_mode == 'interrupt':
+        assert result['state'] == 'pending'
+        assert detail.lifecycle == 'failed'
+        assert detail.pipeline_usage.full_pipeline.unpriced_attempts == 1
+    elif judge_mode == 'over_limit':
+        assert result['state'] == 'complete_with_failures'
+        assert any(target['status'] == 'request_over_limit' for target in result['targets'])
+        assert result['target_summary']['proof_completion']['count'] == 70
+    elif judge_mode == 'failed':
+        assert result['state'] == 'complete_with_failures'
+        assert detail.lifecycle == 'failed'
+        assert detail.pipeline_usage.full_pipeline.unpriced_attempts == 2
+        assert result['target_summary']['proof_completion']['count'] == 69
+    else:
+        assert detail.lifecycle == result['state'] == 'complete'
+        assert result['target_summary']['proof_completion']['count'] == 71
+        assert result['target_summary']['multi_source_evidence_coverage']['mean'] == 1
+        assert result['target_summary']['evidence_support']['count'] == 71
+        assert result['graph_f1']['f1'] == result['evidence_adjusted_f1']['f1'] == 1
+        expected_judge_cost = len(judge_calls) * (200 * 1.32 + 40 * 3.96) / 1_000_000
+        expected_agent_cost = 35 * (100 * .30 + 20 * 1.20) / 1_000_000
+        assert detail.pipeline_usage.full_pipeline.estimated_cost == pytest.approx(expected_agent_cost + expected_judge_cost)
+        from private_client_graph.research.summary import summarize
+        operations = summarize(Bundle.open(tmp_path / first.id))['operations']
+        assert operations['valid_attempts'] == operations['paid_attempts'] == 35 + len(judge_calls)
+        assert operations['estimated_spend'] == pytest.approx(expected_agent_cost + expected_judge_cost)
+    if judge_mode == 'equivalent':
+        from private_client_graph.workbench.workspace_contracts import DraftUpdate
+        from private_client_graph.workbench.workspaces import update_draft
+        configuration = workspace.draft.configuration.model_copy(update={
+            'agent_design_id': 'extractor-v2', 'extractor_version': 'v2'})
+        draft = update_draft(tmp_path, workspace.id, DraftUpdate(request_id='v2', expected_revision=0,
+                                                               configuration=configuration))
+        second = create_and_approve('second', draft.revision)
+        run_launched()
+        summary = report_run(tmp_path, second.id)
+        assert summary['state'] == 'complete'
+        assert summary['target_summary'] == result['target_summary']
+        assert len(judge_calls) == 2
+        assert live_budget(tmp_path).used == 72

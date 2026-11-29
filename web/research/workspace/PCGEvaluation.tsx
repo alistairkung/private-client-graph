@@ -26,6 +26,7 @@ const statuses = {
   judged: "Judged",
   no_eligible_comparison: "No eligible comparison",
   invalid_judgment: "Invalid judgment",
+  request_over_limit: "Judge input over the approved limit",
   deterministic_delivery_failure: "Delivery failure",
   unattempted: "Unattempted",
   awaiting_receipt: "Awaiting receipt",
@@ -60,7 +61,7 @@ export function PCGEvaluation({ run, runNumber, scope, assessment, actions }: {
     : "Final scores are unavailable for this Run.";
   const status = !complete ? pendingStatus
     : error ? (summary ? "Refresh delayed. Showing the last verified evaluation." : "Evaluation unavailable")
-    : summary ? stateLabels[summary.state]
+    : summary ? (summary.state === "complete" ? "" : stateLabels[summary.state])
     : "Loading evaluation";
 
   if (!run.benchmark_v4 && run.benchmark) return <ProtocolEvaluation benchmark={run.benchmark} runNumber={runNumber} />;
@@ -68,7 +69,7 @@ export function PCGEvaluation({ run, runNumber, scope, assessment, actions }: {
   return (
     <EvaluationPanel runNumber={runNumber}>
       <div className="evaluation-toolbar">
-        <p role="status" className="evaluation-state">{status}</p>
+        {status && <p role="status" className="evaluation-state">{status}</p>}
         <EvaluationControls scope={scope} actions={actions} />
       </div>
       <EvaluationCards run={run} scope={scope.value} evaluation={complete ? summary : undefined} waiting={waiting} />
