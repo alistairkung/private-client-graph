@@ -164,7 +164,8 @@
 .member-status[data-kind="missing"] {
   color: var(--benchmark-missing, #795000);
 }
-.member-status[data-kind="exact"] {
+.member-status[data-kind="exact"],
+.member-status[data-kind="equivalent"] {
   color: var(--benchmark-correct, #23644b);
 }
 

@@ -438,11 +438,14 @@ function BenchmarkRunInspection({
   graphScope: GraphScope;
 }) {
   const [other, setOther] = useState("");
+  const [evidenceOpened, setEvidenceOpened] = useState(false);
   return (
     <section className="run-inspection" aria-label={`Run ${number} details`}>
-      <details className="case-evidence-disclosure">
+      <details className="case-evidence-disclosure" onToggle={(event) => {
+        if (event.currentTarget.open) setEvidenceOpened(true);
+      }}>
         <summary>Cases &amp; evidence</summary>
-        <BenchmarkSampleExplorer run={run} />
+        {evidenceOpened && <BenchmarkSampleExplorer run={run} />}
       </details>
       <label>
         Compare with verified Run

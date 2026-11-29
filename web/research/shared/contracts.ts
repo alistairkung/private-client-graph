@@ -323,6 +323,11 @@ export type ConsensusInput = {
   limitation: string;
 };
 
+export type ContextCitation = {
+  span_id: string;
+  text: string;
+};
+
 export type CopyRunDraft = {
   request_id: string;
   expected_revision: number;
@@ -703,12 +708,19 @@ export type ObservationPair = {
   right_sample: string;
 };
 
+export type OccurrenceDecision = {
+  id: string;
+  basis: "standalone" | "context_assisted" | "qualified" | "insufficient";
+  citations: Array<ContextCitation>;
+};
+
 export type PairDecision = {
   member_id: string;
   quotation_id: string;
   verdict: "Equivalent" | "Partially Equivalent" | "Not Equivalent" | "Uncertain";
   reason: string;
   material_differences: Array<string>;
+  occurrences?: Array<OccurrenceDecision>;
 };
 
 export type PairingExclusion = {
@@ -793,6 +805,12 @@ export type QualifiedCohort = {
   public_register_sha256: string;
   private_register_sha256: string;
   historical_archive_inventory_sha256: string;
+};
+
+export type QuotationOccurrence = {
+  id: string;
+  start: number;
+  spans: Array<SourceContextSpan>;
 };
 
 export type ReferenceCostEstimate = {
@@ -1041,6 +1059,13 @@ export type SemanticComparison = {
   transitions: Array<SemanticTransition>;
 };
 
+export type SemanticContextFinding = {
+  member_id: string;
+  quotation_id: string;
+  occurrence_id: string;
+  span: SourceContextSpan;
+};
+
 export type SemanticEvaluator = {
   version: string;
   prompt_sha256: string;
@@ -1062,6 +1087,18 @@ export type SemanticEvidenceReport = {
   scope_note: string;
   evaluator: SemanticEvaluator;
   targets: Array<SemanticTarget>;
+};
+
+export type SemanticExactContextFlag = {
+  occurrence_id: string;
+  reason: string;
+  span: SourceContextSpan;
+};
+
+export type SemanticExactContextReview = {
+  member_id: string;
+  quotation_id: string;
+  flags: Array<SemanticExactContextFlag>;
 };
 
 export type SemanticMemberChange = {
@@ -1162,6 +1199,9 @@ export type SemanticTarget = {
   routes: Array<SemanticRoute>;
   candidate_pairs: Array<CandidatePair>;
   decisions: Array<PairDecision>;
+  context_occurrences?: Record<string, Array<QuotationOccurrence>>;
+  context_findings?: Array<SemanticContextFinding>;
+  exact_context_reviews?: Array<SemanticExactContextReview>;
   error: string | null;
   invalid_response: string | null;
   provider: SemanticProvider | null;
@@ -1196,6 +1236,13 @@ export type SourceAttributionDiagnostic = {
   failed: number;
   accuracy: number | null;
   failures: Array<AttributionFailure>;
+};
+
+export type SourceContextSpan = {
+  id: string;
+  start: number;
+  text: string;
+  clause: string | null;
 };
 
 export type SourcedEvidence = {

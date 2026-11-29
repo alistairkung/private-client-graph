@@ -16,17 +16,29 @@ targets, including 30 Multi-Source targets.
   attachment against the frozen Source text. Group eligible pairs into one
   request per target. An unmatched member from an absent Source gets no request
   or credit. Exact members need no judgment.
-- The approved quotation defines the comparison target. The actual quotation
-  must convey its material content on its own. Preserve identity, relationship
-  direction, negation, dates, operative timing, authority, and conditions when
-  material to that member. No facts may be imported from the reference, other
-  pairs, or background knowledge. Any date or cutoff expressed by the reference
-  is material. An unspecified benchmark cutoff is never inferred.
-- Require one structured decision per requested pair. The four outcomes are
-  Equivalent, Partially Equivalent, Not Equivalent, and Uncertain. Equivalent
-  earns member credit. Preserve the reason and material differences for
-  inspection. Partial, uncertain, invalid, and absent results earn no semantic
-  credit. Validate pair identifiers, completeness and uniqueness mechanically.
+- The approved quotation defines the material requirements. The attachment must
+  make the substantive claim. Preserve material identity, role, direction,
+  negation, dates, operative timing, authority and conditions. Apply a stated
+  cutoff. The attachment and permitted context are the evidence.
+- Locate every verbatim occurrence. Inspect the containing block and at most
+  one adjacent block on each side, with blank-line boundaries and at most 400
+  characters before and after the attachment. Context can resolve an explicit
+  reference or qualify the same statement. It cannot supply a missing claim,
+  operative condition or separate proof requirement. Use the same interpretation
+  across all occurrences for context-assisted credit. A conflicting or ambiguous
+  occurrence prevents that credit.
+- An attachment that states a condition and explicitly references a numbered
+  or named clause can receive one direct same-Source lookup. The clause heading
+  must resolve uniquely. Read up to 400 characters from the heading or the next
+  clause boundary, whichever comes first. The clause may define the condition.
+  Evidence that the condition was satisfied must come from its approved member.
+- Require one structured decision for each pair and a finding for every
+  occurrence. Only Equivalent earns semantic member credit. Record material
+  differences, exact cited Source spans and what was inspected. Validate the
+  occurrence IDs and verbatim citations mechanically.
+- An existing judge request may also review exact-match context. Exact
+  qualifications are inspection flags and automatic exact credit still applies.
+  A target with no judge request has Context unassessed.
 - Union the exact and accepted member IDs, then score each approved route
   separately. Credit a member once within a route, even when several actual
   quotations match it. One quotation can match several members only if it
@@ -88,10 +100,8 @@ It shows the penalty beneath the matrix, with the formula and counting rules
 available on demand. The exact-only Extractor v1 split is 11 complete,
 56 incomplete and 38 without a formal target. Four unrecovered formal targets
 account for the rest of the 71 and already count as false negatives.
-Expand the evidence diagnostics to inspect
-approved and actual Source-attributed quotations, exact and model-assessed
-matches, material differences, proof routes, coverage, failures, costs and
-latency. The configured judge is
+Expand Quotation context to inspect semantic decisions, occurrence findings,
+Source spans and exact-match context flags. The configured judge is
 DeepSeek V4 Pro (`deepseek-v4-pro`). Reports retain its settings and prompt
 commitment and record the returned model and token usage. Model-assessed
 equivalence has no independent verification.
@@ -101,10 +111,10 @@ equivalence has no independent verification.
 Use the existing private Workbench artifact root and set
 `PCG_BENCHMARK_V4_CUSTODY` to the verified frozen workload. This stage reads
 completed Runs and runs no extraction or resolution. It freezes the expected
-proof routes, original Source attribution, exact packets, model, prompt, and
-request digests. Old independent sufficiency judgments are ineligible. If an
-old plan occupies the assessment path, move it aside before creating a fresh
-plan. There is no registration step for an old baseline.
+proof routes, original Source attribution, bounded context, exact packets,
+model, prompt, and request digests. Prepare a fresh plan for this matching contract. A plan from an
+earlier contract can be retained outside the active assessment path.
+Exact-only baselines are computed from the original Run.
 
 ```sh
 uv run python -m private_client_graph.research.semantic_evidence initialize-task ARTIFACT_ROOT

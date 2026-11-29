@@ -12,6 +12,7 @@ from private_client_graph.research.semantic_evidence.comparison import compare_r
 from private_client_graph.research.semantic_evidence.inputs import Baseline, ExactOutcome
 from private_client_graph.research.semantic_evidence.judging import CandidatePair, PairDecision, Quotation, Verdict
 from private_client_graph.research.semantic_evidence.reporting import EvaluationState, report_run
+from private_client_graph.research.semantic_evidence.source_context import QuotationOccurrence, SourceContextSpan
 
 SemanticStatus = Literal['judged', 'invalid_judgment', 'deterministic_delivery_failure', 'no_eligible_comparison',
                          'unattempted', 'awaiting_receipt', 'interrupted', 'provider_failed']
@@ -87,6 +88,21 @@ class SemanticRoute(BaseModel):
     complete: bool
 
 
+class SemanticContextFinding(CandidatePair):
+    occurrence_id: str
+    span: SourceContextSpan
+
+
+class SemanticExactContextFlag(BaseModel):
+    occurrence_id: str
+    reason: str
+    span: SourceContextSpan
+
+
+class SemanticExactContextReview(CandidatePair):
+    flags: list[SemanticExactContextFlag]
+
+
 class SemanticTarget(BaseModel):
     id: str
     condition: str
@@ -100,6 +116,12 @@ class SemanticTarget(BaseModel):
     routes: list[SemanticRoute]
     candidate_pairs: list[CandidatePair]
     decisions: list[PairDecision]
+    context_occurrences: dict[str, list[QuotationOccurrence]] = Field(
+        default_factory=dict, json_schema_extra={'x-typescript-optional': True})
+    context_findings: list[SemanticContextFinding] = Field(
+        default_factory=list, json_schema_extra={'x-typescript-optional': True})
+    exact_context_reviews: list[SemanticExactContextReview] = Field(
+        default_factory=list, json_schema_extra={'x-typescript-optional': True})
     error: str | None = None
     invalid_response: str | None = None
     provider: SemanticProvider | None = None

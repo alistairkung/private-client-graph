@@ -13,6 +13,7 @@ import { awaitingRunScores, evidenceMetricLabels, graphScopeLabel, scopedGraph, 
 import { EvaluationControls, type EvaluationAction, type EvaluationScope } from "./EvaluationControls";
 import { EvaluationRelationshipMatrix } from "./EvaluationRelationshipMatrix";
 import { RunRelationshipMatrix } from "./RunRelationshipMatrix";
+import { QuotationContext } from "./QuotationContext";
 import "./semantic-evidence.css";
 
 const stateLabels = {
@@ -72,6 +73,9 @@ export function PCGEvaluation({ run, runNumber, scope, assessment, actions }: {
       </div>
       <EvaluationCards run={run} scope={scope.value} evaluation={complete ? summary : undefined} waiting={waiting} />
       {complete && error && !summary && <p role="alert">{error}</p>}
+      {complete && summary && <Disclosure label="Quotation context">
+        <QuotationContext key={`${run.id}:${summary.state}`} runId={run.id} />
+      </Disclosure>}
     </EvaluationPanel>
   );
 }

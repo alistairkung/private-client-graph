@@ -13,14 +13,14 @@ from .assessment import (
     open_plan, read_receipt, reservation_snapshot, upper_cost, validate_judge_response,
 )
 from .inputs import VERSION, AssessmentInputs, Item, extract_inputs
-from .judging import Quotation
+from .judging import Judgment, JudgePacket, Quotation, resolve_citation
 from .store import find
 
 METHODOLOGY = 'Ground-Truth-Aligned Evidence Evaluation'
 EVIDENCE_PENALTY_WEIGHT = Fraction(71, 113)
 EvaluationState = Literal['exact_only', 'pending', 'complete', 'complete_with_failures']
-SCOPE_NOTE = ('Approved Source quotations define the comparison. Stated dates, timing and authority '
-              'are material. Model-assessed equivalence has no independent verification.')
+SCOPE_NOTE = ('Approved members define the comparison. Bounded Source context can clarify or qualify '
+              'an attachment. Model-assessed equivalence has no independent verification.')
 
 
 def report_run(root: Path, run_id: str) -> dict[str, Any]:
@@ -217,8 +217,31 @@ def _assessment_outcome(directory: Path, plan: Plan, item: Item, reservations: R
         content = receipt.response.raw_response.get('content')
         return {**outcome, 'status': 'invalid_judgment', 'error': str(error),
                 'invalid_response': content if isinstance(content, str) else None}
+    packet = item.packet
+    assert packet is not None
     return {**outcome, 'status': 'judged',
-            'decisions': [decision.model_dump(mode='json') for decision in judgment.decisions]}
+            'decisions': [decision.model_dump(mode='json') for decision in judgment.decisions],
+            **_context_diagnostics(packet, judgment)}
+
+
+def _context_diagnostics(packet: JudgePacket, judgment: Judgment) -> dict[str, Any]:
+    occurrences = {occurrence.id: occurrence
+                   for group in packet.occurrences.values() for occurrence in group}
+    findings = [
+        {'member_id': decision.member_id, 'quotation_id': decision.quotation_id,
+         'occurrence_id': result.id, 'span': resolve_citation(occurrences[result.id], citation).model_dump()}
+        for decision in judgment.decisions for result in decision.occurrences for citation in result.citations
+    ]
+    exact_reviews = [
+        {'member_id': review.member_id, 'quotation_id': review.quotation_id,
+         'flags': [{'occurrence_id': flag.occurrence_id, 'reason': flag.reason,
+                    'span': resolve_citation(occurrences[flag.occurrence_id], flag.citation).model_dump()}
+                   for flag in review.flags]}
+        for review in judgment.exact_context_reviews
+    ]
+    return {'context_occurrences': {identity: [entry.model_dump(mode='json') for entry in entries]
+                                    for identity, entries in packet.occurrences.items()},
+            'context_findings': findings, 'exact_context_reviews': exact_reviews}
 
 
 def _provider_details(plan: Plan, receipt: Receipt) -> dict[str, Any]:

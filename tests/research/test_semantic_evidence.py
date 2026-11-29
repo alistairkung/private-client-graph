@@ -10,15 +10,16 @@ import pytest
 from benchmark_v3.evaluation_protocol import GraphCounts
 from private_client_graph.models.source import Source
 from private_client_graph.research.artifacts import checksum
-from private_client_graph.research.evidence_quality import EvidenceQuality
+from private_client_graph.research.evidence_quality import EvidenceQuality, ProofMatch, ProofRouteMatch
 from private_client_graph.research.provider import ModelResponse
 from private_client_graph.research.semantic_evidence.assessment import execute, freeze as freeze_plan, open_plan
 from private_client_graph.research.live_accounting import initialize_task
 from private_client_graph.research.semantic_evidence.inputs import (
-    AssessmentInputs, Baseline, ExactOutcome, Item, _verify_quotations,
+    AssessmentInputs, Baseline, ExactOutcome, Item, _retained_item, _verify_quotations,
 )
 from private_client_graph.research.semantic_evidence.judging import Quotation, make_packet, parse_judgment
 from private_client_graph.research.semantic_evidence.reporting import exact_report, report
+from private_client_graph.research.semantic_evidence.source_context import quotation_occurrences
 from private_client_graph.research.semantic_evidence.comparison import compare, compare_reports
 
 RATES = (Decimal('1.32'), Decimal('3.96'))
@@ -78,14 +79,25 @@ def _target(index: int, outcome: ExactOutcome) -> Item:
     return Item(id=f'{index:064x}', edge=edge, family='fixture', condition='fixture',
         source_ids={q.source: f'private source ID {q.source}' for q in members},
         members=members, quotations=actual, alternatives=routes,
+        occurrences={quote.id: quotation_occurrences(quote.text, quote.id, quote.text) for quote in actual},
         baseline=Baseline(exact_outcome=outcome, best_exact_pair_coverage=0.5 if exact and multi_source else float(exact),
                           joint_only=multi_source))
 
 
 def _judgment(packet: dict, verdict: str = 'Equivalent') -> dict:
-    return {'decisions': [{**pair, 'verdict': verdict, 'reason': 'Fixture review of the attached words.',
-                           'material_differences': ['A material detail is missing.'] if verdict == 'Partially Equivalent' else []}
-                          for pair in packet['pairs']]}
+    return {
+        'decisions': [
+            {**pair, 'verdict': verdict, 'reason': 'Fixture review of the attached words.',
+             'material_differences': ['A material detail is missing.'] if verdict == 'Partially Equivalent' else [],
+             'occurrences': [
+                 {'id': occurrence['id'], 'basis': 'standalone' if verdict == 'Equivalent' else 'insufficient',
+                  'citations': []}
+                 for occurrence in packet.get('occurrences', {}).get(pair['quotation_id'], [])
+             ]}
+            for pair in packet['pairs']
+        ],
+        'exact_context_reviews': [{**pair, 'flags': []} for pair in packet.get('exact_context_pairs', [])],
+    }
 
 
 def _response(packet: dict, *, tokens: int = 100, verdict: str = 'Equivalent') -> httpx.Response:
@@ -185,7 +197,8 @@ def test_fixed_targets_and_source_matched_request_boundary(tmp_path, inputs):
         assert request['response_format'] == {'type': 'json_object'}
         assert [message['role'] for message in request['messages']] == ['system', 'user']
         assertion = json.loads(request['messages'][1]['content'])
-        assert set(assertion) == {'relationship', 'members', 'quotations', 'pairs'}
+        assert set(assertion) == {'relationship', 'members', 'quotations', 'pairs',
+                                  'occurrences', 'exact_context_pairs'}
         assert all(set(quote) == {'id', 'source', 'text'} for quote in assertion['quotations'])
         assert 'private source ID' not in request['messages'][1]['content']
         if len(requests) == 1:
@@ -235,6 +248,8 @@ def test_semantic_metrics_keep_exact_credit_and_score_each_alternative(tmp_path,
         for decision in judgment['decisions']:
             if decision['member_id'] in {'M3', 'M5'}:
                 decision.update(verdict='Not Equivalent', material_differences=['Different entry.'])
+                for occurrence in decision['occurrences']:
+                    occurrence['basis'] = 'insufficient'
         body['choices'][0]['message']['content'] = json.dumps(judgment)
         return httpx.Response(200, json=body)
 
@@ -330,13 +345,21 @@ def test_oversized_request_cannot_be_frozen(tmp_path, inputs):
         freeze(tmp_path / 'oversized', inputs.model_copy(update={'targets': targets}))
 
 
+def _standalone_packet(edge, members, quotations):
+    approved_sources = {member.source for member in members}
+    return make_packet(edge, members, quotations, {
+        quote.id: quotation_occurrences(quote.text, quote.id, quote.text)
+        for quote in quotations if quote.source in approved_sources
+    })
+
+
 def test_mismatched_source_and_unsubmitted_pair_are_rejected():
     sources = [Source(id='original', title='hidden', text='Exact words'),
                Source(id='wrong', title='hidden', text='Another passage')]
     with pytest.raises(ValueError, match='attributed Source'):
         _verify_quotations({('wrong', 'Exact words')}, sources)
 
-    packet = make_packet(('Person', 'trustee_of', 'Trust'),
+    packet = _standalone_packet(('Person', 'trustee_of', 'Trust'),
                          (Quotation(id='M1', source='S1', text='Effective on 1 June.'),),
                          (Quotation(id='Q1', source='S1', text='Effective in June.'),))
     judgment = _judgment(packet.model_dump(mode='json'))
@@ -352,7 +375,7 @@ def _model_response(judgment: dict) -> ModelResponse:
 
 @pytest.mark.parametrize('invalid', ['omitted', 'duplicate', 'equivalent with difference', 'partial without difference', 'old verdict'])
 def test_pair_responses_are_bound_and_consistent(invalid):
-    packet = make_packet(('Person', 'trustee_of', 'Trust'),
+    packet = _standalone_packet(('Person', 'trustee_of', 'Trust'),
                          (Quotation(id='M1', source='S1', text='Effective on 1 June.'),),
                          (Quotation(id='Q1', source='S1', text='Effective in June.'),))
     judgment = _judgment(packet.model_dump(mode='json'))
@@ -387,7 +410,7 @@ def test_pair_responses_are_bound_and_consistent(invalid):
 ])
 def test_material_differences_are_preserved_for_inspection(reference, actual, verdict, difference):
     edge = ('Jo', 'parent_of', 'Lee') if reference.startswith('Jo') else ('Nora', 'trustee_of', 'Trust')
-    packet = make_packet(edge,
+    packet = _standalone_packet(edge,
                          (Quotation(id='M1', source='S1', text=reference),),
                          (Quotation(id='Q1', source='S1', text=actual),))
     judgment = _judgment(packet.model_dump(mode='json'), verdict)
@@ -768,7 +791,7 @@ def test_task_registry_recovers_single_unpublished_identity(tmp_path, monkeypatc
     assert store.initialize(tmp_path) == json.loads(saved.read_text())
 
 
-def test_equivalence_packet_excludes_exact_matches_and_wrong_sources():
+def test_equivalence_packet_reserves_exact_matches_for_diagnostics_and_excludes_wrong_sources():
     actual = (
         Quotation(id='Q1', source='S1', text='Approved appointment.'),
         Quotation(id='Q2', source='S2', text='The appointment took effect on 1 June.'),
@@ -778,7 +801,239 @@ def test_equivalence_packet_excludes_exact_matches_and_wrong_sources():
         Quotation(id='M1', source='S1', text='Approved appointment.'),
         Quotation(id='M2', source='S2', text='Effective from the first of June.'),
     )
-    packet = make_packet(('Nora Vale', 'trustee_of', 'Hearth Trust'), required, actual)
+    packet = _standalone_packet(('Nora Vale', 'trustee_of', 'Hearth Trust'), required, actual)
     assert [(pair.member_id, pair.quotation_id) for pair in packet.pairs] == [('M2', 'Q2')]
-    assert [quote.id for quote in packet.quotations] == ['Q2']
+    assert [quote.id for quote in packet.quotations] == ['Q1', 'Q2']
+    assert [(pair.member_id, pair.quotation_id) for pair in packet.exact_context_pairs] == [('M1', 'Q1')]
     assert [member.id for member in packet.members] == ['M2']
+
+
+def test_context_stays_inside_adjacent_blocks_and_character_limits():
+    quote = 'Orla Vennick is the parent of the person named above.'
+    source = (
+        'Older unrelated block.\n\nPerson identified in this note: Leona Sedgewick\n\n'
+        + quote
+        + '\n\n' + 'R' * 500 + '\n\nSigned, Orla Vennick'
+    )
+    occurrence, = quotation_occurrences(source, 'Q1', quote)
+    before, after = occurrence.spans
+    assert before.text == 'Person identified in this note: Leona Sedgewick\n\n'
+    assert after.text == '\n\n' + 'R' * 398
+    for span in occurrence.spans:
+        assert source[span.start:span.start + len(span.text)] == span.text
+
+    split = 'Opening.\n\nFirst extract.\n\nLast extract.\n\nClosing.\n\nBeyond.'
+    match, = quotation_occurrences(split, 'Q1', 'First extract.\n\nLast extract.')
+    assert [span.text for span in match.spans] == ['Opening.\n\n', '\n\nClosing.']
+    whitespace, = quotation_occurrences(split, 'Q1', '\nFirst extract.\n')
+    assert [span.text for span in whitespace.spans] == ['Opening.\n', '\nLast extract.']
+
+
+@pytest.mark.parametrize('reference', ['clause 2', 'clause “Escrow and delivery”', 'clause Escrow and delivery'])
+def test_direct_clause_lookup_is_bounded_and_nonrecursive(reference):
+    quote = f'The appointment only takes effect upon delivery under {reference}.'
+    source = (quote + '\n\n### 2. Escrow and delivery\nOnly RELEASED constitutes delivery. See clause 3.'
+              '\n\n### 3. Evidence\nThe release has occurred.')
+    occurrence, = quotation_occurrences(source, 'Q1', quote)
+    span, = [span for span in occurrence.spans if span.clause]
+    assert span.clause == '2. Escrow and delivery'
+    assert span.text == '### 2. Escrow and delivery\nOnly RELEASED constitutes delivery. See clause 3.\n\n'
+    ambiguous, = quotation_occurrences(source + '\n\n### 2. Escrow and delivery\nConflicting rule.', 'Q1', quote)
+    assert not any(span.clause for span in ambiguous.spans)
+    vague, = quotation_occurrences(source + '\n\nDelivery is subject to the applicable conditions.', 'Q1',
+                                   'Delivery is subject to the applicable conditions.')
+    assert not any(span.clause for span in vague.spans)
+
+
+def test_prose_reference_does_not_create_a_clause_heading():
+    quote = 'Effective on delivery under clause 2.'
+    source = quote + '\n\nClause 2 applies to this instrument: read it separately.'
+    occurrence, = quotation_occurrences(source, 'Q1', quote)
+    assert not any(span.clause for span in occurrence.spans)
+
+
+def test_direct_clause_lookup_caps_at_400_characters_from_heading():
+    quote = 'The appointment takes effect only on delivery under clause 2.'
+    source = quote + '\n\n### 2. Delivery\n' + 'x' * 450 + 'Operative trigger.'
+    occurrence, = quotation_occurrences(source, 'Q1', quote)
+    span, = [span for span in occurrence.spans if span.clause]
+    assert len(span.text) == 400
+    assert 'Operative trigger' not in span.text
+
+
+def test_repeated_occurrences_cannot_borrow_or_omit_another_occurrences_context():
+    text = 'Orla Vennick is the parent of the person named above.'
+    quote = Quotation(id='Q1', source='S1', text=text)
+    reference = Quotation(id='M1', source='S1', text='Orla Vennick is the parent of Leona Sedgewick.')
+    content = f'Leona Sedgewick\n\n{text}\n\nMara Trent\n\n{text}'
+    occurrences = quotation_occurrences(content, quote.id, quote.text)
+    packet = make_packet(('Orla Vennick', 'parent_of', 'Leona Sedgewick'), (reference,), (quote,),
+                         {quote.id: occurrences})
+    judgment = _judgment(packet.model_dump(mode='json'), 'Not Equivalent')
+    first = {'id': 'Q1.1', 'basis': 'context_assisted',
+             'citations': [{'span_id': 'Q1.1.before', 'text': 'Leona Sedgewick'}]}
+    second = {'id': 'Q1.2', 'basis': 'qualified',
+              'citations': [{'span_id': 'Q1.2.before', 'text': 'Mara Trent'}]}
+    decision, = judgment['decisions']
+    decision['occurrences'] = [first, second]
+    assert parse_judgment(packet, _model_response(judgment)).decisions[0].verdict == 'Not Equivalent'
+    decision['verdict'] = 'Equivalent'
+    with pytest.raises(ValueError, match='all occurrences'):
+        parse_judgment(packet, _model_response(judgment))
+    decision['occurrences'] = [first]
+    with pytest.raises(ValueError, match='exactly once'):
+        parse_judgment(packet, _model_response(judgment))
+    decision['occurrences'] = [first, {**first, 'id': 'Q1.2'}]
+    with pytest.raises(ValueError, match='permitted Source span'):
+        parse_judgment(packet, _model_response(judgment))
+
+    agreeing_content = content.replace('Mara Trent', 'Leona Sedgewick')
+    agreeing = quotation_occurrences(agreeing_content, quote.id, quote.text)
+    agreeing_packet = make_packet(packet.relationship, (reference,), (quote,), {quote.id: agreeing})
+    decision['occurrences'][1]['citations'] = [{'span_id': 'Q1.2.before', 'text': 'Leona Sedgewick'}]
+    assert parse_judgment(agreeing_packet, _model_response(judgment)).decisions[0].verdict == 'Equivalent'
+    decision['occurrences'][1]['citations'][0]['text'] = 'From the answer key'
+    with pytest.raises(ValueError, match='unambiguous verbatim span'):
+        parse_judgment(agreeing_packet, _model_response(judgment))
+
+
+def test_existing_judge_request_records_exact_context_flag_without_changing_credit(tmp_path, inputs):
+    item = inputs.targets[11]
+    exact, = [quote for quote in item.quotations if quote.id == 'Q1']
+    qualified = 'This appointment was superseded on 1 June.'
+    source = f'{exact.text}\n\n{qualified}'
+    item = item.model_copy(update={'occurrences': {
+        **item.occurrences, exact.id: quotation_occurrences(source, exact.id, exact.text),
+    }})
+    targets = (*inputs.targets[:11], item, *inputs.targets[12:])
+    altered = inputs.model_copy(update={'targets': targets})
+    directory = tmp_path / 'assessment'
+    digest = freeze(directory, altered)
+    assert inputs.targets[0].packet is None
+
+    def transport(request):
+        packet = json.loads(json.loads(request.content)['messages'][1]['content'])
+        if packet['relationship'][0] != 'Parent 11':
+            return _response(packet, verdict='Uncertain')
+        body = _response(packet, verdict='Uncertain').json()
+        judgment = _judgment(packet, 'Uncertain')
+        exact_review, = judgment['exact_context_reviews']
+        exact_review['flags'] = [{
+            'occurrence_id': 'Q1.1', 'reason': 'The attached appointment was superseded.',
+            'citation': {'span_id': 'Q1.1.after', 'text': qualified},
+        }]
+        body['choices'][0]['message']['content'] = json.dumps(judgment)
+        return httpx.Response(200, json=body)
+
+    with httpx.Client(transport=httpx.MockTransport(transport)) as client:
+        _run(directory, digest, client)
+    result = report(directory)
+    exact_only, mixed = result['targets'][0], result['targets'][11]
+    assert result['operations']['planned_attempts'] == result['operations']['reserved_attempts'] == 56
+    assert exact_only['exact_matches'] and 'exact_context_reviews' not in exact_only
+    assert mixed['routes'][0]['matched_members'] == ['M1']
+    assert mixed['exact_context_reviews'][0]['flags'][0]['span']['text'] == qualified
+    assert mixed['exact_context_reviews'][0]['flags'][0]['span']['start'] == source.index(qualified)
+    assert mixed['context_occurrences']['Q1'][0]['start'] == 0
+    assert result['target_summary']['proof_completion']['count'] == 11
+
+
+def test_invalid_exact_diagnostic_leaves_equivalence_outcome_intact(inputs):
+    item = inputs.targets[11]
+    packet = item.packet
+    judgment = _judgment(packet.model_dump(mode='json'))
+    judgment['exact_context_reviews'][0]['flags'] = [{
+        'occurrence_id': 'Q1.1', 'reason': 'A qualification was reported.',
+        'citation': {'span_id': 'Q1.1.after', 'text': 'Unsubmitted qualification'},
+    }]
+    result = parse_judgment(packet, _model_response(judgment))
+    assert result.decisions[0].verdict == 'Equivalent'
+    assert result.exact_context_reviews == ()
+
+
+def test_contextual_matches_update_only_approved_members_and_complete_routes(tmp_path, inputs):
+    parent = 'Orla Vennick is the parent of the person named above.'
+    named = 'Person identified in this note: Leona Sedgewick'
+    identification = f'{named}\n\n{parent}'
+    child = 'Leona Sedgewick is my child.'
+    signed = f'{child}\n\n' + 'A separate paragraph. ' * 8 + '\n\nSigned, Orla Vennick'
+    case_a = _context_case('DB000', ('Orla Vennick', 'parent_of', 'Leona Sedgewick'),
+                           [(('f7j4s', identification),), (('y3c6v', signed),)],
+                           {('f7j4s', parent), ('y3c6v', child)}, {'f7j4s': identification, 'y3c6v': signed})
+
+    appointment = ('Maren Voss exercises the appointment power and appoints Tamsin Kell in place of '
+                   'Darren Brell in the Second Seat of the Wrenhollow Settlement, '
+                   'effective only upon delivery under clause 2.')
+    trigger = 'That entry, when permitted by the escrow controls, is the sole act of delivery.'
+    instrument = f'{appointment}\n\n### 2. Escrow and delivery\nOnly Perrin Saye may enter RELEASED for OC-517. {trigger}'
+    release = 'OC-517 · RELEASED by Perrin Saye at 12:20 BST.'
+    hold = 'OC-517 · HOLD through the evaluation cutoff.'
+    edge = ('Tamsin Kell', 'trustee_of', 'Wrenhollow Settlement')
+    route = (('LX6R', instrument), ('MP2Z', release))
+    case_b = _context_case('A0', edge, [route], {('LX6R', appointment)}, dict(route))
+    delivery_only = _context_case('A1', edge, [route], {('LX6R', trigger)}, dict(route))
+    held_route = (('LX6R', instrument), ('MP2Z', hold))
+    held = _context_case('A2', ('Darren Brell', 'trustee_of', 'Wrenhollow Settlement'),
+                         [held_route], {('LX6R', appointment)}, dict(held_route))
+
+    targets = list(inputs.targets)
+    for index, context_case in ((12, case_b), (14, delivery_only), (15, held), (40, case_a)):
+        targets[index] = context_case
+    cases = inputs.model_copy(update={'targets': tuple(targets)})
+    baseline = exact_report(cases)
+    directory = tmp_path / 'contextual'
+    digest = freeze(directory, cases)
+
+    def transport(request):
+        packet = json.loads(json.loads(request.content)['messages'][1]['content'])
+        body = _response(packet, verdict='Uncertain').json()
+        judgment = _judgment(packet, 'Uncertain')
+        for decision in judgment['decisions']:
+            if packet['relationship'][0] == 'Orla Vennick' and decision['quotation_id'] == 'Q1':
+                _context_match(decision, 'Q1.1.before', named)
+                second_quote, = [q for q in packet['quotations'] if q['id'] == 'Q2']
+                assert second_quote['text'] == child
+                assert 'Signed, Orla Vennick' not in str(packet['occurrences']['Q2'])
+            elif packet['relationship'][0] == 'Tamsin Kell':
+                assert len(packet['pairs']) == 1
+                occurrence, = packet['occurrences']['Q1']
+                if any(span['clause'] for span in occurrence['spans']):
+                    _context_match(decision, 'Q1.1.clause', trigger)
+                else:
+                    decision.update(verdict='Partially Equivalent', material_differences=['The appointment is omitted.'])
+            elif packet['relationship'][0] == 'Darren Brell':
+                assert len(packet['pairs']) == 1
+                assert all(quote['source'] == 'S1' for quote in packet['quotations'])
+        body['choices'][0]['message']['content'] = json.dumps(judgment)
+        return httpx.Response(200, json=body)
+
+    with httpx.Client(transport=httpx.MockTransport(transport)) as client:
+        _run(directory, digest, client)
+    result = report(directory)
+    assert result['state'] == 'complete'
+    rows = {row['condition']: row for row in result['targets']}
+    assert [route['complete'] for route in rows['DB000']['routes']] == [True, False]
+    assert rows['DB000']['context_findings'][0]['span']['text'] == named
+    assert rows['A0']['routes'] == [{'members': ['M1', 'M2'], 'matched_members': ['M1'], 'complete': False}]
+    assert rows['A0']['context_findings'][0]['span']['text'] == trigger
+    assert rows['A1']['decisions'][0]['verdict'] == 'Partially Equivalent'
+    assert rows['A1']['semantic_members'] == rows['A2']['semantic_members'] == []
+    assert result['target_summary']['evidence_support']['count'] == baseline['target_summary']['evidence_support']['count'] + 2
+    assert result['target_summary']['proof_completion']['count'] == baseline['target_summary']['proof_completion']['count'] + 1
+    assert result['target_summary']['multi_source_evidence_coverage']['matched_target_equivalents'] == 1
+    assert result['evidence_adjusted_f1']['incomplete_recovered_proofs'] == 55
+    assert result['graph_f1'] == baseline['graph_f1']
+
+
+def _context_case(condition, edge, routes, attachments, sources):
+    proof = ProofMatch(edge, all(len({source for source, _ in route}) > 1 for route in routes), True,
+                       tuple(ProofRouteMatch(route, frozenset()) for route in routes))
+    return _retained_item('scorer fixture', condition, attachments,
+                          [Source(id=source_id, title='Fixture Source', text=text)
+                           for source_id, text in sources.items()], proof, has_graph=True)
+
+
+def _context_match(decision, span_id, cited):
+    occurrence, = decision['occurrences']
+    occurrence.update(basis='context_assisted', citations=[{'span_id': span_id, 'text': cited}])
+    decision['verdict'] = 'Equivalent'
