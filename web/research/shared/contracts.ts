@@ -587,6 +587,11 @@ export type InputChoice = {
   hashes: Record<string, string>;
 };
 
+export type InspectionGraph = {
+  entities: Array<Entity>;
+  relationships: Array<Relationship>;
+};
+
 export type JointCoverage = {
   targets: number;
   mean: number | null;
@@ -679,6 +684,7 @@ export type Observation = {
   identity: Record<string, unknown> | null;
   identity_reason: string | null;
   relationships: Array<RelationshipOutcome>;
+  predicted_graph: InspectionGraph | null;
   execution: Record<string, unknown>;
 };
 
@@ -999,6 +1005,8 @@ export type Sample = {
   case_id: string;
   cohort: string;
   source: string | null;
+  sources: Array<Source>;
+  expected_graph: InspectionGraph | null;
   source_digest: string | null;
   truth_digest: string | null;
   extraction_digest: string | null;

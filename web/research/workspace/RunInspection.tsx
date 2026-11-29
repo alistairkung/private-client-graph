@@ -1,19 +1,15 @@
 import { useCallback, useState } from "react";
 import type {
-  BenchmarkRun,
   RunDetail,
   WorkspaceDetail,
 } from "../shared/contracts";
 import { ObservationInspection } from "./ObservationInspection";
-import { ConditionInspection } from "./ConditionInspection";
-import { BenchmarkFamilyExplorer } from "./BenchmarkFamilyExplorer";
 import { BenchmarkSampleExplorer } from "./BenchmarkSampleExplorer";
 import { ReadState } from "../shared/presentation";
 import { useRead } from "../shared/useRead";
 import { compareRuns } from "./api";
 import { metric, money } from "./RunChart";
 import { BenchmarkEvidence, GraphMetrics, PipelineUsage } from "./BenchmarkV4Summary";
-import { BenchmarkRunSummary } from "./BenchmarkRunSummary";
 import { PCGEvaluationComparison } from "./PCGEvaluation";
 import { evidenceMetricLabels, multiSourceProofCompletionLabel, type GraphScope } from "./benchmark-metrics";
 
@@ -36,7 +32,6 @@ export function RunInspection({
       <BenchmarkRunInspection
         workspace={workspace}
         run={run}
-        benchmark={run.benchmark}
         number={number}
         runs={runs}
         graphScope={graphScope}
@@ -432,64 +427,23 @@ const signed = (value: number | null) =>
 function BenchmarkRunInspection({
   workspace,
   run,
-  benchmark,
   number,
   runs,
   graphScope,
 }: {
   workspace: WorkspaceDetail;
   run: RunDetail;
-  benchmark: BenchmarkRun;
   number: number;
   runs: RunDetail[];
   graphScope: GraphScope;
 }) {
   const [other, setOther] = useState("");
-  const mixed = run.benchmark_v4;
-  const consensus = run.observations.find((row) => row.benchmark?.role === "consensus");
-  const caseEvidence = <>
-    <BenchmarkFamilyExplorer
-      key={run.id}
-      run={run}
-      renderCondition={(observation, selectedEdgeKey, onSelectedEdgeChange) => (
-        <ConditionInspection
-          key={observation.id}
-          runId={run.id}
-          observation={observation}
-          selectedEdgeKey={selectedEdgeKey}
-          onSelectedEdgeChange={onSelectedEdgeChange}
-        />
-      )}
-    />
-    {consensus && (
-      <details className="family-panel">
-        <summary>U revision 8 · Consensus adjudication · Single evaluation input</summary>
-        <ConditionInspection runId={run.id} observation={consensus} />
-      </details>
-    )}
-  </>;
   return (
     <section className="run-inspection" aria-label={`Run ${number} details`}>
-      {mixed ? (
-        <details className="case-evidence-disclosure">
-          <summary>Cases &amp; evidence</summary>
-          <BenchmarkSampleExplorer run={run} />
-        </details>
-      ) : (
-        <>
-          <div className="section-heading">
-            <div>
-              <h2>Run {number} · Benchmark v3</h2>
-              <small>
-                {workspace.name} · Verified read-only Run · {benchmark.scope.split} split ·{" "}
-                {benchmark.scope.observation_origin === "live" ? "Verified live origin" : "Synthetic fixture"}
-              </small>
-            </div>
-          </div>
-          <BenchmarkRunSummary run={run} benchmark={benchmark} />
-          {caseEvidence}
-        </>
-      )}
+      <details className="case-evidence-disclosure">
+        <summary>Cases &amp; evidence</summary>
+        <BenchmarkSampleExplorer run={run} />
+      </details>
       <label>
         Compare with verified Run
         <select

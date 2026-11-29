@@ -227,9 +227,6 @@ pre {
     flex-wrap: wrap;
   }
 }
-.legacy-metadata {
-  margin: 16px 0;
-}
 .continuous-workspace p,
 .observation-bench .relationship-list button {
   overflow-wrap: anywhere;

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from private_client_graph.evaluation import _edge
 from private_client_graph.workbench.artifacts import artifact_digest, read_artifact
 from private_client_graph.workbench.comparison import compare_experiments
 from private_client_graph.workbench.evidence import relationship_outcomes
@@ -24,11 +25,17 @@ def test_issue_92_exact_missing_relationship_and_unchanged_artifacts(history_roo
     sample = next(s for s in detail.samples if s.id == 'case_03_fixture')
     baseline = sample.observations[0]
     missing = next(r for r in baseline.relationships if r.outcome == 'missing')
+    expected_names = {entity.id: entity.name for entity in sample.expected_graph.entities}
+    expected_edges = {_edge(expected_names[edge.source], edge.type, expected_names[edge.target])
+                      for edge in sample.expected_graph.relationships}
+    assert missing.edge in expected_edges
+    assert len(baseline.predicted_graph.relationships) == 7
     assert not missing.predicted
     assert missing.expected
+    sources = {source.id: source.text for source in sample.sources}
     for quote in missing.expected:
         for start, end in quote.occurrences:
-            assert sample.source[start:end] == quote.text
+            assert sources[quote.source_id][start:end] == quote.text
     assert sample.observations[1].evaluation.f1 == 1.0
     assert detail.operations['paid_attempts'] == 38
     assert artifact_digest(path) == before
@@ -83,6 +90,7 @@ def test_legacy_partial_and_uncertain_artifacts_remain_inspectable(history_root)
     sample = next(s for s in detail.samples if s.id == 'case_03_fixture')
     assert sample.observations[-1].status == 'uncertain'
     assert sample.observations[-1].evaluation is None
+    assert sample.observations[-1].predicted_graph is None
     assert sample.observations[-1].identity is None
 
 

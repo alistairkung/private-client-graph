@@ -374,7 +374,7 @@ test("sidebar preserves wide preference and traps focus in narrow drawer", async
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
   await trigger.click();
-  await dialog.getByRole("link", { name: "Legacy study history" }).focus();
+  await dialog.getByRole("link", { name: "Experiments", exact: true }).focus();
   await page.keyboard.press("Tab");
   expect(
     await dialog.evaluate((element) =>
@@ -384,7 +384,7 @@ test("sidebar preserves wide preference and traps focus in narrow drawer", async
   await page.keyboard.press("Escape");
   await expect(trigger).toBeFocused();
   await trigger.click();
-  await dialog.getByRole("link", { name: "Legacy study history" }).click();
+  await dialog.getByRole("link", { name: "New experiment", exact: true }).click();
   await expect(dialog).not.toBeVisible();
   await expect(trigger).toBeFocused();
   await page.setViewportSize({ width: 1440, height: 1000 });

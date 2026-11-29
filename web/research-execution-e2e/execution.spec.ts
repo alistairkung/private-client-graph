@@ -1,3 +1,4 @@
+import { inspectMissingRelationship, openApprovedQuotation } from "../research-e2e/evidence-explorer";
 import { test, expect } from "@playwright/test";
 
 test("configure, freeze, run replay and inspect exact Evidence", async ({
@@ -73,33 +74,9 @@ test("configure, freeze, run replay and inspect exact Evidence", async ({
   await expect(
     page.getByText("Saved replay · No resolution · No provider calls."),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Investigate", exact: true }).click();
-  await page
-    .getByRole("link", { name: "Baseline Missing: 1", exact: true })
-    .click();
-  await page.locator(".relationship-list a").first().click();
-  await expect(
-    page.getByText("No predicted relationship", { exact: true }),
-  ).toBeVisible();
-  const quote = await page
-    .locator(".evidence-group")
-    .filter({ hasText: "Expected Evidence" })
-    .locator("blockquote")
-    .first()
-    .innerText();
-  await page
-    .getByRole("button", { name: "View expected in Source" })
-    .first()
-    .click();
-  await expect(
-    page
-      .getByRole("article", { name: "Frozen Source" })
-      .locator("mark")
-      .first(),
-  ).toHaveText(quote);
-  await expect(
-    page.getByRole("article", { name: "Frozen Source" }),
-  ).toBeFocused();
+  await inspectMissingRelationship(page);
+  const reader = await openApprovedQuotation(page);
+  await expect(reader.getByRole("button", { name: "Close reader" })).toBeFocused();
 });
 
 test("recorded checkpoint requires explicit continuation and preserves plan when editing", async ({
@@ -203,7 +180,7 @@ test("configuration reflows and is operable by keyboard", async ({
   });
 });
 
-test("connector rail keeps settings inline and runs into the comparison bench", async ({
+test("connector rail keeps settings inline and runs into the shared evidence explorer", async ({
   page,
 }, info) => {
   await page.goto("/#legacy-new=1");
@@ -265,20 +242,8 @@ test("connector rail keeps settings inline and runs into the comparison bench", 
     page.getByRole("heading", { name: "Execution · complete" }),
   ).toBeVisible();
   const planUrl = page.url();
-  await page
-    .getByRole("link", { name: "Baseline missing: 1", exact: true })
-    .click();
-  await page.locator(".bench-inspection .relationship-list a").first().click();
-  await page
-    .getByRole("button", { name: "View expected in Source" })
-    .first()
-    .click();
-  await expect(
-    page
-      .getByRole("article", { name: "Frozen Source" })
-      .locator("mark")
-      .first(),
-  ).toBeVisible();
+  await inspectMissingRelationship(page);
+  await openApprovedQuotation(page);
   expect(page.url()).toContain("plan=");
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({
@@ -296,9 +261,8 @@ test("connector rail keeps settings inline and runs into the comparison bench", 
       .getByRole("button", { name: "Experiments", exact: true })
       .click();
   await page
-    .getByRole("link", { name: "Legacy study history", exact: true })
+    .getByRole("link", { name: "Experiments", exact: true })
     .click();
-  await expect(
-    page.getByRole("heading", { name: "Experiments", exact: true }),
-  ).toBeVisible();
+  await page.getByRole("link", { name: "Archived studies", exact: true }).click();
+  await expect(page.getByRole("region", { name: "Archived studies table" })).toBeVisible();
 });

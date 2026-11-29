@@ -9,9 +9,11 @@ from private_client_graph.research.inputs import ResearchInput
 from private_client_graph.research.results import ResearchResult
 from private_client_graph.research.plan import FiniteExperimentPlan
 from private_client_graph.research.summary import summarize
+from private_client_graph.models.relationship import Relationship
+from private_client_graph.models.source import Source
 
 from .execution_contracts import FrozenPlan, Preview
-from .contracts import CohortMetric, CohortSummary, ExperimentDetail, HistoryItem, Observation, Sample
+from .contracts import CohortMetric, CohortSummary, ExperimentDetail, HistoryItem, InspectionGraph, Observation, Sample
 from .evidence import digest_text, relationship_outcomes
 
 
@@ -134,6 +136,12 @@ def _sample_projection(summary: dict[str, Any], sample: ResearchInput | None,
     return Sample(
         id=summary['sample_id'], case_id=summary['case_id'], cohort=summary['cohort'],
         source=sample.source if sample else None,
+        sources=_inspection_sources(sample, observations) if sample else [],
+        expected_graph=InspectionGraph(
+            entities=sample.truth.entities,
+            relationships=[Relationship(source=edge.source, type=edge.type, target=edge.target, evidence_ids=[])
+                           for edge in sample.truth.relationships],
+        ) if sample else None,
         source_digest=digest_text(sample.source) if sample else None,
         truth_digest=_value_digest(sample.truth.model_dump(mode='json')) if sample else None,
         extraction_digest=_value_digest(sample.extraction.model_dump(mode='json'))
@@ -145,6 +153,18 @@ def _sample_projection(summary: dict[str, Any], sample: ResearchInput | None,
         outcome_filters=sorted({relationship.outcome for observation in observations
                                 for relationship in observation.relationships}),
     )
+
+
+def _inspection_sources(sample: ResearchInput, observations: list[Observation]) -> list[Source]:
+    sources = list(sample.sources or ())
+    source_id = digest_text(sample.source)
+    if not sources or any(quote.source_id == source_id
+                          for observation in observations
+                          for row in observation.relationships
+                          for quote in (*row.expected, *row.predicted)):
+        if all(source.id != source_id for source in sources):
+            sources.append(Source(id=source_id, title='Frozen Source', text=sample.source))
+    return sources
 
 
 def _observation(row: dict[str, Any], sample: ResearchInput | None,
@@ -162,6 +182,7 @@ def _observation(row: dict[str, Any], sample: ResearchInput | None,
     result = ResearchResult.model_validate(row)
     if result.evaluation is not None and (sample is None or result.graph is None):
         raise ValueError('Scored result lacks its frozen input or graph')
+    graph = result.state if result.state is not None else result.graph
     return Observation(
         **base, stage=result.stage, error_type=result.error_type, evaluation=result.evaluation,
         delta_f1=result.evaluation.f1 - baseline_f1
@@ -169,6 +190,7 @@ def _observation(row: dict[str, Any], sample: ResearchInput | None,
         identity=result.identity.model_dump() if result.identity else None,
         identity_reason=None if result.identity else 'Annotations or identity diagnostics were not recorded.',
         relationships=relationship_outcomes(sample, result) if sample else [],
+        predicted_graph=InspectionGraph(entities=graph.entities, relationships=graph.relationships) if graph is not None else None,
         execution={key: value for key, value in row.items()
                    if key not in {'graph', 'extraction', 'evaluation', 'identity'}},
     )

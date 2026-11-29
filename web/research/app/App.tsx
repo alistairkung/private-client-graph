@@ -4,8 +4,8 @@ import { capabilities } from "../configuration/api";
 import { Configuration } from "../configuration/Configuration";
 import { Run } from "../configuration/Run";
 import { History } from "../history/History";
-import { Results } from "../results/Results";
-import { HistoricalComparison } from "../results/HistoricalComparison";
+import { ArchivedStudy } from "../workspace/ArchivedStudy";
+import { HistoricalComparison } from "../history/HistoricalComparison";
 
 import { Sidebar } from "./Sidebar";
 import { WorkbenchNavigation, type WorkbenchPage } from "./WorkbenchNavigation";
@@ -13,7 +13,6 @@ import { ReadState } from "../shared/presentation";
 import { useRead } from "../shared/useRead";
 import { exploratoryManifest } from "../exploratory/api";
 import { ExploratoryWorkload } from "../exploratory/ExploratoryWorkload";
-import { LegacyMetadata } from "../workspace/LegacyMetadata";
 import { BenchmarkV4Catalogue } from "../workspace/BenchmarkV4Catalogue";
 import { benchmarkV4Roster, listWorkspaces } from "../workspace/api";
 import { Workspace } from "../workspace/Workspace";
@@ -59,11 +58,12 @@ export function App() {
   const root = !location || location === "#";
   const showRunHome = params.has("new-run") || (root && !!available);
   const showIndex = params.has("experiments");
+  const showArchiveIndex = (params.has("browse") || params.has("legacy-history")) &&
+    !params.has("experiment") && !(params.has("left") && params.has("right"));
   const showBenchmark = params.has("benchmark") || params.has("library") || (root && available === null && !!benchmark);
   const page: WorkbenchPage | undefined = showRunHome ? "run"
-    : showIndex ? "experiments"
+    : showIndex || showArchiveIndex ? "experiments"
     : params.has("library") ? "benchmark"
-    : params.has("legacy-history") ? "history"
     : undefined;
   const showMasthead = !workspaceId && !!available && !!page;
   const listNeeded = showIndex || (!!available && showRunHome);
@@ -223,16 +223,7 @@ export function App() {
             }}
           />
         ) : id ? (
-          <>
-            <LegacyMetadata id={id} />
-            <Results
-              key={id}
-              id={id}
-              params={params}
-              historyLink={historyLink}
-              executable={!!available}
-            />
-          </>
+          <ArchivedStudy key={id} id={id} params={params} historyLink={historyLink} executable={!!available} />
         ) : left && right ? (
           <HistoricalComparison
             left={left}

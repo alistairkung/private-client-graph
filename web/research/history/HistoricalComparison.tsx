@@ -2,6 +2,7 @@ import { useCallback } from "react";
 import { comparison } from "../shared/api";
 import { useRead } from "../shared/useRead";
 import { configuration, number, ReadState } from "../shared/presentation";
+import { WorkbenchFrame } from "../workspace/WorkbenchFrame";
 
 export function HistoricalComparison({
   left,
@@ -17,12 +18,10 @@ export function HistoricalComparison({
     [left, right],
   );
   const { data, error, retry } = useRead(load);
-  const inspect = (id: string, sample: string) =>
-    `${historyLink}&${new URLSearchParams({ experiment: id, view: "investigate", sample })}`;
+  const inspect = (id: string, sample: string, observation?: string) =>
+    `${historyLink}&${new URLSearchParams({ experiment: id, view: "investigate", sample, ...(observation && { observation }) })}`;
   return (
-    <>
-      <a href={historyLink}>Back to experiments</a>
-      <h1>Historical comparison</h1>
+    <WorkbenchFrame title="Historical comparison" back={historyLink}>
       {!data ? (
         <ReadState error={error} retry={retry} />
       ) : (
@@ -79,9 +78,9 @@ export function HistoricalComparison({
                       {row.reason && <small>{row.reason}</small>}
                     </td>
                     <td>
-                      <a href={inspect(left, row.left_sample)}>Inspect left</a>
+                      <a href={inspect(left, row.left_sample, `${row.configuration}-${row.repetition ?? 0}`)}>Inspect left</a>
                       <br />
-                      <a href={inspect(right, row.right_sample)}>
+                      <a href={inspect(right, row.right_sample, `${row.configuration}-${row.repetition ?? 0}`)}>
                         Inspect right
                       </a>
                     </td>
@@ -112,6 +111,6 @@ export function HistoricalComparison({
           )}
         </>
       )}
-    </>
+    </WorkbenchFrame>
   );
 }

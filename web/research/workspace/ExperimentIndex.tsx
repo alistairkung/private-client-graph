@@ -3,6 +3,7 @@ import type { RunDetail, WorkspaceHistoryItem } from "../shared/contracts";
 import { useRead } from "../shared/useRead";
 import { percentMetric } from "../../src/shared/research/presentation";
 import { getEvaluationSummary, getRun } from "./api";
+import { ExperimentIndexFrame } from "./ExperimentIndexFrame";
 
 const pageSize = 12;
 
@@ -19,45 +20,42 @@ export function ExperimentIndex({ items, executable }: { items: WorkspaceHistory
   const current = Math.min(page, Math.max(0, Math.ceil(filtered.length / pageSize) - 1));
 
   return (
-    <div className="workbench-home-theme">
-      <header className="workspace-heading"><h1>Experiments</h1></header>
-      <section className="workbench-index">
-        <div className="workbench-index-tools">
-          <label>Search experiments
-            <input type="search" value={query} placeholder="Find an experiment" onChange={event => {
-              setQuery(event.target.value);
-              setPage(0);
-            }} />
-          </label>
-          <label>Sort
-            <select value={order} onChange={event => { setOrder(event.target.value); setPage(0); }}>
-              <option value="newest">Newest experiments</option>
-              <option value="name">Name A–Z</option>
-            </select>
-          </label>
-        </div>
-        {filtered.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Experiment table">
-          <table>
-            <caption>Scores from the latest completed run in each experiment.</caption>
-            <thead><tr>
-              <th scope="col">Experiment</th><th scope="col">Latest status</th><th scope="col">Runs</th>
-              <th scope="col">Graph F1</th><th scope="col">Evidence-Adjusted F1</th>
-              {executable && <th scope="col">New run</th>}
-            </tr></thead>
-            <tbody>{filtered.slice(current * pageSize, (current + 1) * pageSize).map(item =>
-              <ExperimentRow key={item.id} item={item} executable={executable} />,
-            )}</tbody>
-          </table>
-        </div> : <p className="workbench-index-empty">{search ? "No experiments match your search." : "No experiments yet."}</p>}
-        <footer className="workbench-index-footer">
-          <span role="status">{filtered.length} {filtered.length === 1 ? "experiment" : "experiments"}</span>
-          {filtered.length > pageSize && <div className="run-actions">
-            <button className="secondary" type="button" disabled={current === 0} onClick={() => setPage(current - 1)}>Previous</button>
-            <button className="secondary" type="button" disabled={(current + 1) * pageSize >= filtered.length} onClick={() => setPage(current + 1)}>Next</button>
-          </div>}
-        </footer>
-      </section>
-    </div>
+    <ExperimentIndexFrame collection="runs">
+      <div className="workbench-index-tools">
+        <label>Search experiments
+          <input type="search" value={query} placeholder="Find an experiment" onChange={event => {
+            setQuery(event.target.value);
+            setPage(0);
+          }} />
+        </label>
+        <label>Sort
+          <select value={order} onChange={event => { setOrder(event.target.value); setPage(0); }}>
+            <option value="newest">Newest experiments</option>
+            <option value="name">Name A–Z</option>
+          </select>
+        </label>
+      </div>
+      {filtered.length ? <div className="table-scroll" tabIndex={0} role="region" aria-label="Experiment table">
+        <table>
+          <caption>Scores from the latest completed run in each experiment.</caption>
+          <thead><tr>
+            <th scope="col">Experiment</th><th scope="col">Latest status</th><th scope="col">Runs</th>
+            <th scope="col">Graph F1</th><th scope="col">Evidence-Adjusted F1</th>
+            {executable && <th scope="col">New run</th>}
+          </tr></thead>
+          <tbody>{filtered.slice(current * pageSize, (current + 1) * pageSize).map(item =>
+            <ExperimentRow key={item.id} item={item} executable={executable} />,
+          )}</tbody>
+        </table>
+      </div> : <p className="workbench-index-empty">{search ? "No experiments match your search." : "No experiments yet."}</p>}
+      <footer className="workbench-index-footer">
+        <span role="status">{filtered.length} {filtered.length === 1 ? "experiment" : "experiments"}</span>
+        {filtered.length > pageSize && <div className="run-actions">
+          <button className="secondary" type="button" disabled={current === 0} onClick={() => setPage(current - 1)}>Previous</button>
+          <button className="secondary" type="button" disabled={(current + 1) * pageSize >= filtered.length} onClick={() => setPage(current + 1)}>Next</button>
+        </div>}
+      </footer>
+    </ExperimentIndexFrame>
   );
 }
 

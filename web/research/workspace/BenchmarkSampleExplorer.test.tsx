@@ -6,7 +6,7 @@ import type {
   RunDetail,
   RunObservation,
 } from "../shared/contracts";
-import { BenchmarkFamilyExplorer } from "./BenchmarkFamilyExplorer";
+import { BenchmarkSampleExplorer } from "./BenchmarkSampleExplorer";
 
 function makeRun(
   familyContext: FamilyResearchContext | null = null,
@@ -152,136 +152,37 @@ const context: FamilyResearchContext = {
   scope_limits: "One fictional file only.",
 };
 
-it("keeps all families concise and pairs graph score with proof completion", () => {
-  render(
-    <BenchmarkFamilyExplorer
-      run={makeRun(context)}
-      renderCondition={() => null}
-    />,
-  );
-
-  expect(screen.getByText(context.description)).toBeInTheDocument();
-  expect(screen.getAllByText("0/3")).toHaveLength(2);
-  expect(screen.getAllByText("Graph F1")).toHaveLength(2);
-  expect(screen.getAllByText("6/7 basis")).toHaveLength(2);
-  expect(screen.getAllByText("Proof Completion")).toHaveLength(2);
-  expect(screen.getByText("Contradictory Assertions")).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^Family E/ })).toHaveAttribute(
-    "aria-expanded",
-    "false",
-  );
+it("lists actual sample metrics and omits missing graph scores", () => {
+  render(<BenchmarkSampleExplorer run={makeRun(context)} />);
+  const sample = screen.getByRole("button", { name: /^E000/ });
+  expect(sample).toHaveTextContent("Proof Completion 0/2");
+  expect(sample).not.toHaveTextContent("Graph F1");
 });
 
-it("finds a family from its Environment Condition identifier", () => {
-  render(
-    <BenchmarkFamilyExplorer
-      run={makeRun(context)}
-      renderCondition={() => null}
-    />,
-  );
-
-  fireEvent.change(
-    screen.getByRole("searchbox", {
-      name: "Find a family or Environment Condition",
-    }),
-    { target: { value: "E001" } },
-  );
-
-  expect(screen.getByRole("button", { name: /^Family E/ })).toBeInTheDocument();
-  expect(
-    screen.queryByRole("button", { name: /^Family F/ }),
-  ).not.toBeInTheDocument();
-
-  fireEvent.click(screen.getByRole("button", { name: /^Family E/ }));
-  expect(screen.getByRole("tab", { name: /E001/ })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  fireEvent.click(screen.getByRole("tab", { name: /E000/ }));
-  expect(screen.getByRole("tab", { name: /E000/ })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-
-  fireEvent.change(
-    screen.getByRole("searchbox", {
-      name: "Find a family or Environment Condition",
-    }),
-    { target: { value: "" } },
-  );
-  expect(screen.getByRole("tab", { name: /E000/ })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-
-  fireEvent.change(
-    screen.getByRole("searchbox", {
-      name: "Find a family or Environment Condition",
-    }),
-    { target: { value: "Contradictory Assertions" } },
-  );
-  expect(screen.getByRole("button", { name: /^Family E/ })).toBeInTheDocument();
+it("finds samples by condition and research axis without changing the selected condition", () => {
+  render(<BenchmarkSampleExplorer run={makeRun(context)} />);
+  const search = screen.getByRole("searchbox", { name: "Find a family or condition" });
+  fireEvent.change(search, { target: { value: "E001" } });
+  fireEvent.click(screen.getByRole("button", { name: /^E001/ }));
+  expect(screen.queryByRole("button", { name: /^E000/ })).not.toBeInTheDocument();
+  fireEvent.change(search, { target: { value: "Contradictory Assertions" } });
+  expect(screen.getByRole("button", { name: /^E000/ })).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^E001/ })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("One account changes to a denial. The disputed relationship becomes unresolved.")).toBeVisible();
 });
 
-it("shows the tested hypothesis, declared axes and Environment Condition tabs in place", () => {
-  render(
-    <BenchmarkFamilyExplorer
-      run={makeRun(context)}
-      renderCondition={(observation) => (
-        <p>Selected {observation.benchmark?.condition}</p>
-      )}
-    />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: /^Family E/ }));
-
-  fireEvent.click(screen.getByText("Research details"));
+it("retains verified hypotheses and difficulty axes with the selected sample", () => {
+  render(<BenchmarkSampleExplorer run={makeRun(context)} />);
+  const details = screen.getByText("Research details");
+  fireEvent.click(details);
   expect(screen.getByText(/Adversarial Hypothesis/)).toBeVisible();
-  expect(screen.getByText(context.shortcuts)).toBeInTheDocument();
-  expect(screen.getByText(/Primary difficulty axis/)).toBeInTheDocument();
-  expect(screen.getByRole("tab", { name: /Natural/ })).toBeInTheDocument();
-  expect(screen.getByText("Matched")).toBeInTheDocument();
-  expect(document.querySelector(".condition-intent")).toHaveTextContent(
-    "Two independent accounts agree",
-  );
-  expect(screen.getByText("Selected E000")).toBeInTheDocument();
-
-  fireEvent.keyDown(screen.getByRole("tab", { name: /E000/ }), {
-    key: "End",
-  });
-  expect(screen.getByRole("tab", { name: /E001/ })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
-  expect(document.querySelector(".condition-intent")).toHaveTextContent(
-    "One account changes to a denial",
-  );
-  expect(screen.getByText("Selected E001")).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: /^Family F/ }));
-  expect(screen.getByRole("button", { name: /^Family F/ })).toHaveAttribute(
-    "aria-expanded",
-    "true",
-  );
-  expect(screen.getByRole("button", { name: /^Family E/ })).toHaveAttribute(
-    "aria-expanded",
-    "false",
-  );
+  expect(screen.getByText(context.shortcuts)).toBeVisible();
+  expect(screen.getByText(/Primary difficulty axis/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /^E001/ }));
+  expect(details.closest("details")).toHaveAttribute("open");
 });
 
-it("returns keyboard focus to the family header when closing from below the evidence", () => {
-  render(
-    <BenchmarkFamilyExplorer run={makeRun()} renderCondition={() => null} />,
-  );
-  const header = screen.getByRole("button", { name: /^Family E/ });
-  fireEvent.click(header);
-  fireEvent.click(screen.getByRole("button", { name: "Close Family E" }));
-  expect(header).toHaveFocus();
-  expect(header).toHaveAttribute("aria-expanded", "false");
-});
-
-it("keeps research context unavailable when the Run does not carry a verified context", () => {
-  render(
-    <BenchmarkFamilyExplorer run={makeRun()} renderCondition={() => null} />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: /^Family E/ }));
-  expect(screen.getByRole("status")).toBeInTheDocument();
+it("does not invent research context when there is no retained context or aggregate", () => {
+  render(<BenchmarkSampleExplorer run={{ ...makeRun(), benchmark: null }} />);
+  expect(screen.queryByText("Research details")).not.toBeInTheDocument();
 });

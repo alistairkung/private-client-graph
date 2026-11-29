@@ -1,7 +1,6 @@
 import type { BenchmarkRun, RunDetail } from "../shared/contracts";
 import { metric, money } from "./RunChart";
-import { evidenceMetricLabels, formatF1Basis, multiSourceProofCompletionLabel } from "./benchmark-metrics";
-import { RunRelationshipMatrix } from "./RunRelationshipMatrix";
+import { evidenceMetricLabels, multiSourceProofCompletionLabel } from "./benchmark-metrics";
 import { BenchmarkV4Summary } from "./BenchmarkV4Summary";
 import "./run-relationship-matrix.css";
 
@@ -24,7 +23,7 @@ export function BenchmarkRunSummary({
           <summary>Additional Benchmark v4 diagnostics</summary>
           <BenchmarkV4Summary run={run} />
         </details>
-      ) : <LegacyEvaluation benchmark={benchmark} />}
+      ) : <ProtocolDetails benchmark={benchmark} />}
       <details>
         <summary>Accounting and verified provenance</summary>
         <p>
@@ -59,35 +58,15 @@ export function BenchmarkRunSummary({
   );
 }
 
-function LegacyEvaluation({ benchmark }: { benchmark: BenchmarkRun }) {
+function ProtocolDetails({ benchmark }: { benchmark: BenchmarkRun }) {
+  const { cohort, families } = benchmark;
+  const quoteMetrics = [
+    ["Exact quotation", cohort.quote_passed, cohort.quote_assessed],
+    ["Source attribution", cohort.attribution_passed, cohort.attribution_assessed],
+  ] as const;
+  const assessed = quoteMetrics.filter(([, , total]) => total > 0);
   return (
     <>
-      <p className="overview-population">
-        Evaluation Protocol v1 · {benchmark.cohort.planned_conditions} Environment Conditions
-      </p>
-      <div className="benchmark-overview-line">
-        <div>
-          <span>All-condition Graph F1</span>
-          <strong>{metric(benchmark.cohort.all_condition_micro_f1)}</strong>
-          <small>
-            {formatF1Basis(
-              benchmark.cohort.all_conditions.tp,
-              benchmark.cohort.all_conditions.fp,
-              benchmark.cohort.all_conditions.fn,
-            )}
-          </small>
-        </div>
-        <div>
-          <span>{evidenceMetricLabels.complete_proof}</span>
-          <strong>
-            {benchmark.cohort.planned_proofs
-              ? `${benchmark.cohort.complete_proofs} of ${benchmark.cohort.planned_proofs} complete`
-              : "Unavailable · 0 eligible"}
-          </strong>
-          <small>Annotated relationships with a complete approved proof</small>
-        </div>
-        <RelationshipMatrix benchmark={benchmark} />
-      </div>
       <details className="protocol-metrics">
         <summary>Protocol metrics and denominators</summary>
         <p>
@@ -96,66 +75,48 @@ function LegacyEvaluation({ benchmark }: { benchmark: BenchmarkRun }) {
         </p>
         <p>
           Construction success{" "}
-          {metric(benchmark.cohort.construction_success_rate)} · valid graphs{" "}
-          {benchmark.cohort.valid_graphs}/{benchmark.cohort.planned_conditions}{" "}
-          · exact graphs {benchmark.cohort.exact_graphs}/
-          {benchmark.cohort.planned_conditions} · exact graph accuracy{" "}
-          {metric(benchmark.cohort.exact_graph_accuracy)}
+          {metric(cohort.construction_success_rate)} · valid graphs{" "}
+          {cohort.valid_graphs}/{cohort.planned_conditions}{" "}
+          · exact graphs {cohort.exact_graphs}/
+          {cohort.planned_conditions} · exact graph accuracy{" "}
+          {metric(cohort.exact_graph_accuracy)}
         </p>
         <p>
           All conditions · True positives / false positives / false negatives{" "}
-          {benchmark.cohort.all_conditions.tp}/
-          {benchmark.cohort.all_conditions.fp}/
-          {benchmark.cohort.all_conditions.fn} · Graph F1{" "}
-          {metric(benchmark.cohort.all_condition_micro_f1)}
+          {cohort.all_conditions.tp}/
+          {cohort.all_conditions.fp}/
+          {cohort.all_conditions.fn} · Graph F1{" "}
+          {metric(cohort.all_condition_micro_f1)}
         </p>
         <p>
           Constructed graphs only · True positives / false positives / false
-          negatives {benchmark.cohort.valid_graph_only.tp}/
-          {benchmark.cohort.valid_graph_only.fp}/
-          {benchmark.cohort.valid_graph_only.fn} · Graph F1{" "}
-          {metric(benchmark.cohort.valid_graph_only_micro_f1)}
+          negatives {cohort.valid_graph_only.tp}/
+          {cohort.valid_graph_only.fp}/
+          {cohort.valid_graph_only.fn} · Graph F1{" "}
+          {metric(cohort.valid_graph_only_micro_f1)}
         </p>
-        <p>
-          {evidenceMetricLabels.complete_proof}{" "}
-          {eligibleRatio(
-            benchmark.cohort.complete_proofs,
-            benchmark.cohort.planned_proofs,
-          )}{" "}
-          · {multiSourceProofCompletionLabel}{" "}
-          {eligibleRatio(
-            benchmark.cohort.complete_joint_proofs,
-            benchmark.cohort.planned_joint_proofs,
-          )}
-        </p>
-        <p>
-          Proof outcomes · {benchmark.cohort.complete_proofs} complete ·{" "}
-          {benchmark.cohort.incomplete_proofs} incomplete ·{" "}
-          {benchmark.cohort.missed_proofs} missed edges ·{" "}
-          {benchmark.cohort.proofs_without_graph} without a valid graph
-        </p>
-        <p>
-          Exact quotation{" "}
-          {eligibleRatio(
-            benchmark.cohort.quote_passed,
-            benchmark.cohort.quote_assessed,
-          )}{" "}
-          · Source attribution{" "}
-          {eligibleRatio(
-            benchmark.cohort.attribution_passed,
-            benchmark.cohort.attribution_assessed,
-          )}
-        </p>
+        {cohort.planned_proofs > 0 && <p>
+          Proof outcomes · {cohort.complete_proofs} complete ·{" "}
+          {cohort.incomplete_proofs} incomplete ·{" "}
+          {cohort.missed_proofs} missed edges ·{" "}
+          {cohort.proofs_without_graph} without a valid graph
+        </p>}
+        {cohort.planned_joint_proofs > 0 && <p>
+          {multiSourceProofCompletionLabel} {eligibleRatio(cohort.complete_joint_proofs, cohort.planned_joint_proofs)}
+        </p>}
+        {assessed.length > 0 && <p>
+          {assessed.map(([label, passed, total]) => `${label} ${eligibleRatio(passed, total)}`).join(" · ")}
+        </p>}
         <p>
           Family macro F1 {metric(benchmark.family_macro_f1)} across{" "}
-          {Object.keys(benchmark.families).length} families ·
+          {Object.keys(families).length} families ·
           constructed-graph-only supplemental macro F1{" "}
           {metric(benchmark.valid_graph_only_family_macro_f1)} across{" "}
           {benchmark.valid_graph_only_macro_family_count} eligible families
         </p>
         <p>
           Condition outcomes:{" "}
-          {Object.entries(benchmark.cohort.outcomes)
+          {Object.entries(cohort.outcomes)
             .map(
               ([outcome, count]) => `${outcome.replaceAll("_", " ")} ${count}`,
             )
@@ -171,12 +132,12 @@ function LegacyEvaluation({ benchmark }: { benchmark: BenchmarkRun }) {
                 <th>True / unsupported / missing relationships</th>
                 <th>All-condition Graph F1</th>
                 <th>Exact graphs</th>
-                <th>{evidenceMetricLabels.complete_proof}</th>
-                <th>{multiSourceProofCompletionLabel}</th>
+                {cohort.planned_proofs > 0 && <th>{evidenceMetricLabels.complete_proof}</th>}
+                {cohort.planned_joint_proofs > 0 && <th>{multiSourceProofCompletionLabel}</th>}
               </tr>
             </thead>
             <tbody>
-              {Object.entries(benchmark.families).map(([family, value]) => (
+              {Object.entries(families).map(([family, value]) => (
                 <tr key={family}>
                   <th>{family}</th>
                   <td>
@@ -190,15 +151,8 @@ function LegacyEvaluation({ benchmark }: { benchmark: BenchmarkRun }) {
                   <td>
                     {value.exact_graphs} / {value.planned_conditions}
                   </td>
-                  <td>
-                    {eligibleRatio(value.complete_proofs, value.planned_proofs)}
-                  </td>
-                  <td>
-                    {eligibleRatio(
-                      value.complete_joint_proofs,
-                      value.planned_joint_proofs,
-                    )}
-                  </td>
+                  {cohort.planned_proofs > 0 && <td>{eligibleRatio(value.complete_proofs, value.planned_proofs)}</td>}
+                  {cohort.planned_joint_proofs > 0 && <td>{eligibleRatio(value.complete_joint_proofs, value.planned_joint_proofs)}</td>}
                 </tr>
               ))}
             </tbody>
@@ -212,13 +166,6 @@ function LegacyEvaluation({ benchmark }: { benchmark: BenchmarkRun }) {
   );
 }
 
-function RelationshipMatrix({ benchmark }: { benchmark: BenchmarkRun }) {
-  return <RunRelationshipMatrix
-    counts={benchmark.cohort.all_conditions}
-    expectedEdgesWithoutGraph={benchmark.cohort.expected_edges_without_graph}
-  />;
-}
-
 function eligibleRatio(count: number, planned: number) {
-  return planned ? `${count}/${planned}` : "Unavailable (0 eligible)";
+  return planned ? `${count}/${planned}` : "—";
 }
