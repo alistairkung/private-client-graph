@@ -626,7 +626,7 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   selectedState = "complete";
   await actions.click();
   await refreshEvaluation.click();
-  await expect(evaluation.getByText("Evidence equivalence evaluation complete", { exact: true })).toBeVisible();
+  await expect(evaluation.getByRole("status")).toHaveCount(0);
   await expect(refreshEvaluation).toHaveCount(0);
   await expect(performance.getByText("92.11%", { exact: true })).toBeVisible();
   await expect(performance.getByText("79.98%", { exact: true })).toBeVisible();

@@ -78,14 +78,14 @@ proof completions only enter the headline once the evaluation finishes.
 
 Missing relationships and unavailable graphs contribute zero. Exact credit
 survives all review outcomes. Historical Runs without an assessment display
-an exact-only baseline. A new Run awaiting its evidence stage displays a pending baseline. A pending assessment also shows that baseline, even if some pairs
-already have decisions. Interrupted or unsealed attempts keep the assessment
-pending. After all eligible targets have retained outcomes, the report combines
-exact and Equivalent matches. Invalid responses and provider failures add no
-credit and are identified separately.
+an exact-only baseline. New Runs show that baseline while evidence assessment
+is pending, even if some pairs already have decisions. Interrupted or unsealed
+attempts keep the assessment pending. After all eligible targets have retained
+outcomes, the report combines exact and Equivalent matches. Invalid responses,
+provider failures and comparisons that exceed the judge input limit add no
+credit. Each appears in the target diagnostics.
 
-Only completed evaluations free of invalid responses and provider failures
-are eligible for evidence change comparisons. Comparisons also require the
+Evidence change comparisons require two completed evaluations without failures. Comparisons also require the
 same frozen populations, approved routes, scoring scope, model settings and
 prompt. Exact-only and pending evidence values remain visible with their
 state and evidence changes are withheld. Qualified Graph F1 changes remain
