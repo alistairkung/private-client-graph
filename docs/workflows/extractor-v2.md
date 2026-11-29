@@ -80,11 +80,10 @@ separate fresh Run with its own manifest and receipts.
 
 ## Evaluation design
 
-Use the original 34 qualified Conditions for Graph F1 and the four evidence
-metrics. Report the combined 35-input Graph F1 and its counts separately, with
-the U8 consensus input identified. Keep the frozen ordered roster, benchmark
-and qualified reference digests, evaluation protocol, scoring rules, and
-Source contents fixed. Batch the two fresh v2 Runs in a short window. If the
+Use the graph and evidence scopes in the
+[PCG evaluation methodology](../evaluation-methodology.md). Keep the frozen
+ordered roster, benchmark and qualified reference digests, evaluation protocol,
+scoring rules, and Source contents fixed. Batch the two fresh v2 Runs in a short window. If the
 matched controls are approved together, alternate v1/v2 order by block. Use
 `deepseek-flash`, provider-default temperature, thinking disabled, 90-second
 timeout, no retries, the existing structured-output schema, and one attempt
@@ -121,7 +120,11 @@ descriptive. A small set of matched Runs also cannot establish statistical
 significance or isolate provider drift. Record the returned model and available
 fingerprints and disclose any changes.
 
-## Proposed authorization
+## Historical proposed authorization
+
+These ceilings describe the original experiment proposal. Current unified Run
+approval includes the evidence stage and uses the
+[Workbench's frozen execution limits](benchmark-v4.md#run-and-approve-benchmark-v4).
 
 | Stage | Fresh Runs or assessments | Maximum attempts | Input / output token ceilings | Proposed USD ceiling |
 | --- | --- | ---: | ---: | ---: |

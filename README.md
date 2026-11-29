@@ -160,21 +160,15 @@ uv run python -m private_client_graph.evaluate runs/case_01/<run>.json
 
 ## Evaluation
 
-Relationship scoring compares semantic edges rather than generated IDs.
-`spouse_of` and `sibling_of` are symmetric; other relationships retain direction.
+The [PCG evaluation methodology](docs/evaluation-methodology.md) explains
+Benchmark v4's five metrics, the frozen reference, evidence matching, and
+reproduction from retained Runs.
 
-| Metric | Meaning |
-| --- | --- |
-| TP / FP / FN | Correct, incorrectly predicted, and missed relationships |
-| Precision | Fraction of predicted relationships that are correct |
-| Recall | Fraction of expected relationships recovered |
-| F1 | Balance of precision and recall |
-| Provenance accuracy | Fraction of correct relationships with at least one approved exact evidence span |
-
-Provenance is scored separately on true-positive relationships. Each ground-truth
-edge has human-approved exact evidence spans; one matching attached span is enough
-to pass. True negatives are not enumerated because the possible relationships that
-do not exist form an open-ended set.
+The Case 01 CLI also reports legacy provenance accuracy. For each correct
+relationship, it checks for at least one attached quotation on that edge's
+approved list. This diagnostic uses true positives as its denominator. The
+Benchmark v4 evidence metrics use formally annotated proof targets and check
+Source attribution as well as quotation text.
 
 The public Research Results interface serves a packaged snapshot of retained
 results. See the [publication workflow](docs/workflows/public-research-publication.md)

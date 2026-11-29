@@ -1,56 +1,21 @@
 # Deterministic Evidence Quality v1
 
-The Workbench and CLI use the reporting version `deterministic_evidence_quality_v1`.
-The report derives quality metrics from a verified Run, its frozen reference and
-the protected scorers. The independent methodology audit
-rejected the [combined Evidence-Grounded F1 proposal](https://github.com/alistairkung/private-client-graph/pull/224) because 42 of the 113
-qualified relationships could never earn grounded credit. Graph and proof
-scores answer separate questions and have separate denominators.
+The report version `deterministic_evidence_quality_v1` projects graph delivery
+and exact evidence diagnostics from a verified Run and its frozen reference.
+The [PCG evaluation methodology](../evaluation-methodology.md) defines the
+headline metrics, including semantic credit in the unified Workbench report.
+The exact-only report also includes Multi-Source Proof Completion, the count
+of whole multi-source proofs divided by the 30 planned targets.
 
-| Measure | Scope and definition |
-| --- | --- |
-| Benchmark v4 Graph F1 | 35 inputs under mixed references, including U8. Pool semantic TP, FP and FN before calculating precision, recall and micro-F1. |
-| Qualified Graph F1 | The same relationship scorer over the 34 original Conditions and their 113 expected relationship instances. |
-| Proof Completion | Complete formal targets divided by all 71 planned formal targets on the qualified cohort. |
-| Multi-Source Proof Completion | Complete Multi-Source targets divided by the 30 planned Multi-Source targets. These targets already contribute to the overall proof rate. |
-| Multi-Source Evidence Coverage | The mean fraction of exact required pairs matched on the most-covered single route for each of the 30 planned Multi-Source targets. Every target has equal weight. |
+The independent methodology audit
+rejected the [combined Evidence-Grounded F1 proposal](https://github.com/alistairkung/private-client-graph/pull/224)
+because 42 of the 113 qualified relationships had no formal route and could
+never earn grounded credit under that proposal.
 
-The protected formal evaluator credits one complete proof when every required
-exact Source ID and verbatim quotation pair from any one approved alternative
-is attached to the correct canonical edge. Alternative routes are evaluated
-separately. A different Source, different quotation, or pair attached to
-another edge earns no credit for that member. Repeated pairs count once after
-canonical construction. Relationships with ordinary evidence but no formal
-target are still graph-scored. U8 keeps its separate adjudicated citation
-overlap diagnostic and supplies no formal targets.
-
-For each Multi-Source target, the diagnostic divides the number of attached
-required pairs by the number of pairs in each frozen route and keeps the
-maximum fraction. For example, attaching two of three required pairs gives
-two-thirds coverage even when the proof remains incomplete. Full coverage is
-equivalent to completing an approved route. The best route can change across
-Runs. The inspector shows exact matched and missing members so a reviewer can
-check which pairs changed. Extra attachments do not reduce coverage. The
-fraction describes recovery of reference members. Legal sufficiency is outside
-the scope of this diagnostic. Documentary sufficiency is
-established for scoring by completing a whole approved route.
-
-## Run state and denominators
-
-The historical planned-roster denominators apply to each reported value.
-Missing relationships and unavailable graphs earn zero proof and coverage
-credit. Terminal provider, parsing and graph-construction failures and
-uncertain observations retain their original outcomes. A valid empty graph is
-a successful construction and is graph-scored normally.
-
-Provisional results keep the full planned denominator and display observed
-input and target counts. Unexecuted slots contribute zero to provisional
-numerators and remain distinguishable from terminal failures. A slice with
-no observations shows an unavailable metric. Proof metrics are also unavailable
-for a slice with no targets. Numeric comparison deltas require two complete Runs
-with compatible frozen benchmark and scorer commitments, metric version and
-observation origin. The cost plot requires verified pricing and usage and
-complete Runs. A measured zero remains a valid plot value.
+For a provisional exact-only report, the denominator remains the planned
+roster and the report also shows observed counts. A slice with no observations
+or proof targets shows the corresponding value as unavailable. A valid empty
+graph counts as a delivery. A measured zero remains a valid plot value.
 
 ## Replay and export
 

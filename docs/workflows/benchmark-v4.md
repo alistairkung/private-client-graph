@@ -41,30 +41,11 @@ retrieval.
 
 ## Scoring
 
-Each Run uses the same ordered roster, common relationship ontology,
-canonicalisation and semantic-edge scorer. Graph delivery reports use the
-following pooled counts across planned inputs.
-
-- Precision is TP / (TP + FP). Recall is TP / (TP + FN).
-- Micro-F1 is 2 × TP / (2 × TP + FP + FN). A zero denominator yields zero.
-- An unavailable graph contributes its expected edge count to FN, and zero TP
-  and FP. Construction successes, failures, uncertain outcomes and inputs
-  awaiting extraction remain visible. A valid empty graph counts as
-  constructed. It is exact only when its reference is also empty.
-- The combined score uses mixed references. The same counts and denominators
-  are available for the qualified cohort, U8 and each Matter. Partial Runs are
-  provisional. Unstarted Runs have no measured graph score.
-
-Evaluation Protocol v1 continues to score Sufficient Evidence Alternatives,
-including Multi-Source proofs, on the 34 original Environment Conditions. The
-U8 diagnostic counts exact overlaps with frozen adjudicated citations for the
-same relationship, Source ID and quotation. It is assessed when the graph is
-constructed. Accepted citations support the reference and are a limited set
-against which overlap can be reproduced. Other correct citations may exist.
-U8 supplies no formal proof-sufficiency denominator. The Workbench and CLI
-report [Deterministic Evidence Quality v1](deterministic-evidence-quality-v1.md),
-including Graph F1 on both scopes, Proof Completion and Multi-Source Evidence
-Coverage of exact Source–quotation pairs.
+The [PCG evaluation methodology](../evaluation-methodology.md) defines
+the qualified and combined graph scopes, evidence metrics, failure treatment
+and Workbench comparisons. Use the canonical evaluation for the five headline
+scores. The CLI also provides [deterministic exact-only diagnostics](deterministic-evidence-quality-v1.md)
+and a separate U8 citation-overlap diagnostic.
 
 ## Historical transition
 
@@ -77,8 +58,9 @@ Benchmark v3 remains independently accessible through the
 [historical import and replay workflow](benchmark-v3-workbench.md).
 The frozen DeepSeek baseline retains TP 91, FP 10 and FN 22, graph micro-F1
 0.850467, 20/34 exact graphs, 18/71 complete proofs and 0/30 complete
-Multi-Source proofs. Those figures describe the original 34 Conditions. A new
-full-context v4 Run will supply the first measured 35-input baseline.
+Multi-Source proofs. Those figures describe the original 34 Conditions. The
+[retained v4 Run examples](../evaluation-methodology.md#worked-examples-from-a-retained-run)
+include measured 35-input results.
 
 ## Open the private Workbench
 
@@ -165,13 +147,6 @@ To verify the exact references and historical numbers offline, set
 paired Run directories. Run
 `uv run pytest tests/research/test_benchmark_v4.py tests/research/test_v3_evaluation_protocol.py`.
 CI uses synthetic fixtures and substituted provider responses.
-
-## PCG Evaluation
-
-The five headline metrics combine relationship correctness and approved evidence
-recovery under the [Ground-Truth-Aligned Evidence Evaluation](semantic-evidence-diagnostic-v1.md).
-Older exact-only Runs and unfinished evaluations retain a visible status.
-Evidence-score comparisons require two completed compatible evaluations.
 
 ## Later retrieval experiment
 
