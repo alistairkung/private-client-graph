@@ -518,9 +518,12 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   await selection.press("Enter");
   const picker = page.getByRole("listbox", { name: "Selected Run" });
   await expect(picker).toBeVisible();
-  await expect(picker.getByRole("option", { name: "Run 1 · Extractor v1" })).toHaveAttribute("aria-selected", "true");
-  await expect(picker.getByRole("option", { name: "Run 2 · Extractor v2" })).toBeVisible();
+  const run1Option = picker.getByRole("option", { name: "Run 1 · Extractor v1" });
+  const run2Option = picker.getByRole("option", { name: "Run 2 · Extractor v2" });
+  await expect(run1Option).toHaveAttribute("aria-selected", "true");
+  await expect(run1Option).toBeFocused();
   await page.keyboard.press("ArrowDown");
+  await expect(run2Option).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(picker).toBeHidden();
   await expect(selection).toBeFocused();
@@ -747,7 +750,9 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   await expect(graphs).toBeFocused();
 
   await selection.press("Enter");
+  await expect(run1Option).toBeFocused();
   await page.keyboard.press("ArrowDown");
+  await expect(run2Option).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(selection).toContainText("Run 2 · Extractor v2");
   await expect(evaluation.getByText("Run 2", { exact: true })).toBeVisible();
