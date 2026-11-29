@@ -2,7 +2,7 @@ import type {
   DocumentaryFinding, ParallelDiscoveryInspection, ParallelMergeInspection, ParallelWorkerInspection,
   RunDetail, RunObservation, SourcedRelationshipCandidate,
 } from "../shared/contracts";
-import { ReconciliationOutputs } from "./ReconciliationOutputs";
+import { DeterministicProcessing, ReconciliationOutputs } from "./ReconciliationOutputs";
 import { usesRetainedWorkers } from "./run-configuration";
 
 type WorkerInput = NonNullable<RunObservation["reconciliation"]>["inputs"][number];
@@ -50,6 +50,8 @@ function ConditionOutputs({ observation, discovery }: {
       inputs={reconciliation?.inputs} />
     {reconciliation ? <ReconciliationOutputs observation={observation} reconciliation={reconciliation} />
       : <MergeOutput merge={discovery?.merge ?? null} />}
+    {reconciliation?.deterministic_processing &&
+      <DeterministicProcessing processing={reconciliation.deterministic_processing} />}
   </details>;
 }
 

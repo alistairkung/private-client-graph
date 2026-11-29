@@ -3,45 +3,64 @@ from collections.abc import Set
 
 from private_client_graph.evaluation import _edge
 from private_client_graph.models.evaluation_result import SemanticEdge
-from private_client_graph.research.agent_designs import PARALLEL_DISCOVERY, REASONED_RECONCILIATION
+from private_client_graph.research.agent_designs import HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, REASONED_RECONCILIATION
 
 from .contracts import RelationshipOutcome
 from .run_evaluation_contracts import (
     ReconciliationComparison, ReconciliationConditionComparison, ReconciliationQuotation,
     ReconciliationRelationshipCorrection, ReconciliationRelationshipEvidence,
+    VerifiedAttachmentChanges,
 )
 from .run_inspection import RunDetail, RunObservation
 
 
 def compare_reconciliation(left: RunDetail, right: RunDetail) -> ReconciliationComparison | None:
-    """Project a verified parent–child comparison in parent-to-child order."""
-    if _is_parent(left, right):
-        parent, child = left, right
-    elif _is_parent(right, left):
-        parent, child = right, left
-    else:
+    """Orient the comparison from the verified control to the selected treatment."""
+    origin = _paired_origin(left, right)
+    baseline, child = left, right
+    if origin is None:
+        origin = _paired_origin(right, left)
+        baseline, child = right, left
+    if origin is None:
         return None
 
     child_observations = {row.sample_id: row for row in child.observations}
-    conditions = [_compare_condition(row, child_observations[row.sample_id]) for row in parent.observations
+    conditions = [_compare_condition(row, child_observations[row.sample_id]) for row in baseline.observations
                   if row.sample_id in child_observations]
     evidence = [item for row in conditions for item in row.correct_relationship_evidence]
-    return ReconciliationComparison(parent_run_id=parent.id, child_run_id=child.id,
+    return ReconciliationComparison(parent_run_id=origin, baseline_run_id=baseline.id, child_run_id=child.id,
         recovered_graphs=sum(row.graph_recovered for row in conditions),
+        lost_graphs=sum(row.graph_lost for row in conditions),
         corrected_incorrect_relationships=sum(len(row.corrected_incorrect_relationships) for row in conditions),
         removed_incorrect_relationships=sum(len(row.removed_incorrect_relationships) for row in conditions),
+        introduced_incorrect_relationships=sum(len(row.introduced_incorrect_relationships) for row in conditions),
         preserved_correct_relationships=sum(len(row.preserved_correct_relationships) for row in conditions),
         lost_correct_relationships=sum(len(row.lost_correct_relationships) for row in conditions),
+        correct_relationships_lost_to_unavailability=sum(len(row.lost_correct_relationships)
+                                                         for row in conditions if row.graph_lost),
         preserved_evidence_attachments=sum(len(row.preserved) for row in evidence),
         lost_evidence_attachments=sum(len(row.lost) for row in evidence),
+        added_evidence_attachments=sum(len(row.added) for row in evidence),
+        verified_attachments=VerifiedAttachmentChanges(
+            preserved=sum(row.verified_attachments.preserved for row in conditions),
+            added=sum(row.verified_attachments.added for row in conditions),
+            omitted=sum(row.verified_attachments.omitted for row in conditions),
+            reassigned=sum(row.verified_attachments.reassigned for row in conditions)),
         conditions=conditions)
 
 
-def _is_parent(parent: RunDetail, child: RunDetail) -> bool:
-    return (parent.experiment_id == child.experiment_id
-            and parent.agent_design is not None and parent.agent_design.id == PARALLEL_DISCOVERY
-            and child.agent_design is not None and child.agent_design.id == REASONED_RECONCILIATION
-            and child.pipeline_usage is not None and child.pipeline_usage.origin_run_id == parent.id)
+def _paired_origin(baseline: RunDetail, child: RunDetail) -> str | None:
+    if (baseline.experiment_id != child.experiment_id or baseline.agent_design is None
+            or child.agent_design is None or child.pipeline_usage is None):
+        return None
+    origin = child.pipeline_usage.origin_run_id
+    if (baseline.agent_design.id == PARALLEL_DISCOVERY and baseline.id == origin
+            and child.agent_design.id in (REASONED_RECONCILIATION, HYBRID_RECONCILIATION)):
+        return origin
+    if (origin and baseline.agent_design.id == REASONED_RECONCILIATION and child.agent_design.id == HYBRID_RECONCILIATION
+            and baseline.pipeline_usage is not None and baseline.pipeline_usage.origin_run_id == origin):
+        return origin
+    return None
 
 
 def _compare_condition(parent: RunObservation, child: RunObservation) -> ReconciliationConditionComparison:
@@ -55,18 +74,20 @@ def _compare_condition(parent: RunObservation, child: RunObservation) -> Reconci
         child_outcome=child.status,
         child_failure_detail=(adjudication.failure_detail if adjudication else None) or child.reason,
         reconciliation_status=adjudication.status if adjudication else None,
-        graph_recovered=parent.status not in ('scored', 'not_attempted') and child.status == 'scored')
-    if parent.status != 'scored' or child.status == 'not_attempted':
+        graph_recovered=parent.status not in ('scored', 'not_attempted') and child.status == 'scored',
+        graph_lost=parent.status == 'scored' and child.status not in ('scored', 'not_attempted'))
+    if 'not_attempted' in (parent.status, child.status):
         return row
 
-    parent_correct = _correct_relationships(parent)
+    row.verified_attachments = _attachment_changes(parent, child)
+    parent_correct = _correct_relationships(parent) if parent.status == 'scored' else {}
     child_correct = _correct_relationships(child) if child.status == 'scored' else {}
     row.preserved_correct_relationships = sorted(parent_correct.keys() & child_correct.keys())
     row.lost_correct_relationships = sorted(parent_correct.keys() - child_correct.keys())
-    row.correct_relationship_evidence = [_compare_evidence(edge, outcome, child_correct.get(edge))
-                                         for edge, outcome in sorted(parent_correct.items())]
+    row.correct_relationship_evidence = [_compare_evidence(edge, parent_correct.get(edge), child_correct.get(edge))
+                                         for edge in sorted(parent_correct.keys() | child_correct.keys())]
 
-    if child.status == 'scored':
+    if parent.status == child.status == 'scored':
         parent_incorrect = {item.edge for item in parent.relationships if item.outcome == 'extra'}
         child_incorrect = {item.edge for item in child.relationships if item.outcome == 'extra'}
         eliminated = parent_incorrect - child_incorrect
@@ -74,6 +95,7 @@ def _compare_condition(parent: RunObservation, child: RunObservation) -> Reconci
         row.corrected_incorrect_relationships = [ReconciliationRelationshipCorrection(original=original, corrected=final)
                                                  for original, final in sorted(corrections.items())]
         row.removed_incorrect_relationships = sorted(eliminated - corrections.keys())
+        row.introduced_incorrect_relationships = sorted(child_incorrect - parent_incorrect)
     return row
 
 
@@ -81,11 +103,31 @@ def _correct_relationships(observation: RunObservation) -> dict[SemanticEdge, Re
     return {row.edge: row for row in observation.relationships if row.outcome in ('matched', 'provenance_failure')}
 
 
+def _published_attachments(observation: RunObservation) -> set[tuple[SemanticEdge, str, str]]:
+    if observation.status != 'scored':
+        return set()
+    return {(item.edge, quote.source_id, quote.text)
+            for item in observation.relationships for quote in item.predicted}
+
+
+def _attachment_changes(before: RunObservation, after: RunObservation) -> VerifiedAttachmentChanges:
+    original, final = _published_attachments(before), _published_attachments(after)
+    added = final - original
+    original_quotes = {(source_id, text) for _, source_id, text in original}
+    return VerifiedAttachmentChanges(preserved=len(original & final), added=len(added), omitted=len(original - final),
+        reassigned=sum((source_id, text) in original_quotes for _, source_id, text in added))
+
+
 def _corrected_relationships(child: RunObservation, eliminated: set[SemanticEdge],
                              correct: Set[SemanticEdge]) -> dict[SemanticEdge, SemanticEdge]:
     reconciliation = child.reconciliation
     discovery = child.parallel_discovery
-    if not reconciliation or not reconciliation.decisions or not discovery:
+    if reconciliation is None:
+        return {}
+    if reconciliation.deterministic_processing is not None:
+        return {item.original: item.final for item in reconciliation.deterministic_processing.corrections
+                if item.original in eliminated and item.final in correct}
+    if not reconciliation.decisions or not discovery:
         return {}
 
     outputs = {worker.role: worker.payload for worker in discovery.workers if worker.payload is not None}
@@ -110,10 +152,10 @@ def _corrected_relationships(child: RunObservation, eliminated: set[SemanticEdge
     return corrections
 
 
-def _compare_evidence(edge: SemanticEdge, parent: RelationshipOutcome,
+def _compare_evidence(edge: SemanticEdge, parent: RelationshipOutcome | None,
                       child: RelationshipOutcome | None) -> ReconciliationRelationshipEvidence:
     # Preserve Source attribution even when different Sources contain identical wording.
-    original = {(quote.source_id, quote.text) for quote in parent.predicted}
+    original = {(quote.source_id, quote.text) for quote in parent.predicted} if parent else set()
     final = {(quote.source_id, quote.text) for quote in child.predicted} if child else set()
     return ReconciliationRelationshipEvidence(relationship=edge,
         preserved=_quotations(original & final), lost=_quotations(original - final),

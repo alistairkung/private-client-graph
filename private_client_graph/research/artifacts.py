@@ -150,6 +150,12 @@ class Bundle:
             hashes = manifest['provenance']['prompt_hashes']
             if any(hashes.get(stage) != digest for stage, digest in self.plan.agent_design.prompt_hashes.items()):
                 raise ValueError('Frozen prompts do not match the Agent Design commitment')
+            if self.plan.is_hybrid_reconciliation:
+                from private_client_graph.extraction.final_supported_relationships import FinalSupportedResponse
+                from .retained_inputs import value_digest
+
+                if value_digest(FinalSupportedResponse.model_json_schema()) != self.plan.agent_design.response_schema_sha256:
+                    raise ValueError('Hybrid response schema differs from the frozen Agent Design commitment')
         self.task_ledger = Path(manifest['task_ledger'])
         self.authorization_id: str | None = None
 

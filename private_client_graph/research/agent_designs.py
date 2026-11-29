@@ -1,14 +1,13 @@
 """Versioned Benchmark v4 execution strategies and their stage commitments."""
 from dataclasses import dataclass
-from hashlib import sha256
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from private_client_graph.extraction import ExtractorVersion
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES
 
-from .provider import ModelSettings, reconciliation_prompt
+from .provider import ModelSettings
 
 if TYPE_CHECKING:
     from .runner import MatrixExecutor
@@ -32,6 +31,7 @@ class AgentDesignCommitment(BaseModel):
     execution_modes: tuple[Literal['live', 'recorded'], ...]
     prompt_hashes: dict[str, str]
     reuse_extraction_from: str | None
+    response_schema_sha256: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def _shared_pipeline(*args, **kwargs):
@@ -46,8 +46,13 @@ def _parallel_discovery(*args, **kwargs):
 
 
 def _reasoned_reconciliation(*args, **kwargs):
-    from .reasoned_reconciliation import execute_reasoned_reconciliation
-    return execute_reasoned_reconciliation(*args, **kwargs)
+    from .reasoned_reconciliation import execute_retained_reconciliation
+    return execute_retained_reconciliation(*args, hybrid=False, **kwargs)
+
+
+def _hybrid_reconciliation(*args, **kwargs):
+    from .reasoned_reconciliation import execute_retained_reconciliation
+    return execute_retained_reconciliation(*args, hybrid=True, **kwargs)
 
 
 REASONED_RECONCILIATION = 'reasoned-reconciliation'
@@ -68,6 +73,7 @@ class AgentDesign:
     model: Literal['deepseek-flash'] = 'deepseek-flash'
     execution_modes: tuple[Literal['live', 'recorded'], ...] = ('live', 'recorded')
     selectable: bool = True
+    response_schema_sha256: str | None = None
 
     @property
     def workers_per_extraction(self) -> int:
@@ -88,7 +94,7 @@ class AgentDesign:
         return AgentDesignCommitment(id=self.label.id, version=self.label.version,
             implementation=self.implementation, stages=self.stages, execution_modes=self.execution_modes,
             prompt_hashes=dict(self.prompt_hashes),
-            reuse_extraction_from=self.label.reuse_extraction_from)
+            reuse_extraction_from=self.label.reuse_extraction_from, response_schema_sha256=self.response_schema_sha256)
 
 
 _V1 = 'extractor-v1'
@@ -132,12 +138,13 @@ _DESIGNS = {
         (*_PARALLEL_PROMPTS, ('reconciliation', '12a155ce4960ecd6d9f6f4f952bcee769888778666a981ad52c478328bd9d4e2')), execution_modes=('live',)),
     HYBRID_RECONCILIATION: AgentDesign(AgentDesignLabel(id=HYBRID_RECONCILIATION, version=1,
         name='Hybrid Reconciliation',
-        description='One LLM pass selects supported relationships from retained worker outputs, and code accounts for the original candidates.',
+        description='Independent Graph and Evidence Workers followed by LLM-supported relationship selection and deterministic candidate accounting.',
         reuse_extraction_from=PARALLEL_DISCOVERY),
-        'v1', 'none', _reasoned_reconciliation, 'hybrid-reconciliation-v1',
+        'v1', 'none', _hybrid_reconciliation, 'hybrid-reconciliation-v1',
         (*WORKER_ROLES, 'reconciliation', 'canonical_graph'),
-        (*_PARALLEL_PROMPTS, ('reconciliation', sha256(reconciliation_prompt(hybrid=True).encode()).hexdigest())),
-        execution_modes=('live',)),
+        (*_PARALLEL_PROMPTS, ('reconciliation', 'b911e681b8f109534079ca60eb25a65684f4aa4775105f2d025e4ce953b726bd')),
+        execution_modes=('live',),
+        response_schema_sha256='43bd6eaf6397184279bbd7d2635f7c5e1c4c02cc500ef02b778046a5ed846cef'),
     _V2_RESOLVER: AgentDesign(AgentDesignLabel(id=_V2_RESOLVER, version=1,
         name='Extractor v2 + Generative Resolver', description='Earlier v2 paired resolver configuration.',
         reuse_extraction_from=_V2),

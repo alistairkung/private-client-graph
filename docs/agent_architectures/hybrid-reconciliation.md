@@ -31,11 +31,31 @@ claim when the evidence supports that association. Projection preserves each
 exact Source and quotation pair. The Condition inspector shows the retained
 model response, rationale and worker provenance.
 
-The eight-packet development check uses the existing authored relationships,
+The eight-packet development check used the existing authored relationships,
 required attachment pairs and unresolved expectations. It compares new results
 to the original Hybrid pilot's 7/8 published graphs, 38/40 correct relationships,
 55/84 required attachments and 0/8 full authored checks. Report structural
 failures, unresolved classifications, latency, tokens and cost on the same
 packets. The pilot has separate approval and runs without discovery or semantic
 assessment calls. Its sealed manifest preserves the prompt and packet hashes
-used by that execution.
+used by that execution. The full benchmark uses the refined pilot's prompt,
+response schema and validation code. The Workbench shows the selected
+relationships and their worker references in **Hybrid Reconciler**, and the
+derived candidate changes and validation outcome in **Deterministic Processing**.
+
+## Matched Benchmark v4 comparison
+
+Freeze one Hybrid child for each of the two retained Parallel Discovery Runs
+and compare each with its parent and the original Reasoned child of that same
+parent. Each child keeps all 35 observations, including inherited worker
+failures. Qualified Graph F1 pools counts across the 34 qualified Conditions.
+Report the eight development packets as part of the frozen workload and disclose
+their role in refinement.
+
+Separate graph recovery and loss from correctness changes on shared published
+graphs. Report exact Source and quotation attachment changes separately from
+semantic evidence metrics. Use the existing unified evaluator for the five
+metrics and multi-source proof completion counts. Only compare semantic evidence
+deltas for completed, compatible assessments, and disclose invalid responses,
+missing usage or other evaluation warnings. Report reconciliation and judge
+attempts, latency, tokens and cost separately.

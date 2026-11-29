@@ -4,6 +4,7 @@ import { edgeKey } from "./benchmarkEdges";
 type Reconciliation = NonNullable<RunObservation["reconciliation"]>;
 type Decision = NonNullable<Reconciliation["decisions"]>[number];
 type Supported = NonNullable<Reconciliation["final_supported"]>["relationships"][number];
+type Processing = NonNullable<Reconciliation["deterministic_processing"]>;
 type VerifiedEvidence = Reconciliation["evidence"][number];
 type Relationship = Pick<SourcedRelationshipCandidate, "source_name" | "relationship_type" | "target_name">;
 
@@ -19,10 +20,11 @@ export function ReconciliationOutputs({ observation, reconciliation }: {
   observation: RunObservation; reconciliation: Reconciliation;
 }) {
   const supported = reconciliation.final_supported;
+  const processing = reconciliation.deterministic_processing;
   return <details>
-    <summary>Reconciler · {reconciliation.status.replaceAll("_", " ")}</summary>
+    <summary>{processing ? "Hybrid Reconciler" : "Reconciler"} · {reconciliation.status.replaceAll("_", " ")}</summary>
     {reconciliation.attempt_id && <p>Attempt {reconciliation.attempt_id}</p>}
-    {reconciliation.failure_detail && <p>{reconciliation.failure_detail}</p>}
+    {reconciliation.failure_detail && !processing?.failure_detail && <p>{reconciliation.failure_detail}</p>}
     {!supported && reconciliation.decisions === null && <p>No structured reconciliation output was retained.</p>}
     {reconciliation.decisions?.length === 0 && <p>No relationships required adjudication.</p>}
     {reconciliation.decisions?.map((decision, index) => (
@@ -41,6 +43,37 @@ export function ReconciliationOutputs({ observation, reconciliation }: {
       <summary>Retained reconciliation response</summary>
       <pre>{JSON.stringify(reconciliation.raw_response, null, 2)}</pre>
     </details>}
+  </details>;
+}
+
+const processingStatuses: Record<Processing["status"], string> = {
+  not_run: "Deterministic processing did not run.",
+  validation_failed: "Candidate validation failed.",
+  construction_failed: "Canonical graph construction failed.",
+  awaiting_publication: "Validated from the sealed response. Awaiting graph publication.",
+  constructed: "Canonical graph constructed.",
+};
+
+export function DeterministicProcessing({ processing }: { processing: Processing }) {
+  const groups = [
+    ["Retained candidates", processing.retained],
+    ["Supported relationships added", processing.added],
+    ["Omitted candidates", processing.omitted],
+  ] as const;
+  return <details>
+    <summary>Deterministic Processing</summary>
+    <p>{processingStatuses[processing.status]}</p>
+    {processing.failure_detail && <p>{processing.failure_detail}</p>}
+    {groups.map(([label, edges]) => !!edges?.length && <section key={label}>
+      <h5>{label}</h5>
+      <ul>{edges.map(edge => <li key={JSON.stringify(edge)}>{tripleLabel(edge)}</li>)}</ul>
+    </section>)}
+    {!!processing.corrections?.length && <section>
+      <h5>Corrections</h5>
+      <ul>{processing.corrections.map(({ anchor, original, final }) =>
+        <li key={JSON.stringify(final)}>{anchor} · {tripleLabel(original)} → {tripleLabel(final)}</li>,
+      )}</ul>
+    </section>}
   </details>;
 }
 
@@ -121,7 +154,11 @@ function EvidenceReferences({ label, references, evidence }: {
 }
 
 function relationshipLabel({ source_name, relationship_type, target_name }: Relationship) {
-  return `${source_name} · ${relationship_type.replaceAll("_", " ")} · ${target_name}`;
+  return tripleLabel([source_name, relationship_type, target_name]);
+}
+
+function tripleLabel([source, type, target]: [string, string, string]) {
+  return `${source} · ${type.replaceAll("_", " ")} · ${target}`;
 }
 
 function workerLabel(role: string) {

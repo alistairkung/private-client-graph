@@ -1058,6 +1058,22 @@ def test_reconciliation_designs_are_retained_only_and_selectable(workload, desig
     assert (config.input_mode, config.execution_mode, config.resolver) == ('saved', 'live', 'none')
 
 
+def test_hybrid_registry_pins_the_refined_contract_and_has_its_own_entry_point():
+    from private_client_graph.extraction.final_supported_relationships import FinalSupportedResponse
+    from private_client_graph.research.agent_designs import get_agent_design
+    from private_client_graph.research.retained_inputs import value_digest
+
+    discovery, reasoned, hybrid = [get_agent_design(identity, selectable_only=True) for identity in (
+        'parallel-discovery', 'reasoned-reconciliation', 'hybrid-reconciliation')]
+    assert len({item.entry_point for item in (discovery, reasoned, hybrid)}) == 3
+    assert hybrid.label.description == ('Independent Graph and Evidence Workers followed by '
+        'LLM-supported relationship selection and deterministic candidate accounting.')
+    assert hybrid.commit().prompt_hashes['reconciliation'] == (
+        'b911e681b8f109534079ca60eb25a65684f4aa4775105f2d025e4ce953b726bd')
+    assert hybrid.commit().response_schema_sha256 == value_digest(FinalSupportedResponse.model_json_schema())
+    assert 'response_schema_sha256' not in reasoned.commit().model_dump()
+
+
 @pytest.mark.parametrize('design_id', ['reasoned-reconciliation', 'hybrid-reconciliation'])
 def test_reconciliation_replays_parent_and_publishes_only_verified_decisions(tmp_path, monkeypatch, workload, design_id):
     from private_client_graph.research.live_accounting import initialize_task
@@ -1158,6 +1174,8 @@ def test_reconciliation_replays_parent_and_publishes_only_verified_decisions(tmp
     assert first_reconciled.is_file()
     assert len(calls) == 2
     detail = read_run(tmp_path, workspace.id, child.id)
+    assert len(detail.observations) == 35
+    assert detail.benchmark_v4.qualified.inputs == 34
     assert [row.status for row in detail.observations[:3]] == ['parse_failure', 'scored', 'parse_failure']
     assert [row.reconciliation.status for row in detail.observations[:3]] == [
         'worker_admission_failure', 'completed', 'decision_error',
@@ -1167,6 +1185,15 @@ def test_reconciliation_replays_parent_and_publishes_only_verified_decisions(tmp
     if hybrid:
         assert detail.observations[1].reconciliation.final_supported.relationships[0].evidence_refs
         assert detail.observations[1].reconciliation.decisions is None
+        processing = detail.observations[1].reconciliation.deterministic_processing
+        assert processing is not None and processing.status == 'constructed'
+        assert len(processing.retained) == 1 and processing.omitted == [('Tess', 'parent_of', 'Tess')]
+        rejected = detail.observations[2].reconciliation.deterministic_processing
+        assert rejected is not None and rejected.status == 'validation_failed'
+        assert 'Unknown verified quotation' in rejected.failure_detail
+        assert detail.observations[0].reconciliation.deterministic_processing.status == 'not_run'
+    else:
+        assert detail.observations[1].reconciliation.deterministic_processing is None
     assert detail.pipeline_usage.inherited_extraction.attempts == 70
     assert detail.pipeline_usage.reconciliation.attempts == 2
     assert detail.pipeline_usage.parallel_pair_seconds == parent_detail.pipeline_usage.parallel_pair_seconds

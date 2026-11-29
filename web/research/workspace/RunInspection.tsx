@@ -494,13 +494,18 @@ function BenchmarkRunInspection({
 export function ReconciliationComparisonSummary({
   comparison,
 }: { comparison: ReconciliationComparison }) {
+  const attachments = comparison.verified_attachments;
   return <section aria-label="Paired reconciliation outcomes">
     <h4>Paired reconciliation outcomes</h4>
     <ul>
       <li>Previously unavailable graphs recovered · {comparison.recovered_graphs}</li>
+      {comparison.lost_graphs != null && <li>Previously published graphs lost · {comparison.lost_graphs}</li>}
       <li>Incorrect relationships corrected · {comparison.corrected_incorrect_relationships} · Removed · {comparison.removed_incorrect_relationships}</li>
+      {comparison.introduced_incorrect_relationships != null && <li>Incorrect relationships introduced on shared graphs · {comparison.introduced_incorrect_relationships}</li>}
       <li>Correct relationships preserved · {comparison.preserved_correct_relationships} · Lost · {comparison.lost_correct_relationships}</li>
-      <li>Evidence attachments preserved · {comparison.preserved_evidence_attachments} · Lost · {comparison.lost_evidence_attachments}</li>
+      {comparison.correct_relationships_lost_to_unavailability != null && <li>Correct relationships lost to unavailable graphs · {comparison.correct_relationships_lost_to_unavailability}</li>}
+      {attachments ? <li>Verified attachments preserved · {attachments.preserved} · Added · {attachments.added} · Omitted · {attachments.omitted} · Reassigned · {attachments.reassigned}</li>
+        : <li>Evidence attachments preserved · {comparison.preserved_evidence_attachments} · Lost · {comparison.lost_evidence_attachments}</li>}
     </ul>
   </section>;
 }
