@@ -72,7 +72,7 @@ def benchmark_v4_scoring_digest() -> str:
         'private_client_graph/research/benchmark_v4_scoring.py',
         'private_client_graph/research/benchmark_v4_run.py',
         'private_client_graph/research/benchmark_v4_origin.py',
-        'private_client_graph/research/parallel_discovery.py',
+        'private_client_graph/research/parallel_discovery_replay.py',
         'private_client_graph/resolution.py',
         'private_client_graph/research/source_attribution.py',
     ]
@@ -85,7 +85,7 @@ _LEGACY_V4_SCORING_DIGEST = '348fb75728cfbf2375bb2c69c5196da101288908d68867b4a1c
 _V2_PROMPT_COMPATIBLE_SCORING_DIGEST = '8af40f2e1fcc516880a3086c2f2cace56569216c12a8d940fa7f2aeabf181030'
 _AGENT_DESIGN_SCORING_DIGEST = '41e11ec5166becb9767bc55a4cd057ec9922adceac4a86f98552183941a32f45'
 _UNIFIED_RUN_SCORING_DIGEST = 'aecf5d22e48d69770c92726bf5361ef4ab2bcdee90988fd20ff805945a9ee64f'
-_PARALLEL_DISCOVERY_SCORING_DIGEST = '63bb84aa787025a0e78d0ea7daae676765af574748d35747e2abf1d91d4f814c'
+_PARALLEL_DISCOVERY_SCORING_DIGEST = '1dc3650cdb3a7d1db1bea60c87655bca9ef9e66c10efd6aef1a37ff148e25363'
 
 
 def benchmark_v4_scoring_identity(digest: str) -> str:

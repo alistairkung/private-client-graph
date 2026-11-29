@@ -27,6 +27,8 @@ class BenchmarkV4Operations(BaseModel):
     inherited_extraction: BenchmarkStageUsage | None
     evidence_assessment: BenchmarkStageUsage | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    discovery: BenchmarkStageUsage | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     parallel_pair_seconds: float | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     full_pipeline: BenchmarkStageUsage
@@ -40,6 +42,7 @@ def benchmark_v4_operations(retained: VerifiedV4Run, attempts: list[dict], prici
     own = [(row, pricing) for row in attempts]
     stage = bundle.plan.evidence_stage if bundle and isinstance(bundle.plan, RunPlan) else None
     evidence = []
+    discovery_live = live
     if bundle and stage:
         all_attempts, reasons = accounted_run_attempts(bundle)
         live = live and not reasons
@@ -48,9 +51,11 @@ def benchmark_v4_operations(retained: VerifiedV4Run, attempts: list[dict], prici
     # The composed pipeline constructs one final graph, using the current Run's local timings.
     local_seconds = sum((row.edit_seconds or 0) + (row.graph_seconds or 0)
                         for row in retained.results.values())
+    discovery = None
     pair_seconds = None
     elapsed_provider_seconds = full.provider_seconds
     if bundle and isinstance(bundle.plan, RunPlan) and bundle.plan.is_parallel_discovery:
+        discovery = _usage(own, live=discovery_live)
         audits = [row.parallel_discovery for row in retained.results.values() if row.parallel_discovery is not None]
         # Measured pairs cover two attempts each. Missing durations keep elapsed time unavailable.
         if len(attempts) == 2 * len(audits):
@@ -60,7 +65,7 @@ def benchmark_v4_operations(retained: VerifiedV4Run, attempts: list[dict], prici
         incremental=_usage([*own, *evidence], live=live),
         evidence_assessment=_usage(evidence, live=live) if stage else None,
         inherited_extraction=_usage(inherited, live=live) if origin else None,
-        parallel_pair_seconds=pair_seconds, full_pipeline=full,
+        discovery=discovery, parallel_pair_seconds=pair_seconds, full_pipeline=full,
         full_pipeline_seconds=(elapsed_provider_seconds + local_seconds
                                if elapsed_provider_seconds is not None else None))
 

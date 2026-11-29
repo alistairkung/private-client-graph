@@ -6,12 +6,12 @@ from pydantic import BaseModel, Field, ValidationError
 
 from private_client_graph.extraction.parallel_discovery import DocumentaryFinding, WorkerOutput, WorkerRole
 from private_client_graph.models.sourced_extraction import SourcedRelationshipCandidate
-from private_client_graph.research.results import ResearchResult
+from private_client_graph.research.results import DiscoveryWorkerStatus, ResearchResult
 
 class ParallelWorkerInspection(BaseModel):
     role: WorkerRole
     attempt_id: str
-    status: str
+    status: DiscoveryWorkerStatus
     payload: WorkerOutput | None
     failure_detail: str | None
     raw_response: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None,
@@ -68,7 +68,8 @@ def _worker(role: WorkerRole, identity: str, attempt: dict | None,
         raw = response.get('raw_response')
     audit = result.parallel_discovery if result is not None else None
     worker = audit.workers.get(role) if audit is not None else None
+    status: DiscoveryWorkerStatus = 'parse_error' if attempt['status'] == 'completed' and payload is None else attempt['status']
     return ParallelWorkerInspection(role=role, attempt_id=identity, payload=payload, raw_response=raw,
-        status=worker.status if worker is not None else attempt['status'],
+        status=worker.status if worker is not None else status,
         failure_detail=(worker.error_detail or worker.error_type) if worker is not None else
             attempt.get('error_type') or response.get('error_type'))

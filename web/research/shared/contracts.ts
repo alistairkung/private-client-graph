@@ -151,6 +151,7 @@ export type BenchmarkV4Operations = {
   incremental: BenchmarkStageUsage;
   inherited_extraction: BenchmarkStageUsage | null;
   evidence_assessment?: BenchmarkStageUsage | null;
+  discovery?: BenchmarkStageUsage | null;
   parallel_pair_seconds?: number | null;
   full_pipeline: BenchmarkStageUsage;
   full_pipeline_seconds: number | null;
@@ -791,7 +792,7 @@ export type ParallelMergeInspection = {
 export type ParallelWorkerInspection = {
   role: "graph_worker" | "evidence_worker";
   attempt_id: string;
-  status: string;
+  status: "completed" | "provider_error" | "parse_error" | "uncertain" | "not_attempted";
   payload: WorkerOutput | null;
   failure_detail: string | null;
   raw_response?: Record<string, unknown> | null;
@@ -942,7 +943,7 @@ export type ResearchResult = {
   graph_seconds: number | null;
   evaluation_seconds: number | null;
   downstream_seconds: number | null;
-  parallel_discovery: ParallelDiscoveryAudit | null;
+  parallel_discovery?: ParallelDiscoveryAudit | null;
 };
 
 export type RunAggregate = {

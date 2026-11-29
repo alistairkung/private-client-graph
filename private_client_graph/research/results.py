@@ -14,12 +14,15 @@ from .metrics import IdentityDiagnostics
 from .provider import TokenUsage
 
 
+DiscoveryWorkerStatus = Literal['completed', 'provider_error', 'parse_error', 'uncertain', 'not_attempted']
+
+
 class DiscoveryWorkerAudit(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     attempt_id: str
     receipt_sha256: str | None = None
-    status: Literal['completed', 'provider_error', 'parse_error', 'uncertain', 'not_attempted']
+    status: DiscoveryWorkerStatus
     error_type: str | None = None
     error_detail: str | None = None
     usage: TokenUsage | None = None
@@ -84,4 +87,6 @@ class ResearchResult(BaseModel):
     graph_seconds: float | None = None
     evaluation_seconds: float | None = None
     downstream_seconds: float | None = None
-    parallel_discovery: ParallelDiscoveryAudit | None = Field(default=None, exclude_if=lambda value: value is None)
+    parallel_discovery: ParallelDiscoveryAudit | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})

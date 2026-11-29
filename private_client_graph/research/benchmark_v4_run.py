@@ -46,9 +46,12 @@ def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
         raise ValueError('Benchmark v4 extractor version differs from the frozen Run')
     prompts = provenance['prompt_hashes']
     if plan.is_parallel_discovery:
+        assert plan.agent_design is not None
         for role in WORKER_ROLES:
             prompt = worker_prompt(role)
-            if provenance['prompts'].get(role) != prompt or prompts.get(role) != checksum(prompt.encode()):
+            digest = checksum(prompt.encode())
+            if (provenance['prompts'].get(role) != prompt or prompts.get(role) != digest
+                    or plan.agent_design.prompt_hashes.get(role) != digest):
                 raise ValueError('Parallel Discovery worker prompt differs from the frozen Run')
         return plan
     prompt = sourced_extraction_prompt(plan.extractor_version)
@@ -145,15 +148,18 @@ def _take_attempt(bundle: Bundle, retained: dict[str, dict], attempt_id: str,
 def _retained_parallel(plan: RunPlan, template: ResearchInput, slot: ObservationSlot,
                        result: ResearchResult | None, attempts: Mapping[WorkerRole, Mapping[str, Any]],
                        active: str | None) -> Prediction | None:
-    from .parallel_discovery import build_parallel_result, worker_request
+    from .parallel_discovery import worker_request
+    from .parallel_discovery_replay import build_parallel_result
 
     for role, attempt in attempts.items():
         _verify_request(attempt, worker_request(role, template, plan.settings))
     if result is None:
-        if any(attempt['status'] == 'uncertain' and
-               (active is None or attempt.get('authorization') != active) for attempt in attempts.values()):
-            return UnavailablePrediction('uncertain')
-        return None
+        settled = {role: attempt for role, attempt in attempts.items()
+                   if attempt['status'] != 'uncertain' or active is None or attempt.get('authorization') != active}
+        if not settled:
+            return None
+        expected = build_parallel_result(template, slot, settled, pricing=plan.pricing)
+        return _parallel_worker_failure(expected)
     if not attempts:
         raise ValueError('Retained Parallel Discovery result has no worker receipts')
     expected = build_parallel_result(template, slot, attempts, pricing=plan.pricing)
@@ -164,11 +170,17 @@ def _retained_parallel(plan: RunPlan, template: ResearchInput, slot: Observation
         raise ValueError('Retained Parallel Discovery result differs from its worker receipts')
     if expected.sourced_extraction is not None:
         return expected.sourced_extraction
-    if expected.status == 'provider_error':
-        return UnavailablePrediction('provider_failure', expected.error_type)
-    if expected.status == 'parse_error':
-        return UnavailablePrediction('parse_failure', expected.error_type)
-    return UnavailablePrediction('uncertain')
+    return _parallel_worker_failure(expected) or UnavailablePrediction('uncertain')
+
+
+def _parallel_worker_failure(result: ResearchResult) -> UnavailablePrediction | None:
+    if result.status == 'provider_error':
+        return UnavailablePrediction('provider_failure', result.error_type)
+    if result.status == 'parse_error':
+        return UnavailablePrediction('parse_failure', result.error_type)
+    if result.status == 'uncertain':
+        return UnavailablePrediction('uncertain')
+    return None
 
 
 def _verify_live_attempt(bundle: Bundle, attempt_id: str, attempt: Mapping[str, Any],

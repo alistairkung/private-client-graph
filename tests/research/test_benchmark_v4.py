@@ -20,12 +20,13 @@ from private_client_graph.research import benchmark_v4
 from private_client_graph.research.agent_designs import get_agent_design
 from private_client_graph.research.artifacts import Bundle, benchmark_v4_scoring_digest, checksum
 from private_client_graph.research.benchmark_v4 import BenchmarkWorkload, load_roster, load_workload
-from private_client_graph.research.benchmark_v4_run import evaluate_retained_run
+from private_client_graph.research.benchmark_v4_run import evaluate_retained_run, require_frozen_plan
 from private_client_graph.research.benchmark_v4_scoring import evaluate_benchmark_v4
 from private_client_graph.research.evidence_quality import report_evidence_quality
 from private_client_graph.research.exploratory_reference import ConsensusReference
 from private_client_graph.research.inputs import ResearchInput
-from private_client_graph.research.provider import ModelRequest, ModelResponse, request_messages
+from private_client_graph.research.parallel_discovery import worker_request
+from private_client_graph.research.provider import ModelRequest, ModelResponse, TokenUsage, request_messages
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.runner import execute
 from private_client_graph.workbench import benchmark_v4 as workbench
@@ -36,7 +37,7 @@ from private_client_graph.workbench.run_inspection import read_run
 from private_client_graph.workbench.parallel_discovery_inspection import project_parallel_discovery
 from private_client_graph.workbench.run_planning import freeze_run, preview_run
 from private_client_graph.workbench.supervisor import event
-from private_client_graph.workbench.workspace_contracts import CreateExperiment, FreezeRun, RunConfiguration
+from private_client_graph.workbench.workspace_contracts import CreateExperiment, FreezeRun, RunConfiguration, RunDraft
 from private_client_graph.workbench.workspaces import create_experiment
 
 DIGEST = 'a' * 64
@@ -279,13 +280,7 @@ def test_parallel_discovery_replays_two_workers_into_one_scored_graph(tmp_path, 
         input_mode='fresh', fresh_extractions=1, max_calls=70, invocation_cap=70)
     bundle = Bundle.create(tmp_path / 'parallel', plan, task_ledger=tmp_path / 'ledger')
 
-    def substitute(request: ModelRequest) -> ModelResponse:
-        assert request.stage in ('graph_worker', 'evidence_worker')
-        parts = (_consensus() if request.stage == 'graph_worker' else _qualified()) if len(request.sources) == 65 else (
-            _qualified(FIRST) if request.stage == 'graph_worker' else _qualified(FIRST, SECOND))
-        return ModelResponse(payload={**parts.model_dump(), 'findings': []})
-
-    assert execute(bundle, provider=substitute)['stop_reason'] == 'matrix_complete'
+    assert execute(bundle, provider=_parallel_response)['stop_reason'] == 'matrix_complete'
     attempts = bundle.attempts()
     reopened = Bundle.open(bundle.path)
     verified = evaluate_retained_run(reopened, workload, attempts=attempts)
@@ -309,6 +304,42 @@ def test_parallel_discovery_replays_two_workers_into_one_scored_graph(tmp_path, 
     tampered['response']['payload']['relationships'].pop()
     with pytest.raises(ValueError, match='differs from its worker receipts'):
         evaluate_retained_run(reopened, workload, attempts=attempts)
+
+
+    reopened.plan.agent_design.prompt_hashes['graph_worker'] = DIGEST
+    with pytest.raises(ValueError, match='worker prompt differs'):
+        require_frozen_plan(reopened, workload)
+
+
+def _parallel_response(request: ModelRequest, **_) -> ModelResponse:
+    assert request.stage in ('graph_worker', 'evidence_worker')
+    if len(request.sources) == 65:
+        parts = _consensus() if request.stage == 'graph_worker' else _qualified()
+    else:
+        parts = _qualified(FIRST) if request.stage == 'graph_worker' else _qualified(FIRST, SECOND)
+    return ModelResponse(payload={**parts.model_dump(), 'findings': []},
+        usage=TokenUsage(input_tokens=25, cached_tokens=5, output_tokens=10), returned_model='test-provider')
+
+
+@pytest.mark.parametrize(('sealed_error', 'outcome'), [
+    ({'status': 'provider_error', 'error_type': 'TimeoutError'}, 'provider_failure'),
+    ({'status': 'completed', 'response': {'payload': {'relationships': []}}}, 'parse_failure'),
+])
+def test_parallel_retained_failures_visible_before_merge_publication(tmp_path, workload, sealed_error, outcome):
+    plan = RunPlan(benchmark_v4_sha256=workload.roster.sha256, inputs=list(workload.inputs),
+        agent_design=get_agent_design('parallel-discovery').commit(), execution_mode='recorded',
+        input_mode='fresh', fresh_extractions=1, max_calls=70, invocation_cap=70)
+    bundle = Bundle.create(tmp_path / 'parallel', plan, task_ledger=tmp_path / 'ledger')
+    slot = plan.planned_slots[0]
+    requests = {identity: worker_request(role, workload.inputs[0], plan.settings).model_dump(mode='json')
+                for role, identity in slot.worker_attempt_ids.items()}
+    assert bundle.reserve_pair(requests)
+    bundle.complete(slot.worker_attempt_ids['graph_worker'], {'status': 'completed',
+        'response': {'payload': {'relationships': [], 'findings': []}}})
+    bundle.complete(slot.worker_attempt_ids['evidence_worker'], sealed_error)
+    retained = evaluate_retained_run(bundle, workload, attempts=bundle.attempts())
+    assert retained.results == {}
+    assert retained.evaluation.qualified.conditions['A0'].outcome == outcome
 
 
 @pytest.mark.parametrize('extractor_version', ['v1', 'v2'])
@@ -772,9 +803,9 @@ def _full_evidence_fixture(template):
     return replace(template, qualified=tuple(qualified), inputs=(*inputs, template.inputs[-1])), predictions
 
 
-@pytest.mark.parametrize('judge_mode', ['exact', 'equivalent', 'invalid', 'legacy_limit', 'failed', 'interrupt', 'over_limit'])
+@pytest.mark.parametrize('judge_mode', ['exact', 'equivalent', 'invalid', 'legacy_limit', 'failed', 'interrupt', 'over_limit', 'parallel'])
 def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_path, monkeypatch, workload, judge_mode):
-    from private_client_graph.research import provider
+    from private_client_graph.research import benchmark_v4_operations, provider
     from private_client_graph.research.live_accounting import initialize_task
     from private_client_graph.research.semantic_evidence import assessment, judging
     from private_client_graph.research.semantic_evidence.reporting import report_run
@@ -782,6 +813,8 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
     from private_client_graph.workbench.execution_contracts import Command, LiveApproval
     from private_client_graph.workbench.planning import live_budget
 
+    parallel = judge_mode == 'parallel'
+    discovery_attempts = 70 if parallel else 35
     workload, predictions = _full_evidence_fixture(workload)
     monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(tmp_path))
     monkeypatch.setenv('PCG_RESEARCH_LIVE_ENABLED', '1')
@@ -799,8 +832,13 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
         monkeypatch.setattr(assessment, '_input_envelope',
             lambda prompt, item: 12_001 if item.edge[0] == 'Parent 0' else envelope(prompt, item))
     initialize_task(tmp_path, 'Unified evaluation on substituted providers')
-    workspace = create_experiment(tmp_path, CreateExperiment(request_id='new', name='Unified'),
-                                  initial_draft=workbench.default_benchmark_draft(tmp_path))
+    draft = workbench.default_benchmark_draft(tmp_path)
+    if parallel:
+        configuration = RunConfiguration.model_validate({
+            **draft.configuration.model_dump(), 'agent_design_id': 'parallel-discovery',
+        })
+        draft = RunDraft(configuration=configuration)
+    workspace = create_experiment(tmp_path, CreateExperiment(request_id='new', name='Unified'), initial_draft=draft)
     events, launches, extraction_calls, judge_calls = [], [], [], []
 
     def capture_launch(root, bundle, identity, invocation, lock):
@@ -818,7 +856,13 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
         else:
             index = next(i for i, sample in enumerate(workload.inputs) if sample.sources == request.sources)
             result = predictions[workload.roster.inputs[index].id][judge_mode != 'exact']
-        return ModelResponse(payload=result.model_dump(), returned_model=request.settings.model,
+        if parallel:
+            assert request.stage in ('graph_worker', 'evidence_worker')
+            offset = 0 if request.stage == 'graph_worker' else 1
+            payload = {'relationships': [row.model_dump() for row in result.relationships[offset::2]], 'findings': []}
+        else:
+            payload = result.model_dump()
+        return ModelResponse(payload=payload, returned_model=request.settings.model,
             usage=provider.TokenUsage(input_tokens=100, cached_tokens=0, output_tokens=20))
 
     def judge(_system, user, **_):
@@ -898,11 +942,11 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
     run_launched()
     result = report_run(tmp_path, first.id)
     detail = read_run(tmp_path, workspace.id, first.id)
-    assert len(extraction_calls) == len(detail.attempts) == 35
+    assert len(extraction_calls) == len(detail.attempts) == discovery_attempts
     assert len(judge_calls) == {'exact': 0, 'over_limit': 1}.get(judge_mode, 2)
-    assert live_budget(tmp_path).used == 35 + len(judge_calls)
+    assert live_budget(tmp_path).used == discovery_attempts + len(judge_calls)
     assert len(list((tmp_path / first.id / 'authorizations').glob('*.json'))) == 1
-    assert detail.pipeline_usage.full_pipeline.attempts == 35 + len(judge_calls)
+    assert detail.pipeline_usage.full_pipeline.attempts == discovery_attempts + len(judge_calls)
     assert detail.pipeline_usage.evidence_assessment.attempts == len(judge_calls)
     assert result['operations']['completed_attempts'] == len(judge_calls) - (judge_mode == 'interrupt')
     assert any('Assessing evidence equivalence' in message for _, message, _ in events)
@@ -936,12 +980,33 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
         assert result['target_summary']['evidence_support']['count'] == 71
         assert result['graph_f1']['f1'] == result['evidence_adjusted_f1']['f1'] == 1
         expected_judge_cost = len(judge_calls) * (200 * 1.32 + 40 * 3.96) / 1_000_000
-        expected_agent_cost = 35 * (100 * .30 + 20 * 1.20) / 1_000_000
+        expected_agent_cost = discovery_attempts * (100 * .30 + 20 * 1.20) / 1_000_000
         assert detail.pipeline_usage.full_pipeline.estimated_cost == pytest.approx(expected_agent_cost + expected_judge_cost)
         from private_client_graph.research.summary import summarize
         operations = summarize(Bundle.open(tmp_path / first.id))['operations']
-        assert operations['valid_attempts'] == operations['paid_attempts'] == 35 + len(judge_calls)
+        assert operations['valid_attempts'] == operations['paid_attempts'] == discovery_attempts + len(judge_calls)
         assert operations['estimated_spend'] == pytest.approx(expected_agent_cost + expected_judge_cost)
+    if parallel:
+        usage = detail.pipeline_usage
+        assert len(detail.observations) == 35
+        assert all(observation.parallel_discovery.merge for observation in detail.observations)
+        assert usage.discovery.attempts == 70 and usage.discovery.tokens.input_tokens == 70 * 100
+        assert usage.parallel_pair_seconds == pytest.approx(
+            sum(item.parallel_discovery.pair_seconds for item in detail.observations))
+        assert usage.discovery.provider_seconds == pytest.approx(sum(row['provider_seconds'] for row in detail.attempts))
+
+        # Unknown judge usage affects combined totals while discovery remains fully measured.
+        unknown_judge = {'attempt_id': 'evidence-unknown', 'request': {'stage': 'evidence_equivalence'}}
+        monkeypatch.setattr(benchmark_v4_operations, 'accounted_run_attempts',
+            lambda _: ([*detail.attempts, unknown_judge], ['Unverified judge usage']))
+        bundle = Bundle.open(tmp_path / first.id)
+        verified = evaluate_retained_run(bundle, workload, attempts=detail.attempts)
+        separate = benchmark_v4_operations.benchmark_v4_operations(
+            verified, detail.attempts, bundle.plan.pricing, live=True, bundle=bundle)
+        assert separate.discovery.estimated_cost is not None and separate.discovery.tokens.input_tokens == 70 * 100
+        assert separate.evidence_assessment.attempts == 1
+        assert separate.full_pipeline.tokens.input_tokens is None
+
     if judge_mode == 'equivalent':
         from private_client_graph.workbench.workspace_contracts import DraftUpdate
         from private_client_graph.workbench.workspaces import update_draft
