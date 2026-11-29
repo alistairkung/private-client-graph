@@ -131,6 +131,7 @@ import sys
 from private_client_graph.workbench.api import create_app
 app = create_app()
 assert 'private_client_graph.research.runner' not in sys.modules
+assert 'private_client_graph.research.parallel_discovery' not in sys.modules
 assert not any(set(getattr(route, 'methods', [])) & {'POST', 'PUT', 'DELETE', 'PATCH'} for route in app.routes)
 '''
     subprocess.run([sys.executable, '-c', script], check=True)

@@ -3,7 +3,9 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from private_client_graph.extraction import ExtractorVersion
-from private_client_graph.research.agent_designs import AgentDesignLabel, agent_design_catalogue
+from private_client_graph.research.agent_designs import (
+    PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT, AgentDesignLabel, agent_design_catalogue,
+)
 
 
 class Proposal(BaseModel):
@@ -22,7 +24,7 @@ class Proposal(BaseModel):
     resolver: Literal['none', 'generative'] = 'none'
     extraction_samples: int = Field(default=1, ge=1, le=5)
     resolver_repetitions: int = Field(default=1, ge=1, le=3)
-    invocation_cap: int = Field(default=0, ge=0, le=38)
+    invocation_cap: int = Field(default=0, ge=0, le=PARALLEL_DISCOVERY_ATTEMPT_LIMIT)
     temperature: float | None = Field(default=None, ge=0, le=2)
     timeout_seconds: float = Field(default=90, gt=0, le=300)
     task_call_cap: int = Field(default=0, ge=0, le=10000)
@@ -32,6 +34,8 @@ class Proposal(BaseModel):
     def require_v4_for_versioned_design(self) -> 'Proposal':
         if (self.agent_design_id or self.extractor_version == 'v2') and not self.benchmark_v4_sha256:
             raise ValueError('Versioned Agent Designs require Benchmark v4')
+        if self.invocation_cap > 38 and self.agent_design_id != PARALLEL_DISCOVERY:
+            raise ValueError('Invocation cap exceeds the existing limit of 38')
         return self
 
 

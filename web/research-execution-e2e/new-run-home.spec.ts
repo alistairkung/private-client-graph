@@ -105,7 +105,7 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
     json: runIds.map(id => ({
       id, experiment_id: experiment, benchmark_v4: { state: "complete" },
       agent_design: { id: id === incompatible ? "extractor-v2" : "extractor-v1",
-        name: id === incompatible ? "Extractor v2" : "Extractor v1" },
+        name: id === incompatible ? "Evidence-Focused Extraction" : "Hackathon Baseline" },
       plan: { task_id: "fixture-task", preview: { proposal: {
         execution_mode: "live", benchmark_v4_sha256: id === otherScope ? "d".repeat(64) : commitment,
         input_mode: "fresh", resolver: "none", model: "deepseek-flash", temperature: 0.25, timeout_seconds: 70,
@@ -120,10 +120,10 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
   const design = page.getByRole("combobox", { name: "Agent Design" });
   await expect(design).toHaveValue("extractor-v1");
   await expect(design.getByRole("option")).toHaveText([
-    "Extractor v1", "Extractor v2", "Extractor v1 + Generative Resolver",
+    "Hackathon Baseline", "Evidence-Focused Extraction", "Extraction + Name Resolution", "Parallel Discovery",
   ]);
   await design.selectOption("extractor-v2");
-  await expect(page.getByText("Single-pass extraction with comprehensive evidence instructions.")).toBeVisible();
+  await expect(page.getByText("Single-pass extraction prioritising comprehensive documentary evidence.")).toBeVisible();
   const [freshPreview] = await Promise.all([
     page.waitForRequest(request => new URL(request.url()).pathname === "/api/research/v2/preview"),
     page.getByRole("button", { name: "Review run" }).click(),
@@ -134,10 +134,23 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
   });
   await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");
 
+  await design.selectOption("parallel-discovery");
+  await expect(page.getByText("Independent Graph and Evidence Workers with deterministic merging.")).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "Verified extraction origin" })).toHaveCount(0);
+  const [discoveryPreview] = await Promise.all([
+    page.waitForRequest(request => new URL(request.url()).pathname === "/api/research/v2/preview"),
+    page.getByRole("button", { name: "Review run" }).click(),
+  ]);
+  expect(discoveryPreview.postDataJSON()).toMatchObject({
+    input_ids: inputs.map(item => item.sample_id), input_mode: "fresh", execution_mode: "live",
+    agent_design_id: "parallel-discovery", retained_run_id: null,
+  });
+  await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");
+
   await design.selectOption("extractor-v1-generative-resolver");
-  await expect(page.getByText("Original extraction followed by entity-name resolution.")).toBeVisible();
+  await expect(page.getByText("Baseline extraction followed by generative name resolution.")).toBeVisible();
   const origin = page.getByRole("combobox", { name: "Verified extraction origin" });
-  await expect(origin.getByRole("option")).toHaveText(["Run 1 · Extractor v1"]);
+  await expect(origin.getByRole("option")).toHaveText(["Run 1 · Hackathon Baseline"]);
   await expect(origin).toHaveValue(verified);
   const [preview] = await Promise.all([
     page.waitForRequest(request => new URL(request.url()).pathname === "/api/research/v2/preview"),

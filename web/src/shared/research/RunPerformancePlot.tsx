@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import { metric, percentMetric, type ResearchText } from "./presentation";
 import type { PerformanceRun } from "./RunPerformanceChart";
@@ -27,6 +27,10 @@ export function RunPerformancePlot({
 }) {
   const headingId = useId();
   const reducedMotion = useReducedMotion();
+  const [hovered, setHovered] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const hasDesigns = !!title && points.some(({ run }) => run.designName);
+  const inspected = points.find(({ run }) => run.id === (hovered ?? focused ?? selected))?.run;
   const showValues = title && points.length <= 3 && points.every((point, index) =>
     points.slice(index + 1).every(other => Math.abs(point.x - other.x) >= 0.24),
   );
@@ -38,10 +42,11 @@ export function RunPerformancePlot({
             <span>{title ? `${value * 100}%` : value.toFixed(2)}</span>
           </div>
         ))}
-        {points.map(({ run, number, x }) => {
+        {points.map(({ run, number, x }, index) => {
           const pressed = selected === run.id;
           const position = { left: `${x * 100}%`, top: `${(1 - (run.f1 ?? 0)) * 100}%` };
           const score = title ? percentMetric(run.f1) : metric(run.f1);
+          const descriptionId = run.designDescription ? `${headingId}-design-${index}` : undefined;
           return (
             <div key={run.id}>
               <button
@@ -51,11 +56,26 @@ export function RunPerformancePlot({
                 data-agent-design={run.designId}
                 aria-label={pointLabel(run, number, score, t)}
                 aria-pressed={pressed}
-                aria-describedby={tooltipId}
-                onFocus={inspect && (() => inspect(run.id))}
-                onMouseEnter={inspect && (() => inspect(run.id))}
-                onMouseLeave={inspect && (() => inspect(null))}
-                onBlur={inspect && (() => inspect(null))}
+                aria-describedby={descriptionId ?? tooltipId}
+                onFocus={() => {
+                  if (hasDesigns) {
+                    setHovered(null);
+                    setFocused(run.id);
+                  }
+                  inspect?.(run.id);
+                }}
+                onMouseEnter={() => {
+                  if (hasDesigns) setHovered(run.id);
+                  inspect?.(run.id);
+                }}
+                onMouseLeave={() => {
+                  if (hasDesigns) setHovered(null);
+                  inspect?.(null);
+                }}
+                onBlur={() => {
+                  if (hasDesigns) setFocused(null);
+                  inspect?.(null);
+                }}
                 onClick={() => select(run.id)}
               >
                 {tactile && pressed && <motion.i
@@ -72,6 +92,7 @@ export function RunPerformancePlot({
                 style={position}
                 aria-hidden="true"
               >{score}</span>}
+              {descriptionId && <span id={descriptionId} hidden>{run.designDescription}</span>}
             </div>
           );
         })}
@@ -81,6 +102,13 @@ export function RunPerformancePlot({
         {loading && <p role="status" className="plot-loading"><ScoreLoading label={message} /></p>}
       </div>
       <div className="plot-axis">{axis}</div>
+      {hasDesigns && <div className="chart-inspection" role="group" aria-label="Inspected Run">
+        {inspected?.designName && <>
+          <strong>{inspected.designName}</strong>
+          <span>{inspected.designDescription}</span>
+          <span>{title} {percentMetric(inspected.f1)}</span>
+        </>}
+      </div>}
     </>
   );
 
@@ -106,6 +134,10 @@ function pointLabel(run: PerformanceRun, number: number, score: string, t: Resea
     return `${labelled}, ${run.metricLabel} ${score}, ${t(run.scoreState)}${basis ? `, ${basis}` : ""}${qualifier}`;
   }
   const values = { f1: score, state: t(run.scoreState), scored: run.coverage.scored, planned: run.coverage.planned };
+  if (run.designName) {
+    const name = run.displayName ?? t("Run {run}", { run: number });
+    return t("{name}, F1 {f1}, {state}, {scored}/{planned} scored", { ...values, name: `${name} · ${run.designName}` });
+  }
   return run.displayName
     ? t("{name}, F1 {f1}, {state}, {scored}/{planned} scored", { ...values, name: run.displayName })
     : t("Run {run}, F1 {f1}, {state}, {scored}/{planned} scored", { ...values, run: number });

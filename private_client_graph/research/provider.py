@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from private_client_graph.extraction import (ExtractorVersion, extraction_messages, build_relationship_extraction_chain,
     sourced_extraction_messages, build_sourced_relationship_extraction_chain)
+from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerOutput, WorkerRole, worker_messages
 from private_client_graph.models.source import Source
 from private_client_graph.models import ExtractionResult
 from private_client_graph.resolution import EndpointEdits, ResolutionRequest, resolution_messages
@@ -39,7 +40,7 @@ class TokenUsage(BaseModel):
 
 
 class ModelRequest(BaseModel):
-    stage: Literal["extraction", "resolution"]
+    stage: Literal["extraction", "resolution"] | WorkerRole
     source: str
     sources: list[Source] | None = None
     extraction: ExtractionResult | None = None
@@ -51,8 +52,11 @@ class ModelRequest(BaseModel):
     def stage_input(self) -> "ModelRequest":
         if self.extractor_version == 'v2' and self.sources is None:
             raise ValueError('Extractor v2 requires a Source-aware extraction request')
-        if self.sources is not None and self.stage != 'extraction':
-            raise ValueError('Source-aware requests support extraction only')
+        if self.stage in WORKER_ROLES:
+            if not self.sources or self.source or self.extractor_version != 'v1':
+                raise ValueError('Worker requests require only the ordered Sources')
+        elif self.sources is not None and self.stage != 'extraction':
+            raise ValueError('Source-aware requests support extraction and discovery workers only')
         if (self.stage == "resolution") != (self.extraction is not None):
             raise ValueError("Only resolution requests require extraction input")
         return self
@@ -83,6 +87,9 @@ def request_messages(request: ModelRequest) -> list[tuple[str, str]]:
         if request.sources is not None:
             return sourced_extraction_messages(request.sources, version=request.extractor_version)
         return extraction_messages(request.source)
+    if request.stage in WORKER_ROLES:
+        assert request.sources is not None
+        return worker_messages(request.stage, request.sources)
     assert request.extraction is not None
     return resolution_messages(request.source, request.extraction)
 
@@ -111,7 +118,8 @@ def invoke_deepseek(request: ModelRequest, *, api_key: str,
             messages = request_messages(request)
             prompt = ChatPromptTemplate.from_messages([
                 SystemMessage(content=messages[0][1]), HumanMessage(content=messages[1][1])])
-            result = (prompt | llm.with_structured_output(EndpointEdits, include_raw=True)).invoke({})
+            schema = WorkerOutput if request.stage in WORKER_ROLES else EndpointEdits
+            result = (prompt | llm.with_structured_output(schema, include_raw=True)).invoke({})
     if not isinstance(result, dict):
         raise TypeError("Expected a raw structured-output response")
     return _persistable_response(result, api_key)

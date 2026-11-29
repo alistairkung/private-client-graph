@@ -26,6 +26,9 @@ _Avoid_: Raw extraction, model output
 An exact supporting quote attributable to one Source, potentially supporting multiple Relationships. Evidence is distinguished by its Source and exact text: repeated identical quotes within one Source are one Evidence item, identical quotes from different Sources are distinct, and no particular occurrence within the Source is implied.
 _Avoid_: Justification, rationale
 
+**Documentary Finding**:
+An observation grounded in exact quotations from one or more **Sources** that bears on whether or how a relationship is established. It may supply complementary support, identify an operative condition, or challenge a claim.
+
 **Sufficient Evidence Alternative**:
 One approved set of exact Source and quotation pairs that suffices for a benchmark relationship when every member is attached to that same relationship. A joint-only target has multiple Sources in every approved alternative.
 

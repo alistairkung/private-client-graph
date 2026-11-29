@@ -136,7 +136,15 @@ def recover_reservations(bundle: 'Bundle') -> None:
 
 
 def reserve(bundle: 'Bundle', path: Path, record: dict) -> bool:
-    """Task and invocation bounds are enforced under the same reservation lock."""
+    return _reserve(bundle, [(path, record)])
+
+
+def reserve_pair(bundle: 'Bundle', entries: list[tuple[Path, dict]]) -> bool:
+    return _reserve(bundle, entries)
+
+
+def _reserve(bundle: 'Bundle', entries: list[tuple[Path, dict]]) -> bool:
+    """Enforce task and invocation bounds for the entire batch under one lock."""
     with task_lock(bundle.task_ledger):
         authority = validate_authorization(bundle)
         reservations = bundle.task_ledger / 'reservations'
@@ -144,25 +152,35 @@ def reserve(bundle: 'Bundle', path: Path, record: dict) -> bool:
         for previous in bundle.attempts():
             if not (reservations / f"{prefix}-{previous['attempt_id']}.json").exists():
                 raise ValueError('Task ledger is incomplete; restore before live execution')
-        shared = reservations / f"{prefix}-{record['attempt_id']}.json"
-        if shared.exists() and not path.exists():
-            write_json_once(path, json.loads(shared.read_text()))
+        pending = [(path, reservations / f"{prefix}-{record['attempt_id']}.json", record)
+                   for path, record in entries]
+        recovered = False
+        for path, shared, _ in pending:
+            if shared.exists() and not path.exists():
+                write_json_once(path, json.loads(shared.read_text()))
+                recovered = True
+        if recovered:
             return False
-        if path.exists():
-            raise FileExistsError(path)
-        if bundle.attempt_count >= bundle.plan.max_calls:
+        for path, _, _ in pending:
+            if path.exists():
+                raise FileExistsError(path)
+        batch_size = len(entries)
+        if bundle.attempt_count + batch_size > bundle.plan.max_calls:
             raise BudgetExceeded('Frozen matrix allowance exhausted')
         state = task_state(bundle.task_ledger)
         records = [json.loads(p.read_text()) for p in reservations.glob('*.json')]
         invocation_used = sum(r['authorization'] == authority['authorization'] for r in records)
-        if invocation_used >= authority['invocation_cap']:
+        if invocation_used + batch_size > authority['invocation_cap']:
             raise BudgetExceeded('Approved invocation allowance exhausted; explicit continuation required')
-        if state['used'] >= authority['task_cap']:
+        if state['used'] + batch_size > authority['task_cap']:
             raise BudgetExceeded('Shared task allowance exhausted; new explicit approval required')
-        record = {**record, 'authorization': authority['authorization']}
-        # A crash after the shared publication spends the slot, even if dispatch never happens.
-        write_json_once(shared, record)
-        write_json_once(path, record)
+        # Shared records spend the slots, even if publication or dispatch is interrupted.
+        authorized = [(path, shared, {**record, 'authorization': authority['authorization']})
+                      for path, shared, record in pending]
+        for _, shared, record in authorized:
+            write_json_once(shared, record)
+        for path, _, record in authorized:
+            write_json_once(path, record)
         return True
 
 

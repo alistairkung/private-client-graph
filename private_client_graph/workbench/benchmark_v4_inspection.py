@@ -16,6 +16,7 @@ from .benchmark_contracts import (
 )
 from .benchmark_v4 import load_private_workload, run_pricing, workload_metadata
 from .run_evaluation_contracts import Coverage
+from .parallel_discovery_inspection import project_parallel_discovery
 
 if TYPE_CHECKING:
     from .run_inspection import RunDetail, RunObservation
@@ -42,13 +43,19 @@ def attach_benchmark_v4(detail: 'RunDetail', bundle: Bundle) -> None:
     projections = [*detail.benchmark.observations,
                    _consensus_condition(workload, mixed.consensus, results.get(mixed.consensus.condition))]
     detail.execution_progress = _execution_progress(projections)
-    for observation, condition, template in zip(detail.observations, projections, bundle.plan.inputs, strict=True):
+    worker_attempts = {row['attempt_id']: row for row in detail.attempts} if bundle.plan.is_parallel_discovery else {}
+    for observation, condition, template, slot in zip(
+            detail.observations, projections, bundle.plan.inputs, bundle.plan.planned_slots, strict=True):
         consensus = condition.role == 'consensus'
         outcome = mixed.consensus if consensus else mixed.qualified.conditions[condition.condition]
         observation.sources = template.sources
         observation.benchmark = condition
         observation.status = condition.outcome
         observation.reason = condition.failure_detail
+        if slot.worker_attempt_ids is not None:
+            assert template.sources is not None
+            observation.parallel_discovery = project_parallel_discovery(
+                slot.worker_attempt_ids, worker_attempts, template.sources, observation.result)
         observation.relationships = condition_relationship_outcomes(condition, outcome.graph,
             observation.result.state if observation.result else None, score_provenance=not consensus)
 

@@ -83,6 +83,7 @@ export function BenchmarkEvidence({ summary }: { summary: Summary }) {
 export function PipelineUsage({ usage, complete }: { usage: BenchmarkV4Operations; complete: boolean }) {
   const rows = [
     { label: usage.evidence_assessment ? "This Run" : usage.origin_run_id ? "Incremental resolver" : "Extraction", value: usage.incremental },
+    ...(usage.discovery ? [{ label: "Parallel discovery (included in this Run)", value: usage.discovery }] : []),
     ...(usage.evidence_assessment ? [{ label: "Evidence judge (included in this Run)", value: usage.evidence_assessment }] : []),
     ...(usage.inherited_extraction ? [{ label: "Inherited extraction", value: usage.inherited_extraction }] : []),
     { label: "Full pipeline", value: usage.full_pipeline },
@@ -107,6 +108,7 @@ export function PipelineUsage({ usage, complete }: { usage: BenchmarkV4Operation
           ))}
         </tbody>
       </table>
+      {usage.parallel_pair_seconds !== undefined && <p>Total parallel worker pair elapsed time · {seconds(usage.parallel_pair_seconds)}.</p>}
       <p>Reconstructed pipeline latency, including local edits and graph construction · {seconds(usage.full_pipeline_seconds)}.</p>
     </div>
   );

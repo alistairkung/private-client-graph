@@ -37,8 +37,11 @@ def _planned_run(configuration: RunConfiguration, root: Path) -> tuple[Preview, 
     if configuration.input_mode == 'saved' and configuration.extraction_samples != 1:
         raise ValueError('Saved inputs have fixed extraction identities')
 
-    extractions = len(configuration.input_ids) * configuration.extraction_samples if configuration.input_mode == 'fresh' else 0
-    observations = extractions or len(configuration.input_ids)
+    fresh_samples = (len(configuration.input_ids) * configuration.extraction_samples
+                     if configuration.input_mode == 'fresh' else 0)
+    design = configuration.benchmark_design() if configuration.benchmark_v4_sha256 else None
+    extractions = fresh_samples * (design.workers_per_extraction if design else 1)
+    observations = fresh_samples or len(configuration.input_ids)
     resolutions = observations * configuration.resolver_repetitions if configuration.resolver == 'generative' else 0
     maximum = extractions + resolutions
     pricing = run_pricing() if configuration.benchmark_v4_sha256 else None
@@ -55,7 +58,7 @@ def _planned_run(configuration: RunConfiguration, root: Path) -> tuple[Preview, 
     elif budget and configuration.task_call_cap < budget.cap:
         raise ValueError('Proposed task cap cannot reduce the existing allowance')
     reviewed = Preview(proposal=configuration,
-        agent_design=configuration.benchmark_design().label if configuration.benchmark_v4_sha256 else None,
+        agent_design=design.label if design else None,
         inputs=[InputChoice(id=samples[i].sample_id, case_id=samples[i].case_id,
             cohort=samples[i].cohort, hashes=samples[i].origin_hashes) for i in configuration.input_ids],
         extraction_call_maximum=extractions, resolution_call_maximum=resolutions,
