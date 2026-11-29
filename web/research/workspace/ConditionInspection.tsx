@@ -11,6 +11,7 @@ import { alignComparisonEntities, graphDrawing } from "../../src/features/review
 import { GraphDrawing } from "../../src/features/review/GraphDrawing";
 import { edgeKey, graphEdgeKeys } from "./benchmarkEdges";
 import { EvidenceComparison, RelationshipEvidence } from "./RelationshipEvidence";
+import { proofStatus, usesSemanticCredit, type ConditionProofAssessment } from "./proof-assessment";
 import { UnavailablePrediction } from "./UnavailablePrediction";
 import "./condition-inspection.css";
 import "./condition-workbench.css";
@@ -27,7 +28,9 @@ export type ArchiveInspection = {
   recorded?: Observation;
   sources: Source[];
 };
-export type InspectionInput = { observation: RunObservation; archive?: never } | { archive: ArchiveInspection; observation?: never };
+export type InspectionInput =
+  | { observation: RunObservation; assessment?: ConditionProofAssessment; archive?: never }
+  | { archive: ArchiveInspection; observation?: never; assessment?: never };
 
 function outcomesFor(
   graph: CanonicalState,
@@ -81,7 +84,7 @@ function outcomeStatus(outcome: RelationshipOutcome["outcome"]): Status {
 
 export function ConditionInspection({
   runId,
-  showSemanticEvidence = false,
+  assessment,
   observation,
   archive,
   initialFilter = "all",
@@ -90,7 +93,6 @@ export function ConditionInspection({
   sampleExplorer,
 }: InspectionInput & {
   runId: string;
-  showSemanticEvidence?: boolean;
   initialFilter?: "all" | Status;
   selectedEdgeKey?: string | null;
   onSelectedEdgeChange?: (edgeKey: string | null) => void;
@@ -209,11 +211,14 @@ export function ConditionInspection({
     ? (prediction?.entities.length ?? 0) - (connectedPrediction?.entities.length ?? 0)
     : 0;
   const proofStates = useMemo(() => new Map(
-    benchmark?.proof_targets.map((target) => [
-      edgeKey(...target.edge),
-      { complete: "Proof complete", incomplete: "Proof incomplete", missed: "Proof missed", without_graph: "No valid graph" }[target.status],
-    ]),
-  ), [benchmark?.proof_targets]);
+    benchmark?.proof_targets.map((target) => {
+      const key = edgeKey(...target.edge);
+      const assessed = usesSemanticCredit(assessment?.state) ? assessment?.targets.get(key) : undefined;
+      const status = proofStatus(target, assessed);
+      return [key, { complete: "Proof complete", incomplete: "Proof incomplete",
+        missed: "Proof missed", without_graph: "No valid graph" }[status]];
+    }),
+  ), [assessment, benchmark?.proof_targets]);
 
   function focusRelationshipEvidence() {
     sourceRegion.current?.querySelector<HTMLElement>(".relationship-evidence")?.focus();
@@ -404,7 +409,7 @@ export function ConditionInspection({
         {inspectedEdge ? (
           <div ref={sourceRegion} className="selected-relationship-evidence">
             {observation ? <RelationshipEvidence key={`${inspectionId}-${inspectedKey}`} observation={observation}
-              semanticRunId={showSemanticEvidence ? runId : undefined} edge={inspectedEdge} onBack={returnToRelationship} /> : archive && (
+              caseAssessment={assessment} edge={inspectedEdge} onBack={returnToRelationship} /> : archive && (
               <ArchivedRelationshipEvidence key={`${inspectionId}-${inspectedKey}`} archive={archive}
                 edge={inspectedEdge} onBack={returnToRelationship} />
             )}

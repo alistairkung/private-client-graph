@@ -1,24 +1,22 @@
-import { useCallback, useState } from "react";
+import { useState } from "react";
 import type {
   EvidenceQuote,
   ProofTarget,
   ProofMember,
   RunObservation,
-  SemanticEvidenceReport,
   SemanticTarget,
   Source,
 } from "../shared/contracts";
-import { useRead } from "../shared/useRead";
-import { getEvaluation } from "./api";
 import { edgeKey } from "./benchmarkEdges";
 import { evidenceMetricLabels } from "./benchmark-metrics";
+import { proofStatus, usesSemanticCredit, type ConditionProofAssessment, type ProofAssessmentState } from "./proof-assessment";
 import { SourceReader, type Passage } from "./SourceReader";
 import { percentMetric } from "../../src/shared/research/presentation";
 import "./relationship-evidence.css";
 
 type Edge = [string, string, string];
 type ProofAssessment = {
-  state: SemanticEvidenceReport["state"] | "loading" | "unavailable";
+  state: ProofAssessmentState;
   target?: SemanticTarget;
 };
 const assessmentLabels: Record<ProofAssessment["state"], string> = {
@@ -39,12 +37,12 @@ const proofLabels = {
 export function RelationshipEvidence({
   observation,
   edge,
-  semanticRunId,
+  caseAssessment,
   onBack,
 }: {
   observation: RunObservation;
   edge: Edge;
-  semanticRunId?: string;
+  caseAssessment?: ConditionProofAssessment;
   onBack: () => void;
 }) {
   const key = edgeKey(...edge);
@@ -53,15 +51,9 @@ export function RelationshipEvidence({
   const benchmark = observation.benchmark;
   const approved = benchmark?.expected_relationships.find(sameEdge);
   const target = benchmark?.proof_targets.find(sameEdge);
-  const evaluationId = target && semanticRunId;
-  const load = useCallback((signal: AbortSignal) =>
-    evaluationId ? getEvaluation(evaluationId, signal) : Promise.resolve(undefined), [evaluationId]);
-  const { data, error } = useRead(load);
-  const report = data && data.run_id === evaluationId ? data : undefined;
-  const assessedTarget = report?.targets.find(item => item.condition === benchmark?.condition && sameEdge(item));
-  const assessment: ProofAssessment | undefined = evaluationId ? {
-    state: assessedTarget && report ? report.state : (error || data ? "unavailable" : "loading"),
-    target: assessedTarget,
+  const assessedTarget = caseAssessment?.targets.get(key);
+  const assessment: ProofAssessment | undefined = caseAssessment ? {
+    state: caseAssessment.state, target: assessedTarget,
   } : undefined;
   return (
     <EvidenceComparison
@@ -223,8 +215,7 @@ function ProofAlternatives({
   open: OpenPassage;
   onChange: () => void;
 }) {
-  const completed = assessment?.state === "complete" || assessment?.state === "complete_with_failures";
-  const assessed = completed ? assessment.target : undefined;
+  const assessed = usesSemanticCredit(assessment?.state) ? assessment?.target : undefined;
   const equivalents = equivalentMembers(assessed, predicted);
   const alternatives = target.alternatives.map(({ members }, index) => {
     const route = assessed?.routes[index];
@@ -234,7 +225,7 @@ function ProofAlternatives({
   const [selected, setIndex] = useState<number>();
   const completedIndex = alternatives.findIndex(alternative => alternative.complete);
   const index = selected ?? Math.max(0, completedIndex);
-  const status = completedIndex >= 0 ? "complete" : target.status;
+  const status = proofStatus(target, assessed);
   const coverage = assessed && target.joint_only
     ? Math.max(...assessed.routes.map(route => route.matched_members.length / route.members.length))
     : target.best_alternative_coverage;

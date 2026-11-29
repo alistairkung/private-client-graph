@@ -1,12 +1,18 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import type {
   BenchmarkRun,
   FamilyResearchContext,
   RunDetail,
   RunObservation,
+  SemanticEvidenceReport,
+  SemanticTarget,
+  ProofTarget,
 } from "../shared/contracts";
 import { BenchmarkSampleExplorer } from "./BenchmarkSampleExplorer";
+import { getEvaluation } from "./api";
+
+vi.mock("./api", () => ({ getEvaluation: vi.fn() }));
 
 function makeRun(
   familyContext: FamilyResearchContext | null = null,
@@ -185,4 +191,52 @@ it("retains verified hypotheses and difficulty axes with the selected sample", (
 it("does not invent research context when there is no retained context or aggregate", () => {
   render(<BenchmarkSampleExplorer run={{ ...makeRun(), benchmark: null }} />);
   expect(screen.queryByText("Research details")).not.toBeInTheDocument();
+});
+
+it.each([
+  ["complete_with_failures", "1/2", "Proof complete", "Exact and equivalent"],
+  ["pending", "0/2", "Proof incomplete", "Exact-only"],
+] as const)("uses the %s evaluation basis across the case and relationship list", async (
+  state, count, relationshipStatus, basis,
+) => {
+  const run = makeRun(context);
+  const observation = run.observations[0];
+  const first: ProofTarget = {
+    edge: ["Orla", "parent_of", "Leona"], status: "incomplete", joint_only: false, alternatives: [],
+  };
+  const missed: ProofTarget = {
+    edge: ["Tobin", "parent_of", "Orla"], status: "missed", joint_only: false, alternatives: [],
+  };
+  observation.benchmark = {
+    ...observation.benchmark!,
+    proof_targets: [first, missed],
+    expected_relationships: [{ edge: first.edge, quotes: [] }, { edge: missed.edge, quotes: [] }],
+  };
+  const targets: SemanticTarget[] = [first, missed].map((proof, index) => ({
+    id: String(index), condition: "E000", edge: proof.edge,
+    status: index === 0 ? "judged" : "deterministic_delivery_failure",
+    deterministic: { exact_outcome: index === 0 ? "incomplete" : "missing_relationship",
+      best_exact_pair_coverage: 0, joint_only: false },
+    members: [], quotations: [], exact_matches: {}, semantic_members: index === 0 ? ["M1"] : [],
+    routes: [{ members: ["M1"], matched_members: index === 0 ? ["M1"] : [], complete: index === 0 }],
+    candidate_pairs: [], decisions: [], error: null, invalid_response: null, provider: null, reuse: null,
+  }));
+  vi.mocked(getEvaluation).mockResolvedValueOnce({ state, run_id: run.id, targets } as SemanticEvidenceReport);
+  render(<BenchmarkSampleExplorer run={{
+    ...run, benchmark_v4: { state: "complete" } as RunDetail["benchmark_v4"],
+  }} />);
+
+  expect(await screen.findByText(`Annotated relationships · ${basis}`)).toBeVisible();
+  expect(screen.getByRole("button", { name: /^E000/ })).toHaveTextContent(`Proof Completion ${count}`);
+  expect(screen.getByText(`Annotated relationships · ${basis}`).parentElement).toHaveTextContent(count);
+  fireEvent.click(screen.getByRole("button", { name: "Relationships 2" }));
+  const recovered = screen.getByRole("button", { name: new RegExp(`Orla parent of Leona.*${relationshipStatus}`) });
+  expect(recovered).toBeVisible();
+  expect(screen.getByRole("button", { name: /Tobin parent of Orla.*Proof missed/ })).toBeVisible();
+  fireEvent.click(recovered);
+  const panel = within(screen.getByRole("region", { name: "Selected relationship evidence" }));
+  expect(await panel.findByText(state === "pending"
+    ? "Exact-only baseline · evidence equivalence pending or interrupted"
+    : "Exact and equivalent matches · assessment finished with failures")).toBeVisible();
+  expect(panel.getByText(state === "pending" ? "Incomplete proof" : "Complete proof")).toBeVisible();
 });

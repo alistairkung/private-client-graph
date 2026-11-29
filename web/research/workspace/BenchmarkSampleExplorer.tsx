@@ -1,10 +1,30 @@
-import type { RunDetail } from "../shared/contracts";
+import { useCallback, useMemo } from "react";
+import type { RunDetail, SemanticTarget } from "../shared/contracts";
 import { ConditionFacts } from "./ConditionFacts";
 import { EvidenceExplorer, type EvidenceSample, type SampleMetric } from "./EvidenceExplorer";
 import { FamilyResearchPanel } from "./FamilyResearchPanel";
 import { awaitingRunScores, conditionPerformance, evidenceMetricLabels } from "./benchmark-metrics";
+import { useRead } from "../shared/useRead";
+import { getEvaluation } from "./api";
+import { edgeKey } from "./benchmarkEdges";
+import type { ConditionProofAssessment } from "./proof-assessment";
 
 export function BenchmarkSampleExplorer({ run }: { run: RunDetail }) {
+  const evaluationId = run.benchmark_v4?.state === "complete" ? run.id : undefined;
+  const load = useCallback((signal: AbortSignal) =>
+    evaluationId ? getEvaluation(evaluationId, signal) : Promise.resolve(undefined), [evaluationId]);
+  const { data, error } = useRead(load);
+  const report = data?.run_id === evaluationId ? data : undefined;
+  const byCondition = useMemo(() => {
+    const conditions = new Map<string, Map<string, SemanticTarget>>();
+    for (const target of report?.targets ?? []) {
+      const edges = conditions.get(target.condition) ?? new Map<string, SemanticTarget>();
+      edges.set(edgeKey(...target.edge), target);
+      conditions.set(target.condition, edges);
+    }
+    return conditions;
+  }, [report]);
+
   const samples = run.observations.flatMap((observation): EvidenceSample[] => {
     const condition = observation.benchmark;
     if (!condition) return [];
@@ -13,11 +33,19 @@ export function BenchmarkSampleExplorer({ run }: { run: RunDetail }) {
     const family = run.family_context?.families[condition.family];
     const familyMetrics = run.benchmark?.families[condition.family];
     const waiting = awaitingRunScores(run.lifecycle) && condition.outcome === "not_attempted";
-    const { graphF1, graphPending, proofCompletion, proofPending } = conditionPerformance(condition, waiting);
-    const { complete_proofs, planned_proofs } = condition.metrics;
+    const targets = byCondition.get(condition.condition);
+    const { planned_proofs } = condition.metrics;
+    const verified = targets?.size === planned_proofs && condition.proof_targets.length === planned_proofs
+      && condition.proof_targets.every(target => targets.has(edgeKey(...target.edge)));
+    const assessment: ConditionProofAssessment | undefined = evaluationId && !consensus ? {
+      state: verified && report ? report.state : data || error ? "unavailable" : "loading",
+      targets: verified ? targets : new Map(),
+    } : undefined;
+    const { graphF1, graphPending, proofCompletion, proofPending, completeProofs } =
+      conditionPerformance(condition, waiting, assessment);
     const metrics: SampleMetric[] = [];
     if (condition.graph || graphPending) metrics.push({ label: "Graph F1", value: graphF1, rate: condition.graph?.f1 ?? null, pending: graphPending });
-    if (planned_proofs) metrics.push({ label: evidenceMetricLabels.complete_proof, value: proofCompletion, rate: complete_proofs / planned_proofs, pending: proofPending });
+    if (planned_proofs) metrics.push({ label: evidenceMetricLabels.complete_proof, value: proofCompletion, rate: completeProofs / planned_proofs, pending: proofPending });
     return [{
       id: observation.id,
       label: condition.condition,
@@ -26,16 +54,15 @@ export function BenchmarkSampleExplorer({ run }: { run: RunDetail }) {
       text: consensus ? "Consensus adjudication" : family?.condition_intents[condition.condition]
         ?? (condition.role === "natural" ? undefined : condition.contrast ?? undefined),
       search: [condition.role, condition.contrast, family?.description, family?.primary_axis, ...(family?.secondary_axes ?? [])],
-      facts: <ConditionFacts observation={observation} awaitingResult={waiting} />,
+      facts: <ConditionFacts observation={observation} awaitingResult={waiting} assessment={assessment} />,
       research: !consensus && (family || familyMetrics) && <>
         {family && <FamilyResearchPanel context={family} axisDefinitions={run.family_context?.axis_definitions ?? {}} />}
         {familyMetrics && <p>{familyMetrics.valid_graphs}/{familyMetrics.planned_conditions} valid graphs · {familyMetrics.exact_graphs}/{familyMetrics.planned_conditions} exact graphs</p>}
       </>,
       metrics,
-      inspection: { observation },
+      inspection: { observation, assessment },
     }];
   });
   const firstSample = run.observations.find(item => item.benchmark?.role === "natural")?.id;
-  return <EvidenceExplorer runId={run.id} samples={samples} firstSample={firstSample}
-    showSemanticEvidence={run.benchmark_v4?.state === "complete"} />;
+  return <EvidenceExplorer runId={run.id} samples={samples} firstSample={firstSample} />;
 }
