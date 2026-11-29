@@ -24,6 +24,8 @@ test("read-only import exposes protocol metrics, proof, unavailable and empty gr
   await expect(natural).toContainText("Proof Completion");
   await expect(natural).toHaveAttribute("aria-pressed", "true");
   await natural.click();
+  const browse = page.getByRole("button", { name: "Browse samples", exact: true });
+  if (await browse.isVisible()) await expect(browse).toBeFocused();
   await expect(matrix).toHaveCount(1);
   const expected = page.getByRole("region", {
     name: "Expected graph",
