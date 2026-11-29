@@ -44,7 +44,8 @@ def project_reconciliation_inspection(plan: RunPlan, origin: DiscoveryOrigin, sl
     audit = result.reconciliation if result else None
     audit = audit or ReconciliationAudit(status='not_attempted', attempt_id=slot.reconciliation_attempt_id)
     packet = origin.packets.get(slot.sample_id)
-    raw = (attempt.get('response', {}).get('raw_response') if attempt and audit.decisions is None else None)
+    raw = (attempt.get('response', {}).get('raw_response')
+           if attempt and audit.decisions is None and audit.final_supported is None else None)
     inputs: list[ReconciliationInputInspection] = []
     evidence: list[ReconciliationEvidenceInspection] = []
     if packet is not None:

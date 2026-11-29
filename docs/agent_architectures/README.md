@@ -8,3 +8,4 @@ selectable designs and the shared approval sequence.
 | --- | --- |
 | Parallel Discovery | [Approved worker and merge specification](../design/parallel-discovery.md) |
 | Reasoned Reconciliation | [Retained workers and one-pass adjudication](reasoned-reconciliation.md) |
+| Hybrid Reconciliation | [Retained workers and final supported relationships](hybrid-reconciliation.md) |

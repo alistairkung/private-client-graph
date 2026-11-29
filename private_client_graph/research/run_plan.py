@@ -7,7 +7,7 @@ from private_client_graph.extraction import ExtractorVersion
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerRole
 
 from .agent_designs import (
-    PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT, REASONED_RECONCILIATION, AgentDesign, AgentDesignCommitment,
+    HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT, AgentDesign, AgentDesignCommitment,
     get_agent_design, legacy_agent_design,
 )
 from .plan import FiniteExperimentPlan
@@ -92,8 +92,8 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Live execution requires a paid matrix and explicit task cap')
         if not live and self.task_call_cap:
             raise ValueError('Offline plans cannot authorize paid calls')
-        if bool(self.retained_discovery_lineage) != self.is_reasoned_reconciliation:
-            raise ValueError('Reasoned Reconciliation requires its own verified Parallel Discovery parent')
+        if bool(self.retained_discovery_lineage) != self.is_reconciliation:
+            raise ValueError('Reconciliation requires its own verified Parallel Discovery parent')
         if self.benchmark_v4_sha256:
             self._validate_benchmark_v4_matrix()
         elif self.agent_design or self.extractor_version == 'v2':
@@ -138,7 +138,7 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Parallel Discovery requires the baseline model settings')
         if len(self.inputs) != 35 or any(sample.sources is None for sample in self.inputs):
             raise ValueError('Benchmark v4 requires all 35 Source-aware frozen inputs')
-        if self.is_reasoned_reconciliation:
+        if self.is_reconciliation:
             self._validate_reconciliation_matrix(design)
             return
         origin = self.retained_input_lineage
@@ -177,8 +177,12 @@ class RunPlan(FiniteExperimentPlan):
         return self.agent_design is not None and self.agent_design.id == PARALLEL_DISCOVERY
 
     @property
-    def is_reasoned_reconciliation(self) -> bool:
-        return self.agent_design is not None and self.agent_design.id == REASONED_RECONCILIATION
+    def is_reconciliation(self) -> bool:
+        return self.agent_design is not None and self.benchmark_design().reconciles_retained_workers
+
+    @property
+    def is_hybrid_reconciliation(self) -> bool:
+        return self.agent_design is not None and self.agent_design.id == HYBRID_RECONCILIATION
 
     @property
     def maximum_attempts(self) -> int:

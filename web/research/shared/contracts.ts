@@ -549,6 +549,11 @@ export type FamilyResearchContext = {
   scope_limits: string;
 };
 
+export type FinalSupportedResponse = {
+  relationships: Array<SupportedRelationship>;
+  unresolved: Array<UnresolvedIssue>;
+};
+
 export type FindingQuotation = {
   source_id: string;
   supporting_text: string;
@@ -904,6 +909,7 @@ export type ReconciliationAudit = {
   receipt_sha256: string | null;
   failure_detail: string | null;
   decisions: Array<ReconciliationDecision> | null;
+  final_supported?: FinalSupportedResponse | null;
 };
 
 export type ReconciliationComparison = {
@@ -973,6 +979,7 @@ export type ReconciliationInspection = {
   receipt_sha256: string | null;
   failure_detail: string | null;
   decisions: Array<ReconciliationDecision> | null;
+  final_supported?: FinalSupportedResponse | null;
   inputs: Array<ReconciliationInputInspection>;
   evidence: Array<ReconciliationEvidenceInspection>;
   raw_response?: Record<string, unknown> | null;
@@ -1451,6 +1458,13 @@ export type SourcedRelationshipCandidate = {
   source_id: string;
 };
 
+export type SupportedRelationship = {
+  relationship: ReconciledRelationship;
+  anchor: string;
+  evidence_refs: Array<string>;
+  rationale: string;
+};
+
 export type TaskBudget = {
   task_id: string;
   label: string;
@@ -1463,6 +1477,12 @@ export type TokenUsage = {
   input_tokens: number | null;
   output_tokens: number | null;
   cached_tokens: number | null;
+};
+
+export type UnresolvedIssue = {
+  anchor_refs: Array<string>;
+  evidence_refs: Array<string>;
+  rationale: string;
 };
 
 export type VerifiedFinding = {

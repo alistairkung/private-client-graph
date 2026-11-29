@@ -6,7 +6,7 @@ from typing import TypeAlias
 from pydantic import BaseModel, ConfigDict, Field
 
 from private_client_graph.graph import SYMMETRIC_TYPES, build_canonical_state
-from private_client_graph.models import RelationshipType, SourcedRelationshipCandidate
+from private_client_graph.models import RelationshipType, SourcedExtractionResult, SourcedRelationshipCandidate
 from private_client_graph.models.canonical_state import CanonicalState
 
 from .parallel_discovery import WorkerOutput
@@ -27,24 +27,35 @@ For example:
 Return only supported final relationships, once per relationship, with their operative
 direction. parent_of runs parent to child. trustee_of, settlor_of and beneficiary_of run
 from person to trust. spouse_of and sibling_of are symmetric. Preserve every independently
-supported relationship and its material evidence. The anchor must raise the same claim
-or document the claim being corrected. A correction must share an endpoint with its anchor
-and the recovered evidence must justify the changed identity, type or direction.
-A shared endpoint, similar name or repeated worker claim does not establish support.
+supported relationship. The anchor identifies the worker claim that puts the final
+relationship in scope. For a correction, use the original claim as the anchor, give the
+corrected triple, and cite the recovered evidence that establishes the change. An endpoint
+must be shared with the anchor. Shared endpoints, similar names and worker agreement cannot
+establish documentary support.
 
 Use full Source context to interpret, connect or challenge recovered passages. Require
-worker-recovered evidence for every substantive fact and any decisive event that makes
-an appointment, condition or supersession operative at the relevant snapshot or cutoff.
-Distinguish the operative event from later confirmation. Combine quotations only through
-explicit references or an unambiguous documentary chain. Select verified quotation IDs only,
-keeping their Source attribution. Do not copy, invent or independently extract quotations.
+worker-recovered evidence for every substantive fact and any decisive event at the relevant
+snapshot or cutoff. For each final relationship, check that the evidence_refs cover its full
+documentary proof: identity, type and direction, and where applicable authority, governing
+conditions, operative dates, fulfilment or supersession. Distinguish an operative event
+from later confirmation. Check both workers' verified quotations, including Documentary
+Findings, for every materially necessary passage. Include the recovered terms and the
+record that establishes their operative effect, with any recovered reference that connects
+the records. Prefer a recovered passage with the identifying context or date over a fragment
+that leaves it implicit. Keep complementary passages even when the shortest quote names
+the relationship. A quote can support a different claim from the one that recovered it
+when the documents establish that link. Exclude irrelevant or merely repetitive passages.
+Select verified quotation IDs with their original attribution. Do not copy, invent or extract quotations.
 
-For each material unresolved issue, give anchor_refs (only the worker claims it affects),
-evidence_refs (verified passages bearing on the issue, or an empty array if none), and
-rationale (the documentary gap or conflict). Withhold affected claims and keep independently
-supported relationships. Omit contradicted, superseded and unsupported claims from the
-final set. Do not assign decisions to every worker row. Return {"relationships":[]} if no
-relationship is supported and there are no material unresolved issues to record.
+Use unresolved only when a specific documentary gap or conflict prevents deciding the
+operative status of an exact worker-raised relationship. Give anchor_refs for those exact
+triples, evidence_refs for all verified passages bearing on the uncertainty (or [] if none),
+and a rationale identifying what remains unknown. Omit definitively contradicted, superseded,
+inapplicable or unsupported claims from both arrays. A missed cutoff or a completed correction
+is a settled exclusion. A separate documentary question does not make a supported relationship
+unresolved. Each final relationship must be disjoint
+from the exact triples listed as unresolved. Preserve independently supported relationships.
+Return {"relationships":[]} if there are no supported relationships or unresolved issues.
 """
 
 
@@ -80,13 +91,25 @@ class AnchoredCorrection:
 
 
 @dataclass(frozen=True)
-class FinalSupportedGraph:
-    state: CanonicalState
+class FinalSupportedProjection:
+    extraction: SourcedExtractionResult
     retained: tuple[RelationshipTriple, ...]
     corrections: tuple[AnchoredCorrection, ...]
     added: tuple[RelationshipTriple, ...]
     omitted: tuple[RelationshipTriple, ...]
     unresolved: tuple[RelationshipTriple, ...]
+
+
+@dataclass(frozen=True)
+class FinalSupportedGraph(FinalSupportedProjection):
+    state: CanonicalState
+
+
+def build_final_supported_graph(packet: ReconciliationPacket, response: FinalSupportedResponse) -> FinalSupportedGraph:
+    projection = project_final_supported_relationships(packet, response)
+    state = build_canonical_state(projection.extraction.relationships, sources=packet.sources)
+    return FinalSupportedGraph(projection.extraction, projection.retained, projection.corrections,
+                               projection.added, projection.omitted, projection.unresolved, state)
 
 
 def relationship_key(source: str, kind: RelationshipType, target: str) -> RelationshipTriple:
@@ -105,8 +128,9 @@ def raised_relationships(packet: ReconciliationPacket) -> dict[str, Relationship
     }
 
 
-def build_final_supported_graph(packet: ReconciliationPacket, response: FinalSupportedResponse) -> FinalSupportedGraph:
-    """Validate references, build the existing canonical graph, and derive candidate changes."""
+def project_final_supported_relationships(packet: ReconciliationPacket,
+                                         response: FinalSupportedResponse) -> FinalSupportedProjection:
+    """Validate references and derive sourced candidates and changes from the final claims."""
     originals = {
         role: WorkerOutput(relationships=[item.candidate for item in worker.candidates],
                            findings=[item.finding for item in worker.findings])
@@ -133,7 +157,8 @@ def build_final_supported_graph(packet: ReconciliationPacket, response: FinalSup
         original = anchors[item.anchor]
         if key in final:
             raise ValueError('Duplicate final relationship')
-        if key in unresolved or original in unresolved:
+        # The worker anchor sets scope. A contradiction concerns the exact final claim.
+        if key in unresolved:
             raise ValueError('Final relationship conflicts with an unresolved claim')
         if key != original:
             if not {key[0], key[2]} & {original[0], original[2]}:
@@ -148,9 +173,8 @@ def build_final_supported_graph(packet: ReconciliationPacket, response: FinalSup
             target_name=key[2], source_id=evidence[ref].source_id, supporting_text=evidence[ref].supporting_text)
             for ref in item.evidence_refs)
 
-    state = build_canonical_state(rows, sources=packet.sources)
     linked = {item.original for item in corrections}
-    return FinalSupportedGraph(state, tuple(sorted(candidate_keys & final)),
+    return FinalSupportedProjection(SourcedExtractionResult(relationships=rows), tuple(sorted(candidate_keys & final)),
         tuple(sorted(corrections, key=lambda item: (item.original, item.final, item.anchor))), tuple(sorted(added)),
         tuple(sorted(candidate_keys - final - linked)), tuple(sorted(unresolved)))
 

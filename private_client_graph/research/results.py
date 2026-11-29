@@ -4,6 +4,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from private_client_graph.extraction.parallel_discovery import WorkerRole
+from private_client_graph.extraction.final_supported_relationships import FinalSupportedResponse
 from private_client_graph.extraction.reasoned_reconciliation import ReconciliationDecision
 from private_client_graph.models import (
     CanonicalGraph, EvaluationResult, ExtractionResult, RelationshipType, SourcedExtractionResult,
@@ -60,6 +61,8 @@ class ReconciliationAudit(BaseModel):
     receipt_sha256: str | None = None
     failure_detail: str | None = None
     decisions: list[ReconciliationDecision] | None = None
+    final_supported: FinalSupportedResponse | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
 
 
 class ResearchResult(BaseModel):

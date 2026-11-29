@@ -3,6 +3,7 @@ import { edgeKey } from "./benchmarkEdges";
 
 type Reconciliation = NonNullable<RunObservation["reconciliation"]>;
 type Decision = NonNullable<Reconciliation["decisions"]>[number];
+type Supported = NonNullable<Reconciliation["final_supported"]>["relationships"][number];
 type VerifiedEvidence = Reconciliation["evidence"][number];
 type Relationship = Pick<SourcedRelationshipCandidate, "source_name" | "relationship_type" | "target_name">;
 
@@ -17,16 +18,26 @@ const dispositionLabels: Record<Decision["disposition"], string> = {
 export function ReconciliationOutputs({ observation, reconciliation }: {
   observation: RunObservation; reconciliation: Reconciliation;
 }) {
+  const supported = reconciliation.final_supported;
   return <details>
     <summary>Reconciler · {reconciliation.status.replaceAll("_", " ")}</summary>
     {reconciliation.attempt_id && <p>Attempt {reconciliation.attempt_id}</p>}
     {reconciliation.failure_detail && <p>{reconciliation.failure_detail}</p>}
-    {reconciliation.decisions === null && <p>No structured reconciliation decisions were retained.</p>}
+    {!supported && reconciliation.decisions === null && <p>No structured reconciliation output was retained.</p>}
     {reconciliation.decisions?.length === 0 && <p>No relationships required adjudication.</p>}
     {reconciliation.decisions?.map((decision, index) => (
       <DecisionDetails key={index} observation={observation} reconciliation={reconciliation} decision={decision} />
     ))}
-    {reconciliation.decisions === null && reconciliation.raw_response && <details>
+    {supported?.relationships.map(item => <SupportedDetails key={relationshipLabel(item.relationship)}
+      reconciliation={reconciliation} item={item} />)}
+    {supported?.unresolved?.map((issue, index) => <details key={index}>
+      <summary>Unresolved · {issue.anchor_refs.join(", ")}</summary>
+      <p>{issue.rationale}</p>
+      <EvidenceReferences label="Documentary rationale quotations" references={issue.evidence_refs ?? []}
+        evidence={new Map(reconciliation.evidence.map(pair => [pair.reference, pair]))} />
+    </details>)}
+    {supported && supported.relationships.length === 0 && <p>No supported relationships were selected.</p>}
+    {!supported && reconciliation.decisions === null && reconciliation.raw_response && <details>
       <summary>Retained reconciliation response</summary>
       <pre>{JSON.stringify(reconciliation.raw_response, null, 2)}</pre>
     </details>}
@@ -39,9 +50,22 @@ export function SelectedReconciliationDecision({ observation, edge }: {
   const reconciliation = observation.reconciliation;
   if (!reconciliation || observation.benchmark?.outcome !== "scored") return null;
   const selected = edgeKey(...edge);
+  const supported = reconciliation.final_supported?.relationships.find(({ relationship }) =>
+    edgeKey(relationship.source_name, relationship.relationship_type, relationship.target_name) === selected);
+  if (supported) return <SupportedDetails reconciliation={reconciliation} item={supported} />;
   const decision = reconciliation.decisions?.find(({ relationship }) => relationship
     && edgeKey(relationship.source_name, relationship.relationship_type, relationship.target_name) === selected);
   return decision ? <DecisionDetails observation={observation} reconciliation={reconciliation} decision={decision} /> : null;
+}
+
+function SupportedDetails({ reconciliation, item }: { reconciliation: Reconciliation; item: Supported }) {
+  return <details>
+    <summary>{relationshipLabel(item.relationship)}</summary>
+    <p>{item.rationale}</p>
+    <p>Worker claim · {item.anchor}</p>
+    <EvidenceReferences label={reconciliation.status === "completed" ? "Attached quotations" : "Proposed attachments"}
+      references={item.evidence_refs} evidence={new Map(reconciliation.evidence.map(pair => [pair.reference, pair]))} />
+  </details>;
 }
 
 function DecisionDetails({ observation, reconciliation, decision }: {

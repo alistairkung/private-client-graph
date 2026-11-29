@@ -16,9 +16,9 @@ from .run_plan import RunPlan
 from .runner import Provider, _checkpoint, _observe
 
 
-def require_packet_envelopes(packets: Iterable[ReconciliationPacket]) -> None:
+def require_packet_envelopes(packets: Iterable[ReconciliationPacket], *, hybrid: bool = False) -> None:
     for packet in packets:
-        request = reconciliation_request(packet, ModelSettings())
+        request = reconciliation_request(packet, ModelSettings(), hybrid=hybrid)
         if reconciliation_input_envelope(request) + AGENT_OUTPUT_LIMIT > min(1_000_000, AGENT_INPUT_LIMIT):
             raise ValueError('A frozen reconciliation packet exceeds its context envelope')
 
@@ -38,7 +38,7 @@ def execute_reasoned_reconciliation(bundle: Bundle, *, provider: Provider, origi
     with bundle.execution_lock():
         recover_reservations(bundle)
         initial_count = bundle.attempt_count
-        require_packet_envelopes(origin.packets.values())
+        require_packet_envelopes(origin.packets.values(), hybrid=plan.is_hybrid_reconciliation)
         # Validate existing reservations, sealed receipts and derived results before new spending.
         evaluate_retained_run(bundle, load_workload(custody), attempts=bundle.attempts())
         try:
@@ -48,7 +48,8 @@ def execute_reasoned_reconciliation(bundle: Bundle, *, provider: Provider, origi
                     continue
                 attempt_id = slot.reconciliation_attempt_id
                 if attempt_id is not None:
-                    request = reconciliation_request(origin.packets[slot.sample_id], plan.settings)
+                    request = reconciliation_request(origin.packets[slot.sample_id], plan.settings,
+                                                     hybrid=plan.is_hybrid_reconciliation)
                     _observe(bundle, attempt_id, request, provider, initial_count, max_new_attempts, should_stop)
                 started = perf_counter()
                 result = build_reconciliation_result(plan, origin, slot,

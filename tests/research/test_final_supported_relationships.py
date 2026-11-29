@@ -71,8 +71,19 @@ def test_unresolved_claim_blocks_the_dependent_relationship_only():
     assert result.retained == (('Orla', 'parent_of', 'Leona'),)
     assert result.unresolved == (('Orla', 'parent_of', 'Orla'),)
     assert ('Orla', 'parent_of', 'Niall') in result.omitted
+
+
+def test_a_correction_can_share_an_anchor_with_an_unresolved_original_claim():
+    issue = {'anchor_refs': ['e-c1'], 'evidence_refs': ['q1'], 'rationale': 'The original parent claim remains in doubt.'}
+    result = build(row('Tobin', 'Orla', anchor='e-c1'), unresolved=[issue])
+    assert result.corrections[0].final == ('Tobin', 'parent_of', 'Orla')
+    assert result.unresolved == (('Orla', 'parent_of', 'Niall'),)
+
+
+def test_final_relationship_cannot_also_be_unresolved_through_a_different_anchor():
+    issue = {'anchor_refs': ['e-c1'], 'evidence_refs': ['q1'], 'rationale': 'The original parent claim remains in doubt.'}
     with pytest.raises(ValueError, match='conflicts with an unresolved claim'):
-        build(row('Tobin', 'Orla'), unresolved=[issue])
+        build(row('Orla', 'Niall', anchor='g-c1'), unresolved=[issue])
 
 
 def test_symmetric_duplicates_use_existing_normalization():

@@ -1,5 +1,6 @@
 """Versioned Benchmark v4 execution strategies and their stage commitments."""
 from dataclasses import dataclass
+from hashlib import sha256
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -7,7 +8,7 @@ from pydantic import BaseModel, ConfigDict
 from private_client_graph.extraction import ExtractorVersion
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES
 
-from .provider import ModelSettings
+from .provider import ModelSettings, reconciliation_prompt
 
 if TYPE_CHECKING:
     from .runner import MatrixExecutor
@@ -50,6 +51,7 @@ def _reasoned_reconciliation(*args, **kwargs):
 
 
 REASONED_RECONCILIATION = 'reasoned-reconciliation'
+HYBRID_RECONCILIATION = 'hybrid-reconciliation'
 PARALLEL_DISCOVERY = 'parallel-discovery'
 PARALLEL_DISCOVERY_ATTEMPT_LIMIT = 70
 
@@ -70,6 +72,10 @@ class AgentDesign:
     @property
     def workers_per_extraction(self) -> int:
         return len(WORKER_ROLES) if self.label.id == PARALLEL_DISCOVERY else 1
+
+    @property
+    def reconciles_retained_workers(self) -> bool:
+        return self.label.reuse_extraction_from == PARALLEL_DISCOVERY
 
     def default_settings(self) -> ModelSettings:
         return ModelSettings(model=self.model, temperature=None, timeout_seconds=90)
@@ -124,6 +130,14 @@ _DESIGNS = {
         'v1', 'none', _reasoned_reconciliation, 'reasoned-reconciliation-v1',
         (*WORKER_ROLES, 'reconciliation', 'canonical_graph'),
         (*_PARALLEL_PROMPTS, ('reconciliation', '12a155ce4960ecd6d9f6f4f952bcee769888778666a981ad52c478328bd9d4e2')), execution_modes=('live',)),
+    HYBRID_RECONCILIATION: AgentDesign(AgentDesignLabel(id=HYBRID_RECONCILIATION, version=1,
+        name='Hybrid Reconciliation',
+        description='One LLM pass selects supported relationships from retained worker outputs, and code accounts for the original candidates.',
+        reuse_extraction_from=PARALLEL_DISCOVERY),
+        'v1', 'none', _reasoned_reconciliation, 'hybrid-reconciliation-v1',
+        (*WORKER_ROLES, 'reconciliation', 'canonical_graph'),
+        (*_PARALLEL_PROMPTS, ('reconciliation', sha256(reconciliation_prompt(hybrid=True).encode()).hexdigest())),
+        execution_modes=('live',)),
     _V2_RESOLVER: AgentDesign(AgentDesignLabel(id=_V2_RESOLVER, version=1,
         name='Extractor v2 + Generative Resolver', description='Earlier v2 paired resolver configuration.',
         reuse_extraction_from=_V2),

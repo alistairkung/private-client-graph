@@ -6,10 +6,14 @@ from pydantic import ValidationError
 
 from benchmark_v3.evaluation_protocol import UnavailablePrediction
 from private_client_graph.canonical_state import reconstruct_graph
+from private_client_graph.extraction.final_supported_relationships import (
+    FinalSupportedResponse, project_final_supported_relationships,
+)
 from private_client_graph.extraction.reasoned_reconciliation import (
     ReconciliationPacket, ReconciliationResult, project_reconciliation,
 )
 from private_client_graph.graph import build_canonical_state
+from private_client_graph.models import SourcedExtractionResult
 
 from .benchmark_v4_discovery_origin import DiscoveryOrigin
 from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT
@@ -20,8 +24,9 @@ from .retained_inputs import value_digest
 from .run_plan import ObservationSlot, RunPlan
 
 
-def reconciliation_request(packet: ReconciliationPacket, settings: ModelSettings) -> ModelRequest:
-    return ModelRequest(stage='reconciliation', source='', reconciliation=packet, settings=settings)
+def reconciliation_request(packet: ReconciliationPacket, settings: ModelSettings, *, hybrid: bool = False) -> ModelRequest:
+    return ModelRequest(stage='reconciliation', source='', reconciliation=packet, settings=settings,
+                        hybrid_reconciliation=hybrid)
 
 
 def reconciliation_input_envelope(request: ModelRequest) -> int:
@@ -50,7 +55,7 @@ def build_reconciliation_result(plan: RunPlan, origin: DiscoveryOrigin, slot: Ob
     if attempt is None:
         return None
 
-    request = reconciliation_request(packet, plan.settings)
+    request = reconciliation_request(packet, plan.settings, hybrid=plan.is_hybrid_reconciliation)
     if attempt.get('attempt_id') != slot.reconciliation_attempt_id or attempt.get('request') != request.model_dump(mode='json'):
         raise ValueError('Retained reconciliation attempt differs from its frozen packet')
     audit.receipt_sha256 = value_digest(dict(attempt))
@@ -73,17 +78,20 @@ def build_reconciliation_result(plan: RunPlan, origin: DiscoveryOrigin, slot: Ob
     if ((response.usage.input_tokens or 0) > AGENT_INPUT_LIMIT
             or (response.usage.output_tokens or 0) > AGENT_OUTPUT_LIMIT):
         raise ValueError('Reconciliation usage exceeded the frozen token envelope')
+    schema = FinalSupportedResponse if plan.is_hybrid_reconciliation else ReconciliationResult
     try:
-        decisions = ReconciliationResult.model_validate(response.payload)
+        parsed = schema.model_validate(response.payload)
     except ValidationError:
         result.status, result.stage = 'parse_error', 'parse'
         result.error_type = response.error_type or 'InvalidReconciliationResponse'
-        audit.status, audit.failure_detail = 'parse_error', 'The response does not match the reconciliation decision schema.'
+        audit.status = 'parse_error'
+        audit.failure_detail = ('The response does not match the final-supported relationships schema.'
+                                if plan.is_hybrid_reconciliation else
+                                'The response does not match the reconciliation decision schema.')
         return result
 
-    audit.decisions = decisions.decisions
     try:
-        result.sourced_extraction = project_reconciliation(packet, decisions)
+        result.sourced_extraction = _project(packet, parsed, audit)
     except ValueError as error:
         result.status, result.stage, result.error_type = 'edit_error', 'edits', 'InvalidReconciliationDecision'
         audit.status, audit.failure_detail = 'decision_error', str(error)
@@ -97,3 +105,12 @@ def build_reconciliation_result(plan: RunPlan, origin: DiscoveryOrigin, slot: Ob
         result.graph = reconstruct_graph(result.state)
         audit.status = 'completed'
     return result
+
+
+def _project(packet: ReconciliationPacket, parsed: FinalSupportedResponse | ReconciliationResult,
+             audit: ReconciliationAudit) -> SourcedExtractionResult:
+    if isinstance(parsed, FinalSupportedResponse):
+        audit.final_supported = parsed
+        return project_final_supported_relationships(packet, parsed).extraction
+    audit.decisions = parsed.decisions
+    return project_reconciliation(packet, parsed)

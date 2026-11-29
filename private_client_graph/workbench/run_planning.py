@@ -4,7 +4,7 @@ from math import isfinite
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-from private_client_graph.research.agent_designs import REASONED_RECONCILIATION
+from private_client_graph.research.agent_designs import HYBRID_RECONCILIATION
 from private_client_graph.research.artifacts import Bundle, checksum, write_json_once
 from .benchmark_v4 import load_private_workload, workload_metadata, run_pricing
 from .case_catalog import repository_inputs, frozen_case_metadata
@@ -122,17 +122,18 @@ def _selected_inputs(configuration: RunConfiguration, root: Path, settings: Mode
         if configuration.retained_run_id:
             from .retained_inputs import load_benchmark_v4_lineage
             assert configuration.retained_experiment_id is not None and task_id is not None
-            if configuration.agent_design_id == REASONED_RECONCILIATION:
+            design = configuration.benchmark_design()
+            if design.reconciles_retained_workers:
                 from .retained_inputs import load_benchmark_v4_discovery_origin
                 from private_client_graph.research.reasoned_reconciliation import require_packet_envelopes
                 origin = load_benchmark_v4_discovery_origin(root, configuration.retained_experiment_id,
                     configuration.retained_run_id, workload, task_id)
-                require_packet_envelopes(origin.packets.values())
+                require_packet_envelopes(origin.packets.values(), hybrid=design.label.id == HYBRID_RECONCILIATION)
                 lineage = origin.lineage
             else:
                 lineage = load_benchmark_v4_lineage(root, configuration.retained_experiment_id,
                     configuration.retained_run_id, workload, settings, task_id,
-                    design=configuration.benchmark_design())
+                    design=design)
         return list(workload.inputs), workload_metadata(workload.roster), lineage
     if configuration.retained_run_id:
         from .retained_inputs import load_retained_inputs

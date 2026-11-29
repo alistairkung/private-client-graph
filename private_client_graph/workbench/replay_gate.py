@@ -20,7 +20,7 @@ def require_replay_control(bundle: Bundle, invocation: str) -> str | None:
     plan = bundle.plan
     if not isinstance(plan, RunPlan):
         return None
-    if plan.is_reasoned_reconciliation:
+    if plan.is_reconciliation:
         from private_client_graph.research.benchmark_v4_discovery_origin import verify_discovery_origin
         from private_client_graph.research.benchmark_v4_run import require_frozen_plan
         from .benchmark_v4 import load_private_workload
