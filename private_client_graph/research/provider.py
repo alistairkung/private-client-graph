@@ -138,8 +138,8 @@ def invoke_deepseek(request: ModelRequest, *, api_key: str,
                                      response_format={'type': 'json_object'})
             except LengthFinishReasonError as error:
                 return _truncated_reconciliation(error, api_key)
-            schema = FinalSupportedResponse if request.hybrid_reconciliation else ReconciliationResult
-            result = _reconciliation_json(message, schema)
+            response_schema = FinalSupportedResponse if request.hybrid_reconciliation else ReconciliationResult
+            result = _reconciliation_json(message, response_schema)
         elif request.stage == "extraction":
             if request.sources is not None:
                 chain = build_sourced_relationship_extraction_chain(
