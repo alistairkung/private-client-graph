@@ -699,7 +699,8 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   await expect(nextRun).toBeFocused();
   const progress = controls.getByRole("region", { name: "Run progress" });
   const bar = progress.getByRole("progressbar");
-  await expect(progress).toContainText("Run 2 · running");
+  await expect(progress.getByRole("status")).toContainText("Processing benchmark inputs");
+  await expect(progress.getByRole("status")).toContainText("Run 2");
   await expect(bar).toHaveAttribute("aria-valuenow", "17");
   await progress.getByText("Execution details", { exact: true }).click();
   await expect(progress.getByRole("button", { name: "Stop after current attempt" })).toBeEnabled();
@@ -721,7 +722,7 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   const top = await graphTop();
 
   activity = "delayed";
-  await expect(progress.getByRole("status")).toContainText("Showing the last verified update.");
+  await expect(progress.getByText("Refresh delayed. Showing the last verified update.", { exact: true })).toBeVisible();
   await expect(bar).toHaveAttribute("aria-valuenow", "17");
   expect(await graphTop()).toBeCloseTo(top, 0);
   await expect(graphs).toBeFocused();
@@ -788,7 +789,7 @@ test("read-only progress preserves the open graph and table through a transient 
   const documentTop = () => graphs.evaluate(node => node.getBoundingClientRect().top + window.scrollY);
   const graphTop = await documentTop();
   phase = "retry";
-  await expect(progress.getByRole("status")).toHaveText("Refresh delayed. Showing the last verified update.");
+  await expect(progress.getByText("Refresh delayed. Showing the last verified update.", { exact: true })).toBeVisible();
   await expect(bar).toHaveAttribute("aria-valuenow", "2");
   await expect(page.locator(".case-evidence-disclosure")).toHaveAttribute("open", "");
   await expect(cases).toBeFocused();
@@ -803,4 +804,79 @@ test("read-only progress preserves the open graph and table through a transient 
   await expect(page.locator(".workspace-heading")).toContainText("2 Runs");
   await expect(cases).toBeFocused();
   await expect(page.locator(".case-evidence-disclosure")).toHaveAttribute("open", "");
+});
+
+test("active unified Run changes stage before publishing all five scores", async ({ page, request }, testInfo) => {
+  const detail = await (await request.get(workspace)).json();
+  const retained = await (await request.get(`${workspace}/runs/${control}`)).json();
+  const graph = { inputs: 35, valid_graphs: 35, without_graph: 0, exact_graphs: 1,
+    counts: { tp: 85, fp: 15, fn: 15 }, f1: 0.85, precision: 0.85, recall: 0.85, outcomes: {} };
+  const quality = { state: "complete", scope_sha256: "fixture", scoring_sha256: "fixture",
+    observation_origin: "live", qualified_inputs: 34, combined_graph: graph, qualified_graph: graph,
+    complete_proof: { complete: 14, targets: 71, rate: 14 / 71 }, joint_only_coverage: { targets: 30, mean: 0.09 } };
+  let stage: "inputs" | "preparing" | "judging" | "complete" = "inputs";
+  await page.route(`**${workspace}`, route => route.fulfill({ json: {
+    ...detail, read_only_import: false, run_ids: [control],
+  } }));
+  await page.route("**/api/research/v2/status", route => route.fulfill({ json: {
+    active_run_id: stage === "complete" ? null : control, task_budget: null, accounting_reason: null,
+  } }));
+  await page.route(`**${workspace}/runs/${control}`, route => route.fulfill({ json: {
+    ...retained, lifecycle: stage === "complete" ? "complete" : "running",
+    artifact_digest: stage === "judging" ? "preparing" : stage,
+    plan: { ...retained.plan, preview: { ...retained.plan.preview, evidence_call_maximum: 71 } },
+    benchmark_v4: { ...quality, state: stage === "inputs" ? "provisional" : "complete",
+      combined: graph, qualified: graph, consensus: null,
+      consensus_evidence: { adjudicated_relationships: 0, reference_citations: 0, matched_citations: 0, assessed: false } },
+    quality,
+    execution_progress: { planned: 35, pending: stage === "inputs" ? 11 : 0,
+      scored: stage === "inputs" ? 24 : 35, failed: 0, uncertain: 0, unavailable: 0 },
+  } }));
+  await page.route(`**/api/research/v2/semantic-evidence/runs/${control}/summary`, route => route.fulfill({ json: {
+    run_id: control, state: stage === "complete" ? "complete" : "pending",
+    graph_f1: graph,
+    proof_population: { true_positives_without_formal_targets: 30, unrecovered_formal_targets: 10 },
+    evidence_adjusted_f1: { f1: 0.8, incomplete_recovered_proofs: 9 },
+    target_summary: {
+      proof_completion: { count: 36, targets: 71, rate: 36 / 71 },
+      evidence_support: { count: 55, targets: 71, rate: 55 / 71 },
+      multi_source_evidence_coverage: { targets: 30, matched_target_equivalents: 6, mean: 0.2 },
+    },
+    operations: stage === "preparing" ? null : {
+      planned_attempts: 28, reserved_attempts: stage === "complete" ? 28 : 18,
+      completed_attempts: stage === "complete" ? 28 : 17, reused_judgments: 20,
+    },
+  } }));
+
+  await page.goto(`/#workspace=${experiment}&run=${control}`);
+  const progress = page.getByRole("region", { name: "Run progress" });
+  const evaluation = page.getByRole("region", { name: "PCG Evaluation" });
+  await expect(progress.getByRole("status")).toContainText("Processing benchmark inputs");
+  await expect(progress.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "24 of 35 inputs processed");
+  await expect(evaluation.getByText("Loading…", { exact: true })).toHaveCount(5);
+  await expect(evaluation.getByText("85.00%", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("figure", { name: "Combined Graph F1" }).getByRole("status"))
+    .toHaveText("Loading Combined Graph F1 scores…");
+  await page.getByText("Cases & evidence", { exact: true }).click();
+  await expect(page.locator(".sample-context").getByText("Pending", { exact: true })).toHaveCount(2);
+
+  stage = "preparing";
+  await expect(progress.getByRole("status")).toContainText("Preparing evidence checks");
+  await expect(progress.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
+  stage = "judging";
+  await expect(progress.getByRole("status")).toContainText("Assessing evidence");
+  await expect(progress.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "17 of 28 evidence checks finished");
+  await expect(evaluation.getByText("Loading…", { exact: true })).toHaveCount(5);
+  const progressBox = await progress.boundingBox();
+  const evaluationBox = await evaluation.boundingBox();
+  expect(progressBox!.y + progressBox!.height).toBeLessThan(evaluationBox!.y);
+  expect(progressBox!.width / evaluationBox!.width).toBeGreaterThan(0.9);
+  await progress.scrollIntoViewIfNeeded();
+  await testInfo.attach("active-evidence-progress", { body: await page.screenshot(), contentType: "image/png" });
+
+  stage = "complete";
+  await expect(progress).toHaveCount(0);
+  await expect(evaluation.getByText("36/71 formal targets", { exact: true })).toBeVisible();
+  await expect(evaluation.getByText("85.00%", { exact: true })).toBeVisible();
+  await expect(evaluation.getByText("Loading…", { exact: true })).toHaveCount(0);
 });

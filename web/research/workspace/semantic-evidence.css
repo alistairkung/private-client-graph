@@ -73,6 +73,11 @@
 .evaluation-menu-action[data-disabled] { color: var(--muted); cursor: default; }
 .history-evaluation-controls { display: flex; justify-content: end; margin-block-start: 0.75rem; }
 .benchmark-run-summary .score-loading { font-size: 0.52em; vertical-align: middle; }
+.benchmark-run-summary[aria-busy="true"] .quality-scope::after {
+  display: block;
+  min-block-size: 1.35em;
+  content: "";
+}
 .evaluation-metric-heading small { display: inline; margin-inline-start: 0.4rem; font-size: 0.8em; font-weight: 500; }
 
 .semantic-diagnostics {

@@ -279,6 +279,7 @@ def _operations(plan: Plan, rows: list[dict[str, Any]], reservations: frozenset[
         'planned_attempts': plan.max_calls,
         'task_call_ceiling': plan.task_limit,
         'reserved_attempts': len(reservations),
+        'completed_attempts': len(providers),
         'reused_judgments': len(plan.reused),
         'usd_ceiling': str(plan.max_usd),
         'maximum_estimated_peak_usd': str(upper_cost(plan, frozen_rates(plan))),

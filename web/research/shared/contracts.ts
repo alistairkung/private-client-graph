@@ -1125,6 +1125,7 @@ export type SemanticMultiSourceEvidenceCoverage = {
 export type SemanticOperations = {
   planned_attempts: number;
   reserved_attempts: number;
+  completed_attempts?: number;
   reused_judgments: number;
   known_estimated_peak_usd: number | null;
   reserved_attempts_without_usage: number;

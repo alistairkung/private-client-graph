@@ -1,15 +1,20 @@
 import type { CSSProperties } from "react";
 import type { Coverage } from "../shared/contracts";
 
-export function RunProgress({ coverage, delayed, lifecycle = "running", compact = false }: {
+export function RunProgress({ coverage, delayed, lifecycle = "running", compact = false, phase = "inputs", checks }: {
   coverage?: Coverage;
   delayed: boolean;
   lifecycle?: string;
   compact?: boolean;
+  phase?: "inputs" | "evidence";
+  checks?: { planned: number; completed: number };
 }) {
-  const planned = coverage?.planned ?? 0;
-  const processed = coverage ? Math.max(0, Math.min(planned, planned - coverage.pending)) : 0;
+  const judging = phase === "evidence";
+  const planned = judging ? checks?.planned ?? 0 : coverage?.planned ?? 0;
+  const processed = Math.max(0, Math.min(planned, judging ? checks?.completed ?? 0 : planned - (coverage?.pending ?? 0)));
   const measured = planned > 0;
+  const label = judging ? "Evidence checks finished" : "Benchmark inputs processed";
+  const unit = judging ? "evidence checks finished" : "inputs processed";
   const status = lifecycle === "complete" ? "Final results are ready to inspect."
     : lifecycle === "stopping" ? "The current attempt will finish before the Run stops."
     : ["stopped", "failed", "interrupted"].includes(lifecycle) ? "Progress retained."
@@ -17,27 +22,30 @@ export function RunProgress({ coverage, delayed, lifecycle = "running", compact 
   return (
     <div className="run-progress" data-compact={compact || undefined} data-delayed={delayed || undefined}>
       <p className="run-progress-label">
-        {measured ? <><strong>{processed} / {planned}</strong> {compact ? "processed" : "inputs processed"}</> : "Waiting for the Run’s input counts"}
+        {measured ? <><strong>{processed} / {planned}</strong> {unit}</>
+          : !compact ? "Waiting for the Run’s input counts" : null}
       </p>
       <div
         className="run-progress-track"
         role="progressbar"
-        aria-label="Benchmark inputs processed"
+        aria-label={label}
         aria-valuemin={measured ? 0 : undefined}
         aria-valuemax={measured ? planned : undefined}
         aria-valuenow={measured ? processed : undefined}
-        aria-valuetext={measured ? `${processed} of ${planned} inputs processed` : undefined}
+        aria-valuetext={measured ? `${processed} of ${planned} ${unit}` : undefined}
       >
-        {measured && <span style={{ "--run-progress": processed / planned } as CSSProperties} />}
+        {measured ? <span style={{ "--run-progress": processed / planned } as CSSProperties} />
+          : <span className="run-progress-indeterminate" />}
       </div>
       {!compact && coverage && measured && <p className="run-progress-outcomes">
         {coverage.scored} scored · {coverage.failed} failed · {coverage.pending} pending
         {!!coverage.uncertain && <> · {coverage.uncertain} uncertain</>}
         {!!coverage.unavailable && <> · {coverage.unavailable} unavailable</>}
       </p>}
-      {(!compact || delayed) && <p className="run-progress-update" role="status">
-        {delayed ? "Refresh delayed. Showing the last verified update." : status}
-      </p>}
+      <p role={compact ? undefined : "status"} className="run-progress-update"
+        data-hidden={compact && !delayed || undefined} aria-hidden={compact && !delayed || undefined}>
+        {compact || delayed ? "Refresh delayed. Showing the last verified update." : status}
+      </p>
     </div>
   );
 }

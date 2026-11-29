@@ -6,6 +6,7 @@ import { ReviewSummary } from "./ReviewSummary";
 import { ArchiveRun } from "./ArchiveRun";
 import { RunProgress } from "./RunProgress";
 import { WorkbenchRunActivity } from "./WorkbenchRunActivity";
+import type { AssessmentRead } from "./use-retained-assessments";
 
 export function RunExecution({
   run,
@@ -17,6 +18,7 @@ export function RunExecution({
   archived,
   delayed = false,
   compact = false,
+  assessment,
 }: {
   run: RunDetail;
   availability: ExecutionAvailability | null;
@@ -27,6 +29,7 @@ export function RunExecution({
   archived?: () => void;
   delayed?: boolean;
   compact?: boolean;
+  assessment?: AssessmentRead;
 }) {
   const [pending, setPending] = useState<"authorize" | "start" | "continue" | "stop" | null>(null);
   const busy = pending !== null;
@@ -142,7 +145,8 @@ export function RunExecution({
   const coverage = run.execution_progress ?? run.evaluation?.aggregate.coverage;
   if (compact) {
     return (
-      <WorkbenchRunActivity number={number} lifecycle={run.lifecycle} coverage={coverage} delayed={delayed} message={run.execution_message}>
+      <WorkbenchRunActivity number={number} lifecycle={run.lifecycle} coverage={coverage} delayed={delayed}
+        assessing={unified && run.benchmark_v4?.state === "complete"} assessment={assessment}>
         <details className="workbench-activity-actions" name="workbench-run-panels">
           <summary>Execution details</summary>
           <div className="workbench-activity-panel">

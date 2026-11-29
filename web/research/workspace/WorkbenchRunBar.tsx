@@ -25,7 +25,6 @@ export function WorkbenchRunBar({ options, selected, select, activity, record, r
           {current && <span className="selected-run-state">{current.lifecycle.replaceAll("_", " ")}</span>}
         </div>
       )}
-      {activity}
       <div className="workbench-run-actions">
         {record && (
           <details className="workbench-run-record" name="workbench-run-panels" open={recordOpen}>
@@ -38,6 +37,7 @@ export function WorkbenchRunBar({ options, selected, select, activity, record, r
             aria-controls={draft.target} onClick={draft.open}>Next run</button>
         )}
       </div>
+      {activity}
     </section>
   );
 }

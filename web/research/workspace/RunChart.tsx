@@ -4,7 +4,7 @@ import {
   type PerformanceRun,
 } from "../../src/shared/research/RunPerformanceChart";
 import type { BenchmarkStageUsage, RunDetail, SemanticRunSummary, WorkspaceDetail } from "../shared/contracts";
-import { awaitingRunScores, evidenceMetricLabels, graphScopeLabel, graphScopes, scopedGraph, type GraphScope } from "./benchmark-metrics";
+import { awaitingRunScores, evidenceMetricLabels, graphScopeLabel, graphScopes, scopedGraph, scorePublication, type GraphScope } from "./benchmark-metrics";
 import { EvaluationControls, type EvaluationAction, type EvaluationScope } from "./EvaluationControls";
 import { useRetainedAssessments, type AssessmentRead } from "./use-retained-assessments";
 import { PCGEvaluation } from "./PCGEvaluation";
@@ -44,16 +44,14 @@ type RunChartProps = {
   collapseHistory?: boolean;
   overview?: { run: RunDetail; number: number };
   scope: EvaluationScope;
+  assessments: ReturnType<typeof useRetainedAssessments>;
 };
 
 export function RunChart(props: RunChartProps) {
-  const { workspace, runs, selected, select, overview, scope } = props;
+  const { workspace, runs, selected, select, overview, scope, assessments } = props;
   const experiment = { name: workspace.name, runIds: workspace.run_ids, runNumbers: workspace.run_numbers };
   const metric = graphMetric(runs, scope.value);
   const completedRuns = runs.filter(run => run.benchmark_v4?.state === "complete");
-  const completed = completedRuns.map(run => run.id).join(" ");
-  const lifecycle = completedRuns.map(run => run.lifecycle).join(" ");
-  const assessments = useRetainedAssessments(completed, lifecycle);
   const overviewRead = overview && assessments.reads.get(overview.run.id);
   const actions: EvaluationAction[] = [];
   if (overview?.run.benchmark_v4?.state === "complete") {
@@ -161,7 +159,9 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
     const assessmentReady = mixed.state === "complete";
     const summary = assessmentReady ? assessment?.summary : undefined;
     const unified = run.plan.preview.evidence_call_maximum != null;
-    const costReady = complete && (!unified || summary?.state === "complete");
+    const publication = scorePublication(run, summary?.state, assessment?.error);
+    const published = publication === "published";
+    const costReady = published && complete && (!unified || summary?.state === "complete");
     return {
       id: run.id,
       lifecycle: run.lifecycle,
@@ -171,23 +171,23 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
       inputMode: run.plan.preview.proposal.input_mode,
       model: run.plan.preview.proposal.model,
       recorded: mixed.observation_origin === "offline_fixture",
-      f1: score?.f1 ?? null,
-      measures: {
+      f1: published ? score?.f1 ?? null : null,
+      measures: published ? {
         ...graphMeasures(run, summary),
         ...assessmentMeasures(summary),
-      },
-      awaitingGraph: waitingForRun,
-      awaitingEvidence: assessmentReady ? !summary && !assessment?.error : waitingForRun,
+      } : undefined,
+      awaitingGraph: unified ? publication === "loading" : waitingForRun,
+      awaitingEvidence: unified ? publication === "loading" : assessmentReady ? !summary && !assessment?.error : waitingForRun,
       metricLabel: "Benchmark v4 Graph F1 · mixed references",
       coverageLabel: "valid graphs / planned inputs",
-      scoreState: state === "unmeasured" ? "unavailable" : state,
+      scoreState: publication === "loading" ? "pending" : !published || state === "unmeasured" ? "unavailable" : state,
       coverage: { scored: score?.valid_graphs ?? 0, planned: run.observations.length },
-      cost: cost ?? { total: null, currency: null },
+      cost: (published ? cost : null) ?? { total: null, currency: null },
       costBasis: run.reference_cost ? "reference_rate_estimate" : frozenCost ? "verified_provider_estimate" : undefined,
       fullPipelineCost: true,
       scopeIdentity: `${mixed.scope_sha256}:${mixed.scoring_sha256}:${mixed.observation_origin}`,
       eligibility: {
-        f1_by_run: quality ? state !== "unmeasured" : complete,
+        f1_by_run: published && (quality ? state !== "unmeasured" : complete),
         f1_vs_cost: costReady && cost !== null,
         f1_reasons: complete ? [] : ["Benchmark v4 coverage is incomplete."],
         cost_reasons: !costReady ? ["Cost points require a complete evaluation."]

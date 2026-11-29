@@ -29,6 +29,7 @@ class SemanticEvaluator(BaseModel):
 class SemanticOperations(BaseModel):
     planned_attempts: int
     reserved_attempts: int
+    completed_attempts: int = Field(default=0, json_schema_extra={'x-typescript-optional': True})
     reused_judgments: int
     known_estimated_peak_usd: float | None
     reserved_attempts_without_usage: int

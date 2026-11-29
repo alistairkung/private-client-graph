@@ -823,7 +823,10 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
         with pytest.raises(KeyboardInterrupt):
             run_launched()
         assert supervisor.status(tmp_path, first.id).state == 'interrupted'
-        assert report_run(tmp_path, first.id)['state'] == 'pending'
+        pending_report = report_run(tmp_path, first.id)
+        assert pending_report['state'] == 'pending'
+        assert pending_report['operations']['reserved_attempts'] == 1
+        assert pending_report['operations']['completed_attempts'] == 0
         from private_client_graph.workbench.workspace_execution import start_run
         command = Command(request_id='resume', plan_digest=first.digest)
         with pytest.raises(ValueError, match='uses the original approval'):
@@ -838,6 +841,7 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
     assert len(list((tmp_path / first.id / 'authorizations').glob('*.json'))) == 1
     assert detail.pipeline_usage.full_pipeline.attempts == 35 + len(judge_calls)
     assert detail.pipeline_usage.evidence_assessment.attempts == len(judge_calls)
+    assert result['operations']['completed_attempts'] == len(judge_calls) - (judge_mode == 'interrupt')
     assert any('Assessing evidence equivalence' in message for _, message, _ in events)
     if judge_mode == 'interrupt':
         assert result['state'] == 'pending'

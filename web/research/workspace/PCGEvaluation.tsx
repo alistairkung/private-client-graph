@@ -9,7 +9,7 @@ import { ReadState } from "../shared/presentation";
 import { useRead } from "../shared/useRead";
 import { compareEvaluations } from "./api";
 import type { AssessmentRead } from "./use-retained-assessments";
-import { awaitingRunScores, evidenceMetricLabels, graphScopeLabel, scopedGraph, type GraphScope } from "./benchmark-metrics";
+import { awaitingRunScores, evidenceMetricLabels, graphScopeLabel, scopedGraph, scorePublication, hasUnifiedEvaluation, type ScorePublication, type GraphScope } from "./benchmark-metrics";
 import { EvaluationControls, type EvaluationAction, type EvaluationScope } from "./EvaluationControls";
 import { EvaluationRelationshipMatrix } from "./EvaluationRelationshipMatrix";
 import { RunRelationshipMatrix } from "./RunRelationshipMatrix";
@@ -55,35 +55,64 @@ export function PCGEvaluation({ run, runNumber, scope, assessment, actions }: {
 }) {
   const complete = run.benchmark_v4?.state === "complete";
   const { summary, error } = assessment ?? {};
-  const waiting = complete ? !summary && !error : awaitingRunScores(run.lifecycle);
+  const unified = hasUnifiedEvaluation(run);
+  const publication = scorePublication(run, summary?.state, error);
+  const waiting = unified ? publication === "loading" : complete ? !summary && !error : awaitingRunScores(run.lifecycle);
+  const published = publication === "published";
   const pendingStatus = waiting ? "Evaluation is provisional until the Benchmark Run finishes."
     : run.lifecycle === "frozen" ? "Run is frozen and awaiting execution."
     : "Final scores are unavailable for this Run.";
-  const status = !complete ? pendingStatus
+  const standardStatus = !complete ? pendingStatus
     : error ? (summary ? "Refresh delayed. Showing the last verified evaluation." : "Evaluation unavailable")
     : summary ? (summary.state === "complete" ? "" : stateLabels[summary.state])
     : "Loading evaluation";
+  const status = unified ? unifiedStatus(run, publication, assessment) : standardStatus;
 
   if (!run.benchmark_v4 && run.benchmark) return <ProtocolEvaluation benchmark={run.benchmark} runNumber={runNumber} />;
 
   return (
-    <EvaluationPanel runNumber={runNumber}>
+    <EvaluationPanel runNumber={runNumber} busy={waiting}>
       <div className="evaluation-toolbar">
         {status && <p role="status" className="evaluation-state">{status}</p>}
         <EvaluationControls scope={scope} actions={actions} />
       </div>
-      <EvaluationCards run={run} scope={scope.value} evaluation={complete ? summary : undefined} waiting={waiting} />
+      <EvaluationCards run={run} scope={scope.value} evaluation={complete && published ? summary : undefined}
+        waiting={waiting} published={published} showAll={unified} />
       {complete && error && !summary && <p role="alert">{error}</p>}
-      {complete && summary && <Disclosure label="Quotation context">
+      {complete && published && summary && <Disclosure label="Quotation context">
         <QuotationContext key={`${run.id}:${summary.state}`} runId={run.id} />
       </Disclosure>}
     </EvaluationPanel>
   );
 }
 
-export function EvaluationPanel({ runNumber, label, children }: { runNumber?: number; label?: string; children: ReactNode }) {
+function unifiedStatus(run: RunDetail, publication: ScorePublication, assessment?: AssessmentRead) {
+  if (awaitingRunScores(run.lifecycle)) return "";
+  if (publication === "loading") return "Loading published evaluation";
+  if (assessment?.error) {
+    return publication === "published" ? "Refresh delayed. Showing the last verified evaluation." : "Evaluation unavailable";
+  }
+  if (publication === "published") {
+    return assessment?.summary?.state === "complete_with_failures" ? publishedWithFailures(assessment.summary) : "";
+  }
+  if (run.lifecycle === "frozen") return "Run is frozen and awaiting execution.";
+  if (run.lifecycle === "stopped") return "Evaluation stopped · progress retained";
+  if (run.lifecycle === "interrupted") return "Evaluation interrupted · progress retained";
+  return "Evaluation incomplete · progress retained";
+}
+
+function publishedWithFailures(summary: SemanticRunSummary) {
+  const outcomes = summary.target_summary.semantic_outcomes;
+  const failures = (outcomes.invalid_judgment ?? 0) + (outcomes.provider_failed ?? 0) + (outcomes.request_over_limit ?? 0);
+  return failures ? `Evaluation published with ${countLabel(failures, "evidence assessment failure")}`
+    : "Evaluation published with evidence assessment failures";
+}
+
+export function EvaluationPanel({ runNumber, label, children, busy }: {
+  runNumber?: number; label?: string; children: ReactNode; busy?: boolean;
+}) {
   const heading = useId();
-  return <section className="benchmark-run-summary" aria-labelledby={heading}>
+  return <section className="benchmark-run-summary" aria-labelledby={heading} aria-busy={busy || undefined}>
     <header className="evaluation-heading"><h2 id={heading}>PCG Evaluation</h2>{(label || runNumber !== undefined) && <span>{label ?? `Run ${runNumber}`}</span>}</header>
     {children}
   </section>;
@@ -159,26 +188,28 @@ function adjustmentBasis(state: SemanticRunSummary["state"]) {
   return state === "exact_only" || state === "pending" ? "Exact-only" : "Exact and equivalent";
 }
 
-function EvaluationCards({ run, evaluation, waiting, scope }: {
+function EvaluationCards({ run, evaluation, waiting, scope, published, showAll }: {
   run: RunDetail;
   scope: GraphScope;
   evaluation?: SemanticRunSummary;
   waiting: boolean;
+  published: boolean;
+  showAll: boolean;
 }) {
   const evidenceGraph = evaluation?.graph_f1;
-  const graph = scopedGraph(scope, run.benchmark_v4, run.quality, evidenceGraph);
-  const [graphMetric, adjustedMetric, ...evidence] = evaluationMetrics(scope, graph, evaluation, run);
-  const supporting = evidence.filter(metric => metric.rate !== null || waiting);
+  const graph = published ? scopedGraph(scope, run.benchmark_v4, run.quality, evidenceGraph) : undefined;
+  const [graphMetric, adjustedMetric, ...evidence] = evaluationMetrics(scope, graph, evaluation, published ? run : undefined);
+  const supporting = evidence.filter(metric => metric.rate !== null || waiting || showAll);
   const qualifiedMissingEdges = run.benchmark?.cohort.expected_edges_without_graph;
   return (
     <>
       <div className="evaluation-performance" role="group" aria-label="Performance metrics">
-        {(graphMetric.rate !== null || waiting) && <PerformanceMetricCard metric={graphMetric} loading={waiting} detailLabel="Relationship confusion matrix">
+        {(graphMetric.rate !== null || waiting || showAll) && <PerformanceMetricCard metric={graphMetric} loading={waiting} detailLabel={published ? "Relationship confusion matrix" : undefined}>
           {graph ? <EvaluationRelationshipMatrix graph={graph} scope={graphMetric.basis}
             expectedEdgesWithoutGraph={scope === "qualified_graph" ? qualifiedMissingEdges : undefined} />
             : <p>{waiting ? "Loading graph counts…" : "Graph counts are unavailable for this Run."}</p>}
         </PerformanceMetricCard>}
-        {(adjustedMetric.rate !== null || waiting) && <PerformanceMetricCard metric={adjustedMetric} loading={waiting} detailLabel="Evidence-aware confusion matrix" scope="Qualified Conditions">
+        {(adjustedMetric.rate !== null || waiting || showAll) && <PerformanceMetricCard metric={adjustedMetric} loading={waiting} detailLabel={published ? "Evidence-aware confusion matrix" : undefined} scope="Qualified Conditions">
           {evidenceGraph && evaluation.evidence_adjusted_f1 && evaluation.proof_population
             ? <EvaluationRelationshipMatrix graph={evidenceGraph} evaluation={evaluation}
               scope={graphScopeLabel("qualified_graph", evidenceGraph.inputs)} expectedEdgesWithoutGraph={qualifiedMissingEdges} />
@@ -196,14 +227,14 @@ function EvaluationCards({ run, evaluation, waiting, scope }: {
 }
 
 export function PerformanceMetricCard({ metric, loading, detailLabel, children, scope }: {
-  metric: MetricValue; loading: boolean; detailLabel: string; children: ReactNode; scope?: string;
+  metric: MetricValue; loading: boolean; detailLabel?: string; children: ReactNode; scope?: string;
 }) {
   const detailId = useId();
   const [expanded, setExpanded] = useState(false);
   return (
     <div className="evaluation-performance-card">
       <dl className="evaluation-performance-value"><MetricValues metric={metric} loading={loading} scope={scope} /></dl>
-      <div className="evaluation-performance-detail">
+      <div className="evaluation-performance-detail">{detailLabel && <>
         <button type="button" aria-expanded={expanded} aria-controls={detailId}
           onClick={() => setExpanded(open => !open)}>
           {detailLabel}
@@ -211,7 +242,7 @@ export function PerformanceMetricCard({ metric, loading, detailLabel, children, 
         <div id={detailId} className="evaluation-performance-content" hidden={!expanded}>
           {children}
         </div>
-      </div>
+      </>}</div>
     </div>
   );
 }
@@ -221,7 +252,7 @@ export function MetricValues({ metric: { label, rate, basis, description }, load
 }) {
   return <>
     <dt>{label}</dt>
-    <dd>{loading && rate === null ? <ScoreLoading /> : percentMetric(rate)}</dd>
+    <dd>{loading && rate === null ? <ScoreLoading quiet /> : percentMetric(rate)}</dd>
     <dd className="quality-scope">{description}{scope && <small>{scope}</small>}{basis && <small>{basis}</small>}</dd>
   </>;
 }

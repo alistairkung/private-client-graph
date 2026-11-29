@@ -55,6 +55,19 @@
   transform-origin: left center;
   transition: transform 220ms cubic-bezier(.2, .7, .2, 1);
 }
+.run-progress-track > .run-progress-indeterminate {
+  width: 28%;
+  transform: translateX(115%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .run-progress-track > .run-progress-indeterminate {
+    animation: run-progress-in-flight 1.8s ease-in-out infinite alternate;
+  }
+}
+@keyframes run-progress-in-flight {
+  from { transform: translateX(0); }
+  to { transform: translateX(257%); }
+}
 .run-progress .run-progress-update { min-height: 1.5em; margin-top: 4px; }
 .case-evidence-disclosure > summary,
 .exact-run-scores > summary {

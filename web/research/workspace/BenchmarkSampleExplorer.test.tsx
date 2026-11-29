@@ -243,10 +243,16 @@ it.each([
   expect(panel.getByText(state === "pending" ? "Incomplete proof" : "Complete proof")).toBeVisible();
 
   if (state === "pending") {
+    const unified = { ...active, plan: { preview: { evidence_call_maximum: 71 } } as RunDetail["plan"] };
+    rerender(<BenchmarkSampleExplorer run={unified} />);
+    expect(screen.getByRole("button", { name: /^E000/ })).toHaveTextContent("Proof Completion Pending");
+    expect(screen.getByRole("button", { name: /^E000/ })).toHaveTextContent("Graph F1 Pending");
+    expect(screen.queryByText("0/2", { exact: true })).not.toBeInTheDocument();
+
     vi.mocked(getEvaluation).mockResolvedValueOnce({
       state: "complete", run_id: run.id, targets,
     } as SemanticEvidenceReport);
-    rerender(<BenchmarkSampleExplorer run={{ ...active, lifecycle: "complete" }} />);
+    rerender(<BenchmarkSampleExplorer run={{ ...unified, lifecycle: "complete" }} />);
     expect(await panel.findByText("Complete proof")).toBeVisible();
     expect(screen.getByRole("button", { name: /^E000/ })).toHaveTextContent("Proof Completion 1/2");
     expect(screen.getByText("Annotated relationships · Exact and equivalent").parentElement).toHaveTextContent("1/2");

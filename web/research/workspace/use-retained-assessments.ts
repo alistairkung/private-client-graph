@@ -1,22 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { SemanticRunSummary } from "../shared/contracts";
+import type { RunDetail, SemanticRunSummary } from "../shared/contracts";
 import { getEvaluationSummary } from "./api";
+import { awaitingRunScores, hasUnifiedEvaluation } from "./benchmark-metrics";
 
 export type AssessmentRead = {
   summary?: SemanticRunSummary;
   error?: string;
   loading?: boolean;
+  lifecycle?: string;
 };
 
-export function useRetainedAssessments(completed: string, lifecycle: string) {
+export function useRetainedAssessments(runs: RunDetail[]) {
+  const readable = runs.filter(run => run.benchmark_v4?.state === "complete");
+  const completed = readable.map(run => run.id).join(" ");
+  const lifecycle = readable.map(run => run.lifecycle).join(" ");
+  const active = readable.find(run => hasUnifiedEvaluation(run) && awaitingRunScores(run.lifecycle))?.id;
   const [reads, setReads] = useState(new Map<string, AssessmentRead>());
+  const lifecycles = useRef(new Map<string, string>());
+  lifecycles.current = new Map(readable.map(run => [run.id, run.lifecycle]));
   const inFlight = useRef(new Map<string, AbortController>());
   const refresh = useCallback((id: string) => {
     inFlight.current.get(id)?.abort();
     const controller = new AbortController();
+    const startedAtLifecycle = lifecycles.current.get(id);
     inFlight.current.set(id, controller);
     function update(read: AssessmentRead) {
-      setReads(previous => new Map(previous).set(id, { summary: previous.get(id)?.summary, ...read }));
+      setReads(previous => {
+        const retained = previous.get(id);
+        const summary = retained?.lifecycle === startedAtLifecycle ? retained?.summary : undefined;
+        return new Map(previous).set(id, { summary, ...read, lifecycle: startedAtLifecycle });
+      });
     }
 
     update({ loading: true });
@@ -45,5 +58,17 @@ export function useRetainedAssessments(completed: string, lifecycle: string) {
     };
   }, [refreshAll, lifecycle]);
 
-  return { reads, refresh, refreshAll };
+  useEffect(() => {
+    if (!active) return;
+    const timer = setInterval(() => {
+      if (!inFlight.current.has(active)) refresh(active);
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [active, refresh]);
+
+  const currentReads = new Map(readable.flatMap(run => {
+    const read = reads.get(run.id);
+    return read?.lifecycle === run.lifecycle ? [[run.id, read] as const] : [];
+  }));
+  return { reads: currentReads, refresh, refreshAll };
 }

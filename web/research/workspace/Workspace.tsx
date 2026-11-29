@@ -22,7 +22,8 @@ import { RunExecution } from "./RunExecution";
 import { reconcileRuns, runsToRead } from "./workspace-snapshots";
 import { WorkbenchRunActivity } from "./WorkbenchRunActivity";
 import { WorkbenchRunBar } from "./WorkbenchRunBar";
-import type { GraphScope } from "./benchmark-metrics";
+import { hasUnifiedEvaluation, scorePublication, type GraphScope } from "./benchmark-metrics";
+import { useRetainedAssessments } from "./use-retained-assessments";
 import { WorkbenchFrame } from "./WorkbenchFrame";
 import { BenchmarkRunSummary } from "./BenchmarkRunSummary";
 
@@ -47,6 +48,7 @@ export function Workspace({
 }) {
   const [workspace, setWorkspace] = useState<WorkspaceDetail>();
   const [runs, setRuns] = useState<RunDetail[]>([]);
+  const assessments = useRetainedAssessments(runs);
   const [graphScope, setGraphScope] = useState<GraphScope>("combined_graph");
   const [defaultRunId, setDefaultRunId] = useState<string>();
   const retainedRuns = useRef<RunDetail[]>([]);
@@ -212,6 +214,7 @@ export function Workspace({
       availability={availability}
       refresh={refresh}
       delayed={delayed}
+      assessment={assessments.reads.get(executionRun.id)}
       copy={draftBusy || copying ? undefined : () => void useRunConfiguration(executionRun.id)}
       archived={() => removeFromHistory(executionRun.id)}
     />
@@ -257,6 +260,9 @@ export function Workspace({
     : <WorkbenchRunActivity key={activeProgressId} number={runNumber(activeProgressId)}
         lifecycle={activeProgressRun?.lifecycle ?? "running"}
         coverage={activeProgressRun?.execution_progress ?? activeProgressRun?.evaluation.aggregate.coverage}
+        starting={!activeProgressRun}
+        assessing={!!activeProgressRun && hasUnifiedEvaluation(activeProgressRun) && activeProgressRun.benchmark_v4?.state === "complete"}
+        assessment={assessments.reads.get(activeProgressId)}
         delayed={delayed} />);
   const needsExecutionControls = (item: RunDetail) =>
     item !== activeProgressRun && (["frozen", "stopped", "interrupted", "failed"].includes(item.lifecycle) || item.can_archive);
@@ -295,6 +301,7 @@ export function Workspace({
             <RunChart
               workspace={workspace}
               runs={runs}
+              assessments={assessments}
               selected={run?.id ?? null}
               select={selectEvaluation}
               selectInPlace={selectRunInPlace}
@@ -322,6 +329,10 @@ export function Workspace({
                 number={runNumber(run.id)}
                 runs={runs}
                 graphScope={graphScope}
+                canCompare={item => {
+                  const read = assessments.reads.get(item.id);
+                  return scorePublication(item, read?.summary?.state, read?.error) === "published";
+                }}
               />
             </div>
           )}
