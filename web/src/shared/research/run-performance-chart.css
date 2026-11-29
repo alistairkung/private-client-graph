@@ -278,6 +278,12 @@
   border-radius: 0;
   transform: none;
 }
+.research-visual .chart-point[data-agent-design="parallel-discovery"] span,
+.performance-marker[data-agent-design="parallel-discovery"] {
+  border-color: #635281;
+  border-radius: 50%;
+  transform: none;
+}
 .performance-marker.provisional {
   background: white;
   border-style: dashed;

@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState, type ComponentProps } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { BenchmarkV4Summary, DeliveredGraphMetrics, EvidenceQuality, RunDetail, SemanticRunSummary, SemanticSummary, WorkspaceDetail } from "../shared/contracts";
@@ -201,6 +202,49 @@ it("keeps both plots in sync while filtering, changing axes and switching graph 
   refreshEvaluation();
   await waitFor(() => expect(table.getByRole("row", { name: /Run 3/ })).toHaveTextContent("71.00%"));
   expect(evidence.queryByRole("button")).not.toBeInTheDocument();
+});
+
+it("inspects the design and plotted metric by hovering, focusing and selecting a point", async () => {
+  const baseline = qualityRun("baseline", quality);
+  baseline.agent_design = { id: "extractor-v1", version: 1, name: "Hackathon Baseline",
+    description: "Original single-pass relationship extraction.", reuse_extraction_from: null };
+  const discovery = qualityRun("parallel", quality);
+  const design = { id: "parallel-discovery", version: 1, name: "Parallel Discovery",
+    description: "Independent Graph and Evidence Workers with deterministic merging.", reuse_extraction_from: null };
+  discovery.agent_design = design;
+  readSummary.mockImplementation(async id => scoreSummary(id, id === baseline.id ? 0.62 : 0.69));
+  const runs = [baseline, discovery];
+  const workspace = { name: "Synthetic comparison", run_ids: runs.map(run => run.id) } as WorkspaceDetail;
+  function Comparison() {
+    const [selected, select] = useState(baseline.id);
+    return <RunChart workspace={workspace} runs={runs} selected={selected} select={select} />;
+  }
+
+  const user = userEvent.setup();
+  render(<Comparison />);
+  const adjusted = within(await screen.findByRole("figure", { name: "Evidence-Adjusted F1" }));
+  const point = await adjusted.findByRole("button", { name: /Run 2 · Parallel Discovery, Evidence-Adjusted F1.*69\.00%/ });
+  const inspection = adjusted.getByRole("group", { name: "Inspected Run" });
+  await user.hover(point);
+  expect(inspection).toHaveTextContent(design.name);
+  expect(inspection).toHaveTextContent(design.description);
+  expect(inspection).toHaveTextContent("Evidence-Adjusted F1 69.00%");
+  await user.unhover(point);
+  expect(inspection).toHaveTextContent("Evidence-Adjusted F1 62.00%");
+
+  adjusted.getByRole("button", { name: /Run 1 · Hackathon Baseline/ }).focus();
+  await user.tab();
+  expect(point).toHaveFocus();
+  expect(point).toHaveAccessibleDescription(design.description);
+  expect(inspection).toHaveTextContent("Evidence-Adjusted F1 69.00%");
+  await user.keyboard("{Enter}");
+  await user.tab();
+  expect(point).toHaveAttribute("aria-pressed", "true");
+  expect(inspection).toHaveTextContent(design.description);
+
+  await user.click(screen.getByRole("tab", { name: "Proof Completion" }));
+  const proof = within(screen.getByRole("figure", { name: "Proof Completion" }));
+  expect(proof.getByRole("group", { name: "Inspected Run" })).toHaveTextContent("Proof Completion 21.13%");
 });
 
 it("plots retained evidence rates and their bases across tabs without resetting the comparison", async () => {

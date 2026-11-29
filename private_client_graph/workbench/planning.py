@@ -5,6 +5,7 @@ import importlib.metadata
 from pathlib import Path
 from uuid import uuid4
 
+from private_client_graph.research.agent_designs import AgentDesignLabel
 from private_client_graph.research.artifacts import Bundle, checksum, write_json_once
 from private_client_graph.research.fixtures import ROOT, load_inputs
 from private_client_graph.research.plan import FiniteExperimentPlan
@@ -134,6 +135,12 @@ def publish_plan(root: Path, identity: str, plan: FiniteExperimentPlan, reviewed
     return FrozenPlan.model_validate_json((bundle.path / 'execution.json').read_text())
 
 
+def _design_identity(label: AgentDesignLabel | None) -> tuple[str, int, str | None] | None:
+    if label is None:
+        return None
+    return label.id, label.version, label.reuse_extraction_from
+
+
 def open_executable(root: Path, identity: str) -> tuple[Bundle, FrozenPlan]:
     if len(identity) != 32 or any(c not in '0123456789abcdef' for c in identity):
         raise ValueError('Unknown executable plan')
@@ -152,7 +159,7 @@ def open_executable(root: Path, identity: str) -> tuple[Bundle, FrozenPlan]:
     if frozen.task_id != bundle.plan.task_id or frozen.preview.invocation_cap != bundle.plan.invocation_cap:
         raise ValueError('Frozen accounting or invocation cap mismatch')
     if (isinstance(bundle.plan, RunPlan) and bundle.plan.agent_design is not None
-            and frozen.preview.agent_design != bundle.plan.benchmark_design().label):
+            and _design_identity(frozen.preview.agent_design) != _design_identity(bundle.plan.benchmark_design().label)):
         raise ValueError('Frozen preview does not describe its Agent Design')
     if frozen.id != identity or frozen.digest != _plan_digest(path):
         raise ValueError('Frozen plan digest mismatch')

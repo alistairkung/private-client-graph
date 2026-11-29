@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import tempfile
+from collections.abc import Mapping
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -18,6 +19,7 @@ from .plan import ExperimentPlan, FiniteExperimentPlan
 from .run_plan import RunPlan
 from private_client_graph.resolution import RESOLUTION_PROMPT
 from private_client_graph.extraction import EXTRACTION_PROMPT, ExtractorVersion, sourced_extraction_prompt
+from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, worker_prompt
 
 
 class BudgetExceeded(ValueError):
@@ -70,6 +72,7 @@ def benchmark_v4_scoring_digest() -> str:
         'private_client_graph/research/benchmark_v4_scoring.py',
         'private_client_graph/research/benchmark_v4_run.py',
         'private_client_graph/research/benchmark_v4_origin.py',
+        'private_client_graph/research/parallel_discovery.py',
         'private_client_graph/resolution.py',
         'private_client_graph/research/source_attribution.py',
     ]
@@ -82,11 +85,13 @@ _LEGACY_V4_SCORING_DIGEST = '348fb75728cfbf2375bb2c69c5196da101288908d68867b4a1c
 _V2_PROMPT_COMPATIBLE_SCORING_DIGEST = '8af40f2e1fcc516880a3086c2f2cace56569216c12a8d940fa7f2aeabf181030'
 _AGENT_DESIGN_SCORING_DIGEST = '41e11ec5166becb9767bc55a4cd057ec9922adceac4a86f98552183941a32f45'
 _UNIFIED_RUN_SCORING_DIGEST = 'aecf5d22e48d69770c92726bf5361ef4ab2bcdee90988fd20ff805945a9ee64f'
+_PARALLEL_DISCOVERY_SCORING_DIGEST = '63bb84aa787025a0e78d0ea7daae676765af574748d35747e2abf1d91d4f814c'
 
 
 def benchmark_v4_scoring_identity(digest: str) -> str:
     """Group reviewed compatible scoring revisions without changing frozen digests."""
-    if digest in (_V2_PROMPT_COMPATIBLE_SCORING_DIGEST, _AGENT_DESIGN_SCORING_DIGEST, _UNIFIED_RUN_SCORING_DIGEST):
+    if digest in (_V2_PROMPT_COMPATIBLE_SCORING_DIGEST, _AGENT_DESIGN_SCORING_DIGEST,
+                  _UNIFIED_RUN_SCORING_DIGEST, _PARALLEL_DISCOVERY_SCORING_DIGEST):
         return _LEGACY_V4_SCORING_DIGEST
     return digest
 
@@ -97,22 +102,24 @@ def dependency_versions() -> dict[str, str]:
     return {package: importlib.metadata.version(package) for package in packages}
 
 
-def _provenance(extractor_version: ExtractorVersion = 'v1') -> dict[str, Any]:
+def _provenance(extractor_version: ExtractorVersion = 'v1', *, parallel_discovery: bool = False) -> dict[str, Any]:
     def git(*args: str) -> str | None:
         try:
             result = subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True)
         except FileNotFoundError:
             return None
         return result.stdout.strip() if result.returncode == 0 else None
-    sourced_prompt = sourced_extraction_prompt(extractor_version)
+    prompts = ({role: worker_prompt(role) for role in WORKER_ROLES} if parallel_discovery else {
+        'extraction': EXTRACTION_PROMPT,
+        'sourced_extraction': sourced_extraction_prompt(extractor_version),
+        'resolution': RESOLUTION_PROMPT,
+    })
     return {'git_sha': git('rev-parse', 'HEAD'),
             'dirty': bool(git('status', '--porcelain')),
             'dependencies': dependency_versions(),
             'code': code_snapshot(),
-            'prompts': {'extraction': EXTRACTION_PROMPT, 'sourced_extraction': sourced_prompt, 'resolution': RESOLUTION_PROMPT},
-            'prompt_hashes': {'extraction': checksum(EXTRACTION_PROMPT.encode()),
-                              'sourced_extraction': checksum(sourced_prompt.encode()),
-                              'resolution': checksum(RESOLUTION_PROMPT.encode())}}
+            'prompts': prompts,
+            'prompt_hashes': {stage: checksum(prompt.encode()) for stage, prompt in prompts.items()}}
 
 
 def _safe_id(value: str) -> str:
@@ -144,7 +151,8 @@ class Bundle:
         manifest: dict[str, Any] = {'schema_version': plan.plan_version if isinstance(plan, FiniteExperimentPlan) else 1, 'experiment_id': uuid4().hex,
                     'created_at': utc_now(), 'plan': plan.model_dump(mode='json'),
                     'task_ledger': str((task_ledger or ROOT / 'runs/research/task-ledgers' / plan.task_id).resolve()),
-                    'provenance': _provenance(plan.extractor_version if isinstance(plan, RunPlan) else 'v1')}
+                    'provenance': _provenance(plan.extractor_version if isinstance(plan, RunPlan) else 'v1',
+                                              parallel_discovery=isinstance(plan, RunPlan) and plan.is_parallel_discovery)}
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256:
             manifest['provenance']['extractor_version'] = plan.extractor_version
             manifest['provenance']['benchmark_v4_scoring_sha256'] = benchmark_v4_scoring_digest()
@@ -200,6 +208,28 @@ class Bundle:
             from .live_accounting import reserve
             return reserve(self, path, record)
         return self._reserve_paid_attempt(path, record)
+
+    def reserve_pair(self, requests: Mapping[str, dict[str, Any]]) -> bool:
+        """Admit both fresh worker attempts together before either may be dispatched."""
+        if len(requests) != 2:
+            raise ValueError('Discovery requires a pair of worker requests')
+        entries = [(self.path / 'attempts' / f'{_safe_id(attempt_id)}.started.json',
+                    {'attempt_id': attempt_id, 'started_at': utc_now(),
+                     'request': request, 'status': 'uncertain'})
+                   for attempt_id, request in requests.items()]
+        if self.plan.kind == 'live_experiment':
+            from .live_accounting import reserve_pair
+            return reserve_pair(self, entries)
+        if self.plan.kind != 'demonstration':
+            raise ValueError('Discovery pairs require a demonstration or approved live Run')
+        if self.attempt_count + len(entries) > self.plan.max_calls:
+            raise BudgetExceeded('Frozen matrix allowance exhausted')
+        for path, _ in entries:
+            if path.exists():
+                raise FileExistsError(path)
+        for path, record in entries:
+            write_json_once(path, record)
+        return True
 
     def _reserve_demonstration(self, path: Path, record: dict[str, Any]) -> None:
         self._check_budget(path)

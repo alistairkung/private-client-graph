@@ -194,7 +194,9 @@ it("selects a Benchmark v4 Agent Design and offers only compatible origins for t
   const resolver = { id: "extractor-v1-generative-resolver", version: 1,
     name: "Extractor v1 + Generative Resolver", description: "Original extraction followed by entity-name resolution.",
     reuse_extraction_from: v1.id };
-  const live: Capabilities = { ...capabilities, agent_designs: [v1, resolver], live_enabled: true,
+  const discovery = { id: "parallel-discovery", version: 1, name: "Parallel Discovery",
+    description: "Independent Graph and Evidence Workers with deterministic merging.", reuse_extraction_from: null };
+  const live: Capabilities = { ...capabilities, agent_designs: [v1, resolver, discovery], live_enabled: true,
     live_task: { task_id: "task", label: "Test task", used: 35, cap: 70, remaining: 35 } };
   const roster = Array.from({ length: 35 }, (_, index) => `input_${index}`);
   const configuration: RunDraft["configuration"] = {
@@ -229,5 +231,13 @@ it("selects a Benchmark v4 Agent Design and offers only compatible origins for t
   await waitFor(() => expect(api.saveDraft).toHaveBeenLastCalledWith("experiment",
     expect.objectContaining({ configuration: expect.objectContaining({
       retained_run_id: "other", timeout_seconds: 180, input_ids: roster,
+    }) })));
+  const designSelect = screen.getByRole("combobox", { name: "Agent Design" });
+  fireEvent.change(designSelect, { target: { value: discovery.id } });
+  expect(designSelect).toHaveAccessibleDescription(discovery.description);
+  expect(screen.queryByRole("combobox", { name: "Verified extraction origin" })).not.toBeInTheDocument();
+  await waitFor(() => expect(api.saveDraft).toHaveBeenLastCalledWith("experiment",
+    expect.objectContaining({ configuration: expect.objectContaining({
+      agent_design_id: discovery.id, input_mode: "fresh", retained_run_id: null, timeout_seconds: 90,
     }) })));
 });

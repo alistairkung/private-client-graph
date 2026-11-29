@@ -1,4 +1,8 @@
 .benchmark-run-summary { container: run-summary / inline-size; }
+.retained-stage-quotation {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .benchmark-run-summary .benchmark-overview-line {
   grid-template-columns: 1fr 1fr minmax(0, 1.7fr);
   align-items: start;

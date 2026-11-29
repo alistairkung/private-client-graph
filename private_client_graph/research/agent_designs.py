@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import BaseModel, ConfigDict
 
 from private_client_graph.extraction import ExtractorVersion
+from private_client_graph.extraction.parallel_discovery import WORKER_ROLES
 
 from .provider import ModelSettings
 
@@ -38,6 +39,15 @@ def _shared_pipeline(*args, **kwargs):
     return execute_shared_pipeline(*args, **kwargs)
 
 
+def _parallel_discovery(*args, **kwargs):
+    from .parallel_discovery import execute_parallel_discovery
+    return execute_parallel_discovery(*args, **kwargs)
+
+
+PARALLEL_DISCOVERY = 'parallel-discovery'
+PARALLEL_DISCOVERY_ATTEMPT_LIMIT = 70
+
+
 @dataclass(frozen=True)
 class AgentDesign:
     label: AgentDesignLabel
@@ -50,6 +60,10 @@ class AgentDesign:
     model: Literal['deepseek-flash'] = 'deepseek-flash'
     execution_modes: tuple[Literal['live', 'recorded'], ...] = ('live', 'recorded')
     selectable: bool = True
+
+    @property
+    def workers_per_extraction(self) -> int:
+        return len(WORKER_ROLES) if self.label.id == PARALLEL_DISCOVERY else 1
 
     def default_settings(self) -> ModelSettings:
         return ModelSettings(model=self.model, temperature=None, timeout_seconds=90)
@@ -72,23 +86,31 @@ _V2_RESOLVER = 'extractor-v2-generative-resolver'
 _V1_PROMPT = ('sourced_extraction', 'd67afaeb19c26448a6779d9576800cc50ca399c634ad81a1a02b847be0a9dfae')
 _V2_PROMPT = ('sourced_extraction', '171e3667000940230ee954b2994fae4d7d57de1325440173f23fb6260ebaed27')
 _RESOLVER_PROMPT = ('resolution', 'b0264a7e3c85c222596d4d27b3b2d733a7285f301e664917ccea3f07702a50ab')
+_PARALLEL_PROMPTS = (
+    ('graph_worker', '84d4bc09afc8e1debfe077524704596a527f2280ec753b759a6f8d1e32ca2ea2'),
+    ('evidence_worker', 'e0a507d63908f079b38dd1fd7b4e29cbf188624249364c718fba004093f3e5c6'),
+)
 _PIPELINE = 'shared-analysis-v1'
 _EXTRACT = ('extraction', 'canonical_graph')
 _RESOLVE = ('extraction', 'resolution', 'canonical_graph')
 
 _DESIGNS = {
-    _V1: AgentDesign(AgentDesignLabel(id=_V1, version=1, name='Extractor v1',
+    _V1: AgentDesign(AgentDesignLabel(id=_V1, version=1, name='Hackathon Baseline',
         description='Original single-pass relationship extraction.'),
         'v1', 'none', _shared_pipeline, _PIPELINE, _EXTRACT, (_V1_PROMPT,)),
-    _V2: AgentDesign(AgentDesignLabel(id=_V2, version=2, name='Extractor v2',
-        description='Single-pass extraction with comprehensive evidence instructions.'),
+    _V2: AgentDesign(AgentDesignLabel(id=_V2, version=2, name='Evidence-Focused Extraction',
+        description='Single-pass extraction prioritising comprehensive documentary evidence.'),
         'v2', 'none', _shared_pipeline, _PIPELINE, _EXTRACT, (_V2_PROMPT,)),
     _V1_RESOLVER: AgentDesign(AgentDesignLabel(id=_V1_RESOLVER, version=1,
-        name='Extractor v1 + Generative Resolver',
-        description='Original extraction followed by entity-name resolution.',
+        name='Extraction + Name Resolution',
+        description='Baseline extraction followed by generative name resolution.',
         reuse_extraction_from=_V1),
         'v1', 'generative', _shared_pipeline, _PIPELINE, _RESOLVE, (_V1_PROMPT, _RESOLVER_PROMPT),
         execution_modes=('live',)),
+    PARALLEL_DISCOVERY: AgentDesign(AgentDesignLabel(id=PARALLEL_DISCOVERY, version=1, name='Parallel Discovery',
+        description='Independent Graph and Evidence Workers with deterministic merging.'),
+        'v1', 'none', _parallel_discovery, 'parallel-discovery-v1', (*WORKER_ROLES, 'canonical_graph'),
+        _PARALLEL_PROMPTS),
     _V2_RESOLVER: AgentDesign(AgentDesignLabel(id=_V2_RESOLVER, version=1,
         name='Extractor v2 + Generative Resolver', description='Earlier v2 paired resolver configuration.',
         reuse_extraction_from=_V2),

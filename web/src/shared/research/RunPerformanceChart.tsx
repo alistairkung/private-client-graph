@@ -27,6 +27,7 @@ export type PerformanceRun = {
   id: string;
   displayName?: string;
   designName?: string;
+  designDescription?: string;
   designId?: string;
   lifecycle: string | null;
   resolver: boolean;
@@ -357,6 +358,8 @@ function RunInspection({ id, run, name, number, tab, showRunIdentifiers, t }: {
     <div id={id} className="chart-inspection" aria-live="polite">
       {run ? <>
         <strong>{name} · {run.displayName ?? t("Run {run}", { run: number })}</strong>
+        {run.designName && <span>{run.designName}</span>}
+        {run.designDescription && <span>{run.designDescription}</span>}
         <span>
           {run.metricLabel
             ? `${run.metricLabel}: ${t(metric(run.f1))} · ${t(run.scoreState)}${run.coverageLabel ? ` · ${run.coverage.scored}/${run.coverage.planned} ${run.coverageLabel}` : ""}`

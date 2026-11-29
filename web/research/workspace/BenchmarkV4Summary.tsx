@@ -107,6 +107,7 @@ export function PipelineUsage({ usage, complete }: { usage: BenchmarkV4Operation
           ))}
         </tbody>
       </table>
+      {usage.parallel_pair_seconds !== undefined && <p>Total parallel worker pair elapsed time · {seconds(usage.parallel_pair_seconds)}.</p>}
       <p>Reconstructed pipeline latency, including local edits and graph construction · {seconds(usage.full_pipeline_seconds)}.</p>
     </div>
   );

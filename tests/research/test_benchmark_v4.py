@@ -17,6 +17,7 @@ from private_client_graph.models import SourcedExtractionResult
 from private_client_graph.models.source import Source
 from private_client_graph.models.sourced_extraction import SourcedRelationshipCandidate
 from private_client_graph.research import benchmark_v4
+from private_client_graph.research.agent_designs import get_agent_design
 from private_client_graph.research.artifacts import Bundle, benchmark_v4_scoring_digest, checksum
 from private_client_graph.research.benchmark_v4 import BenchmarkWorkload, load_roster, load_workload
 from private_client_graph.research.benchmark_v4_run import evaluate_retained_run
@@ -32,6 +33,7 @@ from private_client_graph.workbench.api import create_app
 from private_client_graph.workbench.benchmark_v4_comparison import compare_benchmark_v4_runs
 from private_client_graph.workbench.execution_contracts import TaskBudget
 from private_client_graph.workbench.run_inspection import read_run
+from private_client_graph.workbench.parallel_discovery_inspection import project_parallel_discovery
 from private_client_graph.workbench.run_planning import freeze_run, preview_run
 from private_client_graph.workbench.supervisor import event
 from private_client_graph.workbench.workspace_contracts import CreateExperiment, FreezeRun, RunConfiguration
@@ -215,7 +217,12 @@ def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
     from private_client_graph.workbench.execution_api import create_execution_app
     execution = TestClient(create_execution_app(), client=('127.0.0.1', 54321))
     catalogue = execution.get('/api/research/v1/capabilities').raise_for_status().json()['agent_designs']
-    assert [row['id'] for row in catalogue] == ['extractor-v1', 'extractor-v2', 'extractor-v1-generative-resolver']
+    assert [(row['id'], row['name']) for row in catalogue] == [
+        ('extractor-v1', 'Hackathon Baseline'),
+        ('extractor-v2', 'Evidence-Focused Extraction'),
+        ('extractor-v1-generative-resolver', 'Extraction + Name Resolution'),
+        ('parallel-discovery', 'Parallel Discovery'),
+    ]
     assert all(row['description'] for row in catalogue)
     draft = workbench.default_benchmark_draft(tmp_path)
     configuration = draft.configuration.model_dump()
@@ -229,7 +236,15 @@ def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
     v2 = preview_run(RunConfiguration.model_validate({
         **configuration, 'agent_design_id': 'extractor-v2',
     }), tmp_path)
-    assert v2.agent_design.name == 'Extractor v2' and v2.proposal.extractor_version == 'v2'
+    assert v2.agent_design.name == 'Evidence-Focused Extraction' and v2.proposal.extractor_version == 'v2'
+    parallel = preview_run(RunConfiguration.model_validate({
+        **configuration, 'agent_design_id': 'parallel-discovery',
+    }), tmp_path)
+    assert parallel.agent_design.name == 'Parallel Discovery'
+    assert parallel.planned_observations == 35
+    assert parallel.invocation_cap == parallel.extraction_call_maximum == 70
+    assert parallel.total_call_maximum == 141
+    assert parallel.resolution_call_maximum == 0
     preview = preview_run(draft.configuration, tmp_path)
     assert preview.extraction_call_maximum == preview.planned_observations == 35
     assert preview.resolution_call_maximum == 0
@@ -254,6 +269,46 @@ def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
     assert commitment.id == 'extractor-v1'
     assert commitment.prompt_hashes['sourced_extraction'] == (
         'd67afaeb19c26448a6779d9576800cc50ca399c634ad81a1a02b847be0a9dfae')
+
+
+def test_parallel_discovery_replays_two_workers_into_one_scored_graph(tmp_path, monkeypatch, workload):
+    monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(tmp_path))
+    monkeypatch.setattr(benchmark_v4, 'load_workload', lambda _: workload)
+    plan = RunPlan(benchmark_v4_sha256=workload.roster.sha256, inputs=list(workload.inputs),
+        agent_design=get_agent_design('parallel-discovery').commit(), execution_mode='recorded',
+        input_mode='fresh', fresh_extractions=1, max_calls=70, invocation_cap=70)
+    bundle = Bundle.create(tmp_path / 'parallel', plan, task_ledger=tmp_path / 'ledger')
+
+    def substitute(request: ModelRequest) -> ModelResponse:
+        assert request.stage in ('graph_worker', 'evidence_worker')
+        parts = (_consensus() if request.stage == 'graph_worker' else _qualified()) if len(request.sources) == 65 else (
+            _qualified(FIRST) if request.stage == 'graph_worker' else _qualified(FIRST, SECOND))
+        return ModelResponse(payload={**parts.model_dump(), 'findings': []})
+
+    assert execute(bundle, provider=substitute)['stop_reason'] == 'matrix_complete'
+    attempts = bundle.attempts()
+    reopened = Bundle.open(bundle.path)
+    verified = evaluate_retained_run(reopened, workload, attempts=attempts)
+
+    assert len(attempts) == 70 and len(verified.results) == 35
+    assert verified.evaluation.qualified.cohort.complete_proofs == 34
+    assert verified.evaluation.qualified.cohort.complete_joint_proofs == 34
+    assert verified.evaluation.summary.qualified.counts == GraphCounts(34, 0, 0)
+    assert verified.predictions['A0'] == _qualified(SECOND, FIRST)
+    slot = plan.planned_slots[0]
+    inspection = project_parallel_discovery(
+        slot.worker_attempt_ids, {row['attempt_id']: row for row in attempts}, verified.results['A0'])
+    assert [worker.role for worker in inspection.workers] == ['graph_worker', 'evidence_worker']
+    assert [len(worker.payload.relationships) for worker in inspection.workers] == [1, 2]
+    assert inspection.merge.duplicates_removed == 1
+    assert inspection.merge.pair_seconds >= 0
+    assert inspection.merge.attempt_ids == list(slot.worker_attempt_ids.values())
+    assert {row.source_id for row in inspection.merge.retained_candidates} == {'terms', 'register'}
+
+    tampered = next(row for row in attempts if row['attempt_id'] == slot.worker_attempt_ids['evidence_worker'])
+    tampered['response']['payload']['relationships'].pop()
+    with pytest.raises(ValueError, match='differs from its worker receipts'):
+        evaluate_retained_run(reopened, workload, attempts=attempts)
 
 
 @pytest.mark.parametrize('extractor_version', ['v1', 'v2'])

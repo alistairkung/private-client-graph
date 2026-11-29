@@ -120,22 +120,29 @@ def _observe(bundle: Bundle, attempt_id: str, request: ModelRequest,
         recovered = bundle.attempt(attempt_id)
         assert recovered is not None
         return recovered
+    observation, _ = _invoke_provider(request, attempt_id, provider)
+    bundle.complete(attempt_id, observation)
+    return {**observation, 'attempt_id': attempt_id}
+
+
+def _invoke_provider(request: ModelRequest, attempt_id: str, provider: Provider) -> tuple[dict[str, Any], float]:
+    """Capture one reserved provider call without exposing exception messages."""
     with trace.generation(request, attempt_id) as generation:
         started = time.perf_counter()
         try:
             response = provider(request)
         except Exception as error:
-            provider_seconds = time.perf_counter() - started
+            finished = time.perf_counter()
+            provider_seconds = finished - started
             # Provider exception strings may contain request headers or credentials.
             observation: dict[str, Any] = {'status': 'provider_error', 'error_type': type(error).__name__}
             trace.generation_result(generation, None, provider_seconds, type(error).__name__)
         else:
-            provider_seconds = time.perf_counter() - started
+            finished = time.perf_counter()
+            provider_seconds = finished - started
             observation = {'status': 'completed', 'response': response.model_dump(mode='json')}
             trace.generation_result(generation, response, provider_seconds, None)
-    observation['provider_seconds'] = provider_seconds
-    bundle.complete(attempt_id, observation)
-    return {**observation, 'attempt_id': attempt_id}
+    return {**observation, 'provider_seconds': provider_seconds}, finished
 
 
 def _run_pair(bundle: Bundle, sample: ResearchInput, provider: Provider,

@@ -166,6 +166,7 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
       id: run.id,
       lifecycle: runStatusLabel(run, summary?.state),
       designName: run.agent_design?.name,
+      designDescription: run.agent_design?.description,
       designId: run.agent_design?.id,
       resolver: run.plan.preview.proposal.resolver === "generative",
       inputMode: run.plan.preview.proposal.input_mode,
@@ -200,6 +201,9 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
   return {
     id: run.id,
     lifecycle: run.lifecycle,
+    designName: run.agent_design?.name,
+    designDescription: run.agent_design?.description,
+    designId: run.agent_design?.id,
     resolver: run.plan?.preview.proposal.resolver === "generative",
     inputMode: run.plan?.preview.proposal.input_mode ?? null,
     model: run.plan?.preview.proposal.model ?? null,

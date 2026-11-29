@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from private_client_graph.extraction import sourced_extraction_prompt
+from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerRole, worker_prompt
 from private_client_graph.resolution import EndpointEdits, RESOLUTION_PROMPT, ResolutionRequest, resolve_sourced_generative
 
 from pydantic import ValidationError
@@ -21,7 +22,7 @@ from .benchmark_v4_scoring import MixedEvaluation, Prediction, evaluate_benchmar
 from .live_accounting import read_run_authorization
 from .provider import ModelRequest, resolution_model_request
 from .results import ResearchResult
-from .run_plan import RunPlan
+from .run_plan import ObservationSlot, RunPlan
 
 
 @dataclass(frozen=True)
@@ -44,6 +45,12 @@ def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
     if provenance.get('extractor_version', 'v1') != plan.extractor_version:
         raise ValueError('Benchmark v4 extractor version differs from the frozen Run')
     prompts = provenance['prompt_hashes']
+    if plan.is_parallel_discovery:
+        for role in WORKER_ROLES:
+            prompt = worker_prompt(role)
+            if provenance['prompts'].get(role) != prompt or prompts.get(role) != checksum(prompt.encode()):
+                raise ValueError('Parallel Discovery worker prompt differs from the frozen Run')
+        return plan
     prompt = sourced_extraction_prompt(plan.extractor_version)
     if (prompts.get('sourced_extraction') != checksum(prompt.encode())
             or provenance['prompts'].get('sourced_extraction') != prompt):
@@ -76,11 +83,6 @@ def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
     verified_invocations: set[str] = set()
 
     for item, template, slot in zip(workload.roster.inputs, plan.inputs, plan.planned_slots, strict=True):
-        attempt_id = slot.observation_id if origin else slot.extraction_attempt_id
-        assert attempt_id is not None
-        attempt = retained.pop(attempt_id, None)
-        if attempt is not None and plan.kind == 'live_experiment':
-            _verify_live_attempt(bundle, attempt_id, attempt, verified_invocations)
         data = indexed_results.pop(slot.sample_id, None)
         result = ResearchResult.model_validate(data) if data is not None else None
         if result is not None:
@@ -88,14 +90,25 @@ def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
                     slot.case_id, slot.configuration, slot.repetition):
                 raise ValueError('Retained Benchmark v4 result differs from its frozen observation slot')
             results[item.id] = result
-        if origin is None:
-            request = ModelRequest(stage='extraction', source=template.source, sources=template.sources,
-                                   settings=plan.settings, extractor_version=plan.extractor_version)
-            _verify_request(attempt, request)
-            prediction = _retained_prediction(result, attempt, active)
+        if slot.worker_attempt_ids is not None:
+            worker_attempts = {}
+            for role, worker_attempt_id in slot.worker_attempt_ids.items():
+                attempt = _take_attempt(bundle, retained, worker_attempt_id, verified_invocations)
+                if attempt is not None:
+                    worker_attempts[role] = attempt
+            prediction = _retained_parallel(plan, template, slot, result, worker_attempts, active)
         else:
-            prediction = _retained_resolution(plan, slot.sample_id, origin, result, attempt, active,
-                                              started=current['state'] != 'frozen')
+            attempt_id = slot.observation_id if origin else slot.extraction_attempt_id
+            assert attempt_id is not None
+            attempt = _take_attempt(bundle, retained, attempt_id, verified_invocations)
+            if origin is None:
+                request = ModelRequest(stage='extraction', source=template.source, sources=template.sources,
+                                       settings=plan.settings, extractor_version=plan.extractor_version)
+                _verify_request(attempt, request)
+                prediction = _retained_prediction(result, attempt, active)
+            else:
+                prediction = _retained_resolution(plan, slot.sample_id, origin, result, attempt, active,
+                                                  started=current['state'] != 'frozen')
         if prediction is not None:
             predictions[item.id] = prediction
     if retained or indexed_results:
@@ -119,6 +132,43 @@ def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
         elif result is not None and (result.state is not None or result.graph is not None):
             raise ValueError('An unavailable Benchmark v4 graph has a stored constructed state')
     return VerifiedV4Run(mixed, results, predictions, origin)
+
+
+def _take_attempt(bundle: Bundle, retained: dict[str, dict], attempt_id: str,
+                  verified_invocations: set[str]) -> dict | None:
+    attempt = retained.pop(attempt_id, None)
+    if attempt is not None and bundle.plan.kind == 'live_experiment':
+        _verify_live_attempt(bundle, attempt_id, attempt, verified_invocations)
+    return attempt
+
+
+def _retained_parallel(plan: RunPlan, template: ResearchInput, slot: ObservationSlot,
+                       result: ResearchResult | None, attempts: Mapping[WorkerRole, Mapping[str, Any]],
+                       active: str | None) -> Prediction | None:
+    from .parallel_discovery import build_parallel_result, worker_request
+
+    for role, attempt in attempts.items():
+        _verify_request(attempt, worker_request(role, template, plan.settings))
+    if result is None:
+        if any(attempt['status'] == 'uncertain' and
+               (active is None or attempt.get('authorization') != active) for attempt in attempts.values()):
+            return UnavailablePrediction('uncertain')
+        return None
+    if not attempts:
+        raise ValueError('Retained Parallel Discovery result has no worker receipts')
+    expected = build_parallel_result(template, slot, attempts, pricing=plan.pricing)
+    # Wall-clock construction duration is operational metadata. The pair duration
+    # remains bound to the original worker receipts and is part of the audit.
+    if result.model_dump(exclude={'graph_seconds', 'downstream_seconds'}) != expected.model_dump(
+            exclude={'graph_seconds', 'downstream_seconds'}):
+        raise ValueError('Retained Parallel Discovery result differs from its worker receipts')
+    if expected.sourced_extraction is not None:
+        return expected.sourced_extraction
+    if expected.status == 'provider_error':
+        return UnavailablePrediction('provider_failure', expected.error_type)
+    if expected.status == 'parse_error':
+        return UnavailablePrediction('parse_failure', expected.error_type)
+    return UnavailablePrediction('uncertain')
 
 
 def _verify_live_attempt(bundle: Bundle, attempt_id: str, attempt: Mapping[str, Any],

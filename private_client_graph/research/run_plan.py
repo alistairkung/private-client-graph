@@ -4,8 +4,12 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from private_client_graph.extraction import ExtractorVersion
+from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerRole
 
-from .agent_designs import AgentDesign, AgentDesignCommitment, get_agent_design, legacy_agent_design
+from .agent_designs import (
+    PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT, AgentDesign, AgentDesignCommitment,
+    get_agent_design, legacy_agent_design,
+)
 from .plan import FiniteExperimentPlan
 from .case_metadata import CaseMetadata
 from .evidence_stage import EvidenceStage
@@ -20,6 +24,7 @@ class ObservationSlot(BaseModel):
     configuration: Literal['noop', 'generative_full_source']
     repetition: int
     extraction_attempt_id: str | None = None
+    worker_attempt_ids: dict[WorkerRole, str] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class RunPlan(FiniteExperimentPlan):
@@ -29,6 +34,7 @@ class RunPlan(FiniteExperimentPlan):
     run_id: str | None = None
     draft_revision: int | None = None
     max_calls: int = Field(default=0, ge=0, le=10000)
+    invocation_cap: int = Field(default=0, ge=0, le=PARALLEL_DISCOVERY_ATTEMPT_LIMIT)
     repetitions: int = Field(default=1, ge=1, le=3)
     planned_slots: list[ObservationSlot] = Field(default_factory=list)
     case_metadata: dict[str, CaseMetadata] = Field(default_factory=dict)
@@ -96,6 +102,8 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Replay requires saved extractions and no resolution')
         if self.resolver == 'none' and self.repetitions != 1:
             raise ValueError('No resolution has one deterministic observation per input')
+        if self.invocation_cap > 38 and not self.is_parallel_discovery:
+            raise ValueError('Invocation cap exceeds the existing limit of 38')
         if self.invocation_cap > self.maximum_attempts or (self.maximum_attempts and not self.invocation_cap):
             raise ValueError('Invocation bound must fit the frozen matrix')
         if self.evidence_stage and (not self.benchmark_v4_sha256 or not live
@@ -121,6 +129,8 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Execution mode is unsupported by the Agent Design')
         if self.settings.model != design.model or self.effective_model is not None:
             raise ValueError('Benchmark v4 requires the Agent Design model')
+        if self.is_parallel_discovery and self.settings != design.default_settings():
+            raise ValueError('Parallel Discovery requires the baseline model settings')
         if len(self.inputs) != 35 or any(sample.sources is None for sample in self.inputs):
             raise ValueError('Benchmark v4 requires all 35 Source-aware frozen inputs')
         origin = self.retained_input_lineage
@@ -139,10 +149,15 @@ class RunPlan(FiniteExperimentPlan):
         return legacy_agent_design(self.extractor_version, self.resolver)
 
     @property
+    def is_parallel_discovery(self) -> bool:
+        return self.agent_design is not None and self.agent_design.id == PARALLEL_DISCOVERY
+
+    @property
     def maximum_attempts(self) -> int:
         extractions = len(self.inputs) * self.fresh_extractions if self.input_mode == 'fresh' else 0
         samples = extractions if self.input_mode == 'fresh' else len(self.inputs)
-        return extractions + samples * self.resolution_repetitions
+        workers = self.benchmark_design().workers_per_extraction if self.benchmark_v4_sha256 else 1
+        return extractions * workers + samples * self.resolution_repetitions
 
     def observation_matrix(self) -> list[ObservationSlot]:
         slots = []
@@ -161,5 +176,8 @@ class RunPlan(FiniteExperimentPlan):
                         sample_id=sample_id, case_id=template.case_id,
                         configuration='generative_full_source' if self.resolver == 'generative' else 'noop',
                         repetition=repetition,
-                        extraction_attempt_id=f'{sample_id}-extraction' if self.input_mode == 'fresh' else None))
+                        extraction_attempt_id=(f'{sample_id}-extraction'
+                            if self.input_mode == 'fresh' and not self.is_parallel_discovery else None),
+                        worker_attempt_ids=({role: f'{sample_id}-{role}' for role in WORKER_ROLES}
+                            if self.is_parallel_discovery else None)))
         return slots

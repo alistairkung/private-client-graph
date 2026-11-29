@@ -27,6 +27,8 @@ class BenchmarkV4Operations(BaseModel):
     inherited_extraction: BenchmarkStageUsage | None
     evidence_assessment: BenchmarkStageUsage | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    parallel_pair_seconds: float | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     full_pipeline: BenchmarkStageUsage
     full_pipeline_seconds: float | None
 
@@ -46,12 +48,21 @@ def benchmark_v4_operations(retained: VerifiedV4Run, attempts: list[dict], prici
     # The composed pipeline constructs one final graph, using the current Run's local timings.
     local_seconds = sum((row.edit_seconds or 0) + (row.graph_seconds or 0)
                         for row in retained.results.values())
+    pair_seconds = None
+    elapsed_provider_seconds = full.provider_seconds
+    if bundle and isinstance(bundle.plan, RunPlan) and bundle.plan.is_parallel_discovery:
+        audits = [row.parallel_discovery for row in retained.results.values() if row.parallel_discovery is not None]
+        # Measured pairs cover two attempts each. Missing durations keep elapsed time unavailable.
+        if len(attempts) == 2 * len(audits):
+            pair_seconds = _total([audit.pair_seconds for audit in audits])
+        elapsed_provider_seconds = _total([pair_seconds, *[row.get('provider_seconds') for row, _ in evidence]])
     return BenchmarkV4Operations(origin_run_id=origin.lineage.run_id if origin else None,
         incremental=_usage([*own, *evidence], live=live),
         evidence_assessment=_usage(evidence, live=live) if stage else None,
         inherited_extraction=_usage(inherited, live=live) if origin else None,
-        full_pipeline=full,
-        full_pipeline_seconds=(full.provider_seconds + local_seconds if full.provider_seconds is not None else None))
+        parallel_pair_seconds=pair_seconds, full_pipeline=full,
+        full_pipeline_seconds=(elapsed_provider_seconds + local_seconds
+                               if elapsed_provider_seconds is not None else None))
 
 
 def accounted_run_attempts(bundle: Bundle) -> tuple[list[dict], list[str]]:

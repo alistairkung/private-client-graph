@@ -151,6 +151,7 @@ export type BenchmarkV4Operations = {
   incremental: BenchmarkStageUsage;
   inherited_extraction: BenchmarkStageUsage | null;
   evidence_assessment?: BenchmarkStageUsage | null;
+  parallel_pair_seconds?: number | null;
   full_pipeline: BenchmarkStageUsage;
   full_pipeline_seconds: number | null;
 };
@@ -363,6 +364,34 @@ export type DeliveredGraphMetrics = {
   outcomes: Record<string, number>;
 };
 
+export type DirectedDiscoveryConflict = {
+  source_name: string;
+  target_name: string;
+  relationship_type: "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of";
+};
+
+export type DiscoveryWorkerAudit = {
+  attempt_id: string;
+  receipt_sha256: string | null;
+  status: "completed" | "provider_error" | "parse_error" | "uncertain" | "not_attempted";
+  error_type: string | null;
+  error_detail: string | null;
+  usage: TokenUsage | null;
+  returned_model: string | null;
+  system_fingerprint: string | null;
+  provider_seconds: number | null;
+  incremental_cost: number | null;
+};
+
+export type DocumentaryFinding = {
+  source_name: string;
+  relationship_type: "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of";
+  target_name: string;
+  kind: "complementary_support" | "condition" | "contradiction" | "supersession" | "identity" | "direction";
+  quotations: Array<FindingQuotation>;
+  explanation: string;
+};
+
 export type DraftUpdate = {
   request_id: string;
   expected_revision: number;
@@ -515,6 +544,11 @@ export type FamilyResearchContext = {
   verified_findings: Array<VerifiedFinding>;
   incidental_challenges: Array<string>;
   scope_limits: string;
+};
+
+export type FindingQuotation = {
+  source_id: string;
+  supporting_text: string;
 };
 
 export type FreezeRun = {
@@ -730,6 +764,39 @@ export type PairingExclusion = {
   reason: string;
 };
 
+export type ParallelDiscoveryAudit = {
+  workers: Record<string, DiscoveryWorkerAudit>;
+  pair_seconds: number | null;
+  duplicate_candidates: number;
+  directed_conflicts: Array<DirectedDiscoveryConflict>;
+  graph_error_detail: string | null;
+};
+
+export type ParallelDiscoveryInspection = {
+  workers: Array<ParallelWorkerInspection>;
+  merge: ParallelMergeInspection | null;
+  pair_seconds: number | null;
+};
+
+export type ParallelMergeInspection = {
+  retained_candidates: Array<SourcedRelationshipCandidate>;
+  duplicates_removed: number;
+  unresolved_challenges: Array<DocumentaryFinding>;
+  directed_conflicts: Array<SourcedRelationshipCandidate>;
+  failure_detail: string | null;
+  attempt_ids: Array<string>;
+  pair_seconds: number | null;
+};
+
+export type ParallelWorkerInspection = {
+  role: "graph_worker" | "evidence_worker";
+  attempt_id: string;
+  status: string;
+  payload: WorkerOutput | null;
+  failure_detail: string | null;
+  raw_response?: Record<string, unknown> | null;
+};
+
 export type Preview = {
   proposal: Proposal;
   agent_design?: AgentDesignLabel | null;
@@ -875,6 +942,7 @@ export type ResearchResult = {
   graph_seconds: number | null;
   evaluation_seconds: number | null;
   downstream_seconds: number | null;
+  parallel_discovery: ParallelDiscoveryAudit | null;
 };
 
 export type RunAggregate = {
@@ -1008,6 +1076,7 @@ export type RunObservation = {
   langfuse_trace_ids: Array<string>;
   relationships: Array<RelationshipOutcome>;
   benchmark: BenchmarkCondition | null;
+  parallel_discovery?: ParallelDiscoveryInspection | null;
 };
 
 export type RunStatus = {
@@ -1290,6 +1359,11 @@ export type VerifiedFinding = {
   axis: string;
   finding: string;
   evidence: Array<string>;
+};
+
+export type WorkerOutput = {
+  relationships: Array<SourcedRelationshipCandidate>;
+  findings: Array<DocumentaryFinding>;
 };
 
 export type WorkspaceDetail = {

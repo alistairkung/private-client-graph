@@ -1,14 +1,50 @@
 """Typed persisted result contract for one research configuration run."""
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from private_client_graph.models import CanonicalGraph, EvaluationResult, ExtractionResult, SourcedExtractionResult
+from private_client_graph.extraction.parallel_discovery import WorkerRole
+from private_client_graph.models import (
+    CanonicalGraph, EvaluationResult, ExtractionResult, RelationshipType, SourcedExtractionResult,
+)
 from private_client_graph.models.canonical_state import CanonicalState
 from .source_attribution import SourceAttributionDiagnostic
 
 from .metrics import IdentityDiagnostics
 from .provider import TokenUsage
+
+
+class DiscoveryWorkerAudit(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    attempt_id: str
+    receipt_sha256: str | None = None
+    status: Literal['completed', 'provider_error', 'parse_error', 'uncertain', 'not_attempted']
+    error_type: str | None = None
+    error_detail: str | None = None
+    usage: TokenUsage | None = None
+    returned_model: str | None = None
+    system_fingerprint: str | None = None
+    provider_seconds: float | None = None
+    incremental_cost: float | None = None
+
+
+class DirectedDiscoveryConflict(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    source_name: str
+    target_name: str
+    relationship_type: RelationshipType
+
+
+class ParallelDiscoveryAudit(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    workers: dict[WorkerRole, DiscoveryWorkerAudit]
+    pair_seconds: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    duplicate_candidates: int = Field(default=0, ge=0)
+    directed_conflicts: list[DirectedDiscoveryConflict] = Field(default_factory=list)
+    graph_error_detail: str | None = None
 
 
 class ResearchResult(BaseModel):
@@ -48,3 +84,4 @@ class ResearchResult(BaseModel):
     graph_seconds: float | None = None
     evaluation_seconds: float | None = None
     downstream_seconds: float | None = None
+    parallel_discovery: ParallelDiscoveryAudit | None = Field(default=None, exclude_if=lambda value: value is None)
