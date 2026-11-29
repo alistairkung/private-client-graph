@@ -159,6 +159,22 @@ def test_hybrid_compares_to_both_baselines_and_keeps_unavailability_separate():
     assert compare_benchmark_v4_runs(hybrid, unrelated).benchmark_v4.reconciliation is None
 
 
+def test_one_worker_anchor_can_correct_multiple_final_relationships_without_counting_the_fp_twice():
+    other: SemanticEdge = ('Tobin', 'parent_of', 'Leona')
+    baseline = _run('parent', 'parallel-discovery', [_row('shared', 'scored', [_relationship(REVERSED, 'extra')])])
+    adjudication = ReconciliationInspection.model_validate({'status': 'completed', 'evidence': [], 'inputs': [],
+        'deterministic_processing': {'status': 'constructed', 'corrections': [
+            {'anchor': 'g-f1', 'original': REVERSED, 'final': edge} for edge in (CORRECTED, other)]}})
+    final = _row('shared', 'scored', [_relationship(edge, 'matched', 'ref') for edge in (CORRECTED, other)])
+    hybrid = _run('hybrid', 'hybrid-reconciliation', [final.model_copy(update={'reconciliation': adjudication})],
+                  origin='parent')
+    comparison = compare_benchmark_v4_runs(baseline, hybrid).benchmark_v4.reconciliation
+    assert comparison.corrected_incorrect_relationships == 1
+    assert {(item.original, item.corrected) for item in comparison.conditions[0].corrected_incorrect_relationships} == {
+        (REVERSED, CORRECTED), (REVERSED, other),
+    }
+
+
 def _relationship(edge: SemanticEdge, outcome: str, *source_ids: str) -> RelationshipOutcome:
     return RelationshipOutcome.model_validate(dict(
         id=repr(edge), edge=edge, outcome=outcome, expected=[],

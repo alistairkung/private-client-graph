@@ -32,7 +32,8 @@ def compare_reconciliation(left: RunDetail, right: RunDetail) -> ReconciliationC
     return ReconciliationComparison(parent_run_id=origin, baseline_run_id=baseline.id, child_run_id=child.id,
         recovered_graphs=sum(row.graph_recovered for row in conditions),
         lost_graphs=sum(row.graph_lost for row in conditions),
-        corrected_incorrect_relationships=sum(len(row.corrected_incorrect_relationships) for row in conditions),
+        corrected_incorrect_relationships=sum(len({item.original for item in row.corrected_incorrect_relationships})
+                                              for row in conditions),
         removed_incorrect_relationships=sum(len(row.removed_incorrect_relationships) for row in conditions),
         introduced_incorrect_relationships=sum(len(row.introduced_incorrect_relationships) for row in conditions),
         preserved_correct_relationships=sum(len(row.preserved_correct_relationships) for row in conditions),
@@ -95,8 +96,8 @@ def _compare_condition(parent: RunObservation, child: RunObservation) -> Reconci
         eliminated = parent_incorrect - child_incorrect
         corrections = _corrected_relationships(child, eliminated, child_correct.keys())
         row.corrected_incorrect_relationships = [ReconciliationRelationshipCorrection(original=original, corrected=final)
-                                                 for original, final in sorted(corrections.items())]
-        row.removed_incorrect_relationships = sorted(eliminated - corrections.keys())
+                                                 for original, final in sorted(corrections)]
+        row.removed_incorrect_relationships = sorted(eliminated - {original for original, _ in corrections})
         row.introduced_incorrect_relationships = sorted(child_incorrect - parent_incorrect)
     return row
 
@@ -129,16 +130,16 @@ def _sum_attachment_changes(rows: list[ReconciliationConditionComparison]) -> Ve
 
 
 def _corrected_relationships(child: RunObservation, eliminated: set[SemanticEdge],
-                             correct: Set[SemanticEdge]) -> dict[SemanticEdge, SemanticEdge]:
+                             correct: Set[SemanticEdge]) -> set[tuple[SemanticEdge, SemanticEdge]]:
     reconciliation = child.reconciliation
     discovery = child.parallel_discovery
     if reconciliation is None:
-        return {}
+        return set()
     if reconciliation.deterministic_processing is not None:
-        return {item.original: item.final for item in reconciliation.deterministic_processing.corrections
+        return {(item.original, item.final) for item in reconciliation.deterministic_processing.corrections
                 if item.original in eliminated and item.final in correct}
     if not reconciliation.decisions or not discovery:
-        return {}
+        return set()
 
     outputs = {worker.role: worker.payload for worker in discovery.workers if worker.payload is not None}
     candidates = {}
@@ -148,7 +149,7 @@ def _corrected_relationships(child: RunObservation, eliminated: set[SemanticEdge
             candidate = payload.relationships[item.index]
             candidates[item.reference] = _edge(candidate.source_name, candidate.relationship_type, candidate.target_name)
 
-    corrections = {}
+    corrections = set()
     for decision in reconciliation.decisions:
         relationship = decision.relationship
         if decision.disposition != 'correct' or relationship is None:
@@ -158,7 +159,7 @@ def _corrected_relationships(child: RunObservation, eliminated: set[SemanticEdge
             for reference in decision.inputs:
                 original = candidates.get(reference)
                 if original is not None and original in eliminated:
-                    corrections[original] = final
+                    corrections.add((original, final))
     return corrections
 
 
