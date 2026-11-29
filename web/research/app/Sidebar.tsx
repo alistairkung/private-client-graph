@@ -136,13 +136,6 @@ export function Sidebar({
           if (saving) event.preventDefault();
           else if (narrow) close();
         }}>Experiments</a>
-        <a href="#browse=1"
-          onClick={(event) => {
-            if (saving) event.preventDefault();
-            else if (narrow) close();
-          }}>
-          Legacy study history
-        </a>
         {benchmarkAvailable && (
           <a href="#benchmark=v4" aria-current={benchmarkSelected ? "page" : undefined}
             onClick={(event) => {

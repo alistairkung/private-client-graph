@@ -8,13 +8,13 @@ type ProofBreakdown = {
 
 export function RunRelationshipMatrix({
   counts,
-  expectedEdgesWithoutGraph,
+  expectedEdgesWithoutGraph = 0,
   scope = "All conditions",
   caption = "Relationship confusion matrix",
   proofBreakdown,
 }: {
   counts: GraphCounts;
-  expectedEdgesWithoutGraph: number;
+  expectedEdgesWithoutGraph?: number;
   scope?: string;
   caption?: string;
   proofBreakdown?: ProofBreakdown;

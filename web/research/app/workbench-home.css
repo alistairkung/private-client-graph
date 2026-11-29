@@ -24,7 +24,7 @@
 }
 .workbench-identity { display: grid; font-size: 15px; }
 .workbench-identity span { color: var(--muted); font-size: 12px; }
-.workbench-masthead nav {
+:is(.workbench-masthead nav, .workbench-index-tabs) {
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
@@ -33,7 +33,7 @@
   background: var(--workspace-segments);
   box-shadow: inset 0 1px 2px #16352c12;
 }
-.workbench-masthead nav a {
+:is(.workbench-masthead nav, .workbench-index-tabs) a {
   display: grid;
   place-items: center;
   min-block-size: 44px;
@@ -43,8 +43,8 @@
   font-size: 14px;
   text-decoration: none;
 }
-.workbench-masthead nav a:hover { background: #eaf0e9; }
-.workbench-masthead nav a[aria-current] {
+:is(.workbench-masthead nav, .workbench-index-tabs) a:hover { background: #eaf0e9; }
+:is(.workbench-masthead nav, .workbench-index-tabs) a[aria-current] {
   background: var(--workspace-paper);
   color: var(--ink);
   font-weight: 650;
@@ -132,6 +132,7 @@
   border-inline-end: 1px solid currentColor;
   transform: rotate(45deg);
 }
+.workbench-index-tabs { inline-size: fit-content; margin-block-end: 14px; }
 .workbench-index-tools { display: flex; flex-wrap: wrap; gap: 12px; padding: 20px 22px 6px; }
 .workbench-index-tools label:first-child { flex: 1 1 180px; }
 .workbench-index-tools input, .workbench-index-tools select { margin: 0; border-radius: 999px; }
@@ -156,7 +157,8 @@
 .experiment-status::before { content: ""; inline-size: 6px; block-size: 6px; border-radius: 50%; background: currentColor; }
 .experiment-status:is([data-state="running"], [data-state="complete"]) { color: #245845; background: #e1efe6; }
 .experiment-status:is([data-state="draft"], [data-state="stopped"]) { color: #6d4720; background: #f2eadc; }
-.workbench-index-footer, .workbench-index-empty { padding: 12px 22px; color: var(--muted); }
+.workbench-index .archive-search { align-self: flex-start; margin-block-start: 1.4em; }
+.workbench-index-footer, .workbench-index-empty, .workbench-index-count { padding: 12px 22px; color: var(--muted); }
 .workbench-index-footer { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
 @media (width < 720px) {
   .workbench-masthead-inner { align-items: stretch; flex-direction: column; }

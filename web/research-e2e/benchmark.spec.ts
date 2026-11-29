@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openSamples } from "./evidence-explorer";
 import type { BenchmarkV4Comparison, BenchmarkV4Summary, EvidenceQuality, SemanticEvidenceReport, SemanticComparison } from "../research/shared/contracts";
 
 const experiment = "e".repeat(32);
@@ -12,22 +13,20 @@ test("read-only import exposes protocol metrics, proof, unavailable and empty gr
   request,
 }) => {
   await page.goto(`/#workspace=${experiment}&run=${control}`);
-  await expect(
-    page.getByRole("heading", { name: /Benchmark v3/, level: 2 }),
-  ).toBeVisible();
-  const matrix = page.getByRole("table", {
-    name: "Relationship confusion matrix · All conditions",
-  });
+  await expect(page.getByRole("heading", { name: "PCG Evaluation" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Verified results" })).toHaveCount(0);
+  const matrix = page.getByRole("table", { name: "Relationship confusion matrix · All conditions" });
+  await page.getByRole("button", { name: "Relationship confusion matrix" }).click();
   await expect(matrix).toBeVisible();
-  const family = page.getByRole("button", { name: /Family F\b/ });
-  await expect(family).toContainText("Identify the current trustee");
-  await expect(family).toContainText("Proof Completion");
-  await family.press("Enter");
+  await page.getByText("Cases & evidence", { exact: true }).click();
+  const samples = await openSamples(page);
+  const natural = samples.getByRole("button", { name: /^F0/ });
+  await expect(natural).toContainText("Proof Completion");
+  await expect(natural).toHaveAttribute("aria-pressed", "true");
+  await natural.click();
+  const browse = page.getByRole("button", { name: "Browse samples", exact: true });
+  if (await browse.isVisible()) await expect(browse).toBeFocused();
   await expect(matrix).toHaveCount(1);
-  await expect(page.getByRole("tab", { name: /F0/ })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
   const expected = page.getByRole("region", {
     name: "Expected graph",
     exact: true,
@@ -57,8 +56,8 @@ test("read-only import exposes protocol metrics, proof, unavailable and empty gr
     proof.getByText("Source missing from this relationship"),
   ).toBeVisible();
 
-  await page.getByRole("tab", { name: /F0/ }).press("ArrowRight");
-  await expect(page.getByRole("tab", { name: /F1/ })).toBeFocused();
+  await (await openSamples(page)).getByRole("button", { name: /^F1/ }).click();
+  await page.getByRole("group", { name: "Comparison view" }).getByRole("button", { name: "Graphs" }).click();
   await expect(
     page.getByText("Prediction unavailable", { exact: true }).first(),
   ).toBeVisible();
@@ -77,7 +76,7 @@ test("read-only import exposes protocol metrics, proof, unavailable and empty gr
     failure.getByRole("region", { name: "Full frozen Source" }),
   ).toContainText("Morgan was nominated earlier.");
 
-  await page.getByRole("button", { name: /Family G\b/ }).press("Enter");
+  await (await openSamples(page)).getByRole("button", { name: /^G0/ }).click();
   const switchSide = page.getByRole("button", {
     name: "Predicted",
     exact: true,
@@ -110,7 +109,7 @@ test("graph comparison uses the available width and keeps the inspected view thr
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1560, height: 960 });
   await page.goto(`/#workspace=${experiment}&run=${control}`);
-  await page.getByRole("button", { name: /Family F\b/ }).click();
+  await page.getByText("Cases & evidence", { exact: true }).click();
 
   const comparison = page.getByRole("region", {
     name: "Environment Condition F0 graph comparison",
@@ -546,9 +545,8 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   await expect(natural.getByText("1.000", { exact: true })).toHaveCSS("color", "rgb(29, 101, 70)");
   await expect(natural.getByText("0/1", { exact: true })).toHaveAttribute("data-score-tone", "imperfect");
   await expect(natural.getByText("0/1", { exact: true })).toHaveCSS("--sample-score-position", "0%");
-  await expect(matched).toContainText("Graph F1 Unavailable");
-  await expect(matched.getByText("Unavailable", { exact: true })).toHaveCSS("color", "rgb(84, 90, 88)");
-  await expect(samples.getByRole("button", { name: /^G0/ })).toContainText("Proof Completion Unavailable");
+  await expect(matched).not.toContainText("Graph F1");
+  await expect(samples.getByRole("button", { name: /^G0/ })).not.toContainText("Proof Completion");
   await search.fill("does not exist");
   await expect(samples.getByText("No samples match your search.")).toBeVisible();
   await search.fill("F1");
@@ -564,7 +562,7 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   if (!wide) await browse.click();
   await expect(search).toHaveValue("F1");
   await expect(matched).toHaveAttribute("aria-pressed", "true");
-  await expect(matched).toContainText("Graph F1 Unavailable");
+  await expect(matched).not.toContainText("Graph F1");
   await search.fill("F0");
   await samples.getByRole("button", { name: /^F0/ }).click();
   const filters = page.getByRole("group", { name: "Filter relationships" });
@@ -734,14 +732,14 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   if (!wide) await browse.click();
   await expect(matched).toContainText("Graph F1 Pending");
   await expect(matched).toContainText("Proof Completion Pending");
-  await expect(samples.getByRole("button", { name: /^G0/ })).toContainText("Proof Completion Unavailable");
+  await expect(samples.getByRole("button", { name: /^G0/ })).not.toContainText("Proof Completion");
   await matched.click();
   const sampleContext = page.locator(".sample-context");
   await expect(sampleContext.getByText("Pending", { exact: true })).toHaveCount(2);
 
   activity = "idle";
   await expect(progress).toBeHidden();
-  await expect(sampleContext.getByText("Unavailable", { exact: true })).toBeVisible();
+  await expect(sampleContext).not.toContainText("Graph F1");
   await expect(sampleContext.getByText("Pending", { exact: true })).toHaveCount(0);
 });
 
@@ -769,29 +767,30 @@ test("read-only progress preserves the open graph and table through a transient 
   await expect(page.getByRole("button", { name: "Stop after current attempt" })).toHaveCount(0);
   await expect(page.getByText("Next run setup", { exact: true })).toHaveCount(0);
   const evaluation = page.getByRole("region", { name: "Selected Run evaluation" });
-  const family = evaluation.getByRole("button", { name: /^Family F\b/ });
-  await family.click();
+  const cases = evaluation.getByText("Cases & evidence", { exact: true });
+  await cases.click();
+  await page.getByRole("button", { name: "Relationship confusion matrix" }).click();
   const graphs = evaluation.locator(".condition-graphs");
   await expect(graphs).toBeVisible();
-  const table = evaluation.getByRole("table", { name: "Relationship confusion matrix · All conditions" });
+  const table = page.getByRole("table", { name: "Relationship confusion matrix · All conditions" });
   const handles = await Promise.all([graphs.elementHandle(), table.elementHandle()]);
-  await family.focus();
+  await cases.focus();
   const documentTop = () => graphs.evaluate(node => node.getBoundingClientRect().top + window.scrollY);
   const graphTop = await documentTop();
   phase = "retry";
   await expect(progress.getByRole("status")).toHaveText("Refresh delayed. Showing the last verified update.");
   await expect(bar).toHaveAttribute("aria-valuenow", "2");
-  await expect(family).toHaveAttribute("aria-expanded", "true");
-  await expect(family).toBeFocused();
+  await expect(page.locator(".case-evidence-disclosure")).toHaveAttribute("open", "");
+  await expect(cases).toBeFocused();
   expect(await documentTop()).toBeCloseTo(graphTop, 0);
 
   phase = "advanced";
   await expect(bar).toHaveAttribute("aria-valuenow", "3");
-  await expect(family).toBeFocused();
+  await expect(cases).toBeFocused();
   for (const handle of handles) expect(await handle?.evaluate(node => node.isConnected)).toBe(true);
 
   runIds = [control, treatment];
   await expect(page.locator(".workspace-heading")).toContainText("2 Runs");
-  await expect(family).toBeFocused();
-  await expect(family).toHaveAttribute("aria-expanded", "true");
+  await expect(cases).toBeFocused();
+  await expect(page.locator(".case-evidence-disclosure")).toHaveAttribute("open", "");
 });

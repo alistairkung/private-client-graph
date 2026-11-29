@@ -240,100 +240,6 @@
 .execution-review details {
   margin: 16px 0;
 }
-.historical-console {
-  border-block: 1px solid #a8b8ac;
-  padding: 20px 0;
-  margin: 30px 0;
-}
-.bench-selectors {
-  display: flex;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-  margin: 20px 0;
-}
-.bench-selectors label {
-  font-size: 12px;
-}
-.bench-columns {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 26px;
-}
-.bench-comparison,
-.bench-inspection {
-  min-width: 0;
-}
-.outcome-matrix {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-.outcome-matrix th {
-  background: #edf1e8;
-}
-.outcome-matrix td {
-  padding: 0;
-}
-.outcome-matrix td a {
-  display: block;
-  padding: 16px;
-  font-size: 27px;
-  text-decoration: none;
-  background: #f0e9e1;
-  color: #694a3c;
-}
-.outcome-matrix td:nth-child(2) a {
-  background: #e7eddf;
-  color: #173e38;
-}
-.outcome-matrix td a[aria-current="true"] {
-  background: #173e38;
-  color: white;
-}
-.outcome-matrix small {
-  display: block;
-  font-size: 10px;
-  margin-top: 6px;
-}
-.bench-metrics {
-  font-size: 12px;
-  width: 100%;
-  margin: 14px 0;
-}
-.bench-inspection {
-  background: #edf1e8;
-  padding: 22px;
-}
-.bench-inspection .relationship-list a {
-  border: 0;
-  border-bottom: 1px solid #bac8b7;
-  padding: 14px 8px;
-}
-.bench-inspection .relationship-list a[aria-current="true"] {
-  background: #173e38;
-  color: white;
-}
-.bench-inspection .evidence-inspector {
-  position: static;
-  max-height: none;
-  border: 0;
-  padding: 20px 0;
-}
-.bench-inspection blockquote {
-  font-family: Newsreader, Georgia, serif;
-  font-size: 21px;
-  background: #fafbf5;
-  padding: 18px;
-}
-.bench-inspection .source {
-  max-height: 440px;
-  overflow: auto;
-}
-.comparison-bench {
-  border-top: 1px solid #a8b8ac;
-  padding-top: 24px;
-}
 .continuous-workspace button:focus-visible,
 .continuous-workspace a:focus-visible,
 .continuous-workspace input:focus-visible,
@@ -345,9 +251,6 @@
   :root { --experiment-sidebar-width: 210px; }
   .continuous-workspace {
     padding: 24px;
-  }
-  .bench-columns {
-    grid-template-columns: 1fr;
   }
   .execution-bench {
     grid-template-columns: 240px minmax(0, 1fr);
@@ -369,21 +272,6 @@
   }
   .benchmark-selection {
     align-items: flex-start;
-  }
-  .bench-selectors {
-    display: block;
-  }
-  .bench-selectors select {
-    width: 100%;
-  }
-  .bench-inspection {
-    padding: 15px;
-  }
-  .outcome-matrix td a {
-    padding: 12px 7px;
-  }
-  .outcome-matrix th {
-    padding: 8px;
   }
   .plan-summary > dl {
     grid-template-columns: 1fr 1fr;
@@ -462,30 +350,7 @@
 .continuous-workspace .breadcrumb[hidden] {
   display: none;
 }
-.usage-summary dl {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px;
-}
-.usage-summary dt {
-  font-size: 12px;
-}
-.usage-summary dd {
-  margin: 5px 0 0;
-  font-size: 20px;
-  font-variant-numeric: tabular-nums;
-}
-.usage-summary p {
-  font-size: 12px;
-}
-.historical-console .run-status {
-  margin: 0;
-}
 
 .experiment-sidebar nav a[aria-current="page"] small {
   color: #d5e2d0;
-}
-
-.outcome-matrix td a[aria-current="true"] small {
-  color: inherit;
 }

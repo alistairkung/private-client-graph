@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import type { RunDetail } from "../shared/contracts";
-import { EvidenceInspector } from "../results/EvidenceInspector";
+import { EvidenceInspector } from "../../src/shared/research/EvidenceInspector";
 import { metric } from "./RunChart";
 
 export function ObservationInspection({ run }: { run: RunDetail }) {
