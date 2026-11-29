@@ -16,9 +16,10 @@ export type EvidenceSample = {
 };
 
 export function EvidenceExplorer({
-  runId, samples, firstSample, sampleSelection, selectors, initialView = "graphs", initialFilter, initialEdge, onEdgeChange, searchLabel = "Find a family or condition", filters,
+  runId, samples, showSemanticEvidence, firstSample, sampleSelection, selectors, initialView = "graphs", initialFilter, initialEdge, onEdgeChange, searchLabel = "Find a family or condition", filters,
 }: {
   runId: string;
+  showSemanticEvidence?: boolean;
   samples: EvidenceSample[];
   firstSample?: string;
   sampleSelection?: { id: string; select: (id: string) => void };
@@ -79,7 +80,7 @@ export function EvidenceExplorer({
           Browse samples
         </button>
       </div>
-      <ConditionInspection runId={runId} {...sample.inspection} initialFilter={initialFilter}
+      <ConditionInspection runId={runId} showSemanticEvidence={showSemanticEvidence} {...sample.inspection} initialFilter={initialFilter}
         selectedEdgeKey={edge === undefined ? initialEdge ?? null : edge}
         onSelectedEdgeChange={(key) => {
           setSelectedEdges(previous => ({ ...previous, [inspectionId]: key }));

@@ -36,5 +36,6 @@ export function BenchmarkSampleExplorer({ run }: { run: RunDetail }) {
     }];
   });
   const firstSample = run.observations.find(item => item.benchmark?.role === "natural")?.id;
-  return <EvidenceExplorer runId={run.id} samples={samples} firstSample={firstSample} />;
+  return <EvidenceExplorer runId={run.id} samples={samples} firstSample={firstSample}
+    showSemanticEvidence={run.benchmark_v4?.state === "complete"} />;
 }

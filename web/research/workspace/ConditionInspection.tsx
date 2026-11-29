@@ -81,6 +81,7 @@ function outcomeStatus(outcome: RelationshipOutcome["outcome"]): Status {
 
 export function ConditionInspection({
   runId,
+  showSemanticEvidence = false,
   observation,
   archive,
   initialFilter = "all",
@@ -89,6 +90,7 @@ export function ConditionInspection({
   sampleExplorer,
 }: InspectionInput & {
   runId: string;
+  showSemanticEvidence?: boolean;
   initialFilter?: "all" | Status;
   selectedEdgeKey?: string | null;
   onSelectedEdgeChange?: (edgeKey: string | null) => void;
@@ -402,7 +404,7 @@ export function ConditionInspection({
         {inspectedEdge ? (
           <div ref={sourceRegion} className="selected-relationship-evidence">
             {observation ? <RelationshipEvidence key={`${inspectionId}-${inspectedKey}`} observation={observation}
-              edge={inspectedEdge} onBack={returnToRelationship} /> : archive && (
+              semanticRunId={showSemanticEvidence ? runId : undefined} edge={inspectedEdge} onBack={returnToRelationship} /> : archive && (
               <ArchivedRelationshipEvidence key={`${inspectionId}-${inspectedKey}`} archive={archive}
                 edge={inspectedEdge} onBack={returnToRelationship} />
             )}

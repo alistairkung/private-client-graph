@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import type { ProofTarget, RunObservation } from "../shared/contracts";
+import type { ProofTarget, RunObservation, SemanticTarget } from "../shared/contracts";
 import { EvidenceComparison, RelationshipEvidence } from "./RelationshipEvidence";
 
 const cited = {
@@ -141,4 +141,49 @@ it("shows the no-formal-target state only for qualified expected relationships",
     benchmark: { ...observation.benchmark!, role: "consensus" },
   }} edge={target.edge} onBack={vi.fn()} />);
   expect(screen.queryByText(status)).not.toBeInTheDocument();
+});
+
+it("shows exact-only proof as pending and displays completed semantic credit for the approved member", () => {
+  const authority = { source_id: "f7j4s", text: "Person identified: Leona.\n\nOrla is the parent of the person named above." };
+  const attached = { id: "parent-quote", source_id: "f7j4s", text: "Orla is the parent of the person named above.", occurrences: [] };
+  const member = { ...authority, attached: false, occurrences: [] };
+  const proof: ProofTarget = {
+    edge: ["Orla", "parent_of", "Leona"], status: "incomplete", joint_only: false,
+    alternatives: [{ members: [member] }, { members: [missing] }],
+  };
+  const assessment: SemanticTarget = {
+    id: "target", condition: "DB000", edge: proof.edge, status: "judged",
+    deterministic: { exact_outcome: "incomplete", best_exact_pair_coverage: 0, joint_only: false },
+    members: [{ ...authority, id: "M1", source: "S1" }, { ...missing, id: "M2", source: "S2" }],
+    quotations: [{ ...attached, id: "Q1", source: "S1" }],
+    routes: [
+      { members: ["M1"], matched_members: ["M1"], complete: true },
+      { members: ["M2"], matched_members: [], complete: false },
+    ],
+    exact_matches: {}, semantic_members: ["M1"], candidate_pairs: [{ member_id: "M1", quotation_id: "Q1" }],
+    decisions: [{
+      member_id: "M1", quotation_id: "Q1", verdict: "Equivalent", reason: "Leona is named in the preceding block.",
+      material_differences: [],
+    }],
+    context_findings: [{
+      member_id: "M1", quotation_id: "Q1", occurrence_id: "Q1.1",
+      span: { id: "Q1.1.before", start: 0, text: "Person identified: Leona.", clause: null },
+    }],
+    error: null, invalid_response: null, provider: null, reuse: null,
+  };
+  const props = { edge: proof.edge, target: proof, expected: [], predicted: [attached], sources: [], onBack: vi.fn() };
+  const { rerender } = render(<EvidenceComparison {...props} assessment={{ state: "exact_only", target: assessment }} />);
+  expect(screen.getByText("Exact-only baseline · evidence equivalence pending")).toBeVisible();
+  expect(screen.getByRole("button", { name: /Alternative 1.*incomplete.*0 of 1/ })).toBeVisible();
+
+  rerender(<EvidenceComparison {...props} assessment={{ state: "pending", target: assessment }} />);
+  expect(screen.getByRole("button", { name: /Alternative 1.*incomplete.*0 of 1/ })).toBeVisible();
+  expect(screen.queryByText("Equivalent quotation credited")).not.toBeInTheDocument();
+
+  rerender(<EvidenceComparison {...props} assessment={{ state: "complete", target: assessment }} />);
+  expect(screen.getByText("Complete proof")).toBeVisible();
+  expect(screen.getByRole("button", { name: /Alternative 1, complete, 1 of 1 matched/ })).toBeVisible();
+  expect(screen.getByText("Equivalent quotation credited")).toBeVisible();
+  expect(screen.getByText("Person identified: Leona.", { exact: true })).toBeVisible();
+  expect(screen.getByRole("button", { name: /Alternative 2, incomplete, 0 of 1/ })).toBeVisible();
 });

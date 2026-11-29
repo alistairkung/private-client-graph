@@ -1,11 +1,15 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import type {
   EvidenceQuote,
   ProofTarget,
   ProofMember,
   RunObservation,
+  SemanticEvidenceReport,
+  SemanticTarget,
   Source,
 } from "../shared/contracts";
+import { useRead } from "../shared/useRead";
+import { getEvaluation } from "./api";
 import { edgeKey } from "./benchmarkEdges";
 import { evidenceMetricLabels } from "./benchmark-metrics";
 import { SourceReader, type Passage } from "./SourceReader";
@@ -13,6 +17,18 @@ import { percentMetric } from "../../src/shared/research/presentation";
 import "./relationship-evidence.css";
 
 type Edge = [string, string, string];
+type ProofAssessment = {
+  state: SemanticEvidenceReport["state"] | "loading" | "unavailable";
+  target?: SemanticTarget;
+};
+const assessmentLabels: Record<ProofAssessment["state"], string> = {
+  loading: "Exact-only proof · checking assessment status",
+  unavailable: "Exact-only proof · evidence equivalence unavailable",
+  exact_only: "Exact-only baseline · evidence equivalence pending",
+  pending: "Exact-only baseline · evidence equivalence pending or interrupted",
+  complete: "Exact and equivalent matches",
+  complete_with_failures: "Exact and equivalent matches · assessment finished with failures",
+};
 const proofLabels = {
   complete: "Complete proof",
   incomplete: "Incomplete proof",
@@ -23,10 +39,12 @@ const proofLabels = {
 export function RelationshipEvidence({
   observation,
   edge,
+  semanticRunId,
   onBack,
 }: {
   observation: RunObservation;
   edge: Edge;
+  semanticRunId?: string;
   onBack: () => void;
 }) {
   const key = edgeKey(...edge);
@@ -34,11 +52,23 @@ export function RelationshipEvidence({
   const row = observation.relationships.find(sameEdge);
   const benchmark = observation.benchmark;
   const approved = benchmark?.expected_relationships.find(sameEdge);
+  const target = benchmark?.proof_targets.find(sameEdge);
+  const evaluationId = target && semanticRunId;
+  const load = useCallback((signal: AbortSignal) =>
+    evaluationId ? getEvaluation(evaluationId, signal) : Promise.resolve(undefined), [evaluationId]);
+  const { data, error } = useRead(load);
+  const report = data && data.run_id === evaluationId ? data : undefined;
+  const assessedTarget = report?.targets.find(item => item.condition === benchmark?.condition && sameEdge(item));
+  const assessment: ProofAssessment | undefined = evaluationId ? {
+    state: assessedTarget && report ? report.state : (error || data ? "unavailable" : "loading"),
+    target: assessedTarget,
+  } : undefined;
   return (
     <EvidenceComparison
       key={JSON.stringify([observation.id, key])}
       edge={edge}
-      target={benchmark?.proof_targets.find(sameEdge)}
+      target={target}
+      assessment={assessment}
       qualifiedExpected={Boolean(approved && (benchmark?.role === "natural" || benchmark?.role === "matched"))}
       expected={approved?.quotes ?? row?.expected ?? []}
       predicted={benchmark?.outcome === "scored" ? (row?.predicted ?? []) : []}
@@ -77,6 +107,7 @@ function QuoteButton({
 export function EvidenceComparison({
   edge,
   target,
+  assessment,
   qualifiedExpected = false,
   expected,
   predicted,
@@ -86,6 +117,7 @@ export function EvidenceComparison({
 }: {
   edge: Edge;
   target?: ProofTarget;
+  assessment?: ProofAssessment;
   qualifiedExpected?: boolean;
   expected: EvidenceQuote[];
   predicted: EvidenceQuote[];
@@ -128,6 +160,7 @@ export function EvidenceComparison({
       {target ? (
         <ProofAlternatives
           target={target}
+          assessment={assessment}
           predicted={predicted}
           open={open}
           onChange={() => setReader(undefined)}
@@ -179,36 +212,42 @@ export function EvidenceComparison({
 
 function ProofAlternatives({
   target,
+  assessment,
   predicted,
   open,
   onChange,
 }: {
   target: ProofTarget;
+  assessment?: ProofAssessment;
   predicted: EvidenceQuote[];
   open: OpenPassage;
   onChange: () => void;
 }) {
-  const alternatives = target.alternatives;
-  const counts = alternatives.map(
-    ({ members }) => members.filter((member) => member.attached).length,
-  );
-  const [index, setIndex] = useState(() =>
-    Math.max(
-      0,
-      alternatives.findIndex(
-        ({ members }, i) => members.length > 0 && counts[i] === members.length,
-      ),
-    ),
-  );
+  const completed = assessment?.state === "complete" || assessment?.state === "complete_with_failures";
+  const assessed = completed ? assessment.target : undefined;
+  const equivalents = equivalentMembers(assessed, predicted);
+  const alternatives = target.alternatives.map(({ members }, index) => {
+    const route = assessed?.routes[index];
+    const count = route?.matched_members.length ?? members.filter(member => member.attached).length;
+    return { members, count, complete: route?.complete ?? (members.length > 0 && count === members.length) };
+  });
+  const [selected, setIndex] = useState<number>();
+  const completedIndex = alternatives.findIndex(alternative => alternative.complete);
+  const index = selected ?? Math.max(0, completedIndex);
+  const status = completedIndex >= 0 ? "complete" : target.status;
+  const coverage = assessed && target.joint_only
+    ? Math.max(...assessed.routes.map(route => route.matched_members.length / route.members.length))
+    : target.best_alternative_coverage;
   return (
     <section aria-label="Sufficient Evidence Alternatives">
       <h5>Sufficient Evidence Alternatives</h5>
       <p>
-        {proofLabels[target.status]}
+        {proofLabels[status]}
         {target.joint_only && " · Multiple Sources required"}
       </p>
-      {target.best_alternative_coverage != null && (
-        <p>{evidenceMetricLabels.joint_only_coverage} for this relationship · {percentMetric(target.best_alternative_coverage)}</p>
+      {assessment && <p role="status">{assessmentLabels[assessment.state]}</p>}
+      {coverage != null && (
+        <p>{evidenceMetricLabels.joint_only_coverage} for this relationship · {percentMetric(coverage)}</p>
       )}
       {alternatives.length > 1 && (
         <div
@@ -216,14 +255,12 @@ function ProofAlternatives({
           role="group"
           aria-label="Choose evidence alternative"
         >
-          {alternatives.map(({ members }, i) => {
-            const complete = counts[i] === members.length && members.length > 0;
-            return (
+          {alternatives.map(({ members, count, complete }, i) => (
               <button
                 type="button"
                 key={i}
                 aria-pressed={i === index}
-                aria-label={`Alternative ${i + 1}, ${complete ? "complete" : "incomplete"}, ${counts[i]} of ${members.length} attached`}
+                aria-label={`Alternative ${i + 1}, ${complete ? "complete" : "incomplete"}, ${count} of ${members.length} ${assessed ? "matched" : "attached"}`}
                 onClick={() => {
                   setIndex(i);
                   onChange();
@@ -233,11 +270,10 @@ function ProofAlternatives({
                   {i + 1} {complete ? "✓" : "○"}
                 </b>
                 <small>
-                  {counts[i]}/{members.length}
+                  {count}/{members.length}
                 </small>
               </button>
-            );
-          })}
+          ))}
         </div>
       )}
       <ul
@@ -248,23 +284,24 @@ function ProofAlternatives({
           const attached = predicted.filter(
             (q) => q.source_id === member.source_id,
           );
-          const status = memberStatus(target.status, member, attached);
+          const match = equivalents.get(passageKey(member));
+          const status = memberStatus(target.status, member, attached, Boolean(match));
           return (
-            <li key={JSON.stringify([member.source_id, member.text])}>
+            <li key={passageKey(member)}>
               <span className="member-status" data-kind={status.kind}>
                 <span aria-hidden="true">{status.glyph}</span>{" "}
                 <span>{status.label}</span>
               </span>
               <QuoteButton passage={member} label="Approved" open={open} />
-              {status.kind === "mismatch" &&
-                attached.map((q) => (
-                  <QuoteButton
-                    key={q.id}
-                    passage={q}
-                    label="Attached"
-                    open={open}
-                  />
-                ))}
+              {(match?.quotations ?? (status.kind === "mismatch" ? attached : [])).map((q) => (
+                <QuoteButton key={q.id} passage={q} label="Attached" open={open} />
+              ))}
+              {match?.context.map(({ quotation_id, span }) => (
+                <div key={`${quotation_id}/${span.id}`}>
+                  <span className="quote-origin">Context used · {member.source_id}{span.clause && ` · ${span.clause}`}</span>
+                  <q className="semantic-source-span">{span.text}</q>
+                </div>
+              ))}
             </li>
           );
         })}
@@ -277,6 +314,7 @@ function memberStatus(
   status: ProofTarget["status"],
   member: ProofMember,
   attached: EvidenceQuote[],
+  equivalent: boolean,
 ) {
   if (status === "without_graph")
     return { kind: "unavailable", glyph: "○", label: "Prediction unavailable" };
@@ -284,6 +322,8 @@ function memberStatus(
     return { kind: "missing", glyph: "−", label: "Relationship missing" };
   if (member.attached)
     return { kind: "exact", glyph: "✓", label: "Exact quotation attached" };
+  if (equivalent)
+    return { kind: "equivalent", glyph: "✓", label: "Equivalent quotation credited" };
   return attached.length
     ? { kind: "mismatch", glyph: "≠", label: "Quotation differs" }
     : {
@@ -291,4 +331,24 @@ function memberStatus(
         glyph: "−",
         label: "Source missing from this relationship",
       };
+}
+
+function passageKey({ source_id, text }: Pick<Passage, "source_id" | "text">) {
+  return JSON.stringify([source_id, text]);
+}
+
+function equivalentMembers(target: SemanticTarget | undefined, predicted: EvidenceQuote[]) {
+  const credited = new Set(target?.semantic_members);
+  return new Map(target?.members.filter(member => credited.has(member.id)).map(member => {
+    const quotationIds = new Set(target.decisions.filter(decision =>
+      decision.member_id === member.id && decision.verdict === "Equivalent",
+    ).map(decision => decision.quotation_id));
+    const creditedPassages = new Set(target.quotations.filter(quote => quotationIds.has(quote.id)).map(passageKey));
+    return [passageKey(member), {
+      quotations: predicted.filter(quote => creditedPassages.has(passageKey(quote))),
+      context: (target.context_findings ?? []).filter(finding =>
+        finding.member_id === member.id && quotationIds.has(finding.quotation_id),
+      ),
+    }];
+  }));
 }
