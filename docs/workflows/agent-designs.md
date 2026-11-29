@@ -2,7 +2,8 @@
 
 An **Agent Design** defines how PCG processes Sources into a final canonical
 graph. A **Run** executes one design. An **Experiment** groups Runs for
-comparison.
+comparison. The [Agent Design catalogue](../agent_architectures/README.md)
+explains the architecture and experimental question behind each design.
 
 | Agent Design | Execution | Extraction origin |
 | --- | --- | --- |

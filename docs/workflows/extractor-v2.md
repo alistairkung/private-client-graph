@@ -1,5 +1,9 @@
 # Extractor v2
 
+See the [Evidence-Focused Extraction architecture](../agent_architectures/evidence-focused-extraction.md)
+for the prompt, contracts and pipeline. This workflow records the experimental
+protocol and historical observations.
+
 Extractor v2 tests whether stronger evidence-completeness instructions recover
 more of the documentary proof for each relationship while preserving Graph F1.
 Benchmark v4 uses the same 35 full-context inputs and the same DeepSeek Flash

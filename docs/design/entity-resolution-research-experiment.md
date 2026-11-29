@@ -1,5 +1,9 @@
 # Entity-resolution research experiment
 
+See [Extraction + Name Resolution](../agent_architectures/extraction-name-resolution.md)
+for the current Benchmark v4 implementation. This record describes the earlier
+Resolver experiment.
+
 Status: agreed design handoff. Task A is ready for implementation. Task B requires
 Task A to be complete and reviewed **and separate explicit user authorization**.
 The user's time-box limits their active deliberation and supervision; there is

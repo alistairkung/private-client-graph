@@ -105,7 +105,9 @@ topology. Research can select no resolution or generative alias resolution;
 application analysis uses the approved no-resolution configuration. The LLM
 interprets language. Code validates references and exact quotations, constructs
 entities and relationships, assigns IDs, canonicalises output, and scores results.
-Evaluation remains separate from practitioner review.
+Evaluation remains separate from practitioner review. The
+[Agent Design catalogue](docs/agent_architectures/README.md) traces the
+research designs from Sources through canonical construction and evaluation.
 
 Canonical graphs contain entities, relationships, and first-class Evidence.
 Every relationship must have source evidence. Accepted Matters and pending Matter
