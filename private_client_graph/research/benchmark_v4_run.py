@@ -13,7 +13,7 @@ from benchmark_v3.evaluation_protocol import UnavailablePrediction
 from private_client_graph.canonical_state import reconstruct_graph
 from private_client_graph.graph import build_canonical_state
 from private_client_graph.models import SourcedExtractionResult
-from .artifacts import Bundle, benchmark_v4_scoring_digest, checksum
+from .artifacts import Bundle, benchmark_v4_scoring_digest, benchmark_v4_scoring_identity, checksum
 from .benchmark_v4 import BenchmarkWorkload
 from .benchmark_v4_origin import ExtractionOrigin, verify_extraction_origin
 from .inputs import ResearchInput
@@ -38,7 +38,8 @@ def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
         raise ValueError('Expected a frozen Benchmark v4 Run')
     workload.require_plan_inputs(plan.benchmark_v4_sha256, plan.inputs)
     provenance = bundle.manifest['provenance']
-    if provenance.get('benchmark_v4_scoring_sha256') != benchmark_v4_scoring_digest():
+    frozen_scorer = benchmark_v4_scoring_identity(provenance.get('benchmark_v4_scoring_sha256', ''))
+    if frozen_scorer != benchmark_v4_scoring_identity(benchmark_v4_scoring_digest()):
         raise ValueError('Benchmark v4 scorer differs from the frozen Run')
     if provenance.get('extractor_version', 'v1') != plan.extractor_version:
         raise ValueError('Benchmark v4 extractor version differs from the frozen Run')
@@ -94,7 +95,8 @@ def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
     mixed = evaluate_benchmark_v4(workload, predictions,
         observation_origin='live' if plan.execution_mode == 'live' else 'offline_fixture',
         complete=current['state'] == 'complete')
-    mixed.summary.scoring_sha256 = bundle.manifest['provenance']['benchmark_v4_scoring_sha256']
+    mixed.summary.scoring_sha256 = benchmark_v4_scoring_identity(
+        bundle.manifest['provenance']['benchmark_v4_scoring_sha256'])
     for item, template in zip(workload.roster.inputs, plan.inputs, strict=True):
         outcome = mixed.qualified.conditions.get(item.id, mixed.consensus)
         result = results.get(item.id)

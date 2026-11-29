@@ -68,20 +68,26 @@ def benchmark_v4_scoring_digest() -> str:
         'private_client_graph/pipeline/config.py', 'private_client_graph/pipeline/executor.py',
         'private_client_graph/research/benchmark_v4.py',
         'private_client_graph/research/benchmark_v4_scoring.py',
+        'private_client_graph/research/benchmark_v4_run.py',
+        'private_client_graph/research/benchmark_v4_origin.py',
         'private_client_graph/resolution.py',
         'private_client_graph/research/source_attribution.py',
     ]
     files = {path: checksum((ROOT / path).read_bytes()) for path in paths}
-    # These two orchestration files were included in the original scorer commitment.
-    # Preserve their legacy contributions so equivalent scoring can compare across
-    # extractor versions. The full verifier code is still frozen for execution.
-    files.update({
-        'private_client_graph/research/benchmark_v4_run.py':
-            '2309ea31cdfaf4d271976bdced04342b7e18db7901fb28c79436d31924d62d4f',
-        'private_client_graph/research/benchmark_v4_origin.py':
-            '0bc3f7feebff157976a92687fe0acd7f10de169add15c2f535775356a91bc7fe',
-    })
     return checksum(json.dumps(files, sort_keys=True).encode())
+
+
+# The extractor-version verifier changed how prompt provenance is checked.
+# These two exact code revisions use the same graph and proof scoring rules.
+_LEGACY_V4_SCORING_DIGEST = '348fb75728cfbf2375bb2c69c5196da101288908d68867b4a1c553ca85d77efd'
+_V2_PROMPT_COMPATIBLE_SCORING_DIGEST = '8af40f2e1fcc516880a3086c2f2cace56569216c12a8d940fa7f2aeabf181030'
+
+
+def benchmark_v4_scoring_identity(digest: str) -> str:
+    """Group reviewed compatible scoring revisions without changing frozen digests."""
+    if digest == _V2_PROMPT_COMPATIBLE_SCORING_DIGEST:
+        return _LEGACY_V4_SCORING_DIGEST
+    return digest
 
 
 def dependency_versions() -> dict[str, str]:

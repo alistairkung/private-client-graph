@@ -165,6 +165,8 @@ def test_versioned_full_context_prompt_changes_only_the_system_message():
     assert json.loads(treatment_sources['content']) == [source.model_dump() for source in sources]
     assert sha256(original_system['content'].encode()).hexdigest() == (
         'd67afaeb19c26448a6779d9576800cc50ca399c634ad81a1a02b847be0a9dfae')
+    assert sha256(treatment_system['content'].encode()).hexdigest() == (
+        '171e3667000940230ee954b2994fae4d7d57de1325440173f23fb6260ebaed27')
     assert 'every materially necessary' in treatment_system['content']
     assert 'one candidate row per quotation' in treatment_system['content']
     assert 'Repeated mentions need only one candidate' not in treatment_system['content']

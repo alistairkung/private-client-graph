@@ -71,7 +71,10 @@ its exact plan digest before authorizing and starting the invocation.
 The Run heading shows the extractor version. The *Accounting and verified
 provenance* section shows the exact prompt and its SHA-256. Historical Run
 previews default to v1 and their stored prompt commitment is checked during
-replay. The CLI can verify and report this configuration offline with
+replay. The manifest retains the exact scoring and verification code digest.
+The Workbench and semantic assessor recognize the reviewed historical and
+current digests as one scoring identity for comparisons. The CLI can verify
+and report this configuration offline with
 `uv run python -m private_client_graph.research summarize RUN_DIRECTORY`.
 Keep the two version selections in one Experiment for comparison, each as a
 separate fresh Run with its own manifest and receipts.
@@ -81,7 +84,7 @@ separate fresh Run with its own manifest and receipts.
 Use the original 34 qualified Conditions for Graph F1 and the four evidence
 metrics. Report the combined 35-input Graph F1 and its counts separately, with
 the U8 consensus input identified. Keep the frozen ordered roster, benchmark
-and qualified reference digests, evaluation protocol, scorer commitment, and
+and qualified reference digests, evaluation protocol, scoring rules, and
 Source contents fixed. Batch the two fresh v2 Runs in a short window. If the
 matched controls are approved together, alternate v1/v2 order by block. Use
 `deepseek-flash`, provider-default temperature, thinking disabled, 90-second

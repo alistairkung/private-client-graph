@@ -17,7 +17,7 @@ from private_client_graph.models import SourcedExtractionResult
 from private_client_graph.models.source import Source
 from private_client_graph.models.sourced_extraction import SourcedRelationshipCandidate
 from private_client_graph.research import benchmark_v4
-from private_client_graph.research.artifacts import Bundle, checksum
+from private_client_graph.research.artifacts import Bundle, benchmark_v4_scoring_digest, checksum
 from private_client_graph.research.benchmark_v4 import BenchmarkWorkload, load_roster, load_workload
 from private_client_graph.research.benchmark_v4_run import evaluate_retained_run
 from private_client_graph.research.benchmark_v4_scoring import evaluate_benchmark_v4
@@ -39,6 +39,7 @@ from private_client_graph.workbench.workspaces import create_experiment
 
 OWNER_CREDS = ('owner', 'private-test-token-not-a-secret-00')
 DIGEST = 'a' * 64
+LEGACY_SCORING_DIGEST = '348fb75728cfbf2375bb2c69c5196da101288908d68867b4a1c553ca85d77efd'
 FIRST = {'source_id': 'terms', 'supporting_text': 'The office is defined here.'}
 SECOND = {'source_id': 'register', 'supporting_text': 'The steward is assigned here.'}
 
@@ -259,11 +260,11 @@ def test_shared_runner_substitution_keeps_reference_out_of_requests(tmp_path, mo
     system_prompt = request_messages(requests[0])[0][1]
     assert provenance['prompts']['sourced_extraction'] == system_prompt
     assert provenance['prompt_hashes']['sourced_extraction'] == checksum(system_prompt.encode())
-    assert provenance['benchmark_v4_scoring_sha256'] == (
-        '348fb75728cfbf2375bb2c69c5196da101288908d68867b4a1c553ca85d77efd')
+    assert provenance['benchmark_v4_scoring_sha256'] == benchmark_v4_scoring_digest() != LEGACY_SCORING_DIGEST
     assert provenance['extractor_version'] == extractor_version
     retained_attempts = reopened.attempts()
     retained = evaluate_retained_run(reopened, workload, attempts=retained_attempts)
+    assert retained.evaluation.summary.scoring_sha256 == LEGACY_SCORING_DIGEST
     assert retained.evaluation.qualified.cohort.complete_proofs == 34
     assert retained.evaluation.summary.combined.counts.tp == 35
     assert retained.evaluation.summary.combined.counts.fp == 1
@@ -275,8 +276,13 @@ def test_shared_runner_substitution_keeps_reference_out_of_requests(tmp_path, mo
         assert first_receipt.pop('extractor_version') == 'v2'
     with pytest.raises(ValueError, match='request differs from its frozen inputs'):
         evaluate_retained_run(reopened, workload, attempts=retained_attempts)
+    original_prompt_hash = provenance['prompt_hashes']['sourced_extraction']
     provenance['prompt_hashes']['sourced_extraction'] = '0' * 64
     with pytest.raises(ValueError, match='extraction prompt differs'):
+        evaluate_retained_run(reopened, workload, attempts=reopened.attempts())
+    provenance['prompt_hashes']['sourced_extraction'] = original_prompt_hash
+    provenance['benchmark_v4_scoring_sha256'] = '0' * 64
+    with pytest.raises(ValueError, match='scorer differs'):
         evaluate_retained_run(reopened, workload, attempts=reopened.attempts())
     u8_wire_messages = json.dumps(request_messages(requests[-1]))
     assert 'Reference marker' not in u8_wire_messages
