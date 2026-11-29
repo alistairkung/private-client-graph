@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { candidates, mergeHits, type View } from "./api";
@@ -330,9 +330,11 @@ it("keeps the selection editable when a single Source becomes unavailable", asyn
 
 it("stops checking Workspace after a forbidden request even when the login still has write access", async () => {
   const capabilities = { can_write: true, sign_in_available: true, workspace_discovery: true, workspace_connection: true };
+  let finishAccessRefresh!: (response: Response) => void;
+  const refreshedAccess = new Promise<Response>(resolve => { finishAccessRefresh = resolve; });
   let checks = 0;
   const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
-    if (url === "/api/access") return Response.json(capabilities);
+    if (url === "/api/access") return checks === 0 ? Response.json(capabilities) : refreshedAccess;
     if (url === "/api/matter-proposals/discovery/connection") {
       checks++;
       // End a regression loop deterministically.
@@ -345,8 +347,11 @@ it("stops checking Workspace after a forbidden request even when the login still
   render(<AccessProvider><Intake /></AccessProvider>);
   const recovery = await screen.findByRole("link", { name: "Sign in again" });
   expect(recovery).toHaveAttribute("href", "/auth/login?next=%2Fapp%2Fmatter-proposals%2Fnew%3Fworkspace%3Dconnect");
+  await waitFor(() => expect(fetch.mock.calls.filter(([url]) => url === "/api/access")).toHaveLength(2));
+  await act(async () => finishAccessRefresh(Response.json(capabilities)));
+  expect(await screen.findByRole("radio", { name: "Search Workspace" })).toBeEnabled();
+  expect(recovery).toBeVisible();
   expect(checks).toBe(1);
-  expect(fetch.mock.calls.filter(([url]) => url === "/api/access")).toHaveLength(2);
   expect(screen.queryByText("Checking Workspace access…")).toBeNull();
 });
 
