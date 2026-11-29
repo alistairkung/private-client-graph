@@ -103,6 +103,14 @@ on loopback without signing in. **Benchmark v4** opens by default when custody
 is configured. Select a Matter and, where applicable, an Environment Condition.
 Inspect the frozen reference graph and Sources before running an experiment.
 
+## Select an extractor version
+
+Choose **Benchmark v4 · Extractor v1** or **Benchmark v4 · Extractor v2** in
+**New run**. In an existing Benchmark v4 Extractor-only draft, use
+**Extractor version**. The version is visible in the review and retained Run.
+See [Extractor v2](extractor-v2.md) for the prompt specification, operator
+steps and controlled evaluation plan.
+
 ## Run the paired resolver experiment
 
 Start the private execution Workbench with
@@ -116,7 +124,7 @@ the task registry and review authorization. Provisioning a registry starts with
 zero paid allowance.
 
 1. Create **Extractor v1 — Resolver Ablation**. Confirm **PCG Benchmark v4**
-   and **Extractor only**. A fresh Run makes one `deepseek-flash` extraction per
+   and **Extractor only** with **Extractor v1**. A fresh Run makes one `deepseek-flash` extraction per
    frozen input. In **Run settings and invocation limits**, set the invocation
    cap to 35 and enter the approved total task cap.
 2. Choose **Run**, review and **Freeze Run**, then **Authorize invocation** and

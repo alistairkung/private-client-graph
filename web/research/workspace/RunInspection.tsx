@@ -457,7 +457,9 @@ function BenchmarkRunInspection({
         <div>
           <h2>Run {number} · Benchmark {mixed ? "v4" : "v3"}</h2>
           <small>
-            {workspace.name} · {mixed ? "Mixed references" : "Verified read-only Run"} · {benchmark.scope.split}{" "}
+            {workspace.name} · {mixed
+              ? `Extractor ${run.plan.preview.proposal.extractor_version ?? "v1"} · Mixed references`
+              : "Verified read-only Run"} · {benchmark.scope.split}{" "}
             split ·{" "}
             {mixed?.state === "unmeasured"
               ? "Awaiting retained observations"

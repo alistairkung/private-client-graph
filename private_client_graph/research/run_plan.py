@@ -3,6 +3,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from private_client_graph.extraction import ExtractorVersion
+
 from .plan import FiniteExperimentPlan
 from .case_metadata import CaseMetadata
 from .retained_inputs import RetainedInputLineage, input_digests
@@ -30,6 +32,7 @@ class RunPlan(FiniteExperimentPlan):
     case_metadata: dict[str, CaseMetadata] = Field(default_factory=dict)
     retained_input_lineage: RetainedInputLineage | None = None
     benchmark_v4_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
+    extractor_version: ExtractorVersion = 'v1'
     evaluator_version: str = 'semantic_edges_v1'
     aggregate_version: Literal['observation_micro_f1_v1'] = 'observation_micro_f1_v1'
 
@@ -78,6 +81,8 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Offline plans cannot authorize paid calls')
         if self.benchmark_v4_sha256:
             self._validate_benchmark_v4_matrix()
+        elif self.extractor_version == 'v2':
+            raise ValueError('Extractor v2 requires Benchmark v4')
         if self.input_mode == 'fresh':
             if not self.fresh_extractions or any(sample.cohort != 'authored' for sample in self.inputs):
                 raise ValueError('Fresh extraction requires authored source templates and a sample count')

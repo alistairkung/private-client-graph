@@ -131,10 +131,10 @@ export function DraftEditor({
       update({ input_mode: "fresh", resolver: "none", retained_experiment_id: null, retained_run_id: null });
       return;
     }
-    const { model, temperature, timeout_seconds } = origin.plan.preview.proposal;
+    const { extractor_version, model, temperature, timeout_seconds } = origin.plan.preview.proposal;
     update({
       input_mode: "saved", resolver: "generative", retained_experiment_id: id, retained_run_id: origin.id,
-      model, temperature, timeout_seconds,
+      extractor_version, model, temperature, timeout_seconds,
     });
   }
   const preferredOrigin = extractorRuns.find((run) => run.id === draft.copied_from_run) ?? extractorRuns.at(-1);
@@ -159,6 +159,7 @@ export function DraftEditor({
       update({
         ...(isBenchmark ? {
           benchmark_v4_sha256: null,
+          extractor_version: undefined,
           input_mode: "saved",
           execution_mode: "replay",
           invocation_cap: 0,
@@ -186,6 +187,7 @@ export function DraftEditor({
       }
       update({
         benchmark_v4_sha256: null,
+        extractor_version: undefined,
         retained_experiment_id: id,
         retained_run_id: runId,
         input_ids: run.observations.map((item) => item.sample_id),
@@ -249,7 +251,19 @@ export function DraftEditor({
               </label>
               <p>Reuses the original candidates across all 35 frozen inputs. One alias-resolution attempt per usable extraction.</p>
             </>
-          ) : <p>35 frozen evaluation inputs · One fresh full-context extraction per input.</p>}
+          ) : (
+            <>
+              <label>
+                Extractor version
+                <select value={configuration.extractor_version ?? "v1"} disabled={busy}
+                  onChange={(event) => update({ extractor_version: event.target.value === "v2" ? "v2" : "v1" })}>
+                  <option value="v1">Extractor v1</option>
+                  <option value="v2">Extractor v2</option>
+                </select>
+              </label>
+              <p>35 frozen evaluation inputs · One fresh full-context extraction per input.</p>
+            </>
+          )}
         </>
       ) : configuration.retained_run_id ? (
         <p>

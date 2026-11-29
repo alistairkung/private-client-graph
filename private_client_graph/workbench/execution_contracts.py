@@ -1,6 +1,8 @@
 """Finite command contracts, separate from the read-only composition."""
 from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from private_client_graph.extraction import ExtractorVersion
 
 
 class Proposal(BaseModel):
@@ -10,6 +12,8 @@ class Proposal(BaseModel):
         exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     retained_experiment_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
     retained_run_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
+    extractor_version: ExtractorVersion = Field(default='v1', exclude_if=lambda value: value == 'v1',
+        json_schema_extra={'x-typescript-optional': True})
     input_mode: Literal['saved', 'fresh'] = 'saved'
     execution_mode: Literal['replay', 'recorded', 'live'] = 'replay'
     resolver: Literal['none', 'generative'] = 'none'
@@ -20,6 +24,12 @@ class Proposal(BaseModel):
     timeout_seconds: float = Field(default=90, gt=0, le=300)
     task_call_cap: int = Field(default=0, ge=0, le=10000)
     model: Literal['deepseek-flash'] = 'deepseek-flash'
+
+    @model_validator(mode='after')
+    def require_v4_for_extractor_v2(self) -> 'Proposal':
+        if self.extractor_version == 'v2' and not self.benchmark_v4_sha256:
+            raise ValueError('Extractor v2 requires Benchmark v4')
+        return self
 
 
 class InputChoice(BaseModel):

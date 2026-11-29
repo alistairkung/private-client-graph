@@ -9,7 +9,7 @@ from langchain_deepseek import ChatDeepSeek
 from langsmith import tracing_context
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
-from private_client_graph.extraction import (extraction_messages, build_relationship_extraction_chain,
+from private_client_graph.extraction import (ExtractorVersion, extraction_messages, build_relationship_extraction_chain,
     sourced_extraction_messages, build_sourced_relationship_extraction_chain)
 from private_client_graph.models.source import Source
 from private_client_graph.models import ExtractionResult
@@ -44,9 +44,13 @@ class ModelRequest(BaseModel):
     sources: list[Source] | None = None
     extraction: ExtractionResult | None = None
     settings: ModelSettings
+    # Preserve the on-disk request shape of existing v1 receipts.
+    extractor_version: ExtractorVersion = Field(default='v1', exclude_if=lambda value: value == 'v1')
 
     @model_validator(mode="after")
     def stage_input(self) -> "ModelRequest":
+        if self.extractor_version == 'v2' and self.sources is None:
+            raise ValueError('Extractor v2 requires a Source-aware extraction request')
         if self.sources is not None and self.stage != 'extraction':
             raise ValueError('Source-aware requests support extraction only')
         if (self.stage == "resolution") != (self.extraction is not None):
@@ -76,7 +80,9 @@ _SAFE_RESPONSE_METADATA = {
 
 def request_messages(request: ModelRequest) -> list[tuple[str, str]]:
     if request.stage == "extraction":
-        return sourced_extraction_messages(request.sources) if request.sources is not None else extraction_messages(request.source)
+        if request.sources is not None:
+            return sourced_extraction_messages(request.sources, version=request.extractor_version)
+        return extraction_messages(request.source)
     assert request.extraction is not None
     return resolution_messages(request.source, request.extraction)
 
@@ -94,8 +100,9 @@ def invoke_deepseek(request: ModelRequest, *, api_key: str,
     with tracing_context(enabled=False):
         if request.stage == "extraction":
             if request.sources is not None:
-                chain = build_sourced_relationship_extraction_chain(llm, include_raw=True)
-                result = chain.invoke({'sources': sourced_extraction_messages(request.sources)[1][1]})
+                chain = build_sourced_relationship_extraction_chain(
+                    llm, include_raw=True, version=request.extractor_version)
+                result = chain.invoke({'sources': request_messages(request)[1][1]})
             else:
                 chain = build_relationship_extraction_chain(llm, include_raw=True)
                 result = chain.invoke({"source": request.source})

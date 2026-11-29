@@ -47,6 +47,29 @@ def test_distinct_sources_preserve_identical_quotes_and_pool_one_edge_determinis
     assert len(reconstruct_graph(state).evidence) == 2
 
 
+def test_complementary_trustee_quotes_survive_as_distinct_attachments_on_one_typed_edge():
+    appointment = 'Alice is appointed trustee of Harbour Trust.'
+    authority = 'The deed was executed by the appointor.'
+    operative = 'Alice accepted the appointment on 12 March.'
+    bundle = [Source(id='deed', title='Appointment deed', text=f'{appointment} {authority}'),
+              Source(id='register', title='Acceptance register', text=operative)]
+    rows = extraction(candidate('deed', supporting_text=appointment),
+                      candidate('deed', supporting_text=authority),
+                      candidate('register', supporting_text=operative))
+    state = Pipeline(PipelineConfig(), source_extractor=lambda _: rows).run_sources(bundle).state
+
+    relationship, = state.relationships
+    by_id = {entity.id: (entity.name, entity.type) for entity in state.entities}
+    assert by_id[relationship.source] == ('Alice', 'person')
+    assert relationship.type == 'trustee_of'
+    assert by_id[relationship.target] == ('Harbour Trust', 'trust')
+    assert len(relationship.evidence_ids) == len(state.evidence) == 3
+    assert {(item.source_id, item.supporting_text) for item in state.evidence
+            if item.id in relationship.evidence_ids} == {
+        ('deed', appointment), ('deed', authority), ('register', operative),
+    }
+
+
 @pytest.mark.parametrize('bundle', [[], [Source(id=' ', title='x', text=QUOTE)],
     [Source(id='same', title='x', text=QUOTE), Source(id='same', title='y', text=QUOTE)]])
 def test_invalid_source_identity_rejected_before_provider_call(bundle):

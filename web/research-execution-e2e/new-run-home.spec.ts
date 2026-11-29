@@ -106,6 +106,7 @@ test("live Benchmark v4 presets use ordered inputs and offer only verified extra
       plan: { task_id: "fixture-task", preview: { proposal: {
         execution_mode: "live", benchmark_v4_sha256: id === verified ? commitment : "d".repeat(64),
         input_mode: "fresh", resolver: "none", model: "deepseek-flash", temperature: 0.25, timeout_seconds: 70,
+        extractor_version: "v2",
       } } },
     })),
   }));
@@ -116,6 +117,17 @@ test("live Benchmark v4 presets use ordered inputs and offer only verified extra
   await page.goto("/");
   const preset = page.getByRole("combobox", { name: "Run preset" });
   await expect(preset).toHaveValue("extract");
+  await preset.selectOption("extract-v2");
+  const [freshPreview] = await Promise.all([
+    page.waitForRequest(request => new URL(request.url()).pathname === "/api/research/v2/preview"),
+    page.getByRole("button", { name: "Review run" }).click(),
+  ]);
+  expect(freshPreview.postDataJSON()).toMatchObject({
+    input_ids: inputs.map(item => item.sample_id), input_mode: "fresh", execution_mode: "live",
+    resolver: "none", extractor_version: "v2", retained_run_id: null, invocation_cap: 35,
+  });
+  await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");
+
   await preset.selectOption("resolve");
   await expect(page.getByText("35 frozen inputs · Uses verified extraction from Run 1")).toBeVisible();
   await expect(page.getByRole("combobox", { name: "Verified extraction" })).toHaveCount(0);
@@ -128,7 +140,7 @@ test("live Benchmark v4 presets use ordered inputs and offer only verified extra
   expect(preview.postDataJSON()).toMatchObject({
     input_ids: inputs.map(item => item.sample_id), input_mode: "saved", execution_mode: "live",
     resolver: "generative", retained_experiment_id: experiment, retained_run_id: verified,
-    invocation_cap: 3, task_call_cap: 72, temperature: 0.25, timeout_seconds: 70,
+    extractor_version: "v2", invocation_cap: 3, task_call_cap: 72, temperature: 0.25, timeout_seconds: 70,
   });
   await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");
   await page.getByRole("combobox", { name: "Experiment", exact: true }).selectOption("new");
