@@ -54,7 +54,10 @@ export function PCGEvaluation({ run, runNumber, scope, assessment, actions }: {
   const complete = run.benchmark_v4?.state === "complete";
   const { summary, error } = assessment ?? {};
   const waiting = complete ? !summary && !error : awaitingRunScores(run.lifecycle);
-  const status = !complete ? "Evaluation is provisional until the Benchmark Run finishes."
+  const pendingStatus = waiting ? "Evaluation is provisional until the Benchmark Run finishes."
+    : run.lifecycle === "frozen" ? "Run is frozen and awaiting execution."
+    : "Final scores are unavailable for this Run.";
+  const status = !complete ? pendingStatus
     : error ? (summary ? "Refresh delayed. Showing the last verified evaluation." : "Evaluation unavailable")
     : summary ? stateLabels[summary.state]
     : "Loading evaluation";

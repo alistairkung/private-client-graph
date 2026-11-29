@@ -311,9 +311,19 @@ it("shows loading for missing provisional scores and settles them when a Run sto
   expect(screen.getAllByText("Loading…", { exact: true })).toHaveLength(5);
   expect(screen.queryByText("Unavailable", { exact: true })).not.toBeInTheDocument();
   rerender(<PCGEvaluation {...view} run={{ ...run, lifecycle: "stopped" }} />);
+  expect(screen.getByRole("status")).toHaveTextContent("Final scores are unavailable for this Run.");
   expect(screen.queryByText("Qualified Graph F1", { exact: true })).not.toBeInTheDocument();
   expect(screen.queryByText("Evidence-Adjusted F1", { exact: true })).not.toBeInTheDocument();
   expect(screen.queryByText("Loading…", { exact: true })).not.toBeInTheDocument();
+});
+
+it("shows a frozen Run is awaiting execution without loading scores", () => {
+  const run = qualityRun("unmeasured", { ...provisional, state: "unmeasured" });
+  render(<PCGEvaluation run={{ ...run, lifecycle: "frozen" }} runNumber={1}
+    scope={qualifiedEvaluation} actions={[]} />);
+  const evaluation = within(screen.getByRole("region", { name: "PCG Evaluation" }));
+  expect(evaluation.getByRole("status")).toHaveTextContent("Run is frozen and awaiting execution.");
+  expect(evaluation.queryByText("Loading…", { exact: true })).not.toBeInTheDocument();
 });
 
 it("distinguishes missing scores during a read from unavailable results", () => {

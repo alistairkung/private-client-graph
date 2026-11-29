@@ -38,7 +38,9 @@ test("persistent Experiment: changed and repeated Runs retain frozen Evidence an
     if (!(await setup.isVisible())) await nextRun.click();
   }
   let created = 0;
+  const selectedRunHeading = page.locator(".run-inspection > .section-heading h2");
   async function run() {
+    const previousHeading = created ? await selectedRunHeading.innerText() : null;
     if (created) await openSetup();
     const review = page.getByRole("dialog", { name: "Review next Run" });
     const setupElement = created ? await setup.elementHandle() : null;
@@ -79,10 +81,7 @@ test("persistent Experiment: changed and repeated Runs retain frozen Evidence an
     await expect(frozen).toBeVisible();
     created++;
     await expect(frozen).toHaveAccessibleName(`Ready to start Run ${created}`);
-    if (created > 1)
-      await expect(
-        page.locator(".run-inspection > .section-heading h2"),
-      ).toHaveText("Run 1 · No resolver");
+    if (previousHeading) await expect(selectedRunHeading).toHaveText(previousHeading);
     if (created === 2 && info.project.name !== "research-compact") {
       await frozen.screenshot({
         path: `../.impeccable/review/flow-frozen-${info.project.name}.png`,
@@ -102,6 +101,7 @@ test("persistent Experiment: changed and repeated Runs retain frozen Evidence an
     ).toBeInViewport();
     await page.getByRole("button", { name: "Start Run", exact: true }).click();
     await expect(page.getByRole("button", { name: new RegExp(`^Run ${created}, F1 .*, complete,`) })).toBeVisible();
+    await expect(selectedRunHeading).toHaveText(`Run ${created} · ${created === 1 ? "No resolver" : "Generative resolver"}`);
     await expect(page.getByRole("region", { name: "Run controls" })).toBeVisible();
   }
   await run();
