@@ -5,7 +5,7 @@ import type { PerformanceRun } from "./RunPerformanceChart";
 import { ScoreLoading } from "./ScoreLoading";
 
 export type PlotTick = { at: number; label: string };
-export type PlotPoint = { run: PerformanceRun; number: number; x: number };
+export type PlotPoint = { run: PerformanceRun; number: number; x: number; costLabel?: string };
 
 export function RunPerformancePlot({
   title, description, note, message, loading = false, points, ticks, axis, selected, select, inspect, tooltipId, tactile, t,
@@ -38,7 +38,7 @@ export function RunPerformancePlot({
             <span>{title ? `${value * 100}%` : value.toFixed(2)}</span>
           </div>
         ))}
-        {points.map(({ run, number, x }) => {
+        {points.map(({ run, number, x, costLabel }) => {
           const pressed = selected === run.id;
           const position = { left: `${x * 100}%`, top: `${(1 - (run.f1 ?? 0)) * 100}%` };
           const score = title ? percentMetric(run.f1) : metric(run.f1);
@@ -49,7 +49,8 @@ export function RunPerformancePlot({
                 className={`chart-point ${run.resolver ? "resolved" : "baseline"} ${run.scoreState === "provisional" ? "provisional" : ""}`}
                 style={position}
                 data-agent-design={run.designId}
-                aria-label={pointLabel(run, number, score, t)}
+                aria-label={[pointLabel(run, number, score, t), costLabel].filter(Boolean).join(", ")}
+                title={costLabel}
                 aria-pressed={pressed}
                 aria-describedby={tooltipId}
                 onFocus={inspect && (() => inspect(run.id))}

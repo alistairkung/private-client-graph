@@ -1,4 +1,4 @@
-import { percentMetric } from "./presentation";
+import { percentMetric, unpricedAttemptLabel } from "./presentation";
 import type { PerformanceRun } from "./RunPerformanceChart";
 import { ScoreLoading } from "./ScoreLoading";
 
@@ -57,7 +57,10 @@ export function PerformanceRunTable({
               })}
               <td>
                 {run.cost.total !== null && run.cost.currency && Number.isFinite(run.cost.total)
-                  ? <>{!currency && <small>{run.cost.currency}</small>}{run.cost.total.toFixed(4)}</>
+                  ? <>
+                      {!currency && <small>{run.cost.currency}</small>}{run.cost.total.toFixed(4)}
+                      {!!run.cost.unpricedAttempts && <small>Partial · {unpricedAttemptLabel(run.cost.unpricedAttempts)}</small>}
+                    </>
                   : <span className="performance-unavailable"><span aria-hidden="true">—</span><span className="performance-visually-hidden">Unavailable</span></span>}
               </td>
             </tr>

@@ -92,7 +92,7 @@ used to start the Workbench.
 | `PCG_RESEARCH_ARTIFACTS` | Existing absolute owner-only artifact directory outside Git |
 | `DATABASE_URL` | Local dedicated Research Workbench database |
 | `PCG_BENCHMARK_V4_CUSTODY` | Absolute owner-only v3 custody root containing the frozen admissions, U8 Source release and U8 consensus freeze |
-| `PCG_BENCHMARK_V4_PRICING_FILE` | Optional local JSON conforming to `Pricing`. New Runs freeze this rate. F1 vs Cost uses it as a uniform reference rate for completed Runs with full token usage. |
+| `PCG_BENCHMARK_V4_PRICING_FILE` | Optional local JSON conforming to `Pricing`. New Runs freeze this rate. F1 vs Cost uses it as a uniform reference rate for completed Runs with retained token usage. |
 
 Run the historical import steps against the same private artifact root to
 keep the v3 Run visible alongside v4. Set `umask 077` for artifact writes.
@@ -146,8 +146,11 @@ zero paid allowance.
 
 The F1 vs Cost chart can show a reference-rate estimate from retained billable
 tokens, including inherited extraction, even for Runs frozen without pricing.
-The configured rate is a comparison basis. Historical Run accounting, the
-task ledger and CLI summaries still use the original frozen commitments.
+When some attempts cannot be priced, the chart plots the estimate for the
+priced attempts and reports how many are missing. A Run with no priceable
+attempts has no cost estimate. The configured rate is a comparison basis.
+Historical Run accounting, the task ledger and CLI summaries still use the
+original frozen commitments.
 
 The Resolver receives the same ordered Sources and the existing candidate
 projection. Its endpoint edits are applied to the retained attributed

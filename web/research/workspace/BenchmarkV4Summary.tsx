@@ -1,3 +1,4 @@
+import { unpricedAttemptLabel } from "../../src/shared/research/presentation";
 import type { BenchmarkV4Operations, BenchmarkV4Summary as Summary, DeliveredGraphMetrics, EvidenceQuality, RunDetail } from "../shared/contracts";
 import { metric, money } from "./RunChart";
 
@@ -98,7 +99,11 @@ export function PipelineUsage({ usage, complete }: { usage: BenchmarkV4Operation
           {rows.map(({ label, value }) => (
             <tr key={label}>
               <th scope="row">{label}</th><td>{value.attempts}</td>
-              <td>{money(value.estimated_cost, value.currency)}{value.unpriced_attempts > 0 ? ` · ${value.unpriced_attempts} unpriced` : ""}</td>
+              <td>
+                {money(value.estimated_cost ?? value.partial_estimated_cost ?? null, value.currency)}
+                {value.partial_estimated_cost != null && " · Partial"}
+                {value.unpriced_attempts > 0 && ` · ${unpricedAttemptLabel(value.unpriced_attempts)}`}
+              </td>
               <td>{seconds(value.provider_seconds)}</td>
               <td>{value.tokens.input_tokens?.toLocaleString() ?? "Unavailable"}</td>
               <td>{value.tokens.output_tokens?.toLocaleString() ?? "Unavailable"}</td>

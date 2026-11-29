@@ -125,6 +125,7 @@ export type BenchmarkScope = {
 export type BenchmarkStageUsage = {
   attempts: number;
   estimated_cost: number | null;
+  partial_estimated_cost?: number | null;
   currency: string | null;
   unpriced_attempts: number;
   tokens: TokenUsage;
@@ -800,6 +801,7 @@ export type ReferenceCostEstimate = {
   currency: string;
   source_url: string;
   retrieved_at: string;
+  unpriced_attempts?: number;
 };
 
 export type Relationship = {
@@ -932,6 +934,7 @@ export type RunDetail = {
   quality?: EvidenceQuality | null;
   pipeline_usage?: BenchmarkV4Operations | null;
   reference_cost?: ReferenceCostEstimate | null;
+  partial_reference_cost?: ReferenceCostEstimate | null;
   observations: Array<RunObservation>;
   provenance: Record<string, unknown>;
   artifact_digest: string;

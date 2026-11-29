@@ -19,11 +19,13 @@ from private_client_graph.models.sourced_extraction import SourcedRelationshipCa
 from private_client_graph.research import benchmark_v4
 from private_client_graph.research.artifacts import Bundle, benchmark_v4_scoring_digest, checksum
 from private_client_graph.research.benchmark_v4 import BenchmarkWorkload, load_roster, load_workload
-from private_client_graph.research.benchmark_v4_run import evaluate_retained_run
+from private_client_graph.research.benchmark_v4_operations import benchmark_v4_operations
+from private_client_graph.research.benchmark_v4_run import VerifiedV4Run, evaluate_retained_run
 from private_client_graph.research.benchmark_v4_scoring import evaluate_benchmark_v4
 from private_client_graph.research.evidence_quality import report_evidence_quality
 from private_client_graph.research.exploratory_reference import ConsensusReference
 from private_client_graph.research.inputs import ResearchInput
+from private_client_graph.research.plan import Pricing
 from private_client_graph.research.provider import ModelRequest, ModelResponse, request_messages
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.runner import execute
@@ -116,6 +118,25 @@ def _consensus():
         _candidate('Person 0', 'Reference marker 0', 'spouse_of', source_id='doc_0', supporting_text='Body 0.'),
         _candidate('Wrong', 'Pair', 'sibling_of', source_id='doc_0', supporting_text='Body 0.'),
     ])
+
+
+@pytest.mark.parametrize('priced_count', [0, 1, 2])
+def test_v4_usage_preserves_priced_spend_when_an_attempt_has_no_usage(workload, priced_count):
+    retained = VerifiedV4Run(evaluation=evaluate_benchmark_v4(workload, {}, observation_origin='live'),
+                             results={}, predictions={}, origin=None)
+    pricing = Pricing(model='deepseek-flash', input_per_million=2, cached_input_per_million=1,
+                      output_per_million=3, source_url='https://example.test', retrieved_at='2026-11-27')
+    priced = {'status': 'completed', 'response': {'usage': {
+        'input_tokens': 10, 'cached_tokens': 5, 'output_tokens': 5,
+    }}}
+    failed = {'status': 'provider_error', 'error_type': 'OpenAIConnectionError'}
+    attempts = [priced] * priced_count + [failed] * (2 - priced_count)
+    usage = benchmark_v4_operations(retained, attempts, pricing, live=True).full_pipeline
+
+    assert usage.attempts == 2
+    assert usage.unpriced_attempts == 2 - priced_count
+    assert usage.estimated_cost == (pytest.approx(0.00006) if priced_count == 2 else None)
+    assert usage.partial_estimated_cost == (pytest.approx(0.00003) if priced_count == 1 else None)
 
 
 def test_manifest_references_all_original_conditions_and_single_u8_input():

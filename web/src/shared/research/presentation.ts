@@ -9,3 +9,7 @@ export const metric = (value: number | null) =>
 export function percentMetric(value: number | null) {
   return value === null ? "Unavailable" : `${(value * 100).toFixed(2)}%`;
 }
+
+export function unpricedAttemptLabel(count: number) {
+  return `${count} unpriced ${count === 1 ? "attempt" : "attempts"}`;
+}

@@ -1,7 +1,7 @@
 """Account for this Run's attempts and the extraction work it inherits."""
 from collections.abc import Sequence
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .benchmark_v4_run import VerifiedV4Run
 from .metrics import estimate_cost
@@ -12,6 +12,8 @@ from .provider import TokenUsage
 class BenchmarkStageUsage(BaseModel):
     attempts: int
     estimated_cost: float | None
+    partial_estimated_cost: float | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
     currency: str | None
     unpriced_attempts: int
     tokens: TokenUsage
@@ -42,10 +44,10 @@ def benchmark_v4_operations(retained: VerifiedV4Run, attempts: list[dict], prici
         full_pipeline_seconds=(full.provider_seconds + local_seconds if full.provider_seconds is not None else None))
 
 
-def estimate_at_reference_rate(retained: VerifiedV4Run, attempts: list[dict], pricing: Pricing) -> float | None:
+def usage_at_reference_rate(retained: VerifiedV4Run, attempts: list[dict], pricing: Pricing) -> BenchmarkStageUsage:
     """Price the full pipeline uniformly for a read-time cost comparison."""
     inherited = retained.origin.attempts if retained.origin else []
-    return _usage([(row, pricing) for row in [*inherited, *attempts]], live=True).estimated_cost
+    return _usage([(row, pricing) for row in [*inherited, *attempts]], live=True)
 
 
 def _usage(rows: Sequence[tuple[dict, Pricing | None]], *, live: bool) -> BenchmarkStageUsage:
@@ -53,10 +55,14 @@ def _usage(rows: Sequence[tuple[dict, Pricing | None]], *, live: bool) -> Benchm
     prices = [estimate_cost(tokens, price) if live else None
               for tokens, (_, price) in zip(usages, rows, strict=True)]
     currencies = {price.currency for _, price in rows if price is not None}
-    unpriced = prices.count(None)
+    currency = next(iter(currencies)) if len(currencies) == 1 else None
+    priced = [price for price in prices if price is not None]
+    unpriced = len(rows) - len(priced)
+    subtotal = sum(priced) if priced and currency is not None else None
     return BenchmarkStageUsage(
-        attempts=len(rows), estimated_cost=(_total(prices) if len(currencies) == 1 else None),
-        currency=next(iter(currencies)) if len(currencies) == 1 else None, unpriced_attempts=unpriced,
+        attempts=len(rows), currency=currency, unpriced_attempts=unpriced,
+        estimated_cost=subtotal if not unpriced else None,
+        partial_estimated_cost=subtotal if unpriced else None,
         tokens=TokenUsage(input_tokens=_token_total([row.input_tokens for row in usages]),
             output_tokens=_token_total([row.output_tokens for row in usages]),
             cached_tokens=_token_total([row.cached_tokens for row in usages])),

@@ -149,10 +149,7 @@ function verifiedBenchmarkCost(run: RunDetail) {
 function performanceRun(run: RunDetail, assessment?: AssessmentRead): PerformanceRun {
   const { benchmark, benchmark_v4: mixed, evaluation, quality } = run;
   if (mixed) {
-    const frozenCost = mixed.observation_origin === "live"
-      ? verifiedFullPipelineCost(run.pipeline_usage?.full_pipeline)
-      : null;
-    const cost = run.reference_cost ?? frozenCost;
+    const cost = mixed.observation_origin === "live" ? benchmarkV4Cost(run) : null;
     const score = mixed.combined;
     const state = quality?.state ?? mixed.state;
     const complete = state === "complete";
@@ -180,14 +177,14 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
       scoreState: state === "unmeasured" ? "unavailable" : state,
       coverage: { scored: score?.valid_graphs ?? 0, planned: run.observations.length },
       cost: cost ?? { total: null, currency: null },
-      costBasis: run.reference_cost ? "reference_rate_estimate" : frozenCost ? "verified_provider_estimate" : undefined,
+      costBasis: cost?.basis,
       fullPipelineCost: true,
       scopeIdentity: `${mixed.scope_sha256}:${mixed.scoring_sha256}:${mixed.observation_origin}`,
       eligibility: {
         f1_by_run: quality ? state !== "unmeasured" : complete,
         f1_vs_cost: complete && cost !== null,
         f1_reasons: complete ? [] : ["Benchmark v4 coverage is incomplete."],
-        cost_reasons: !cost ? ["F1 vs Cost needs complete provider token usage and pricing for the full pipeline."]
+        cost_reasons: !cost ? ["F1 vs Cost needs retained provider token usage and pricing for at least one attempt."]
           : complete ? [] : ["Cost points require a complete Run."],
       },
     };
@@ -245,14 +242,26 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
   };
 }
 
-function verifiedFullPipelineCost(usage: BenchmarkStageUsage | undefined) {
-  if (
-    !usage || usage.estimated_cost === null || !Number.isFinite(usage.estimated_cost) ||
-    usage.estimated_cost < 0 || !usage.currency || usage.unpriced_attempts > 0 || usage.attempts === 0
-  ) {
-    return null;
+function benchmarkV4Cost(run: RunDetail) {
+  const reference = run.reference_cost ?? run.partial_reference_cost;
+  const frozen = frozenFullPipelineCost(run.pipeline_usage?.full_pipeline);
+  if (reference && (!reference.unpriced_attempts || !frozen || frozen.unpricedAttempts)) {
+    return {
+      total: reference.total, currency: reference.currency, unpricedAttempts: reference.unpriced_attempts,
+      basis: "reference_rate_estimate" as const,
+    };
   }
-  return { total: usage.estimated_cost, currency: usage.currency };
+  return frozen;
+}
+
+function frozenFullPipelineCost(usage: BenchmarkStageUsage | undefined) {
+  if (!usage?.currency || usage.attempts === 0) return null;
+  const total = usage.unpriced_attempts ? usage.partial_estimated_cost : usage.estimated_cost;
+  if (total == null || !Number.isFinite(total) || total < 0) return null;
+  return {
+    total, currency: usage.currency, unpricedAttempts: usage.unpriced_attempts,
+    basis: "verified_provider_estimate" as const,
+  };
 }
 
 function runGraphScope(run: RunDetail, scope: GraphScope) {

@@ -141,6 +141,41 @@ it("plots both scores against a reference-rate estimate with the original Run nu
   expect(within(row).getAllByRole("cell").map(cell => cell.textContent)).toEqual(["75.00%", "62.00%Exact-only", "0.0400"]);
 });
 
+it.each(["reference", "frozen"])("plots and labels a partial %s estimate on both cost charts", async (basis) => {
+  const complete = qualityRun("first", quality, { live: true });
+  const partial = qualityRun("second", quality, { live: true, unpriced: 1 });
+  const usage = partial.pipeline_usage?.full_pipeline;
+  if (!usage) throw new Error("Expected retained full pipeline usage");
+  Object.assign(usage, { estimated_cost: null, partial_estimated_cost: 0.019, attempts: 35 });
+  if (basis === "reference") {
+    partial.partial_reference_cost = {
+      total: 0.02, currency: "USD", source_url: "https://example.test/pricing", retrieved_at: "2026-11-27",
+      unpriced_attempts: 1,
+    };
+  }
+  const amount = basis === "reference" ? "0.0200" : "0.0190";
+  readSummary.mockImplementation(async id => scoreSummary(id, 0.62));
+  render(
+    <RunChart
+      workspace={{ name: "Synthetic comparison", run_ids: [complete.id, partial.id] } as WorkspaceDetail}
+      runs={[complete, partial]} selected={partial.id} select={vi.fn()} resultsFirst
+    />,
+  );
+
+  fireEvent.click(screen.getByRole("tab", { name: "Vs Cost" }));
+  for (const title of ["Combined Graph F1", "Evidence-Adjusted F1"]) {
+    const figure = within(await screen.findByRole("figure", { name: title }));
+    expect(await figure.findByRole("button", { name: /^Run 1,/ })).toBeVisible();
+    expect(await figure.findByRole("button", {
+      name: new RegExp(`^Run 2,.*Partial estimate.*USD ${amount}.*1 unpriced attempt`),
+    })).toBeVisible();
+  }
+  expect(screen.getByText(`Run 2 · Partial estimate · USD ${amount} · 1 unpriced attempt`)).toBeVisible();
+  fireEvent.click(screen.getByText("Exact run scores"));
+  const row = within(screen.getByRole("table", { name: "Run scores and cost estimates" })).getByRole("row", { name: /Run 2/ });
+  expect(within(row).getByText("Partial · 1 unpriced attempt")).toBeVisible();
+});
+
 it("keeps both plots in sync while filtering, changing axes and switching graph metrics", async () => {
   const runs = [
     qualityRun("priced", quality, { live: true }),
@@ -180,7 +215,7 @@ it("keeps both plots in sync while filtering, changing axes and switching graph 
   expect(graphPlot.getAllByRole("button")).toHaveLength(1);
   expect(evidence.getAllByRole("button")).toHaveLength(1);
   expect(screen.getByText("Cost exclusions")).toBeVisible();
-  expect(screen.getByText(/Run 4 · F1 vs Cost needs complete provider token usage/)).not.toBeVisible();
+  expect(screen.getByText(/Run 4 · F1 vs Cost needs retained provider token usage/)).not.toBeVisible();
   fireEvent.click(adjusted);
   expect(select).toHaveBeenCalledWith("priced");
   rerender(<RunChart workspace={{ name: "Synthetic comparison", run_ids: runs.map((run) => run.id) } as WorkspaceDetail}

@@ -46,10 +46,14 @@ class RunObservation(BaseModel):
 
 
 class ReferenceCostEstimate(BaseModel):
+    """The estimate covers the priced attempts in the full pipeline."""
+
     total: float
     currency: str
     source_url: str
     retrieved_at: str
+    unpriced_attempts: int = Field(default=0, ge=0, exclude_if=lambda value: value == 0,
+        json_schema_extra={'x-typescript-optional': True})
 
 
 class RunDetail(BaseModel):
@@ -72,6 +76,8 @@ class RunDetail(BaseModel):
     pipeline_usage: BenchmarkV4Operations | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     reference_cost: ReferenceCostEstimate | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    partial_reference_cost: ReferenceCostEstimate | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     observations: list[RunObservation]
     provenance: dict[str, Any]

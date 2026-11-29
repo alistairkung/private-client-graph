@@ -6,7 +6,7 @@ from benchmark_v3.evaluation_protocol import ConditionResult
 from private_client_graph.research.artifacts import Bundle
 from private_client_graph.research.benchmark_v4 import BenchmarkWorkload, EvaluationInput
 from private_client_graph.research.benchmark_v4_run import VerifiedV4Run, evaluate_retained_run
-from private_client_graph.research.benchmark_v4_operations import benchmark_v4_operations, estimate_at_reference_rate
+from private_client_graph.research.benchmark_v4_operations import benchmark_v4_operations, usage_at_reference_rate
 from private_client_graph.research.evidence_quality import report_evidence_quality
 from private_client_graph.research.results import ResearchResult
 from private_client_graph.research.run_plan import RunPlan
@@ -69,10 +69,16 @@ def _attach_reference_cost(detail: 'RunDetail', bundle: Bundle, retained: Verifi
         return
     if pricing is None or pricing.model != bundle.plan.settings.model:
         return
-    total = estimate_at_reference_rate(retained, detail.attempts, pricing)
-    if total is not None:
-        detail.reference_cost = ReferenceCostEstimate(total=total, currency=pricing.currency,
-            source_url=pricing.source_url, retrieved_at=pricing.retrieved_at)
+    usage = usage_at_reference_rate(retained, detail.attempts, pricing)
+    amount = usage.estimated_cost if usage.estimated_cost is not None else usage.partial_estimated_cost
+    if amount is None:
+        return
+    estimate = ReferenceCostEstimate(total=amount, currency=pricing.currency,
+        source_url=pricing.source_url, retrieved_at=pricing.retrieved_at, unpriced_attempts=usage.unpriced_attempts)
+    if usage.unpriced_attempts:
+        detail.partial_reference_cost = estimate
+    else:
+        detail.reference_cost = estimate
 
 
 def inspect_frozen_input(workload: BenchmarkWorkload, identity: str) -> 'RunObservation | None':

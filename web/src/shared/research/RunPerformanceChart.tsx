@@ -1,6 +1,6 @@
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { metric, researchText, type ResearchText } from "./presentation";
+import { metric, researchText, unpricedAttemptLabel, type ResearchText } from "./presentation";
 import { RunPerformancePlot, type PlotPoint, type PlotTick } from "./RunPerformancePlot";
 import { PerformanceRunTable, type PerformanceTableRun } from "./PerformanceRunTable";
 import "./run-performance-chart.css";
@@ -43,7 +43,7 @@ export type PerformanceRun = {
   scoreQualifier?: string;
   scoreBasis?: string;
   coverage: { scored: number; planned: number };
-  cost: { total: number | null; currency: string | null };
+  cost: { total: number | null; currency: string | null; unpricedAttempts?: number };
   costBasis?: "verified_provider_estimate" | "reference_rate_estimate";
   fullPipelineCost?: boolean;
   scopeIdentity: string | null;
@@ -102,6 +102,7 @@ export function RunPerformanceChart({
       : legacyCostAxis(legacyEligible, costs.currency, costs.max, t);
   const points = (items: PerformanceRun[]): PlotPoint[] => items.map(run => ({
     run, number: runNumber(run.id),
+    costLabel: tab === "cost" ? partialCostLabel(run.cost) : undefined,
     x: tab === "run" ? positionForRun(run.id) :
       costTicks ? (run.cost.total ?? 0) / costTicks.max : 0.05 + 0.9 * (run.cost.total ?? 0) / costs.max,
   }));
@@ -121,8 +122,8 @@ export function RunPerformanceChart({
     };
   });
   const agentDesigns = new Map(visible.flatMap(run => run.designId ? [[run.designId, run] as const] : []));
-  const plottedRuns = comparison ? series.flatMap(item => item.points.map(point => point.run)) : legacyEligible;
-  const references = tab === "cost" && plottedRuns.some(run => run.costBasis === "reference_rate_estimate");
+  const plottedPoints = comparison ? series.flatMap(item => item.points) : points(legacyEligible);
+  const costNote = tab === "cost" && <CostNote points={plottedPoints} t={t} />;
   const scopesDiffer = new Set(runs.map(run => run.scopeIdentity).filter(Boolean)).size > 1;
   const tooltip = runs.find(run => run.id === (inspected ?? selected));
   const axisTabs: ChartTab<ChartView>[] = [
@@ -179,14 +180,14 @@ export function RunPerformanceChart({
                     <span><i className="performance-marker baseline" aria-hidden="true" />{t("No resolver")}</span>
                     <span><i className="performance-marker" aria-hidden="true" />{t("Generative resolver")}</span>
                   </>}
-                  {plottedRuns.some(run => run.scoreState === "provisional") &&
+                  {plottedPoints.some(({ run }) => run.scoreState === "provisional") &&
                     <span><i className="performance-marker provisional" aria-hidden="true" />{t("Provisional")}</span>}
                 </div>
                 <ComparisonResults
                   series={series}
                   showSharedQualifier={!!supportingMetric}
                   plotProps={plotProps}
-                  costNote={references && <CostNote t={t} />}
+                  costNote={costNote}
                   rows={visible.map(run => ({
                     run, number: runNumber(run.id),
                     costIssue: tab === "cost" ? exclusionReason(run, tab, costs.incompatible(run), costs.currency, t) : "",
@@ -200,11 +201,11 @@ export function RunPerformanceChart({
                   <span>{legacyEligible.find(run => run.metricLabel)?.metricLabel ?? t("F1 · 0–1")}</span>
                   <span>◇ {t("No resolver")}　● {t("Generative resolver")}　○ {t("Provisional")}</span>
                 </div>
-                {references && <CostNote t={t} />}
+                {costNote}
                 {!runs.length ? <p className="chart-empty">{t("Run your first configuration to begin comparing results.")}</p> : <>
                   <RunPerformancePlot
                     {...plotProps}
-                    points={points(legacyEligible)}
+                    points={plottedPoints}
                     inspect={setInspected}
                     tooltipId={`${chartId}-tooltip`}
                     tactile={tactile}
@@ -362,10 +363,11 @@ function RunInspection({ id, run, name, number, tab, showRunIdentifiers, t }: {
             ? `${run.metricLabel}: ${t(metric(run.f1))} · ${t(run.scoreState)}${run.coverageLabel ? ` · ${run.coverage.scored}/${run.coverage.planned} ${run.coverageLabel}` : ""}`
             : t("F1 {f1} · {state} · {scored}/{planned} scored", { f1: t(metric(run.f1)), state: t(run.scoreState), scored: run.coverage.scored, planned: run.coverage.planned })}
         </span>
-        {tab === "cost" && run.costBasis === "verified_provider_estimate" && <span>
+        {tab === "cost" && !!run.cost.unpricedAttempts && <span>{partialCostLabel(run.cost)}</span>}
+        {tab === "cost" && !run.cost.unpricedAttempts && run.costBasis === "verified_provider_estimate" && <span>
           {t("Estimated provider spend · {currency} {amount}", { currency: run.cost.currency ?? "", amount: String(run.cost.total) })}
         </span>}
-        {tab === "cost" && run.costBasis === "reference_rate_estimate" && <span>
+        {tab === "cost" && !run.cost.unpricedAttempts && run.costBasis === "reference_rate_estimate" && <span>
           {t("Reference-rate estimate · {currency} {amount}", { currency: run.cost.currency ?? "", amount: run.cost.total?.toFixed(4) ?? "" })}
         </span>}
         {run.recorded && <span>{t("Recorded demonstration · Not live quality")}</span>}
@@ -381,10 +383,22 @@ function RunInspection({ id, run, name, number, tab, showRunIdentifiers, t }: {
   );
 }
 
-function CostNote({ t }: { t: ResearchText }) {
-  return <p className="scope-notice chart-cost-note">
-    {t("Reference-rate estimates use retained token usage at the configured DeepSeek rates. Actual charges can differ.")}
-  </p>;
+function CostNote({ points, t }: { points: PlotPoint[]; t: ResearchText }) {
+  const partial = new Map(points.filter(point => point.costLabel).map(point => [point.run.id, point]));
+  return <>
+    {points.some(({ run }) => run.costBasis === "reference_rate_estimate") && <p className="scope-notice chart-cost-note">
+      {t("Reference-rate estimates use retained token usage at the configured DeepSeek rates. Actual charges can differ.")}
+    </p>}
+    {[...partial.values()].map(({ run, number, costLabel }) => <p key={run.id} className="scope-notice chart-cost-note">
+      {run.displayName ?? t("Run {run}", { run: number })} · {costLabel}
+    </p>)}
+  </>;
+}
+
+function partialCostLabel(cost: PerformanceRun["cost"]) {
+  if (cost.unpricedAttempts && cost.total !== null && cost.currency) {
+    return `Partial estimate · ${cost.currency} ${cost.total.toFixed(4)} · ${unpricedAttemptLabel(cost.unpricedAttempts)}`;
+  }
 }
 
 function withMetric(run: PerformanceRun, key: string): PerformanceRun {
