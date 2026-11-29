@@ -33,7 +33,6 @@ export const researchVisualCatalogue: Record<string, string> = {
   "Performance chart": "性能图表",
   "F1 by Run": "各次运行的 F1",
   "F1 vs Cost": "F1 与成本",
-  "Graph metric": "图谱指标",
   "Input mode": "输入模式",
   "All inputs": "全部输入",
   "All inputs · Discrete points": "全部输入 · 离散点",

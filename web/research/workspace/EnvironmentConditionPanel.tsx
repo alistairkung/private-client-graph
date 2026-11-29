@@ -3,8 +3,7 @@ import type {
   FamilyResearchContext,
   RunObservation,
 } from "../shared/contracts";
-import { metric } from "./RunChart";
-import { evidenceMetricLabels, formatF1Basis } from "./benchmark-metrics";
+import { conditionPerformance, evidenceMetricLabels, formatF1Basis } from "./benchmark-metrics";
 
 export type RenderCondition = (
   observation: RunObservation,
@@ -131,10 +130,14 @@ export function EnvironmentConditionPanel({
   );
 }
 
-function ConditionFacts({ observation }: { observation: RunObservation }) {
+export function ConditionFacts({ observation, awaitingResult = false }: {
+  observation: RunObservation;
+  awaitingResult?: boolean;
+}) {
   const condition = observation.benchmark;
   if (!condition) return null;
   const { graph, metrics } = condition;
+  const { graphF1, proofCompletion } = conditionPerformance(condition, awaitingResult);
   return (
     <dl className="condition-facts">
       <div>
@@ -142,20 +145,16 @@ function ConditionFacts({ observation }: { observation: RunObservation }) {
         <dd>
           {graph ? (
             <>
-              <strong>{metric(graph.f1)}</strong>
+              <strong>{graphF1}</strong>
               <small>{formatF1Basis(graph.tp, graph.fp, graph.fn)}</small>
             </>
-          ) : "Unavailable"}
+          ) : graphF1}
         </dd>
       </div>
       <div>
         <dt>{evidenceMetricLabels.complete_proof}</dt>
         <dd>
-          <strong>
-            {metrics.planned_proofs
-              ? `${metrics.complete_proofs}/${metrics.planned_proofs}`
-              : "Unavailable"}
-          </strong>
+          <strong>{proofCompletion}</strong>
           <small>{metrics.planned_proofs ? "Annotated relationships" : "0 eligible"}</small>
         </dd>
       </div>

@@ -21,7 +21,7 @@ from .contracts import RelationshipOutcome
 from .evidence import relationship_outcomes
 from .execution_contracts import FrozenPlan
 from .run_evaluation import evaluate_run, retained_attempts
-from .run_evaluation_contracts import RunEvaluation
+from .run_evaluation_contracts import Coverage, RunEvaluation
 from .run_lifecycle import can_archive, latest_event
 from .benchmark_contracts import BenchmarkCondition, BenchmarkRun
 from .workspaces import read_experiment
@@ -60,6 +60,8 @@ class RunDetail(BaseModel):
     execution_message: str | None = Field(default=None, json_schema_extra={'x-typescript-optional': True})
     can_archive: bool = Field(default=False, json_schema_extra={'x-typescript-optional': True})
     evaluation: RunEvaluation
+    execution_progress: Coverage | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
     family_context: RunFamilyContext | None = None
     benchmark: BenchmarkRun | None = None
     benchmark_v4: BenchmarkV4Summary | None = Field(default=None, exclude_if=lambda value: value is None,

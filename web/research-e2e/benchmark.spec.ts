@@ -231,13 +231,17 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
     inputs, valid_graphs: inputs, without_graph: 0, exact_graphs: 0,
     precision: 105 / 115, recall: 105 / 113, f1: 210 / 228, counts: { tp: 105, fp: 10, fn: 8 }, outcomes: {},
   });
+  const combinedGraph = {
+    ...graph(35),
+    counts: { tp: 110, fp: 11, fn: 9 }, precision: 110 / 121, recall: 110 / 119, f1: 220 / 240,
+  };
   const quality: EvidenceQuality = {
     version: "deterministic_evidence_quality_v1", state: "complete",
     scope_sha256: "fixture", scoring_sha256: "fixture", qualified_reference_sha256: "fixture",
     observation_origin: "live",
     planned_inputs: 35, observed_inputs: 35, qualified_inputs: 34, observed_qualified_inputs: 34,
     expected_relationships: 113, observed_proof_targets: 71, observed_joint_targets: 30,
-    combined_graph: graph(35), qualified_graph: graph(34),
+    combined_graph: combinedGraph, qualified_graph: graph(34),
     complete_proof: { complete: 11, targets: 71, rate: 11 / 71 },
     joint_only_complete_proof: { complete: 1, targets: 30, rate: 1 / 30 },
     joint_only_coverage: { targets: 30, mean: 0.4 },
@@ -249,7 +253,11 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
     consensus: graph(1), by_matter: {},
     consensus_evidence: { adjudicated_relationships: 6, reference_citations: 8, matched_citations: 4, assessed: true },
   };
-  // The browser server retains the v3 fixture. Add only the v4 reporting payload
+  let activity: "idle" | "running" | "delayed" | "advanced" = "idle";
+  await page.route("**/api/research/v2/status", route => route.fulfill({ json: {
+    active_run_id: activity === "idle" ? null : treatment, task_budget: null, accounting_reason: null,
+  } }));
+  // The browser server retains the v3 fixture. Add a v4 reporting payload
   // to its real reads so this test can exercise viewport and keyboard behavior.
   await page.route(`**${workspace}/runs/*`, async (route) => {
     const response = await route.fetch();
@@ -260,7 +268,22 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
     const runId = new URL(route.request().url()).pathname.split("/").at(-1);
     const reference_cost = { total: runId === control ? 0.0157 : 0.0369, currency: "USD",
       source_url: "https://example.test/pricing", retrieved_at: "2026-11-27" };
-    await route.fulfill({ response, json: { ...await response.json(), benchmark_v4: summary, quality, reference_cost } });
+    let detail = { ...await response.json(), benchmark_v4: summary, quality, reference_cost };
+    if (runId === treatment && activity !== "idle") {
+      if (activity === "delayed") {
+        await route.fulfill({ status: 409, json: { detail: "Run artifacts changed during inspection" } });
+        return;
+      }
+      detail = {
+        ...detail, lifecycle: "running", benchmark_v4: { ...summary, state: "provisional" },
+        artifact_digest: activity,
+        execution_progress: {
+          planned: 35, scored: activity === "advanced" ? 18 : 16,
+          pending: activity === "advanced" ? 16 : 18, failed: 1, uncertain: 0, unavailable: 0,
+        },
+      };
+    }
+    await route.fulfill({ response, json: detail });
   });
   await page.route(`**${workspace}/comparison?*`, async (route) => {
     const response = await route.fetch();
@@ -278,6 +301,7 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
     weight_numerator: 71, weight_denominator: 113, proofs_completed_by_equivalence: 0,
     penalty_units: 35.1858407079646,
   };
+  const comparedEdge: SemanticComparison["transitions"][number]["edge"] = ["Morgan Example", "trustee_of", "North Example Trust"];
   const assessment: SemanticEvidenceReport = {
     methodology: "Ground-Truth-Aligned Evidence Evaluation", state: "complete", run_id: control, plan_sha256: "fixture", graph_f1: graph(34),
     evidence_adjusted_f1: {
@@ -298,41 +322,14 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
       exact_matched_members: 25, unmatched_required_members: 100, targets_with_added_matches: 1, additional_matched_members: 1, newly_completed_proofs: 1 },
     operations: { planned_attempts: 2, reserved_attempts: 2, reused_judgments: 0,
       known_estimated_peak_usd: 0.013, reserved_attempts_without_usage: 0, mean_latency_seconds: 2.5 },
-    targets: [
-      { id: "first", condition: "F0", edge: ["Morgan Example", "trustee_of", "North Example Trust"],
-        status: "judged", deterministic: { exact_outcome: "incomplete", joint_only: true, best_exact_pair_coverage: 0.5 },
-        members: [
-          { id: "M1", source: "S1", source_id: "register", text: "Morgan is the current holder." },
-          { id: "M2", source: "S2", source_id: "deed", text: "The appointment took effect on 1 June." },
-        ],
-        quotations: [
-          { id: "Q1", source: "S1", source_id: "register", text: "Morgan is the current holder." },
-          { id: "Q2", source: "S2", source_id: "deed", text: "The appointment had effect from the first of June." },
-          { id: "Q3", source: "S2", source_id: "deed", text: "The appointment took effect." },
-          { id: "Q4", source: "S3", source_id: "memo", text: "An unrelated memorandum mentions Morgan." },
-        ],
-        exact_matches: { M1: "Q1" }, semantic_members: ["M2"],
-        routes: [{ members: ["M1", "M2"], matched_members: ["M1", "M2"], complete: true }],
-        candidate_pairs: [{ member_id: "M2", quotation_id: "Q2" }, { member_id: "M2", quotation_id: "Q3" }],
-        decisions: [
-          { member_id: "M2", quotation_id: "Q2", verdict: "Equivalent", reason: "Same operative date.", material_differences: [] },
-          { member_id: "M2", quotation_id: "Q3", verdict: "Partially Equivalent", reason: "The date is missing.", material_differences: ["No effective date in the quoted text."] },
-        ], error: null, invalid_response: null, provider: null, reuse: null },
-      { id: "invalid", condition: "F1", edge: ["Dana Example", "trustee_of", "North Example Trust"],
-        status: "invalid_judgment", deterministic: { exact_outcome: "incomplete", joint_only: false, best_exact_pair_coverage: 0 },
-        members: [{ id: "M1", source: "S1", source_id: "register", text: "Dana is the current holder." }],
-        quotations: [{ id: "Q1", source: "S1", source_id: "register", text: "Dana is listed as holder." }],
-        exact_matches: {}, semantic_members: [], routes: [{ members: ["M1"], matched_members: [], complete: false }],
-        candidate_pairs: [{ member_id: "M1", quotation_id: "Q1" }], decisions: [],
-        error: "Invalid equivalence judgment schema", invalid_response: '{"verdict":"Supported"}', provider: null, reuse: null },
-    ],
+    targets: [],
   };
   let evaluationReads = 0;
+  let failEvaluationRefresh = false;
   let selectedState: SemanticEvidenceReport["state"] = "exact_only";
   function selectedReport(): SemanticEvidenceReport {
     if (selectedState === "complete") return {
       ...assessment,
-      targets: [assessment.targets[0]],
       target_summary: { ...assessment.target_summary, candidate_pairs: 2,
         semantic_outcomes: { judged: 1, deterministic_delivery_failure: 4, no_eligible_comparison: 66 },
       },
@@ -351,16 +348,27 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
     };
   }
 
-  await page.route(`**/semantic-evidence/runs/${control}`, (route) => {
-    evaluationReads += 1;
-    return route.fulfill({ json: selectedReport() });
+  const treatmentReport: SemanticEvidenceReport = {
+    ...selectedReport(),
+    run_id: treatment,
+    evidence_adjusted_f1: { ...exactAdjustment, f1: 0.8125 },
+  };
+  let releaseTreatmentReport!: () => void;
+  const treatmentReportGate = new Promise<void>(resolve => { releaseTreatmentReport = resolve; });
+  await page.route(`**/semantic-evidence/runs/${treatment}`, async route => {
+    await treatmentReportGate;
+    await route.fulfill({ json: treatmentReport });
   });
   await page.route("**/semantic-evidence/runs/*/summary", route => {
     const runId = new URL(route.request().url()).pathname.split("/").at(-2);
-    const { graph_f1, plan_sha256, state, target_summary, operations } = selectedReport();
+    if (runId === control) {
+      evaluationReads += 1;
+      if (failEvaluationRefresh) return route.fulfill({ status: 409, json: { detail: "Evaluation artifacts changed" } });
+    }
+    const { graph_f1, plan_sha256, state, target_summary, operations, evidence_adjusted_f1, proof_population } =
+      runId === control ? selectedReport() : treatmentReport;
     return route.fulfill({ json: {
-      run_id: runId, graph_f1, plan_sha256, state, target_summary, operations,
-      evidence_adjusted_f1: runId === control ? exactAdjustment : assessment.evidence_adjusted_f1,
+      run_id: runId, graph_f1, plan_sha256, state, target_summary, operations, evidence_adjusted_f1, proof_population,
     } });
   });
   await page.route("**/semantic-evidence/comparison?*", (route) => {
@@ -372,7 +380,7 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
         ...assessment.target_summary, evidence_support: { count: 20, targets: 71, rate: 20 / 71 },
         proof_completion: { count: 11, targets: 71, rate: 11 / 71 }, newly_completed_proofs: 0,
       } }, right: selectedReport(),
-      transitions: comparable ? [{ id: "first", condition: "F0", edge: assessment.targets[0].edge,
+      transitions: comparable ? [{ id: "first", condition: "F0", edge: comparedEdge,
         left: { status: "judged", exact_outcome: "incomplete", complete: false, reused: false },
         right: { status: "judged", exact_outcome: "incomplete", complete: true, reused: false },
         changed_members: [{ member_id: "M2", source_id: "deed", quotation: "The appointment took effect on 1 June.",
@@ -383,11 +391,19 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   });
 
   await page.goto(`/#workspace=${experiment}&run=${control}`);
+  const evaluation = page.getByRole("region", { name: "PCG Evaluation", exact: true });
   await page.getByText("Run history and selection", { exact: true }).click();
   const history = page.getByRole("region", { name: "Run history and performance" });
-  const metric = history.getByRole("combobox", { name: "Graph metric" });
-  await expect(metric).toHaveValue("combined_graph");
-  await metric.selectOption("qualified_graph");
+  const scope = evaluation.getByRole("radiogroup", { name: "Graph scope" });
+  const combined = scope.getByRole("radio", { name: "Combined" });
+  const qualified = scope.getByRole("radio", { name: "Qualified" });
+  await expect(page.getByRole("radiogroup", { name: "Graph scope" })).toHaveCount(1);
+  await expect(combined).toBeChecked();
+  await expect(evaluation.getByText("Combined Graph F1", { exact: true })).toBeVisible();
+  await expect(evaluation.getByText("91.67%", { exact: true })).toBeVisible();
+  await expect(history.getByRole("figure", { name: "Combined Graph F1" })).toBeVisible();
+  await combined.press("ArrowRight");
+  await expect(qualified).toBeChecked();
   const graphPoint = page.getByRole("tabpanel", { name: "By Run" }).getByRole("button", {
     name: /^Run \d+, Qualified Graph F1/, pressed: true,
   });
@@ -395,11 +411,12 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   await expect(graphPoint).toBeFocused();
   await page.getByRole("tab", { name: "By Run" }).press("ArrowRight");
   await expect(page.getByRole("tab", { name: "Vs Cost" })).toBeFocused();
-  await expect(metric).toHaveValue("qualified_graph");
+  await expect(qualified).toBeChecked();
   const graphPlot = history.getByRole("figure", { name: "Qualified Graph F1" });
   const adjustedPlot = history.getByRole("figure", { name: "Evidence-Adjusted F1" });
   await expect(graphPlot.getByRole("button", { pressed: true })).toBeVisible();
   await expect(adjustedPlot.getByRole("button", { name: /79\.79%.*Exact-only/, pressed: true })).toBeVisible();
+  await history.getByText("Exact run scores", { exact: true }).click();
   await expect(history.getByRole("table", { name: "Run scores and cost estimates" })).toBeVisible();
   await expect(history).not.toContainText(control);
   await expect(history).not.toContainText("fixture:fixture:live");
@@ -424,16 +441,20 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   await expect(history.getByRole("figure", { name: "Multi-Source Evidence Coverage" })
     .getByRole("button", { name: /40\.00%.*12 of 30 target-equivalents/, pressed: true })).toBeVisible();
   await historyTabs.getByRole("tab", { name: "F1 scores" }).click();
-  await expect(metric).toHaveValue("qualified_graph");
+  await expect(qualified).toBeChecked();
   await expect(graphPlot.getByRole("button", { pressed: true })).toBeVisible();
 
-  const evaluation = page.getByRole("region", { name: "PCG Evaluation", exact: true });
   await expect(evaluation.getByRole("heading", { name: "PCG Evaluation" })).toBeVisible();
-  await expect(evaluation.getByText("Exact-only baseline · combined evaluation pending", { exact: true })).toBeVisible();
+  await expect(evaluation.getByText("Run 1", { exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Verified results", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Selected Run evaluation" }).getByRole("group", { name: "Performance metrics" })).toHaveCount(0);
+  expect((await evaluation.boundingBox())!.y).toBeLessThan((await history.boundingBox())!.y);
+  await expect(evaluation.getByText("Exact-only baseline · evidence equivalence pending", { exact: true })).toBeVisible();
+  await expect(evaluation.getByText("Evidence diagnostics", { exact: true })).toHaveCount(0);
   const performance = evaluation.getByRole("group", { name: "Performance metrics" });
   const evidence = evaluation.locator("dl[aria-label='Supporting evidence metrics']");
-  const performanceLabels = performance.getByRole("term").filter({ hasText: /^(Graph F1|Evidence-Adjusted F1)$/ });
-  await expect(performanceLabels).toHaveText(["Graph F1", "Evidence-Adjusted F1"]);
+  const performanceLabels = performance.getByRole("term").filter({ hasText: /^(Qualified Graph F1|Evidence-Adjusted F1)$/ });
+  await expect(performanceLabels).toHaveText(["Qualified Graph F1", "Evidence-Adjusted F1"]);
   await expect(evidence.locator("dt")).toHaveText(["Evidence Support", "Proof Completion", "Multi-Source Evidence Coverage"]);
   await expect(performance.getByText("92.11%", { exact: true })).toBeVisible();
   await expect(performance.getByText("79.79%", { exact: true })).toBeVisible();
@@ -477,49 +498,127 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   await formula.press("Enter");
   await expect(penalty.getByText("2TP / (2TP + FP + FN + αU)")).toBeHidden();
 
+  const controls = page.getByRole("region", { name: "Run controls" });
+  await expect(controls.getByRole("combobox", { name: "Selected Run" })).toHaveValue(control);
+  await expect(controls.getByRole("button", { name: "Next run", exact: true })).toHaveCount(0);
+  const record = controls.getByText("Run record", { exact: true });
+  await record.press("Enter");
+  await expect(controls.getByText("Accounting and verified provenance")).toBeVisible();
+  await record.press("Enter");
+
+  const cases = page.getByText("Cases & evidence", { exact: true });
+  const samples = page.getByRole("complementary", { name: "Samples" });
+  await expect(samples).toBeHidden();
+  await cases.press("Enter");
+  const comparisonView = page.getByRole("group", { name: "Comparison view" });
+  const graphs = comparisonView.getByRole("button", { name: "Graphs", exact: true });
+  const relationships = comparisonView.getByRole("button", { name: /^Relationships/ });
+  await expect(graphs).toHaveAttribute("aria-pressed", "true");
+  const expected = page.getByRole("region", { name: "Expected graph" });
+  const browse = page.getByRole("button", { name: "Browse samples" });
+  const wide = testInfo.project.name === "research-desktop";
+  await expect(expected).toBeVisible();
+  if (wide) {
+    await expect(samples).toBeVisible();
+    await expect(browse).toBeHidden();
+    const predicted = page.getByRole("region", { name: "Predicted graph" });
+    await expect(predicted).toBeVisible();
+    const [sidebar, expectedGraph, predictedGraph] = await Promise.all(
+      [samples, expected, predicted].map(region => region.boundingBox()),
+    );
+    expect(sidebar!.x + sidebar!.width).toBeLessThan(expectedGraph!.x);
+    expect(expectedGraph!.y).toBe(predictedGraph!.y);
+    expect(expectedGraph!.width).toBeCloseTo(predictedGraph!.width, 0);
+  } else {
+    await expect(samples).toBeHidden();
+    await browse.click();
+  }
+
+  const search = samples.getByRole("searchbox", { name: "Find a family or condition" });
+  const natural = samples.getByRole("button", { name: /^F0/ });
+  const matched = samples.getByRole("button", { name: /^F1/ });
+  await expect(page.getByText("Natural condition", { exact: true })).toHaveCount(0);
+  await expect(matched).not.toContainText("Matched condition");
+  await expect(page.getByText("Read the register alongside the terms that define the office.")).toBeVisible();
+  await expect(natural).toContainText("Graph F1 1.000");
+  await expect(natural).toContainText("Proof Completion 0/1");
+  await expect(natural.getByText("1.000", { exact: true })).toHaveCSS("color", "rgb(29, 101, 70)");
+  await expect(natural.getByText("0/1", { exact: true })).toHaveAttribute("data-score-tone", "imperfect");
+  await expect(natural.getByText("0/1", { exact: true })).toHaveCSS("--sample-score-position", "0%");
+  await expect(matched).toContainText("Graph F1 Unavailable");
+  await expect(matched.getByText("Unavailable", { exact: true })).toHaveCSS("color", "rgb(84, 90, 88)");
+  await expect(samples.getByRole("button", { name: /^G0/ })).toContainText("Proof Completion Unavailable");
+  await search.fill("does not exist");
+  await expect(samples.getByText("No samples match your search.")).toBeVisible();
+  await search.fill("F1");
+  await expect(natural).toHaveCount(0);
+  await matched.press("Enter");
+  await expect(graphs).toHaveAttribute("aria-pressed", "true");
+  await expect(expected).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Family F · F1" })).toBeVisible();
+  await expect(page.getByText("Matched condition", { exact: true })).toHaveCount(0);
+  await relationships.press("Enter");
+  await expect(relationships).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Family F · F1" })).toBeVisible();
+  if (!wide) await browse.click();
+  await expect(search).toHaveValue("F1");
+  await expect(matched).toHaveAttribute("aria-pressed", "true");
+  await expect(matched).toContainText("Graph F1 Unavailable");
+  await search.fill("F0");
+  await samples.getByRole("button", { name: /^F0/ }).click();
+  const filters = page.getByRole("group", { name: "Filter relationships" });
+  await filters.getByRole("button", { name: /^Correct/ }).click();
+  await expect(page.getByRole("region", { name: "Selected relationship evidence" })).toContainText("Morgan Example");
+  await cases.press("Enter");
+
   const comparator = page.getByRole("combobox", { name: "Compare with verified Run" });
   await comparator.selectOption(treatment);
   const table = page.getByRole("table", { name: "PCG Evaluation comparison" });
   await expect(table.getByRole("row", { name: /Evidence Support/ })).toContainText("22.54%");
   await expect(table.getByRole("columnheader", { name: /Selected Run.*Exact-only baseline/ })).toBeVisible();
-  const graphRow = table.getByRole("row", { name: /^Graph F1/ });
+  const graphRow = table.getByRole("row", { name: /^Qualified Graph F1/ });
   const adjustedRow = table.getByRole("row", { name: /^Evidence-Adjusted F1/ });
   await expect(graphRow.getByRole("cell").last()).toHaveText("0.00 pp");
   await expect(adjustedRow.getByRole("cell").last()).toHaveText("Unavailable");
+  await qualified.press("ArrowLeft");
+  await expect(combined).toBeChecked();
+  await expect(table.getByRole("row", { name: /^Combined Graph F1/ })).toBeVisible();
+  await expect(table.getByRole("row", { name: /^Combined Graph F1/ }).getByRole("cell").first()).toContainText("91.67%");
+  await expect(matrix).toBeVisible();
+  await combined.press("ArrowRight");
+  await expect(graphRow).toBeVisible();
 
+  const actions = evaluation.getByRole("button", { name: "Evaluation actions" });
+  const refreshEvaluation = page.getByRole("menuitem", { name: "Refresh evaluation" });
+  await expect(refreshEvaluation).toBeHidden();
+  await actions.press("Enter");
+  await expect(refreshEvaluation).toBeFocused();
+  await refreshEvaluation.press("Escape");
+  await expect(actions).toBeFocused();
+  failEvaluationRefresh = true;
+  await actions.click();
+  await refreshEvaluation.click();
+  await expect(evaluation.getByRole("status")).toHaveText("Refresh delayed. Showing the last verified evaluation.");
+  await expect(matrix).toBeVisible();
+  await expect(performance.getByText("79.79%", { exact: true })).toBeVisible();
+  await expect(evidence.getByText("15.49%", { exact: true })).toBeVisible();
+
+  failEvaluationRefresh = false;
   selectedState = "pending";
-  await evaluation.getByText("Evidence diagnostics", { exact: true }).press("Enter");
-  await evaluation.getByRole("button", { name: "Refresh evaluation" }).click();
-  await expect(evaluation.getByText("Exact-only baseline · combined evaluation pending or interrupted")).toBeVisible();
+  await actions.click();
+  await refreshEvaluation.click();
+  await expect(evaluation.getByText("Exact-only baseline · evidence equivalence pending or interrupted")).toBeVisible();
   await expect(performance.getByText("79.79%", { exact: true })).toBeVisible();
   await expect(truePositives.getByRole("definition")).toHaveText(["11", "56", "38"]);
   await expect(penalty.getByText("35.19 units")).toBeVisible();
   await expect(evidence.getByText("15.49%", { exact: true })).toBeVisible();
   await expect(evidence.getByText("16.90%", { exact: true })).toHaveCount(0);
 
-  await evaluation.getByText("Evidence diagnostics", { exact: true }).press("Enter");
-  await expect(evaluation.getByText(/2\/3 eligible pairs judged · 1 partially equivalent.*1 invalid judgment.*4 delivery failures/)).toBeVisible();
-  await expect(evaluation.getByText(/25 exact · 1 equivalent added · 100 unmatched/)).toBeVisible();
-  await expect(evaluation.getByText(/2.5s mean latency/)).toBeVisible();
-  await evaluation.getByText("Inspect formal targets (2)").press("Enter");
-  const filter = evaluation.getByRole("combobox", { name: "Filter formal targets" });
-  await filter.selectOption("added");
-  await evaluation.getByText(/F0 · Morgan Example.*Complete proof/).press("Enter");
-  await expect(evaluation.getByText("The appointment took effect on 1 June.", { exact: true })).toBeVisible();
-  await expect(evaluation.getByText("The appointment had effect from the first of June.", { exact: true })).toBeVisible();
-  await expect(evaluation.getByText("Exact match · actual PCG quotation · Q1")).toBeVisible();
-  await expect(evaluation.getByText("No effective date in the quoted text.")).toBeVisible();
-  await expect(evaluation.getByText(/Complete · 2\/2 members matched/)).toBeVisible();
-  await evaluation.getByText("Other attached quotations (1)").press("Enter");
-  await expect(evaluation.getByText("An unrelated memorandum mentions Morgan.")).toBeVisible();
-  await filter.selectOption("invalid_judgment");
-  await evaluation.getByText(/F1 · Dana Example.*Incomplete proof/).press("Enter");
-  await evaluation.getByText("Retained invalid response", { exact: true }).press("Enter");
-  await expect(evaluation.getByText('{"verdict":"Supported"}', { exact: true })).toBeVisible();
-
   selectedState = "complete";
-  await evaluation.getByRole("button", { name: "Refresh evaluation" }).click();
-  await expect(evaluation.getByText("Combined evaluation complete", { exact: true })).toBeVisible();
+  await actions.click();
+  await refreshEvaluation.click();
+  await expect(evaluation.getByText("Evidence equivalence evaluation complete", { exact: true })).toBeVisible();
+  await expect(refreshEvaluation).toHaveCount(0);
   await expect(performance.getByText("92.11%", { exact: true })).toBeVisible();
   await expect(performance.getByText("79.98%", { exact: true })).toBeVisible();
   await expect(truePositives.getByRole("definition")).toHaveText(["12", "55", "38"]);
@@ -532,7 +631,7 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   await expect(evidence.getByText("29.58%", { exact: true })).toBeVisible();
   await expect(evidence.getByText("16.90%", { exact: true })).toBeVisible();
   await expect(evidence.getByText("43.33%", { exact: true })).toBeVisible();
-  expect(evaluationReads).toBe(3);
+  expect(evaluationReads).toBe(4);
   if (testInfo.project.name === "research-desktop") {
     const tops = await performanceLabels.evaluateAll((items) => items.map((item) => item.getBoundingClientRect().top));
     expect(new Set(tops).size).toBe(1);
@@ -549,4 +648,148 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   await page.getByText("F0 · Morgan Example · trustee of · North Example Trust", { exact: true }).press("Enter");
   await expect(page.getByText("M2 · unmatched → semantic")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+
+  const firstRunPoint = graphPlot.getByRole("button", { name: /^Run 1, Qualified Graph F1/ });
+  const secondRunPoint = graphPlot.getByRole("button", { name: /^Run 2, Qualified Graph F1/ });
+  try {
+    await secondRunPoint.click();
+    await expect(evaluation.getByText("Run 2", { exact: true })).toBeVisible();
+    await expect(performance.getByText("81.25%", { exact: true })).toBeVisible({ timeout: 1500 });
+    await expect(evaluation.getByText("Loading evaluation", { exact: true })).toHaveCount(0);
+    await expect(adjustedToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(matrix).toBeVisible();
+    await firstRunPoint.click();
+    await expect(evaluation.getByText("Run 1", { exact: true })).toBeVisible();
+    await expect(performance.getByText("79.98%", { exact: true })).toBeVisible();
+    await expect(matrix).toBeVisible();
+    expect(evaluationReads).toBe(4);
+  } finally {
+    releaseTreatmentReport();
+  }
+
+  await page.route("**/api/research/v1/capabilities", route => route.fulfill({ json: {
+    api_version: "1", live_enabled: false, live_reason: "", live_task: null,
+    inputs: [], models: [], provider: "recorded", fresh_input_id: "fresh",
+    maximum_extraction_samples: 3, maximum_resolver_repetitions: 3,
+  } }));
+  await page.route(`**${workspace}`, async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), read_only_import: false } });
+  });
+  activity = "running";
+  await page.reload();
+  const nextRun = controls.getByRole("button", { name: "Next run", exact: true });
+  await expect(nextRun).toHaveAttribute("aria-haspopup", "dialog");
+  const setup = page.getByRole("dialog", { name: "Next run", exact: true });
+  await expect(setup).toBeHidden();
+  await nextRun.press("Enter");
+  await expect(setup.getByRole("button", { name: "Copy Run 1 configuration" })).toBeVisible();
+  await setup.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(setup).toBeHidden();
+  await expect(nextRun).toBeFocused();
+  const progress = controls.getByRole("region", { name: "Run progress" });
+  const bar = progress.getByRole("progressbar");
+  await expect(progress).toContainText("Run 2 · running");
+  await expect(bar).toHaveAttribute("aria-valuenow", "17");
+  await progress.getByText("Execution details", { exact: true }).click();
+  await expect(progress.getByRole("button", { name: "Stop after current attempt" })).toBeEnabled();
+  await progress.getByText("Execution details", { exact: true }).click();
+  await evaluation.getByText("Evidence-aware confusion matrix", { exact: true }).click();
+  await expect(matrix).toBeVisible();
+  await history.getByText("Exact run scores", { exact: true }).click();
+  const chartTable = history.getByRole("table", { name: "Run scores and cost estimates" });
+  await expect(chartTable).toBeVisible();
+  const pendingScore = chartTable.getByRole("row", { name: /Run 2/ }).getByText("Loading…", { exact: true });
+  await expect(pendingScore).toBeVisible();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(pendingScore.locator("i")).toHaveCSS("animation-name", "none");
+  await cases.click();
+  await expect(expected).toBeVisible();
+  const mounted = await Promise.all([matrix.elementHandle(), chartTable.elementHandle(), expected.elementHandle()]);
+  await graphs.focus();
+  const graphTop = () => expected.evaluate(node => node.getBoundingClientRect().top + window.scrollY);
+  const top = await graphTop();
+
+  activity = "delayed";
+  await expect(progress.getByRole("status")).toContainText("Showing the last verified update.");
+  await expect(bar).toHaveAttribute("aria-valuenow", "17");
+  expect(await graphTop()).toBeCloseTo(top, 0);
+  await expect(graphs).toBeFocused();
+  activity = "advanced";
+  await expect(bar).toHaveAttribute("aria-valuenow", "19");
+  for (const node of mounted) expect(await node?.evaluate(element => element.isConnected)).toBe(true);
+  await expect(evaluation).toHaveCount(1);
+  await expect(evaluation.getByText("Evidence diagnostics", { exact: true })).toHaveCount(0);
+  await expect(matrix).toBeVisible();
+  await expect(chartTable).toBeVisible();
+  await expect(expected).toBeVisible();
+  await expect(graphs).toBeFocused();
+
+  await controls.getByRole("combobox", { name: "Selected Run" }).selectOption(treatment);
+  await expect(evaluation.getByText("Run 2", { exact: true })).toBeVisible();
+  await expect(performance.getByText("Loading…", { exact: true }).first()).toBeVisible();
+  await cases.click();
+  if (!wide) await browse.click();
+  await expect(matched).toContainText("Graph F1 Pending");
+  await expect(matched).toContainText("Proof Completion Pending");
+  await expect(samples.getByRole("button", { name: /^G0/ })).toContainText("Proof Completion Unavailable");
+  await matched.click();
+  const sampleContext = page.locator(".sample-context");
+  await expect(sampleContext.getByText("Pending", { exact: true })).toHaveCount(2);
+
+  activity = "idle";
+  await expect(progress).toBeHidden();
+  await expect(sampleContext.getByText("Unavailable", { exact: true })).toBeVisible();
+  await expect(sampleContext.getByText("Pending", { exact: true })).toHaveCount(0);
+});
+
+test("read-only progress preserves the open graph and table through a transient Run read failure", async ({ page, request }) => {
+  const detail = await (await request.get(workspace)).json();
+  const retained = await (await request.get(`${workspace}/runs/${control}`)).json();
+  let phase: "initial" | "retry" | "advanced" = "initial";
+  let runIds = [control];
+  await page.route(`**${workspace}`, route => route.fulfill({ json: { ...detail, run_ids: runIds, read_only_import: false } }));
+  await page.route("**/api/research/v2/status", route => route.fulfill({ json: {
+    active_run_id: control, task_budget: null, accounting_reason: null,
+  } }));
+  await page.route(`**${workspace}/runs/${control}`, route => {
+    if (phase === "retry") return route.fulfill({ status: 409, json: { detail: "Run artifacts changed during inspection" } });
+    const advanced = phase === "advanced";
+    return route.fulfill({ json: {
+      ...retained, lifecycle: "running", artifact_digest: phase,
+      execution_progress: { planned: 5, pending: advanced ? 2 : 3, scored: advanced ? 2 : 1, failed: 1, uncertain: 0, unavailable: 0 },
+    } });
+  });
+  await page.goto(`/#workspace=${experiment}`);
+  const progress = page.getByRole("region", { name: "Run progress" });
+  const bar = progress.getByRole("progressbar");
+  await expect(bar).toHaveAttribute("aria-valuenow", "2");
+  await expect(page.getByRole("button", { name: "Stop after current attempt" })).toHaveCount(0);
+  await expect(page.getByText("Next run setup", { exact: true })).toHaveCount(0);
+  const evaluation = page.getByRole("region", { name: "Selected Run evaluation" });
+  const family = evaluation.getByRole("button", { name: /^Family F\b/ });
+  await family.click();
+  const graphs = evaluation.locator(".condition-graphs");
+  await expect(graphs).toBeVisible();
+  const table = evaluation.getByRole("table", { name: "Relationship confusion matrix · All conditions" });
+  const handles = await Promise.all([graphs.elementHandle(), table.elementHandle()]);
+  await family.focus();
+  const documentTop = () => graphs.evaluate(node => node.getBoundingClientRect().top + window.scrollY);
+  const graphTop = await documentTop();
+  phase = "retry";
+  await expect(progress.getByRole("status")).toHaveText("Refresh delayed. Showing the last verified update.");
+  await expect(bar).toHaveAttribute("aria-valuenow", "2");
+  await expect(family).toHaveAttribute("aria-expanded", "true");
+  await expect(family).toBeFocused();
+  expect(await documentTop()).toBeCloseTo(graphTop, 0);
+
+  phase = "advanced";
+  await expect(bar).toHaveAttribute("aria-valuenow", "3");
+  await expect(family).toBeFocused();
+  for (const handle of handles) expect(await handle?.evaluate(node => node.isConnected)).toBe(true);
+
+  runIds = [control, treatment];
+  await expect(page.locator(".workspace-heading")).toContainText("2 Runs");
+  await expect(family).toBeFocused();
+  await expect(family).toHaveAttribute("aria-expanded", "true");
 });

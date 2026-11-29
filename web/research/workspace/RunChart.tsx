@@ -1,13 +1,14 @@
-import { useCallback } from "react";
+import type { ReactNode } from "react";
 import {
   RunPerformanceChart,
   type PerformanceRun,
-  type PerformanceMetricOptions,
 } from "../../src/shared/research/RunPerformanceChart";
 import type { BenchmarkStageUsage, RunDetail, SemanticRunSummary, WorkspaceDetail } from "../shared/contracts";
-import { useRead } from "../shared/useRead";
-import { getEvaluationSummary } from "./api";
-import { evidenceMetricLabels } from "./benchmark-metrics";
+import { awaitingRunScores, evidenceMetricLabels, graphScopeLabel, graphScopes, scopedGraph, type GraphScope } from "./benchmark-metrics";
+import { EvaluationControls, type EvaluationAction, type EvaluationScope } from "./EvaluationControls";
+import { useRetainedAssessments, type AssessmentRead } from "./use-retained-assessments";
+import { PCGEvaluation } from "./PCGEvaluation";
+import { VerifiedRunScores } from "./VerifiedRunScores";
 export { metric } from "../../src/shared/research/RunPerformanceChart";
 export const money = (value: number | null, currency: string | null) =>
   value === null
@@ -39,53 +40,90 @@ type RunChartProps = {
   selected: string | null;
   select: (id: string) => void;
   selectInPlace?: (id: string) => void;
+  resultsFirst?: boolean;
+  collapseHistory?: boolean;
+  overview?: { run: RunDetail; number: number };
+  scope: EvaluationScope;
 };
 
 export function RunChart(props: RunChartProps) {
-  const { workspace, runs, selected, select } = props;
+  const { workspace, runs, selected, select, overview, scope } = props;
   const experiment = { name: workspace.name, runIds: workspace.run_ids, runNumbers: workspace.run_numbers };
-  const metrics = metricOptions(runs);
-  return metrics
-    ? <BenchmarkPerformance {...props} metrics={metrics} />
-    : <RunPerformanceChart experiment={experiment} runs={runs.map(run => performanceRun(run))} selected={selected} select={select} />;
+  const metric = graphMetric(runs, scope.value);
+  const completedRuns = runs.filter(run => run.benchmark_v4?.state === "complete");
+  const completed = completedRuns.map(run => run.id).join(" ");
+  const assessments = useRetainedAssessments(completed);
+  const overviewRead = overview && assessments.reads.get(overview.run.id);
+  const actions: EvaluationAction[] = [];
+  if (overview?.run.benchmark_v4?.state === "complete") {
+    actions.push({ label: "Refresh evaluation", activate: () => assessments.refresh(overview.run.id), disabled: overviewRead?.loading });
+  }
+  if (metric && completedRuns.some(run => run.id !== overview?.run.id && needsAssessmentRefresh(assessments.reads.get(run.id)))) {
+    actions.push({ label: "Refresh evidence scores", activate: assessments.refreshAll,
+      disabled: completedRuns.some(run => assessments.reads.get(run.id)?.loading) });
+  }
+  const scores = runs.map(run => performanceRun(run, assessments.reads.get(run.id)));
+  const hasEvidence = (key: string) => scores.some(run => run.awaitingEvidence || run.measures?.[key]?.value != null);
+  return <>
+    {overview && (
+      <PCGEvaluation
+        run={overview.run}
+        runNumber={overview.number}
+        scope={scope}
+        assessment={overviewRead}
+        actions={actions}
+      />
+    )}
+    {metric ? (
+      <>
+        {!overview && <div className="history-evaluation-controls"><EvaluationControls scope={scope} actions={actions} /></div>}
+        {runHistory(<RunPerformanceChart
+          experiment={experiment}
+          runs={scores}
+          selected={selected}
+          select={props.selectInPlace ?? select}
+          comparison={{
+            graph: metric,
+            adjusted: hasEvidence("evidence_adjusted") ? {
+              key: "evidence_adjusted",
+              label: evidenceMetricLabels.evidence_adjusted,
+              description: "Relationship correctness with a penalty for incomplete proof · Qualified Conditions",
+            } : undefined,
+            supporting: supportingMetrics.filter(metric => hasEvidence(metric.key)),
+            compactScores: props.resultsFirst,
+          }}
+        />, props.collapseHistory)}
+      </>
+    ) : (
+      <>
+        {props.resultsFirst && !overview && !runs.some(run => run.benchmark_v4) &&
+          verifiedScores(workspace, scores, selected)}
+        {runHistory(
+          <RunPerformanceChart experiment={experiment} runs={scores}
+            selected={selected} select={select} />,
+          props.collapseHistory,
+        )}
+      </>
+    )}
+  </>;
 }
 
-function BenchmarkPerformance({ workspace, runs, selected, select, selectInPlace, metrics }: RunChartProps & {
-  metrics: PerformanceMetricOptions;
-}) {
-  // Run details poll while the workspace is open. Read retained assessments only
-  // when the set of completed Runs changes or the reader refreshes the scores.
-  const completed = runs.filter(run => run.benchmark_v4?.state === "complete").map(run => run.id).join(" ");
-  const load = useCallback(async (signal: AbortSignal) => {
-    const ids = completed ? completed.split(" ") : [];
-    const reports = await Promise.allSettled(ids.map(id => getEvaluationSummary(id, signal)));
-    return new Map(ids.map((id, index) => {
-      const report = reports[index];
-      return [id, report.status === "fulfilled" && report.value.run_id === id ? report.value : null];
-    }));
-  }, [completed]);
-  const { data, retry } = useRead(load);
-  const scores = runs.map(run => performanceRun(run, data?.get(run.id)));
-  const needsRefresh = data && [...data.values()].some(report => report?.state !== "complete");
-  return (
-    <RunPerformanceChart
-      experiment={{ name: workspace.name, runIds: workspace.run_ids, runNumbers: workspace.run_numbers }}
-      runs={scores}
-      selected={selected}
-      select={selectInPlace ?? select}
-      comparison={{
-        metrics,
-        adjusted: {
-          key: "evidence_adjusted",
-          label: evidenceMetricLabels.evidence_adjusted,
-          description: "Relationship correctness with a penalty for incomplete proof",
-        },
-        supporting: supportingMetrics,
-        loadingEvidence: !!completed && !data,
-        refreshEvidence: needsRefresh ? retry : undefined,
-      }}
-    />
-  );
+function needsAssessmentRefresh(read?: AssessmentRead) {
+  return read?.error || (read?.summary && read.summary.state !== "complete");
+}
+
+function runHistory(chart: ReactNode, collapsed = false) {
+  return collapsed ? <details className="imported-run-history">
+    <summary>Run history and selection</summary>
+    {chart}
+  </details> : chart;
+}
+
+function verifiedScores(workspace: WorkspaceDetail, runs: PerformanceRun[], selected: string | null) {
+  const verified = runs.filter(run => run.scoreState === "complete" && run.f1 !== null);
+  const run = verified.find(item => item.id === selected) ?? verified.at(-1);
+  return run && <VerifiedRunScores run={run}
+    number={workspace.run_numbers?.[run.id] ?? workspace.run_ids.indexOf(run.id) + 1} />;
 }
 
 function verifiedBenchmarkCost(run: RunDetail) {
@@ -108,7 +146,7 @@ function verifiedBenchmarkCost(run: RunDetail) {
   return { total: cost.total, currency: cost.currency };
 }
 
-function performanceRun(run: RunDetail, assessment?: SemanticRunSummary | null): PerformanceRun {
+function performanceRun(run: RunDetail, assessment?: AssessmentRead): PerformanceRun {
   const { benchmark, benchmark_v4: mixed, evaluation, quality } = run;
   if (mixed) {
     const frozenCost = mixed.observation_origin === "live"
@@ -118,6 +156,9 @@ function performanceRun(run: RunDetail, assessment?: SemanticRunSummary | null):
     const score = mixed.combined;
     const state = quality?.state ?? mixed.state;
     const complete = state === "complete";
+    const waitingForRun = awaitingRunScores(run.lifecycle);
+    const assessmentReady = mixed.state === "complete";
+    const summary = assessmentReady ? assessment?.summary : undefined;
     return {
       id: run.id,
       lifecycle: run.lifecycle,
@@ -126,10 +167,12 @@ function performanceRun(run: RunDetail, assessment?: SemanticRunSummary | null):
       model: run.plan.preview.proposal.model,
       recorded: mixed.observation_origin === "offline_fixture",
       f1: score?.f1 ?? null,
-      measures: quality ? {
-        ...qualityMeasures(quality),
-        ...assessmentMeasures(assessment),
-      } : undefined,
+      measures: {
+        ...graphMeasures(run, summary),
+        ...assessmentMeasures(summary),
+      },
+      awaitingGraph: waitingForRun,
+      awaitingEvidence: assessmentReady ? !summary && !assessment?.error : waitingForRun,
       metricLabel: "Benchmark v4 Graph F1 · mixed references",
       coverageLabel: "valid graphs / planned inputs",
       scoreState: state === "unmeasured" ? "unavailable" : state,
@@ -210,44 +253,37 @@ function verifiedFullPipelineCost(usage: BenchmarkStageUsage | undefined) {
   return { total: usage.estimated_cost, currency: usage.currency };
 }
 
-const graphMetrics = ["combined_graph", "qualified_graph"] as const;
-type GraphScope = typeof graphMetrics[number];
-type RunQuality = NonNullable<RunDetail["quality"]>;
-
-function qualityScope(quality: RunQuality, key: GraphScope) {
-  if (key === "qualified_graph") return `${quality.qualified_inputs} qualified Conditions`;
-  return quality.planned_inputs === quality.qualified_inputs
-    ? `${quality.planned_inputs} evaluation inputs`
-    : `${quality.planned_inputs} evaluation inputs · mixed references`;
+function runGraphScope(run: RunDetail, scope: GraphScope) {
+  const { quality, benchmark_v4: benchmark } = run;
+  const planned = scope === "qualified_graph" ? quality?.qualified_inputs : quality?.planned_inputs;
+  const inputs = planned ?? scopedGraph(scope, benchmark, quality)?.inputs;
+  return inputs === undefined ? undefined : graphScopeLabel(scope, inputs, quality?.qualified_inputs ?? benchmark?.qualified?.inputs);
 }
 
-function metricOptions(runs: RunDetail[]): PerformanceMetricOptions | undefined {
-  const reports = runs.flatMap((run) => run.quality ? [run.quality] : []);
-  if (!reports.length) return undefined;
-  return Object.fromEntries(graphMetrics.map((key) => {
-    const scopes = new Set(reports.map((quality) => qualityScope(quality, key)));
-    return [key, {
-      label: evidenceMetricLabels[key],
-      scope: scopes.size === 1 ? [...scopes][0] : "Scope varies by Run",
+function graphMetric(runs: RunDetail[], scope: GraphScope) {
+  const benchmarkRuns = runs.filter(run => run.benchmark_v4);
+  if (!benchmarkRuns.length) return undefined;
+  const labels = new Set(benchmarkRuns.flatMap(run => runGraphScope(run, scope) ?? []));
+  return { key: scope, label: evidenceMetricLabels[scope], description: labels.size > 1 ? "Scope varies by Run" : [...labels][0] };
+}
+
+function graphMeasures(run: RunDetail, assessment?: SemanticRunSummary): PerformanceRun["measures"] {
+  const { quality, benchmark_v4: benchmark } = run;
+  return Object.fromEntries(graphScopes.map(scope => {
+    const qualified = scope === "qualified_graph";
+    const graph = scopedGraph(scope, benchmark, quality, assessment?.graph_f1);
+    const basis = runGraphScope(run, scope);
+    const coverage = quality
+      ? qualified ? { scored: quality.observed_qualified_inputs, planned: quality.qualified_inputs }
+        : { scored: quality.observed_inputs, planned: quality.planned_inputs }
+      : graph ? { scored: graph.valid_graphs, planned: graph.inputs } : undefined;
+    return [scope, {
+      value: graph?.f1 ?? null,
+      label: basis ? `${evidenceMetricLabels[scope]} · ${basis}` : evidenceMetricLabels[scope],
+      coverage,
+      coverageLabel: quality ? qualified ? "observed qualified Conditions" : "observed evaluation inputs" : "valid graphs",
     }];
   }));
-}
-
-function qualityMeasures(quality: RunQuality): PerformanceRun["measures"] {
-  const coverage = {
-    combined_graph: { scored: quality.observed_inputs, planned: quality.planned_inputs },
-    qualified_graph: { scored: quality.observed_qualified_inputs, planned: quality.qualified_inputs },
-  };
-  const coverageLabels = {
-    combined_graph: "observed evaluation inputs",
-    qualified_graph: "observed qualified Conditions",
-  };
-  return Object.fromEntries(graphMetrics.map((key) => [key, {
-    value: quality[key]?.f1 ?? null,
-    label: `${evidenceMetricLabels[key]} · ${qualityScope(quality, key)}`,
-    coverage: coverage[key],
-    coverageLabel: coverageLabels[key],
-  }]));
 }
 
 function assessmentMeasures(assessment?: SemanticRunSummary | null): PerformanceRun["measures"] {
@@ -257,7 +293,7 @@ function assessmentMeasures(assessment?: SemanticRunSummary | null): Performance
     exact_only: "Exact-only",
     pending: "Exact-only · Evaluation pending",
     complete: "Exact and equivalent",
-    complete_with_failures: "Combined evaluation finished with failures",
+    complete_with_failures: "Evidence equivalence finished with failures",
   }[assessment.state];
   const support = targets.evidence_support;
   const completion = targets.proof_completion;

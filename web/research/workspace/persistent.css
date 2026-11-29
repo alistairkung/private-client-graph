@@ -1,21 +1,4 @@
 /* Approved revised A: persistent next-run editor, discrete performance chart, frozen inspection. */
-.workspace-sidebar-toggle {
-  position: relative;
-  margin: 12px 0 0 272px;
-  z-index: 11;
-}
-.workspace-sidebar-toggle[aria-expanded="false"] {
-  margin-left: 24px;
-}
-.continuous-workspace.sidebar-collapsed {
-  margin-left: 0;
-}
-.experiment-sidebar[hidden] {
-  display: none;
-}
-.experiment-sidebar {
-  padding-top: 76px;
-}
 .experiment-sidebar nav {
   margin: 20px 0;
 }
@@ -56,9 +39,6 @@
 .section-heading > span {
   font-size: 12px;
 }
-.next-run > .section-heading > button {
-  min-width: 110px;
-}
 .case-picker {
   display: flex;
   align-items: center;
@@ -83,16 +63,6 @@
 .secondary[aria-pressed="true"] small {
   color: inherit;
 }
-.case-picker dialog {
-  width: min(700px, calc(100% - 32px));
-  max-height: 85vh;
-  border: 1px solid #a8b8ac;
-  color: #173e38;
-  background: #f6f6f1;
-  border-radius: 6px;
-  padding: 24px;
-}
-.case-picker dialog::backdrop,
 .experiment-drawer::backdrop {
   background: #173e3866;
 }
@@ -108,12 +78,6 @@
 }
 .draft-options small {
   grid-column: 1 / -1;
-}
-.plan-review {
-  padding: 24px;
-  background: #eef1e9;
-  border: 1px solid #a8b8ac;
-  margin: 20px 0;
 }
 .run-inspection {
   border-top: 1px solid #b5c5b8;
@@ -196,15 +160,6 @@
 .run-execution .plan-summary {
   background: none;
 }
-.create-workspace {
-  max-width: 680px;
-}
-.create-workspace fieldset {
-  border: 0;
-  padding: 0;
-  display: grid;
-  gap: 24px;
-}
 textarea {
   width: 100%;
   min-height: 88px;
@@ -245,16 +200,7 @@ pre {
   padding: 14px 0;
   overflow-wrap: anywhere;
 }
-@media (max-width: 1100px) {
-  .workspace-sidebar-toggle {
-    margin-left: 234px;
-  }
-}
 @media (width < 760px) {
-  .workspace-sidebar-toggle,
-  .workspace-sidebar-toggle[aria-expanded="false"] {
-    margin: 12px 16px 0;
-  }
   .continuous-workspace {
     padding-top: 20px;
   }
@@ -461,14 +407,30 @@ pre {
   border: 1px solid var(--rule);
   background: white;
 }
-.evaluation-performance-detail > summary {
-  padding-inline: 0.85rem;
+.evaluation-performance-detail > button {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: 100%;
+  padding: 0.55rem 0.85rem;
+  text-align: start;
   color: var(--ink);
+  background: transparent;
+  border: 0;
   font-size: 0.84rem;
   font-weight: 650;
 }
-.evaluation-performance-detail > summary:hover { background: #f7f8f4; }
-.evaluation-performance-detail > summary:focus-visible { outline-offset: -3px; }
+.evaluation-performance-detail > button::before {
+  content: "";
+  flex: 0 0 0.35rem;
+  height: 0.35rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+}
+.evaluation-performance-detail > button[aria-expanded="true"]::before { transform: rotate(45deg); }
+.evaluation-performance-detail > button:hover { background: #edf3ed; }
+.evaluation-performance-detail > button:focus-visible { outline-offset: -3px; }
 .evaluation-performance-content { padding: 0 0.85rem 0.85rem; }
 .evaluation-performance-content > p { margin: 0; color: var(--muted); font-size: 0.84rem; }
 .evaluation-performance-content .run-matrix-table caption { color: var(--muted); font-weight: 500; }
