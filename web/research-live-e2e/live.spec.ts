@@ -112,11 +112,13 @@ test("explicit approval, checkpoint, continuation and exact Evidence with substi
   ).toBeVisible();
   await expect(page.getByRole("heading", { name: "PCG Evaluation" })).toBeVisible();
   const observation = page.getByRole("combobox", { name: "Observation", exact: true });
-  await observation.selectOption("generative_full_source-2");
-  await expect(observation).toHaveValue("generative_full_source-2");
+  await observation.click();
+  await page.getByRole("listbox", { name: "Observation" }).getByRole("option", { name: "Treatment · Repetition 2" }).click();
+  await expect(observation).toContainText("Treatment · Repetition 2");
   await page.getByRole("link", { name: "Inspect persisted results" }).click();
   await expect(page.locator(".workspace-heading")).toContainText("Live experiment");
-  await observation.selectOption("noop-0");
+  await observation.click();
+  await page.getByRole("listbox", { name: "Observation" }).getByRole("option", { name: "Baseline" }).click();
   await inspectMissingRelationship(page);
   await openApprovedQuotation(page);
 });

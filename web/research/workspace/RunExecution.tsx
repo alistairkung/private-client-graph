@@ -15,6 +15,7 @@ export function RunExecution({
   reviewRequested = false,
   number,
   copy,
+  started,
   archived,
   delayed = false,
   compact = false,
@@ -26,6 +27,7 @@ export function RunExecution({
   reviewRequested?: boolean;
   number: number;
   copy?: () => void;
+  started?: () => void;
   archived?: () => void;
   delayed?: boolean;
   compact?: boolean;
@@ -90,6 +92,7 @@ export function RunExecution({
           command.current = null;
           setReview(false);
           setChecked(false);
+          started?.();
         } else {
           const result = await authorizeRun(run.experiment_id, run.id, approval);
           setAuthorized(result.invocation_id);
@@ -103,6 +106,7 @@ export function RunExecution({
         setAuthorized(null);
         setReview(false);
         setChecked(false);
+        if (action !== "stop") started?.();
       }
       refresh();
     } catch (error) {

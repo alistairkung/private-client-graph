@@ -206,3 +206,74 @@ test("Benchmark v4 confirms the whole Run with one approval", async ({ page }) =
     task_id: "fixture-task", expected_task_usage: 100, expected_task_cap: 120, task_cap: 206 });
   await expect(page.getByRole("button", { name: "Start Run", exact: true })).toHaveCount(0);
 });
+
+test("starting the next Benchmark Run selects its loading evaluation immediately", async ({ page }) => {
+  await page.goto("/#new=1");
+  await page.getByLabel("Experiment name", { exact: true }).fill("Next Run selection fixture");
+  await page.getByRole("button", { name: "Create experiment", exact: true }).click();
+  await page.getByRole("button", { name: "Review run", exact: true }).click();
+  await page.getByRole("button", { name: "Freeze Run", exact: true }).click();
+  await page.getByRole("dialog", { name: "Ready to start Run 1" })
+    .getByRole("button", { name: "Start Run", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Run 1, F1 .*, complete,/ })).toBeVisible();
+
+  let nextRunId = "";
+  let started = false;
+  let preview: Record<string, unknown>;
+  await page.route("**/api/research/v2/preview", async route => {
+    const response = await route.fetch();
+    preview = {
+      ...await response.json(), task_id: "fixture-task", task_paid_usage: 0, task_paid_allowance: 120,
+      evidence_call_maximum: 71, total_call_maximum: 106, maximum_cost_usd: 13.61,
+    };
+    await route.fulfill({ json: preview });
+  });
+  await page.route("**/api/research/v2/status", async route => {
+    if (!started) return route.continue();
+    await route.fulfill({ json: { active_run_id: nextRunId, task_budget: null, accounting_reason: null } });
+  });
+  await page.route("**/api/research/v2/experiments/*/runs", async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    const plan = await response.json();
+    nextRunId = plan.id;
+    const path = new URL(route.request().url()).pathname + "/" + nextRunId;
+    await page.route(`**${path}`, async detail => {
+      if (!started) return detail.continue();
+      const frozen = await (await detail.fetch()).json();
+      await detail.fulfill({ json: {
+        ...frozen, lifecycle: "running", artifact_digest: "running-fixture",
+        plan: { ...frozen.plan, preview },
+        agent_design: { id: "extractor-v2", name: "Extractor v2" },
+        benchmark_v4: {
+          state: "provisional", observation_origin: "live",
+          combined: { f1: 0.42, valid_graphs: 2 }, conditions: [],
+        },
+        execution_progress: { planned: 5, pending: 3, scored: 2, failed: 0, uncertain: 0, unavailable: 0 },
+      } });
+    });
+    await page.route(`**${path}/authorize-and-start`, approval => {
+      started = true;
+      return approval.fulfill({ json: { state: "running" } });
+    });
+    await route.fulfill({ json: { ...plan, preview } });
+  });
+
+  await page.reload();
+  const selection = page.getByRole("combobox", { name: "Selected Run" });
+  await page.getByRole("button", { name: "Next run", exact: true }).click();
+  await page.getByRole("button", { name: "Review run", exact: true }).click();
+  await page.getByRole("button", { name: "Authorize and Run" }).click();
+  const progress = page.getByRole("region", { name: "Run progress" });
+  await expect(progress).toContainText("Run 2");
+  await expect(progress.getByRole("progressbar")).toHaveAttribute("aria-valuetext", "2 of 5 inputs processed");
+  await expect(page).toHaveURL(new RegExp(`&run=${nextRunId}$`));
+  await expect(selection).toContainText("Run 2 · Extractor v2");
+  await expect(page.getByRole("region", { name: "PCG Evaluation" }).getByText("Loading…", { exact: true })).toHaveCount(5);
+
+  await selection.click();
+  await page.getByRole("listbox", { name: "Selected Run" }).getByRole("option", { name: "Run 1", exact: true }).click();
+  await expect(selection).toHaveAccessibleDescription("Run 1 complete");
+  await expect(progress).toContainText("Run 2");
+});

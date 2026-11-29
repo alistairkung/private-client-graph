@@ -216,6 +216,10 @@ export function Workspace({
       delayed={delayed}
       assessment={assessments.reads.get(executionRun.id)}
       copy={draftBusy || copying ? undefined : () => void useRunConfiguration(executionRun.id)}
+      started={() => {
+        setExecutionId(null);
+        select(executionRun.id);
+      }}
       archived={() => removeFromHistory(executionRun.id)}
     />
   );
@@ -244,10 +248,15 @@ export function Workspace({
       saved={(draft) =>
         setWorkspace((value) => value && { ...value, draft })
       }
-      frozen={(id) => {
+      frozen={(id, started) => {
         setDraftOpen(false);
-        select(run?.id ?? id);
-        setExecutionId(id);
+        if (started) {
+          setExecutionId(null);
+          select(id);
+        } else {
+          setExecutionId(id);
+          select(run?.id ?? id);
+        }
         refresh();
         changed();
       }}

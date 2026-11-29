@@ -41,7 +41,7 @@ export function DraftEditor({
   cases: CaseMetadata[];
   capabilities: Capabilities;
   saved: (draft: RunDraft) => void;
-  frozen: (id: string) => void;
+  frozen: (id: string, started: boolean) => void;
   saving: (busy: boolean) => void;
   disabled?: boolean;
   runIds?: string[];
@@ -248,12 +248,12 @@ export function DraftEditor({
         request_id: freezeId.current,
         expected_revision: revision.current,
       });
-      if (preview?.evidence_call_maximum != null) {
+      if (unified) {
         await authorizeReviewedRun(id, result, preview, freezeId.current);
       }
       freezeId.current = crypto.randomUUID();
       setReview(null);
-      frozen(result.id);
+      frozen(result.id, unified);
     } catch (error) {
       setFreezeError((error as Error).message);
     } finally {

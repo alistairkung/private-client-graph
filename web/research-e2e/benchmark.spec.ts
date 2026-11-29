@@ -506,15 +506,25 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   await expect(penalty.getByText("2TP / (2TP + FP + FN + αU)")).toBeHidden();
 
   const controls = page.getByRole("region", { name: "Run controls" });
-  await expect(controls.getByRole("combobox", { name: "Selected Run" })).toHaveValue(control);
+  const selection = controls.getByRole("combobox", { name: "Selected Run" });
+  await expect(selection).toContainText("Run 1 · Extractor v1");
   await expect(controls.getByRole("button", { name: "Next run", exact: true })).toHaveCount(0);
   const record = controls.getByText("Run record", { exact: true });
   await record.press("Enter");
   await expect(controls.getByText("Accounting and verified provenance")).toBeVisible();
   await expect(controls.getByText("Agent Design · Extractor v1", { exact: true })).toBeVisible();
   await expect(controls.getByText("Extractor v1", { exact: true })).toHaveCount(0);
-  await expect(controls.getByRole("combobox", { name: "Selected Run" }).getByRole("option", { name: "Run 2 · Extractor v2" })).toBeAttached();
   await record.press("Enter");
+  await selection.press("Enter");
+  const picker = page.getByRole("listbox", { name: "Selected Run" });
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole("option", { name: "Run 1 · Extractor v1" })).toHaveAttribute("aria-selected", "true");
+  await expect(picker.getByRole("option", { name: "Run 2 · Extractor v2" })).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
+  await expect(selection).toBeFocused();
+  await expect(selection).toContainText("Run 1 · Extractor v1");
 
   const cases = page.getByText("Cases & evidence", { exact: true });
   const samples = page.getByRole("complementary", { name: "Samples" });
@@ -736,7 +746,10 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   await expect(expected).toBeVisible();
   await expect(graphs).toBeFocused();
 
-  await controls.getByRole("combobox", { name: "Selected Run" }).selectOption(treatment);
+  await selection.press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(selection).toContainText("Run 2 · Extractor v2");
   await expect(evaluation.getByText("Run 2", { exact: true })).toBeVisible();
   await expect(performance.getByText("Loading…", { exact: true }).first()).toBeVisible();
   await cases.click();
