@@ -16,7 +16,7 @@ test("write home reviews and freezes a new experiment, then reuses it from Exper
   await form.getByRole("combobox", { name: "Experiment", exact: true }).selectOption("new");
   const name = form.getByRole("textbox", { name: "Experiment name" });
   await name.fill(experimentName);
-  await expect(form.getByRole("combobox", { name: "Run preset" })).toHaveValue("fixtures");
+  await expect(form.getByRole("combobox", { name: "Input origin" })).toHaveValue("fixtures");
   const review = form.getByRole("button", { name: "Review run" });
   await review.click();
   const dialog = page.getByRole("dialog", { name: "Review run" });
@@ -79,10 +79,11 @@ test("a lost freeze response can be retried without creating another experiment 
   expect(result.run_ids).toEqual([received]);
 });
 
-test("live Benchmark v4 presets use ordered inputs and offer only verified extraction origins", async ({ page }) => {
+test("Agent Design selection keeps the frozen scope and filters verified extraction origins", async ({ page }) => {
   const experiment = "e".repeat(32);
   const verified = "a".repeat(32);
   const otherScope = "b".repeat(32);
+  const incompatible = "f".repeat(32);
   const commitment = "c".repeat(64);
   const inputs = Array.from({ length: 35 }, (_, index) => ({ sample_id: `sample_${index}` }));
   await page.route("**/api/research/v1/capabilities", async route => {
@@ -93,7 +94,7 @@ test("live Benchmark v4 presets use ordered inputs and offer only verified extra
     route.fulfill({ json: { sha256: commitment, definition: { input_count: 35 }, inputs } }),
   );
   const title = "Verified extractor example";
-  const runIds = [verified, otherScope];
+  const runIds = [verified, otherScope, incompatible];
   await page.route("**/api/research/v2/experiments", route => route.fulfill({
     json: { items: [{ id: experiment, name: title, integrity: "verified", read_only_import: false, run_ids: runIds }] },
   }));
@@ -103,10 +104,11 @@ test("live Benchmark v4 presets use ordered inputs and offer only verified extra
   await page.route(`**/api/research/v2/experiments/${experiment}/runs`, route => route.fulfill({
     json: runIds.map(id => ({
       id, experiment_id: experiment, benchmark_v4: { state: "complete" },
+      agent_design: { id: id === incompatible ? "extractor-v2" : "extractor-v1",
+        name: id === incompatible ? "Extractor v2" : "Extractor v1" },
       plan: { task_id: "fixture-task", preview: { proposal: {
-        execution_mode: "live", benchmark_v4_sha256: id === verified ? commitment : "d".repeat(64),
+        execution_mode: "live", benchmark_v4_sha256: id === otherScope ? "d".repeat(64) : commitment,
         input_mode: "fresh", resolver: "none", model: "deepseek-flash", temperature: 0.25, timeout_seconds: 70,
-        extractor_version: "v2",
       } } },
     })),
   }));
@@ -115,22 +117,28 @@ test("live Benchmark v4 presets use ordered inputs and offer only verified extra
   );
 
   await page.goto("/");
-  const preset = page.getByRole("combobox", { name: "Run preset" });
-  await expect(preset).toHaveValue("extract");
-  await preset.selectOption("extract-v2");
+  const design = page.getByRole("combobox", { name: "Agent Design" });
+  await expect(design).toHaveValue("extractor-v1");
+  await expect(design.getByRole("option")).toHaveText([
+    "Extractor v1", "Extractor v2", "Extractor v1 + Generative Resolver",
+  ]);
+  await design.selectOption("extractor-v2");
+  await expect(page.getByText("Single-pass extraction with comprehensive evidence instructions.")).toBeVisible();
   const [freshPreview] = await Promise.all([
     page.waitForRequest(request => new URL(request.url()).pathname === "/api/research/v2/preview"),
     page.getByRole("button", { name: "Review run" }).click(),
   ]);
   expect(freshPreview.postDataJSON()).toMatchObject({
     input_ids: inputs.map(item => item.sample_id), input_mode: "fresh", execution_mode: "live",
-    resolver: "none", extractor_version: "v2", retained_run_id: null, invocation_cap: 35,
+    agent_design_id: "extractor-v2", retained_run_id: null, invocation_cap: 35,
   });
   await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");
 
-  await preset.selectOption("resolve");
-  await expect(page.getByText("35 frozen inputs · Uses verified extraction from Run 1")).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "Verified extraction" })).toHaveCount(0);
+  await design.selectOption("extractor-v1-generative-resolver");
+  await expect(page.getByText("Original extraction followed by entity-name resolution.")).toBeVisible();
+  const origin = page.getByRole("combobox", { name: "Verified extraction origin" });
+  await expect(origin.getByRole("option")).toHaveText(["Run 1 · Extractor v1"]);
+  await expect(origin).toHaveValue(verified);
   await page.getByText("Advanced settings").click();
   await page.getByRole("spinbutton", { name: "Maximum provider calls for this invocation" }).fill("3");
   const [preview] = await Promise.all([
@@ -139,11 +147,12 @@ test("live Benchmark v4 presets use ordered inputs and offer only verified extra
   ]);
   expect(preview.postDataJSON()).toMatchObject({
     input_ids: inputs.map(item => item.sample_id), input_mode: "saved", execution_mode: "live",
-    resolver: "generative", retained_experiment_id: experiment, retained_run_id: verified,
-    extractor_version: "v2", invocation_cap: 3, task_call_cap: 72, temperature: 0.25, timeout_seconds: 70,
+    agent_design_id: "extractor-v1-generative-resolver", retained_experiment_id: experiment, retained_run_id: verified,
+    invocation_cap: 3, task_call_cap: 72, temperature: 0.25, timeout_seconds: 70,
   });
   await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");
   await page.getByRole("combobox", { name: "Experiment", exact: true }).selectOption("new");
-  await expect(preset).toHaveValue("extract");
-  expect(await preset.locator('option[value="resolve"]').evaluate((option: HTMLOptionElement) => option.disabled)).toBe(true);
+  await expect(design).toHaveValue("extractor-v1-generative-resolver");
+  await expect(origin).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Review run" })).toBeDisabled();
 });

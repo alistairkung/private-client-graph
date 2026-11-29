@@ -34,8 +34,10 @@ export function ReviewSummary({
           · {configuration.input_ids.length} inputs
         </dd>
         {configuration.benchmark_v4_sha256 && <>
-          <dt>Extractor</dt>
-          <dd>Extractor {configuration.extractor_version ?? "v1"}</dd>
+          {preview.agent_design && <>
+            <dt>Agent Design</dt>
+            <dd>{preview.agent_design.name}</dd>
+          </>}
           <dt>Provider attempt maxima</dt>
           <dd>{preview.extraction_call_maximum} extraction · {preview.resolution_call_maximum} resolver</dd>
           {preview.eligible_resolution_inputs != null && <>

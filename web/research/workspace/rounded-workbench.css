@@ -74,6 +74,7 @@ body:has(.rounded-workbench) .new-experiment { border-radius: 999px; }
 }
 .workbench-run-selection select {
   width: auto;
+  min-inline-size: 0;
   min-height: 44px;
   margin: 0;
   padding: 0 0.2rem;

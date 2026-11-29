@@ -56,6 +56,8 @@ def _summarize_v4(bundle: Bundle, *, include_proof_members: bool) -> dict[str, A
     from .evidence_quality import report_evidence_quality
     from .benchmark_v4_run import evaluate_retained_run
     from .live_accounting import retained_run_attempts
+    plan = bundle.plan
+    assert isinstance(plan, RunPlan)
     custody = configured_custody()
     if custody is None:
         raise ValueError('Benchmark v4 private custody is unavailable')
@@ -71,6 +73,7 @@ def _summarize_v4(bundle: Bundle, *, include_proof_members: bool) -> dict[str, A
         operations['estimated_spend'] = None
     return {
         'schema_version': 1, 'suite': 'pcg-benchmark-v4',
+        'agent_design': plan.benchmark_design().label.model_dump(mode='json'),
         'run_id': getattr(bundle.plan, 'run_id', None) or bundle.manifest['experiment_id'],
         'configuration': bundle.plan.model_dump(mode='json', exclude={'inputs'}),
         'benchmark_v4': retained.evaluation.summary.model_dump(mode='json'),

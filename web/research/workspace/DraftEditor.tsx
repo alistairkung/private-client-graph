@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
+  AgentDesignLabel,
   BenchmarkRoster,
   Capabilities,
   CaseMetadata,
@@ -13,6 +14,8 @@ import { PipelineFields } from "../configuration/Fields";
 import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
 import { CasePicker } from "./CasePicker";
+import { AgentDesignSelect } from "./AgentDesignSelect";
+import { benchmarkConfiguration, compatibleExtractionRuns } from "./run-configuration";
 import { freezeDraft, getRun, previewDraft, saveDraft } from "./api";
 import "../configuration/configuration.css";
 
@@ -53,6 +56,12 @@ export function DraftEditor({
     draft.configuration,
   );
   const isBenchmark = !!configuration.benchmark_v4_sha256;
+  const designs = capabilities.agent_designs ?? [];
+  const design = designs.find(item => item.id === configuration.agent_design_id) ?? draft.agent_design ?? designs[0];
+  const origins = compatibleExtractionRuns(extractorRuns, design, capabilities.live_task?.task_id, benchmark);
+  const designAvailable = designs.some(item => item.id === design?.id);
+  const needsOrigin = !!(isBenchmark && design?.reuse_extraction_from && !configuration.retained_run_id);
+  const blockedByDesign = isBenchmark && (!designAvailable || needsOrigin);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
   const [freezeError, setFreezeError] = useState("");
@@ -86,6 +95,11 @@ export function DraftEditor({
     setPreview(null);
     setError("");
     setState("Checking draft…");
+    if (blockedByDesign) {
+      setState(needsOrigin ? "Select a verified extraction origin" : "Choose an available Agent Design");
+      saving(false);
+      return;
+    }
     saving(true);
     const timer = setTimeout(() => {
       pending.current = pending.current
@@ -126,7 +140,7 @@ export function DraftEditor({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [configuration, id, retry]); // saved is a notification, not an input to persistence.
+  }, [configuration, id, blockedByDesign, needsOrigin, retry]); // saved is a notification, not an input to persistence.
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (state !== "Saved") {
@@ -144,43 +158,33 @@ export function DraftEditor({
     setConfiguration((value) => ({ ...value, ...changes }));
     freezeId.current = crypto.randomUUID();
   }
-  function selectBenchmarkExtractor(runId: string) {
-    const origin = extractorRuns.find((run) => run.id === runId);
-    if (!origin) {
-      update({ input_mode: "fresh", resolver: "none", retained_experiment_id: null, retained_run_id: null });
-      return;
-    }
-    const { extractor_version, model, temperature, timeout_seconds } = origin.plan.preview.proposal;
+  function selectDesign(selected: AgentDesignLabel, runId?: string) {
+    const matching = compatibleExtractionRuns(extractorRuns, selected, capabilities.live_task?.task_id, benchmark);
+    const origin = matching.find(run => run.id === (runId ?? draft.copied_from_run)) ?? matching.at(-1);
+    const settings = origin?.plan.preview.proposal;
     update({
-      input_mode: "saved", resolver: "generative", retained_experiment_id: id, retained_run_id: origin.id,
-      extractor_version, model, temperature, timeout_seconds,
+      agent_design_id: selected.id,
+      input_mode: selected.reuse_extraction_from ? "saved" : "fresh",
+      retained_experiment_id: origin ? id : null,
+      retained_run_id: origin?.id ?? null,
+      temperature: settings?.temperature ?? null,
+      timeout_seconds: settings?.timeout_seconds ?? 90,
     });
   }
-  const preferredOrigin = extractorRuns.find((run) => run.id === draft.copied_from_run) ?? extractorRuns.at(-1);
   async function selectInputOrigin(runId: string) {
-    if (runId === "benchmark-v4" && benchmark) {
-      update({
-        benchmark_v4_sha256: benchmark.sha256,
-        input_ids: benchmark.inputs.map((item) => item.sample_id),
-        retained_experiment_id: null,
-        retained_run_id: null,
-        input_mode: "fresh",
-        execution_mode: "live",
-        resolver: "none",
-        extraction_samples: 1,
-        resolver_repetitions: 1,
-        invocation_cap: benchmark.definition.input_count,
-        task_call_cap: Math.max(benchmark.definition.input_count, capabilities.live_task?.cap ?? 0),
-      });
+    if (runId === "benchmark-v4" && benchmark && designs[0]) {
+      update(benchmarkConfiguration(designs[0], benchmark, capabilities));
       return;
     }
     if (!runId) {
       update({
         ...(isBenchmark ? {
           benchmark_v4_sha256: null,
+          agent_design_id: undefined,
           extractor_version: undefined,
           input_mode: "saved",
           execution_mode: "replay",
+          resolver: "none",
           invocation_cap: 0,
           task_call_cap: 0,
         } : {}),
@@ -206,6 +210,7 @@ export function DraftEditor({
       }
       update({
         benchmark_v4_sha256: null,
+        agent_design_id: undefined,
         extractor_version: undefined,
         retained_experiment_id: id,
         retained_run_id: runId,
@@ -287,38 +292,23 @@ export function DraftEditor({
       </label>
       {isBenchmark ? (
         <>
-          <label>
-            Benchmark v4 resolver
-            <select value={configuration.resolver} disabled={busy} onChange={(event) =>
-              selectBenchmarkExtractor(event.target.value === "generative" ? preferredOrigin?.id ?? "" : "")}>
-              <option value="none">Extractor only</option>
-              <option value="generative" disabled={!preferredOrigin}>Generative Resolver</option>
-            </select>
-          </label>
-          {configuration.resolver === "generative" ? (
-            <>
-              <label>
-                Verified extraction origin
-                <select value={configuration.retained_run_id ?? ""} disabled={busy}
-                  onChange={(event) => selectBenchmarkExtractor(event.target.value)}>
-                  {extractorRuns.map((run) => <option key={run.id} value={run.id}>{runLabel(run.id)}</option>)}
-                </select>
-              </label>
-              <p>Reuses the original candidates across all 35 frozen inputs. One alias-resolution attempt per usable extraction.</p>
-            </>
-          ) : (
-            <>
-              <label>
-                Extractor version
-                <select value={configuration.extractor_version ?? "v1"} disabled={busy}
-                  onChange={(event) => update({ extractor_version: event.target.value === "v2" ? "v2" : "v1" })}>
-                  <option value="v1">Extractor v1</option>
-                  <option value="v2">Extractor v2</option>
-                </select>
-              </label>
-              <p>35 frozen evaluation inputs · One fresh full-context extraction per input.</p>
-            </>
-          )}
+          <AgentDesignSelect designs={designs} selected={design} disabled={busy} change={identity => {
+            const next = designs.find(item => item.id === identity);
+            if (next) selectDesign(next);
+          }} />
+          {designAvailable && design?.reuse_extraction_from && (origins.length > 0 ? (
+            <label>
+              Verified extraction origin
+              <select value={configuration.retained_run_id ?? ""} disabled={busy}
+                onChange={event => selectDesign(design, event.target.value)}>
+                {origins.map(run => (
+                  <option key={run.id} value={run.id}>
+                    Run {runNumbers?.[run.id] ?? runIds.indexOf(run.id) + 1} · {run.agent_design?.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : <p>Use a compatible completed extraction Run in this Experiment.</p>)}
         </>
       ) : configuration.retained_run_id ? (
         <p>

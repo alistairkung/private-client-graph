@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import time
 from functools import partial
 from pathlib import Path
 
@@ -36,6 +37,7 @@ def main(argv: list[str] | None = None) -> None:
     run = commands.add_parser('run', help='Resume attempts; live execution requires --live')
     run.add_argument('bundle', type=Path)
     run.add_argument('--live', action='store_true')
+    run.add_argument('--invocation', help='Previously authorized Benchmark v4 Workbench invocation ID')
     run.add_argument('--checkpoint', type=int, help='Maximum new attempts this invocation; does not reset task budget')
     inspect = commands.add_parser('inspect')
     inspect.add_argument('bundle', type=Path)
@@ -98,6 +100,13 @@ def _plan(args: argparse.Namespace) -> None:
 def _run(bundle: Bundle, args: argparse.Namespace) -> None:
     if args.checkpoint is not None and args.checkpoint < 0:
         raise ValueError('Checkpoint must be nonnegative')
+    benchmark_live = (isinstance(bundle.plan, RunPlan) and bundle.plan.benchmark_v4_sha256
+                      and bundle.plan.execution_mode == 'live')
+    if benchmark_live or args.invocation:
+        if not benchmark_live or not args.live or not args.invocation or args.checkpoint is not None:
+            raise ValueError('Live Benchmark v4 requires --live and an authorized --invocation with its frozen limits')
+        _run_authorized_benchmark(bundle, args.invocation)
+        return
     provider: Provider
     if args.live:
         if bundle.plan.kind == 'demonstration':
@@ -114,6 +123,27 @@ def _run(bundle: Bundle, args: argparse.Namespace) -> None:
         checkpoint = 6  # inspect the first matched challenge repetitions before continuing
     result = execute(bundle, provider=provider, live=args.live, max_new_attempts=checkpoint)
     print(json.dumps(result, indent=2))
+
+
+def _run_authorized_benchmark(bundle: Bundle, invocation: str) -> None:
+    # Use the Workbench's command, worker and lifecycle gates for the same frozen Run.
+    from .live_accounting import read_run_authorization
+    from private_client_graph.workbench.execution_contracts import Command
+    from private_client_graph.workbench.supervisor import status
+    from private_client_graph.workbench.workspace_execution import start_run
+
+    authority = read_run_authorization(bundle, invocation)
+    load_dotenv(Path('.env'))
+    if not os.getenv('DEEPSEEK_API_KEY'):
+        raise ValueError('DEEPSEEK_API_KEY is not configured')
+    root, identity = bundle.path.parent, bundle.path.name
+    command = Command(request_id=invocation, plan_digest=authority['plan_digest'])
+    current = start_run(root, identity, command, continuation=authority['request']['continuation'],
+                        origin=authority['origin'])
+    while current.active_plan_id == identity:
+        time.sleep(0.5)
+        current = status(root, identity)
+    print(current.model_dump_json(indent=2))
 
 
 def _inspect_v3_baseline(archive: Path, admissions: Path, *, include_proof_members: bool) -> None:

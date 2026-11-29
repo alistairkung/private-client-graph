@@ -25,6 +25,7 @@ def compare_benchmark_v4_runs(left: RunDetail, right: RunDetail) -> RunCompariso
     right_origin = right.pipeline_usage.origin_run_id if right.pipeline_usage else None
     paired = (left_origin or left.id) == (right_origin or right.id)
     output.benchmark_v4 = BenchmarkV4Comparison(left=first, right=second,
+        left_design=left.agent_design, right_design=right.agent_design,
         left_proofs=left.benchmark.cohort if left.benchmark else None,
         right_proofs=right.benchmark.cohort if right.benchmark else None,
         left_usage=left.pipeline_usage, right_usage=right.pipeline_usage,

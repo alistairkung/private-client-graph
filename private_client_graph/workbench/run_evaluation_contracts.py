@@ -3,6 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 from benchmark_v3.evaluation_protocol import Metrics
+from private_client_graph.research.agent_designs import AgentDesignLabel
 from private_client_graph.research.benchmark_v4_scoring import BenchmarkV4Summary
 from private_client_graph.research.evidence_quality import EvidenceQuality
 from private_client_graph.research.benchmark_v4_operations import BenchmarkV4Operations
@@ -168,6 +169,8 @@ class EvidenceQualityDelta(BaseModel):
 class BenchmarkV4Comparison(BaseModel):
     left: BenchmarkV4Summary
     right: BenchmarkV4Summary
+    left_design: AgentDesignLabel | None = Field(default=None, json_schema_extra={'x-typescript-optional': True})
+    right_design: AgentDesignLabel | None = Field(default=None, json_schema_extra={'x-typescript-optional': True})
     left_proofs: Metrics | None = None
     right_proofs: Metrics | None = None
     left_usage: BenchmarkV4Operations | None = None

@@ -77,15 +77,15 @@ def benchmark_v4_scoring_digest() -> str:
     return checksum(json.dumps(files, sort_keys=True).encode())
 
 
-# The extractor-version verifier changed how prompt provenance is checked.
-# These two exact code revisions use the same graph and proof scoring rules.
+# These verifier revisions use the same graph and proof scoring rules.
 _LEGACY_V4_SCORING_DIGEST = '348fb75728cfbf2375bb2c69c5196da101288908d68867b4a1c553ca85d77efd'
 _V2_PROMPT_COMPATIBLE_SCORING_DIGEST = '8af40f2e1fcc516880a3086c2f2cace56569216c12a8d940fa7f2aeabf181030'
+_AGENT_DESIGN_SCORING_DIGEST = '41e11ec5166becb9767bc55a4cd057ec9922adceac4a86f98552183941a32f45'
 
 
 def benchmark_v4_scoring_identity(digest: str) -> str:
     """Group reviewed compatible scoring revisions without changing frozen digests."""
-    if digest == _V2_PROMPT_COMPATIBLE_SCORING_DIGEST:
+    if digest in (_V2_PROMPT_COMPATIBLE_SCORING_DIGEST, _AGENT_DESIGN_SCORING_DIGEST):
         return _LEGACY_V4_SCORING_DIGEST
     return digest
 
@@ -128,11 +128,17 @@ class Bundle:
         plan_types: dict[int, type[ExperimentPlan]] = {1: ExperimentPlan, 2: FiniteExperimentPlan,
             3: FiniteExperimentPlan, 4: RunPlan}
         self.plan = plan_types[manifest['schema_version']].model_validate(manifest['plan'])
+        if isinstance(self.plan, RunPlan) and self.plan.agent_design is not None:
+            hashes = manifest['provenance']['prompt_hashes']
+            if any(hashes.get(stage) != digest for stage, digest in self.plan.agent_design.prompt_hashes.items()):
+                raise ValueError('Frozen prompts do not match the Agent Design commitment')
         self.task_ledger = Path(manifest['task_ledger'])
         self.authorization_id: str | None = None
 
     @classmethod
     def create(cls, path: Path, plan: ExperimentPlan, *, task_ledger: Path | None = None) -> "Bundle":
+        if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256 and plan.agent_design is None:
+            plan = plan.model_copy(update={'agent_design': plan.benchmark_design().commit()})
         path.mkdir(parents=True, exist_ok=False)
         manifest: dict[str, Any] = {'schema_version': plan.plan_version if isinstance(plan, FiniteExperimentPlan) else 1, 'experiment_id': uuid4().hex,
                     'created_at': utc_now(), 'plan': plan.model_dump(mode='json'),

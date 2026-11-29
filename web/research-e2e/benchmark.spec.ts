@@ -267,7 +267,14 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
     const runId = new URL(route.request().url()).pathname.split("/").at(-1);
     const reference_cost = { total: runId === control ? 0.0157 : 0.0369, currency: "USD",
       source_url: "https://example.test/pricing", retrieved_at: "2026-11-27" };
-    let detail = { ...await response.json(), benchmark_v4: summary, quality, reference_cost };
+    const agent_design = {
+      id: runId === control ? "extractor-v1" : "extractor-v2",
+      name: runId === control ? "Extractor v1" : "Extractor v2",
+      description: "Benchmark fixture design",
+      version: 1,
+      reuse_extraction_from: null,
+    };
+    let detail = { ...await response.json(), benchmark_v4: summary, quality, reference_cost, agent_design };
     if (runId === treatment && activity !== "idle") {
       if (activity === "delayed") {
         await route.fulfill({ status: 409, json: { detail: "Run artifacts changed during inspection" } });
@@ -405,7 +412,7 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   await combined.press("ArrowRight");
   await expect(qualified).toBeChecked();
   const graphPoint = page.getByRole("tabpanel", { name: "By Run" }).getByRole("button", {
-    name: /^Run \d+, Qualified Graph F1/, pressed: true,
+    name: /^Run 1 · Extractor v1, Qualified Graph F1/, pressed: true,
   });
   await graphPoint.focus();
   await expect(graphPoint).toBeFocused();
@@ -504,7 +511,9 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   const record = controls.getByText("Run record", { exact: true });
   await record.press("Enter");
   await expect(controls.getByText("Accounting and verified provenance")).toBeVisible();
-  await expect(controls.getByText("Extractor v1", { exact: true })).toBeVisible();
+  await expect(controls.getByText("Agent Design · Extractor v1", { exact: true })).toBeVisible();
+  await expect(controls.getByText("Extractor v1", { exact: true })).toHaveCount(0);
+  await expect(controls.getByRole("combobox", { name: "Selected Run" }).getByRole("option", { name: "Run 2 · Extractor v2" })).toBeAttached();
   await record.press("Enter");
 
   const cases = page.getByText("Cases & evidence", { exact: true });
@@ -649,8 +658,8 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   await expect(page.getByText("M2 · unmatched → semantic")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
 
-  const firstRunPoint = graphPlot.getByRole("button", { name: /^Run 1, Qualified Graph F1/ });
-  const secondRunPoint = graphPlot.getByRole("button", { name: /^Run 2, Qualified Graph F1/ });
+  const firstRunPoint = graphPlot.getByRole("button", { name: /^Run 1 · Extractor v1, Qualified Graph F1/ });
+  const secondRunPoint = graphPlot.getByRole("button", { name: /^Run 2 · Extractor v2, Qualified Graph F1/ });
   try {
     await secondRunPoint.click();
     await expect(evaluation.getByText("Run 2", { exact: true })).toBeVisible();

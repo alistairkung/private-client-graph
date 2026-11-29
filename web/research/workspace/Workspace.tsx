@@ -25,7 +25,6 @@ import { WorkbenchRunBar } from "./WorkbenchRunBar";
 import type { GraphScope } from "./benchmark-metrics";
 import { WorkbenchFrame } from "./WorkbenchFrame";
 import { BenchmarkRunSummary } from "./BenchmarkRunSummary";
-import { benchmarkExtractors } from "./run-presets";
 
 export function Workspace({
   id,
@@ -226,7 +225,7 @@ export function Workspace({
       draft={workspace.draft}
       runIds={workspace.run_ids}
       runNumbers={workspace.run_numbers}
-      extractorRuns={benchmarkExtractors(runs)}
+      extractorRuns={runs}
       benchmark={benchmark}
       cases={cases}
       capabilities={editCapabilities}
@@ -273,7 +272,11 @@ export function Workspace({
         >
           {workspace.run_ids.length > 0 && (
             <WorkbenchRunBar
-              options={runs.map(item => ({ id: item.id, label: `Run ${runNumber(item.id)}`, lifecycle: item.lifecycle }))}
+              options={runs.map(item => ({
+                id: item.id,
+                label: [`Run ${runNumber(item.id)}`, item.agent_design?.name].filter(Boolean).join(" · "),
+                lifecycle: item.lifecycle,
+              }))}
               selected={run?.id}
               select={selectRunInPlace}
               activity={runActivity}

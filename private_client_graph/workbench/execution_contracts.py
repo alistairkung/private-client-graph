@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from private_client_graph.extraction import ExtractorVersion
+from private_client_graph.research.agent_designs import AgentDesignLabel, agent_design_catalogue
 
 
 class Proposal(BaseModel):
@@ -10,6 +11,8 @@ class Proposal(BaseModel):
     input_ids: list[str] = Field(min_length=1, max_length=100)
     benchmark_v4_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$',
         exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    agent_design_id: str | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
     retained_experiment_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
     retained_run_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
     extractor_version: ExtractorVersion = Field(default='v1', exclude_if=lambda value: value == 'v1',
@@ -26,9 +29,9 @@ class Proposal(BaseModel):
     model: Literal['deepseek-flash'] = 'deepseek-flash'
 
     @model_validator(mode='after')
-    def require_v4_for_extractor_v2(self) -> 'Proposal':
-        if self.extractor_version == 'v2' and not self.benchmark_v4_sha256:
-            raise ValueError('Extractor v2 requires Benchmark v4')
+    def require_v4_for_versioned_design(self) -> 'Proposal':
+        if (self.agent_design_id or self.extractor_version == 'v2') and not self.benchmark_v4_sha256:
+            raise ValueError('Versioned Agent Designs require Benchmark v4')
         return self
 
 
@@ -58,10 +61,14 @@ class Capabilities(BaseModel):
     fresh_input_id: str = 'case_03_fixture'
     maximum_extraction_samples: int = 5
     maximum_resolver_repetitions: int = 3
+    agent_designs: list[AgentDesignLabel] = Field(default_factory=agent_design_catalogue,
+        json_schema_extra={'x-typescript-optional': True})
 
 
 class Preview(BaseModel):
     proposal: Proposal
+    agent_design: AgentDesignLabel | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
     inputs: list[InputChoice]
     extraction_call_maximum: int
     resolution_call_maximum: int

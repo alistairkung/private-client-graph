@@ -5,6 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from private_client_graph.extraction import ExtractorVersion
 
+from .agent_designs import AgentDesign, AgentDesignCommitment, get_agent_design, legacy_agent_design
 from .plan import FiniteExperimentPlan
 from .case_metadata import CaseMetadata
 from .retained_inputs import RetainedInputLineage, input_digests
@@ -33,6 +34,7 @@ class RunPlan(FiniteExperimentPlan):
     retained_input_lineage: RetainedInputLineage | None = None
     benchmark_v4_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
     extractor_version: ExtractorVersion = 'v1'
+    agent_design: AgentDesignCommitment | None = Field(default=None, exclude_if=lambda value: value is None)
     evaluator_version: str = 'semantic_edges_v1'
     aggregate_version: Literal['observation_micro_f1_v1'] = 'observation_micro_f1_v1'
 
@@ -81,8 +83,8 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Offline plans cannot authorize paid calls')
         if self.benchmark_v4_sha256:
             self._validate_benchmark_v4_matrix()
-        elif self.extractor_version == 'v2':
-            raise ValueError('Extractor v2 requires Benchmark v4')
+        elif self.agent_design or self.extractor_version == 'v2':
+            raise ValueError('Versioned Agent Designs require Benchmark v4')
         if self.input_mode == 'fresh':
             if not self.fresh_extractions or any(sample.cohort != 'authored' for sample in self.inputs):
                 raise ValueError('Fresh extraction requires authored source templates and a sample count')
@@ -103,8 +105,16 @@ class RunPlan(FiniteExperimentPlan):
         return self
 
     def _validate_benchmark_v4_matrix(self) -> None:
-        if self.settings.model != 'deepseek-flash' or self.effective_model is not None:
-            raise ValueError('Benchmark v4 requires frozen deepseek-flash settings')
+        design = self.benchmark_design()
+        if self.agent_design is not None and self.agent_design != design.commit():
+            raise ValueError('Frozen Agent Design commitment does not match its registry entry')
+        if (self.extractor_version, self.resolver, self.input_mode) != (
+                design.extractor_version, design.resolver, design.input_mode):
+            raise ValueError('Run stages do not match the frozen Agent Design')
+        if self.execution_mode not in design.execution_modes:
+            raise ValueError('Execution mode is unsupported by the Agent Design')
+        if self.settings.model != design.model or self.effective_model is not None:
+            raise ValueError('Benchmark v4 requires the Agent Design model')
         if len(self.inputs) != 35 or any(sample.sources is None for sample in self.inputs):
             raise ValueError('Benchmark v4 requires all 35 Source-aware frozen inputs')
         origin = self.retained_input_lineage
@@ -116,6 +126,11 @@ class RunPlan(FiniteExperimentPlan):
                 or self.execution_mode != 'live' or (self.experiment_id and self.experiment_id != origin.experiment_id)
                 or self.run_id == origin.run_id):
             raise ValueError('Benchmark v4 resolution requires one verified extraction origin in this Experiment')
+
+    def benchmark_design(self) -> AgentDesign:
+        if self.agent_design is not None:
+            return get_agent_design(self.agent_design.id)
+        return legacy_agent_design(self.extractor_version, self.resolver)
 
     @property
     def maximum_attempts(self) -> int:

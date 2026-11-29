@@ -98,6 +98,8 @@ function qualityRun(
 
 it("plots both scores against a reference-rate estimate with the original Run number", async () => {
   const retained = qualityRun("private-run-id", quality, { live: true, unpriced: 1 });
+  retained.agent_design = { id: "extractor-v2", version: 2, name: "Extractor v2",
+    description: "Single-pass extraction with comprehensive evidence instructions.", reuse_extraction_from: null };
   retained.reference_cost = {
     total: 0.04, currency: "USD", source_url: "https://example.test/pricing", retrieved_at: "2026-11-27",
   };
@@ -126,12 +128,13 @@ it("plots both scores against a reference-rate estimate with the original Run nu
   expect(evaluation.getByRole("table", { name: /34 qualified Conditions/ })).toBeVisible();
   fireEvent.click(screen.getByRole("tab", { name: "Vs Cost" }));
   expect(screen.getByRole("button", {
-    name: /Run 3, Qualified Graph F1.*75\.00%/,
+    name: /Run 3 · Extractor v2, Qualified Graph F1.*75\.00%/,
   })).toHaveAttribute("aria-pressed", "true");
-  const adjusted = await screen.findByRole("button", { name: /Run 3, Evidence-Adjusted F1.*62\.00%.*Exact-only/ });
+  const adjusted = await screen.findByRole("button", { name: /Run 3 · Extractor v2, Evidence-Adjusted F1.*62\.00%.*Exact-only/ });
   expect(adjusted).toHaveAttribute("aria-pressed", "true");
-  expect(adjusted.style.left).toBe(screen.getByRole("button", { name: /Run 3, Qualified Graph F1/ }).style.left);
+  expect(adjusted.style.left).toBe(screen.getByRole("button", { name: /Run 3 · Extractor v2, Qualified Graph F1/ }).style.left);
   const chart = screen.getByRole("region", { name: "Run history and performance" });
+  expect(within(chart).getByLabelText("Agent Designs")).toHaveTextContent("Extractor v2");
   expect(within(chart).getByText(/Reference-rate estimates use retained token usage/)).toBeVisible();
   expect(chart).not.toHaveTextContent(/private-(run-id|scope-hash|scoring-hash)/);
   const row = within(screen.getByRole("table", { name: "Run scores and cost estimates" })).getByRole("row", { name: /Run 3/ });
