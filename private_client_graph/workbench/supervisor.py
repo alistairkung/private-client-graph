@@ -12,10 +12,11 @@ from uuid import uuid4
 
 from private_client_graph.research.artifacts import Bundle, utc_now, write_json_once
 from private_client_graph.research.runner import validate_execution, validate_environment
+from private_client_graph.research.run_plan import RunPlan
 from .evidence import digest_text
 from .execution_contracts import Command, LiveApproval, RunStatus
 from .planning import open_executable, live_budget, require_live
-from .approval import authorize
+from .approval import authorize, recover_unified_approval
 from .run_lifecycle import latest_event as latest_event
 
 
@@ -73,17 +74,20 @@ def _status(root: Path, identity: str) -> RunStatus:
         current_work = max(pending, key=lambda attempt: attempt['started_at'])['attempt_id'] if pending else 'Processing frozen inputs and results'
     eligible = plan.preview.eligible_resolution_inputs
     skipped = plan.preview.planned_observations - eligible if eligible is not None and latest['state'] != 'frozen' else 0
-    maximum = eligible if eligible is not None else plan.preview.matrix_call_maximum
+    maximum = plan.preview.total_call_maximum
+    if maximum is None:
+        maximum = eligible if eligible is not None else plan.preview.matrix_call_maximum
     return RunStatus(plan=plan, state=latest['state'], message=latest['message'],
         completed_observations=len(bundle.results()) + skipped, planned_observations=plan.preview.planned_observations,
         attempts=len(attempts), uncertain_attempts=sum(a['status'] == 'uncertain' for a in attempts),
-        remaining_attempts=max(0, maximum - len(attempts)),
+        remaining_attempts=0 if latest['state'] == 'complete' else max(0, maximum - len(attempts)),
         result_id=digest_text(identity), active_plan_id=active, current_work=current_work,
         task_budget=live_budget(root) if bundle.plan.kind == 'live_experiment' else None)
 
 
 def start(root: Path, identity: str, command: Command, *, continuation: bool = False,
-          approval: LiveApproval | None = None, origin: str = '', preauthorized: bool = False) -> RunStatus:
+          approval: LiveApproval | None = None, origin: str = '', preauthorized: bool = False,
+          resume_unified: bool = False) -> RunStatus:
     with command_lock(root):
         bundle, plan = open_executable(root, identity)
         if command.plan_digest != plan.digest:
@@ -92,14 +96,29 @@ def start(root: Path, identity: str, command: Command, *, continuation: bool = F
         live = bundle.plan.kind == 'live_experiment'
         if approval is not None and not live:
             raise ValueError('Live approval requires a live plan')
+        unified = isinstance(bundle.plan, RunPlan) and bundle.plan.evidence_stage is not None
+        if unified and continuation and (not resume_unified or approval is not None):
+            raise ValueError('Unified Run continuation uses the original approval')
+        if approval is not None and approval.continuation != continuation:
+            raise ValueError('Approval does not match execution or continuation')
+        if approval is not None and (approval.request_id != command.request_id or approval.plan_digest != command.plan_digest):
+            raise ValueError('Approval does not match the submitted command')
+        if unified and approval is not None:
+            approval = recover_unified_approval(bundle, approval, origin)
+            command = Command(request_id=approval.request_id, plan_digest=approval.plan_digest)
+        authorization_id = command.request_id
+        if resume_unified:
+            authorization_id = _original_approval(bundle, origin)
         if live:
             require_live(root)
-            if approval is None:
+            if approval is None and not resume_unified:
                 raise ValueError('Explicit live approval is required')
         request = bundle.path / 'commands' / f'{command.request_id}.json'
         value = {**command.model_dump(), 'continuation': continuation}
         if approval is not None:
             value['approval'] = approval.model_dump()
+        if resume_unified:
+            value['authorization_id'] = authorization_id
         if request.exists():
             if json.loads(request.read_text()) != value:
                 raise ValueError('Idempotency key was already used for another command')
@@ -115,13 +134,15 @@ def start(root: Path, identity: str, command: Command, *, continuation: bool = F
         if lock is None:
             raise ValueError(f'Another experiment is active: {current.active_plan_id}')
         try:
-            if live:
-                assert approval is not None
+            if approval is not None:
                 authorize(bundle, plan, approval, origin)
-                bundle.authorization_id = command.request_id
+            if live:
+                bundle.authorization_id = authorization_id
             write_json_once(request, value)
             validate_execution(bundle, live=live)
-            event(bundle, 'running', 'Running live.' if live else 'Running offline.', command.request_id)
+            event(bundle, 'running', 'Executing the Agent Design and constructing graphs.'
+                  if plan.preview.evidence_call_maximum else 'Running live.' if live else 'Running offline.',
+                  command.request_id)
             _launch_worker(root, bundle, identity, command.request_id, lock)
         except Exception:
             if request.exists():
@@ -131,6 +152,26 @@ def start(root: Path, identity: str, command: Command, *, continuation: bool = F
             # Close without LOCK_UN: the child owns the inherited open-file description.
             lock.close()
         return _status(root, identity)
+
+
+def _original_approval(bundle: Bundle, origin: str) -> str:
+    from private_client_graph.research.live_accounting import read_run_authorization
+
+    if not isinstance(bundle.plan, RunPlan) or not bundle.plan.evidence_stage:
+        raise ValueError('Continuation under the original approval requires a unified Run')
+    initial = []
+    for path in (bundle.path / 'commands').glob('*.json'):
+        record = json.loads(path.read_text())
+        if record.get('continuation') is False and record.get('approval'):
+            initial.append((path.stem, record['approval']))
+    if len(initial) != 1:
+        raise ValueError('Continuation requires one retained original Run approval')
+    invocation, request = initial[0]
+    authority = read_run_authorization(bundle, invocation)
+    if (authority['request'] != request or authority['origin'] != origin
+            or not request.get('approved') or authority['invocation_cap'] != bundle.plan.max_calls):
+        raise ValueError('Continuation does not match the original Run approval')
+    return invocation
 
 
 def stop(root: Path, identity: str, command: Command) -> RunStatus:

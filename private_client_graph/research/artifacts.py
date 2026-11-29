@@ -81,11 +81,12 @@ def benchmark_v4_scoring_digest() -> str:
 _LEGACY_V4_SCORING_DIGEST = '348fb75728cfbf2375bb2c69c5196da101288908d68867b4a1c553ca85d77efd'
 _V2_PROMPT_COMPATIBLE_SCORING_DIGEST = '8af40f2e1fcc516880a3086c2f2cace56569216c12a8d940fa7f2aeabf181030'
 _AGENT_DESIGN_SCORING_DIGEST = '41e11ec5166becb9767bc55a4cd057ec9922adceac4a86f98552183941a32f45'
+_UNIFIED_RUN_SCORING_DIGEST = 'aecf5d22e48d69770c92726bf5361ef4ab2bcdee90988fd20ff805945a9ee64f'
 
 
 def benchmark_v4_scoring_identity(digest: str) -> str:
     """Group reviewed compatible scoring revisions without changing frozen digests."""
-    if digest in (_V2_PROMPT_COMPATIBLE_SCORING_DIGEST, _AGENT_DESIGN_SCORING_DIGEST):
+    if digest in (_V2_PROMPT_COMPATIBLE_SCORING_DIGEST, _AGENT_DESIGN_SCORING_DIGEST, _UNIFIED_RUN_SCORING_DIGEST):
         return _LEGACY_V4_SCORING_DIGEST
     return digest
 

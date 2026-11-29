@@ -30,7 +30,7 @@ export function BenchmarkV4Summary({ run }: { run: RunDetail }) {
       {summary.observation_origin === "live" && run.pipeline_usage && (
         <details>
           <summary>Provider usage and cost</summary>
-          <PipelineUsage usage={run.pipeline_usage} complete={summary.state === "complete"} />
+          <PipelineUsage usage={run.pipeline_usage} complete={run.lifecycle === "complete"} />
         </details>
       )}
     </>
@@ -82,7 +82,8 @@ export function BenchmarkEvidence({ summary }: { summary: Summary }) {
 
 export function PipelineUsage({ usage, complete }: { usage: BenchmarkV4Operations; complete: boolean }) {
   const rows = [
-    { label: usage.origin_run_id ? "Incremental resolver" : "Extraction", value: usage.incremental },
+    { label: usage.evidence_assessment ? "This Run" : usage.origin_run_id ? "Incremental resolver" : "Extraction", value: usage.incremental },
+    ...(usage.evidence_assessment ? [{ label: "Evidence judge (included in this Run)", value: usage.evidence_assessment }] : []),
     ...(usage.inherited_extraction ? [{ label: "Inherited extraction", value: usage.inherited_extraction }] : []),
     { label: "Full pipeline", value: usage.full_pipeline },
   ];

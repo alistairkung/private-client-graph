@@ -88,7 +88,7 @@ def request_messages(request: ModelRequest) -> list[tuple[str, str]]:
 
 
 def invoke_deepseek(request: ModelRequest, *, api_key: str,
-                    http_client: httpx.Client | None = None) -> ModelResponse:
+                    http_client: httpx.Client | None = None, max_output_tokens: int | None = None) -> ModelResponse:
     """Preserve the message on parse failures; never persist exception text/headers."""
     if not api_key:
         raise ValueError("DeepSeek API key is required")
@@ -96,7 +96,7 @@ def invoke_deepseek(request: ModelRequest, *, api_key: str,
     llm = ChatDeepSeek(model=settings.model, api_key=SecretStr(api_key),
                       max_retries=0, timeout=settings.timeout_seconds,
                       temperature=settings.temperature, http_client=http_client,
-                      extra_body={"thinking": {"type": "disabled"}})
+                      max_tokens=max_output_tokens, extra_body={"thinking": {"type": "disabled"}})
     with tracing_context(enabled=False):
         if request.stage == "extraction":
             if request.sources is not None:

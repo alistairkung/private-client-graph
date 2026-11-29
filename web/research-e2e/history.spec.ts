@@ -47,8 +47,9 @@ test("history through comparison, individual error and exact frozen Evidence", a
   await expect(reader.getByRole("button", { name: "Close reader" })).toBeFocused();
   await expect(page.getByRole("button", { name: /^(start|authorize|stop|next run)/i })).toHaveCount(0);
   const observations = page.getByRole("combobox", { name: "Observation", exact: true });
-  await observations.selectOption("generative_full_source-1");
-  await expect(observations).toHaveValue("generative_full_source-1");
+  await observations.click();
+  await page.getByRole("listbox", { name: "Observation" }).getByRole("option", { name: "Treatment · Repetition 1" }).click();
+  await expect(observations).toContainText("Treatment · Repetition 1");
   await expect(reader).toHaveCount(0);
   await page
     .getByRole("link", { name: "Back to experiments", exact: true })
@@ -75,7 +76,8 @@ test("empty, incomplete and corrupt history remain explicit", async ({
   const samples = await openSamples(page);
   await samples.getByRole("button", { name: /^case_03_fixture/ }).click();
   const observations = page.getByRole("combobox", { name: "Observation" });
-  await observations.selectOption("generative_full_source-3");
+  await observations.click();
+  await page.getByRole("listbox", { name: "Observation" }).getByRole("option", { name: "Treatment · Repetition 3" }).click();
   await expect(page.getByRole("region", { name: "PCG Evaluation" })).toHaveCount(0);
   await expect(page.getByText("Prediction unavailable for this observation.")).toBeVisible();
   await page
@@ -102,13 +104,14 @@ test("keyboard navigation, browser history and viewport reflow", async ({
   ).toBeFocused();
   await page.getByRole("link", { name: "issue-92-pilot", exact: true }).click();
   const observations = page.getByRole("combobox", { name: "Observation", exact: true });
-  await expect(observations).toHaveValue("noop-0");
-  await observations.selectOption("generative_full_source-1");
+  await expect(observations).toContainText("Baseline");
+  await observations.click();
+  await page.getByRole("listbox", { name: "Observation" }).getByRole("option", { name: "Treatment · Repetition 1" }).click();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
     await page.evaluate(() => window.innerWidth),
   );
   await page.goBack();
-  await expect(observations).toHaveValue("noop-0");
+  await expect(observations).toContainText("Baseline");
   await expect(page.getByRole("heading", { name: "PCG Evaluation" })).toBeVisible();
 });
 
@@ -153,9 +156,11 @@ test("retained Issue 92 shows recorded graphs, scores and exact source evidence"
   if (await predictedTab.isVisible()) await predictedTab.click();
   await expect(page.getByRole("region", { name: "Predicted graph" })).toBeVisible();
   const observations = page.getByRole("combobox", { name: "Observation", exact: true });
-  await observations.selectOption("generative_full_source-3");
-  await expect(observations).toHaveValue("generative_full_source-3");
-  await observations.selectOption("noop-0");
+  await observations.click();
+  await page.getByRole("listbox", { name: "Observation" }).getByRole("option", { name: "Treatment · Repetition 3" }).click();
+  await expect(observations).toContainText("Treatment · Repetition 3");
+  await observations.click();
+  await page.getByRole("listbox", { name: "Observation" }).getByRole("option", { name: "Baseline" }).click();
   await inspectMissingRelationship(page);
   await openApprovedQuotation(page);
   await page.reload();

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import type { BenchmarkRoster, Capabilities, Preview, RunDraft, WorkspaceDetail, WorkspaceHistoryItem } from "../shared/contracts";
 import { ReadState } from "../shared/presentation";
 import { useRead } from "../shared/useRead";
-import { createWorkspace, freezeDraft, getCases, getRuns, getWorkspace, previewDraft, saveDraft } from "./api";
+import { authorizeReviewedRun, createWorkspace, freezeDraft, getCases, getRuns, getWorkspace, previewDraft, saveDraft } from "./api";
 import { CasePicker } from "./CasePicker";
 import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
@@ -19,6 +19,7 @@ type PendingRun = {
   createId: string;
   saveId: string;
   freezeId: string;
+  approvalId: string;
 };
 
 async function freezeReviewedRun(review: PendingRun) {
@@ -38,6 +39,9 @@ async function freezeReviewedRun(review: PendingRun) {
     expected_revision: draft.revision,
     request_id: review.freezeId,
   });
+  if (review.preview.evidence_call_maximum != null) {
+    await authorizeReviewedRun(workspace.id, run, review.preview, review.approvalId);
+  }
   return { experimentId: workspace.id, runId: run.id };
 }
 
@@ -61,7 +65,6 @@ export function NewRunHome({
   const [inputOrigin, setInputOrigin] = useState<"benchmark" | "fixtures">();
   const [designId, setDesignId] = useState<string>();
   const [retainedId, setRetainedId] = useState("");
-  const [limit, setLimit] = useState("");
   const [caseSelection, setCaseSelection] = useState<string[]>();
   const [review, setReview] = useState<PendingRun>();
   const [busy, setBusy] = useState<"preview" | "freeze">();
@@ -101,10 +104,9 @@ export function NewRunHome({
     [needsCases],
   ));
   const caseIds = caseSelection ?? cases.data?.filter(item => item.kind === "benchmark").map(item => item.id) ?? [];
-  const invocationLimit = limit === "" ? undefined : Number(limit);
   const benchmarkReady = benchmark && design && (!design.reuse_extraction_from || origin);
   const configuration = usingBenchmark
-    ? benchmarkReady ? benchmarkConfiguration(design, benchmark, capabilities, origin, invocationLimit) : null
+    ? benchmarkReady ? benchmarkConfiguration(design, benchmark, capabilities, origin) : null
     : caseIds.length ? fixtureConfiguration(caseIds) : null;
   const pendingBenchmark = benchmarkLoading && capabilities.live_enabled && inputOrigin === undefined;
   const canReview = !!configuration && !pendingBenchmark && (creating ? !!name.trim() : workspace?.read_only_import === false);
@@ -146,6 +148,7 @@ export function NewRunHome({
         createId: crypto.randomUUID(),
         saveId: crypto.randomUUID(),
         freezeId: crypto.randomUUID(),
+        approvalId: crypto.randomUUID(),
       });
     } catch (reason) {
       if (mounted.current) setError((reason as Error).message);
@@ -218,7 +221,6 @@ export function NewRunHome({
             <label>Input origin
               <select value={usingBenchmark ? "benchmark" : "fixtures"} onChange={event => {
                 setInputOrigin(event.target.value === "benchmark" ? "benchmark" : "fixtures");
-                setLimit("");
                 setError("");
               }}>
                 {canUseBenchmark && <option value="benchmark">PCG Benchmark v4</option>}
@@ -236,16 +238,11 @@ export function NewRunHome({
               </select>
             </label>}
             {description && <p className="new-run-note">{description}</p>}
-            <details className="new-run-settings">
+            {!usingBenchmark && <details className="new-run-settings">
               <summary>Advanced settings</summary>
-              {!usingBenchmark ? (
-                cases.data ? <CasePicker cases={cases.data} selected={caseIds} update={setCaseSelection} disabled={!!busy} />
-                  : <span>Reading benchmark cases…</span>
-              ) : <label>Maximum provider calls for this invocation
-                <input type="number" min={1} max={38} value={limit} placeholder="Use Run default"
-                  onChange={event => setLimit(event.target.value)} />
-              </label>}
-            </details>
+              {cases.data ? <CasePicker cases={cases.data} selected={caseIds} update={setCaseSelection} disabled={!!busy} />
+                : <span>Reading benchmark cases…</span>}
+            </details>}
             {!creating && !workspace && !target.error && <p role="status">Reading experiment…</p>}
             {target.error && <ReadState error={target.error} retry={target.retry} />}
             {retained.error && <p role="status">Could not check for verified extractions.{" "}
@@ -265,11 +262,15 @@ export function NewRunHome({
       {review && <ReviewDialog title="Review run" close={closeReview} busy={busy === "freeze"} actions={<>
         <button type="button" className="secondary" disabled={busy === "freeze"} onClick={closeReview}>Back to setup</button>
         <button type="button" disabled={busy === "freeze"} onClick={() => void freezeRun()}>
-          {busy === "freeze" ? "Freezing…" : "Freeze Run"}
+          {review.preview.evidence_call_maximum != null
+            ? busy === "freeze" ? "Starting…" : "Authorize and Run"
+            : busy === "freeze" ? "Freezing…" : "Freeze Run"}
         </button>
       </>}>
         <p>Experiment · {review.name}</p>
-        <p>Freezing saves the configuration. Start execution separately.</p>
+        <p>{review.preview.evidence_call_maximum != null
+          ? "One approval covers the Agent Design and the evidence assessment."
+          : "Freezing saves the configuration. Start execution separately."}</p>
         {freezeError && <p role="alert">{freezeError}</p>}
         <ReviewSummary preview={review.preview} />
       </ReviewDialog>}

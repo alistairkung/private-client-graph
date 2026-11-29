@@ -92,7 +92,7 @@ used to start the Workbench.
 | `PCG_RESEARCH_ARTIFACTS` | Existing absolute owner-only artifact directory outside Git |
 | `DATABASE_URL` | Local dedicated Research Workbench database |
 | `PCG_BENCHMARK_V4_CUSTODY` | Absolute owner-only v3 custody root containing the frozen admissions, U8 Source release and U8 consensus freeze |
-| `PCG_BENCHMARK_V4_PRICING_FILE` | Optional local JSON conforming to `Pricing`. New Runs freeze this rate. F1 vs Cost uses it as a uniform reference rate for completed Runs with full token usage. |
+| `PCG_BENCHMARK_V4_PRICING_FILE` | Optional local USD agent rates conforming to `Pricing`. New Runs freeze these rates and use at least the published peak rates in the budget estimate. Historical Runs can still use the file as a uniform reference rate. |
 
 Run the historical import steps against the same private artifact root to
 keep the v3 Run visible alongside v4. Set `umask 077` for artifact writes.
@@ -110,44 +110,37 @@ The Workbench shows the design's description, its reviewed execution plan and
 the design responsible for each retained Run. See [Agent Designs](agent-designs.md)
 for the catalog and [Extractor v2](extractor-v2.md) for its evaluation plan.
 
-## Run the paired resolver experiment
+## Run and approve Benchmark v4
 
 Start the private execution Workbench with
 `private_client_graph.workbench.execution_api:app` and
 `PCG_RESEARCH_LIVE_ENABLED=1`, using the same loopback and proxy options.
-Load `DEEPSEEK_API_KEY` into the worker's
-environment. Keep the dedicated database at Alembic head and retain the
-owner-only artifact directory and its task ledger together. Use the
-[existing execution workflow](persistent-research-workspaces.md) to provision
-the task registry and review authorization. Provisioning a registry starts with
-zero paid allowance.
+Load `DEEPSEEK_API_KEY` into the worker environment. Keep the dedicated
+database at Alembic head and retain the owner-only artifact directory with
+its task ledger. Provision the task registry with zero paid allowance using
+the [execution workflow](persistent-research-workspaces.md).
 
-1. Create **Extractor v1 — Resolver Ablation**. Confirm **PCG Benchmark v4**
-   and the **Extractor v1** Agent Design. A fresh Run makes one
-   `deepseek-flash` extraction per frozen input. In **Run settings and invocation limits**, set the invocation
-   cap to 35 and enter the approved total task cap.
-2. Choose **Run**, review and **Freeze Run**, then **Authorize invocation** and
-   **Start Run**. Keep the completed, verified Run in the same Experiment.
-3. In Run A, choose **Copy to next draft**. Select **Extractor v1 + Generative Resolver**
-   under **Agent Design**. Confirm Run A under **Verified extraction origin**. The model settings and
-   committed Sources come from Run A. Preview shows 35 planned inputs, zero
-   new extractions and up to 35 resolver attempts. A valid empty extraction is
-   eligible. Provider, parse and uncertain extraction outcomes stay visible
-   in their original slots.
-4. Freeze and authorize Run B separately. From a zero-use dedicated task, the
-   pair needs a maximum total task allowance of 70 calls. Stop or continue
-   through the existing bounded invocation controls.
-5. Open **Compare with verified Run**. The Workbench displays pooled graph
-   scores, cohort delivery and evidence metrics, along with incremental and
-   inherited usage. Full pipeline latency is reconstructed from extraction
-   provider time, resolver provider time, and local edit and final graph
-   construction timings. Provider costs remain unpriced without the frozen
-   pricing and usage needed for the estimate.
-
-The F1 vs Cost chart can show a reference-rate estimate from retained billable
-tokens, including inherited extraction, even for Runs frozen without pricing.
-The configured rate is a comparison basis. Historical Run accounting, the
-task ledger and CLI summaries still use the original frozen commitments.
+1. Create or select an Experiment. Choose **PCG Benchmark v4** and an
+   **Agent Design**. **Review run** shows the complete budget, which includes
+   up to 35 agent calls and 71 evidence judge calls. The estimate uses
+   undiscounted input and output rates, the provider context limit for agent
+   inputs, and the frozen output and judge request limits. It excludes any
+   spend already incurred by a retained extraction origin.
+2. Choose **Authorize and Run**. One approval covers the frozen workload,
+   models, call limits and task cap. The Workbench executes the Agent Design,
+   constructs and validates its final graphs, then evaluates their evidence.
+   Exact matches and compatible retained judgments can reduce judge calls.
+3. For a Resolver experiment, select **Extractor v1 + Generative Resolver**
+   and its verified extraction origin in the same Experiment. The review shows
+   zero new extractions and up to 35 resolver calls. Valid empty extractions
+   remain eligible and original extraction failures stay visible.
+4. **Stop after current attempt** and **Continue Run** preserve the original
+   approval and reservations. An uncertain attempt remains counted. Only
+   unreserved work can continue, subject to the original task allowance.
+5. Use **Compare with verified Run** for Graph F1, evidence metrics and
+   accounted pipeline usage. Full pipeline usage includes inherited extraction,
+   this Run's agent calls and any newly incurred judge calls. Reused judgments
+   add no cost. Costs without verified usage remain unavailable.
 
 The Resolver receives the same ordered Sources and the existing candidate
 projection. Its endpoint edits are applied to the retained attributed
@@ -155,11 +148,11 @@ candidates before construction. References and adjudication stay scorer-side.
 Both Runs use the same v4 scorer and private roster. Freeze A and B on this
 revision to share the same scorer commitment.
 
-Use `uv run python -m private_client_graph.research summarize RUN_DIRECTORY`
-to print the metrics to stdout without writing to Run custody or including
-raw provider requests or responses. Keep the
-parent Run, child Run and original task ledger in private custody so the
-candidate lineage and receipts remain verifiable.
+Use `uv run python -m private_client_graph.research.semantic_evidence report ARTIFACT_ROOT --run-id RUN_ID`
+to read the canonical evaluation. The `private_client_graph.research summarize`
+command exports graph delivery, deterministic evidence diagnostics and usage.
+Keep the parent Run, child Run and original task ledger in private custody so
+the candidate lineage and receipts remain verifiable.
 
 To verify the exact references and historical numbers offline, set
 `PCG_V3_PRIVATE_BASELINE_CUSTODY` to the existing custody root, and set
@@ -170,10 +163,10 @@ CI uses synthetic fixtures and substituted provider responses.
 
 ## PCG Evaluation
 
-The Workbench shows qualified Graph F1 and approved evidence recovery
-in one section for each completed Run. Optional equivalence matching reuses
-retained quotations and requires separate approval for any DeepSeek calls. See the
-[Ground-Truth-Aligned Evidence Evaluation](semantic-evidence-diagnostic-v1.md).
+The five headline metrics combine relationship correctness and approved evidence
+recovery under the [Ground-Truth-Aligned Evidence Evaluation](semantic-evidence-diagnostic-v1.md).
+Older exact-only Runs and unfinished evaluations retain a visible status.
+Evidence-score comparisons require two completed compatible evaluations.
 
 ## Later retrieval experiment
 

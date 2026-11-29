@@ -18,3 +18,19 @@
   .score-loading > i { animation: score-loading-turn 1s linear infinite; }
 }
 @keyframes score-loading-turn { to { transform: rotate(1turn); } }
+
+.score-loading[data-quiet] {
+  position: relative;
+  inline-size: 5.2rem;
+  block-size: 0.75rem;
+  border-radius: 4px;
+  background: #d4e1d7;
+}
+.score-loading[data-quiet] > span {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

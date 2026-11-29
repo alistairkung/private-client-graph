@@ -5,7 +5,8 @@ from pathlib import Path
 from typing import Any, Literal
 
 from benchmark_v3.evaluation_protocol import GraphCounts
-from private_client_graph.research.artifacts import checksum
+from private_client_graph.research.artifacts import Bundle, checksum
+from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.benchmark_v4 import configured_custody, load_workload
 
 from .assessment import (
@@ -30,13 +31,21 @@ def report_run(root: Path, run_id: str) -> dict[str, Any]:
     custody = configured_custody()
     if custody is None:
         raise ValueError('Evaluation requires the verified private Benchmark v4 custody')
-    return exact_report(extract_inputs((root / run_id).resolve(), load_workload(custody)))
+    bundle = Bundle.open(root / run_id)
+    inputs = extract_inputs(bundle.path, load_workload(custody))
+    if isinstance(bundle.plan, RunPlan) and bundle.plan.evidence_stage:
+        return _baseline(inputs, 'pending')
+    return exact_report(inputs)
 
 
 def exact_report(inputs: AssessmentInputs) -> dict[str, Any]:
     """Read a completed Run's exact baseline without freezing a plan or spending."""
+    return _baseline(inputs, 'exact_only')
+
+
+def _baseline(inputs: AssessmentInputs, state: EvaluationState) -> dict[str, Any]:
     targets = [_row(item, {'status': _initial_status(item)}) for item in inputs.targets]
-    return _report(inputs, targets, state='exact_only')
+    return _report(inputs, targets, state=state)
 
 
 def report(directory: Path) -> dict[str, Any]:
@@ -52,7 +61,7 @@ def _assessment_state(targets: list[dict[str, Any]]) -> EvaluationState:
     statuses = {row['status'] for row in targets}
     if statuses.intersection({'unattempted', 'awaiting_receipt', 'interrupted'}):
         return 'pending'
-    if statuses.intersection({'invalid_judgment', 'provider_failed'}):
+    if statuses.intersection({'invalid_judgment', 'provider_failed', 'request_over_limit'}):
         return 'complete_with_failures'
     return 'complete'
 
@@ -196,6 +205,8 @@ def _assessment_outcome(directory: Path, plan: Plan, item: Item, reservations: R
     initial = _initial_status(item)
     if initial != 'unattempted':
         return {'status': initial}
+    if plan.over_limit(item):
+        return {'status': 'request_over_limit', 'error': 'The verified comparison exceeds the approved judge input limit.'}
     outcome: dict[str, Any] = {'request_sha256': plan.request_sha256[item.id]}
     reused = plan.reused.get(item.id)
     receipt = reused.receipt if reused else read_receipt(directory, plan, item, reservations)
@@ -268,6 +279,7 @@ def _operations(plan: Plan, rows: list[dict[str, Any]], reservations: frozenset[
         'planned_attempts': plan.max_calls,
         'task_call_ceiling': plan.task_limit,
         'reserved_attempts': len(reservations),
+        'completed_attempts': len(providers),
         'reused_judgments': len(plan.reused),
         'usd_ceiling': str(plan.max_usd),
         'maximum_estimated_peak_usd': str(upper_cost(plan, frozen_rates(plan))),

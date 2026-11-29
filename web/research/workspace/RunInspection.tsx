@@ -19,12 +19,14 @@ export function RunInspection({
   number,
   runs,
   graphScope,
+  canCompare = () => true,
 }: {
   workspace: WorkspaceDetail;
   run: RunDetail;
   number: number;
   runs: RunDetail[];
   graphScope: GraphScope;
+  canCompare?: (run: RunDetail) => boolean;
 }) {
   const [other, setOther] = useState("");
   if (run.benchmark)
@@ -35,6 +37,7 @@ export function RunInspection({
         number={number}
         runs={runs}
         graphScope={graphScope}
+        canCompare={canCompare}
       />
     );
   if (!run.plan || !run.evaluation)
@@ -430,15 +433,19 @@ function BenchmarkRunInspection({
   number,
   runs,
   graphScope,
+  canCompare,
 }: {
   workspace: WorkspaceDetail;
   run: RunDetail;
   number: number;
   runs: RunDetail[];
   graphScope: GraphScope;
+  canCompare: (run: RunDetail) => boolean;
 }) {
   const [other, setOther] = useState("");
   const [evidenceOpened, setEvidenceOpened] = useState(false);
+  const comparisonReady = canCompare(run);
+  const otherReady = runs.some(value => value.id === other && canCompare(value));
   return (
     <section className="run-inspection" aria-label={`Run ${number} details`}>
       <details className="case-evidence-disclosure" onToggle={(event) => {
@@ -450,12 +457,13 @@ function BenchmarkRunInspection({
       <label>
         Compare with verified Run
         <select
-          value={other}
+          disabled={!comparisonReady}
+          value={otherReady ? other : ""}
           onChange={(event) => setOther(event.target.value)}
         >
           <option value="">Choose a Run</option>
           {runs
-            .filter((value) => value.id !== run.id)
+            .filter((value) => value.id !== run.id && canCompare(value))
             .map((value) => (
               <option key={value.id} value={value.id}>
                 Run {workspace.run_numbers?.[value.id] ?? workspace.run_ids.indexOf(value.id) + 1}
@@ -464,7 +472,7 @@ function BenchmarkRunInspection({
             ))}
         </select>
       </label>
-      {other && (
+      {comparisonReady && otherReady && (
         <RunComparisonPanel
           experiment={workspace.id}
           left={other}

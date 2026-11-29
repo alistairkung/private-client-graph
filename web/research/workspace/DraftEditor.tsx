@@ -16,7 +16,7 @@ import { ReviewSummary } from "./ReviewSummary";
 import { CasePicker } from "./CasePicker";
 import { AgentDesignSelect } from "./AgentDesignSelect";
 import { benchmarkConfiguration, compatibleExtractionRuns } from "./run-configuration";
-import { freezeDraft, getRun, previewDraft, saveDraft } from "./api";
+import { authorizeReviewedRun, freezeDraft, getRun, previewDraft, saveDraft } from "./api";
 import "../configuration/configuration.css";
 
 export function DraftEditor({
@@ -41,7 +41,7 @@ export function DraftEditor({
   cases: CaseMetadata[];
   capabilities: Capabilities;
   saved: (draft: RunDraft) => void;
-  frozen: (id: string) => void;
+  frozen: (id: string, started: boolean) => void;
   saving: (busy: boolean) => void;
   disabled?: boolean;
   runIds?: string[];
@@ -248,9 +248,12 @@ export function DraftEditor({
         request_id: freezeId.current,
         expected_revision: revision.current,
       });
+      if (unified) {
+        await authorizeReviewedRun(id, result, preview, freezeId.current);
+      }
       freezeId.current = crypto.randomUUID();
       setReview(null);
-      frozen(result.id);
+      frozen(result.id, unified);
     } catch (error) {
       setFreezeError((error as Error).message);
     } finally {
@@ -259,6 +262,7 @@ export function DraftEditor({
     }
   }
 
+  const unified = preview?.evidence_call_maximum != null;
   const reviewing = review !== null && preview !== null;
   // Polling can discover the first frozen Run before the freeze request returns.
   const nextRunDialog = review === "inline" ? undefined : dialog;
@@ -266,13 +270,15 @@ export function DraftEditor({
     Review run
   </button>;
   const reviewContent = preview && <>
-    {freezeError && <p role="alert">Could not freeze the Run. {freezeError}</p>}
+    {freezeError && <p role="alert">Could not submit the Run. {freezeError}</p>}
     <ReviewSummary preview={preview} />
   </>;
   const freezeButton = <button type="button" disabled={busy} onClick={() => void freeze()}>
-    {working ? "Freezing…" : "Freeze Run"}
+    {working ? unified ? "Starting…" : "Freezing…" : unified ? "Authorize and Run" : "Freeze Run"}
   </button>;
-  const freezeNote = "Freezing saves the configuration for this Run. You start execution separately.";
+  const freezeNote = unified
+    ? "One approval covers the Agent Design and the evidence assessment."
+    : "Freezing saves the configuration for this Run. You start execution separately.";
   const configurationFields = (
     <div className="draft-configuration" hidden={!!nextRunDialog && reviewing}>
       <label>

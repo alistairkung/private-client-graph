@@ -1,0 +1,51 @@
+"""Bounds committed before the final graph and its eligible evidence pairs are known."""
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+from .plan import Pricing
+from .provider import ModelSettings
+
+JUDGE_MODEL = 'deepseek-v4-pro'
+JUDGE_CALL_LIMIT: Literal[71] = 71
+JUDGE_INPUT_LIMIT: Literal[12000] = 12_000
+JUDGE_OUTPUT_LIMIT: Literal[4000] = 4_000
+AGENT_INPUT_LIMIT: Literal[1048576] = 1_048_576
+AGENT_OUTPUT_LIMIT: Literal[8192] = 8_192
+PRICING_URL = 'https://api-docs.deepseek.com/quick_start/pricing/'
+PRICING_DATE = '2026-11-29'
+JUDGE_PRICING = Pricing(model=JUDGE_MODEL, input_per_million=1.32, output_per_million=3.96,
+                       cached_input_per_million=.044,
+                       source_url=PRICING_URL, retrieved_at=PRICING_DATE)
+AGENT_PEAK_PRICING = Pricing(model='deepseek-flash', input_per_million=.30, output_per_million=1.20,
+                            cached_input_per_million=.006,
+                            source_url=PRICING_URL, retrieved_at=PRICING_DATE)
+
+
+class EvidenceStage(BaseModel):
+    model_config = ConfigDict(frozen=True, extra='forbid')
+    scorer: Literal['pcg-semantic-evidence-equivalence'] = 'pcg-semantic-evidence-equivalence'
+    prompt_sha256: str
+    reference_sha256: str
+    settings: ModelSettings
+    pricing: Pricing
+    judge_calls: Literal[71] = JUDGE_CALL_LIMIT
+    judge_input_tokens: Literal[12000] = JUDGE_INPUT_LIMIT
+    judge_output_tokens: Literal[4000] = JUDGE_OUTPUT_LIMIT
+    agent_input_tokens: Literal[1048576] = AGENT_INPUT_LIMIT
+    agent_output_tokens: Literal[8192] = AGENT_OUTPUT_LIMIT
+    agent_peak_pricing: Pricing
+
+    @property
+    def judge_max_usd(self) -> Decimal:
+        return self.judge_calls * _maximum(self.pricing, self.judge_input_tokens, self.judge_output_tokens)
+
+    def maximum_usd(self, agent_calls: int) -> Decimal:
+        return self.judge_max_usd + agent_calls * _maximum(
+            self.agent_peak_pricing, self.agent_input_tokens, self.agent_output_tokens)
+
+
+def _maximum(pricing: Pricing, input_tokens: int, output_tokens: int) -> Decimal:
+    return (input_tokens * Decimal(str(pricing.input_per_million))
+            + output_tokens * Decimal(str(pricing.output_per_million))) / 1_000_000

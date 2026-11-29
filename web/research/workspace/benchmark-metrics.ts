@@ -1,5 +1,5 @@
 import { metric } from "../../src/shared/research/presentation";
-import type { BenchmarkCondition, BenchmarkV4Summary, DeliveredGraphMetrics, EvidenceQuality } from "../shared/contracts";
+import type { BenchmarkCondition, BenchmarkV4Summary, DeliveredGraphMetrics, EvidenceQuality, RunDetail, SemanticRunSummary } from "../shared/contracts";
 import { edgeKey } from "./benchmarkEdges";
 import { proofStatus, usesSemanticCredit, type ConditionProofAssessment } from "./proof-assessment";
 
@@ -35,6 +35,23 @@ export function awaitingRunScores(lifecycle: string) {
   return lifecycle === "running" || lifecycle === "stopping";
 }
 
+export function hasUnifiedEvaluation(run: RunDetail) {
+  return run.plan?.preview?.evidence_call_maximum != null;
+}
+
+export type ScorePublication = "published" | "loading" | "unavailable";
+
+export function scorePublication(
+  run: RunDetail,
+  report?: SemanticRunSummary["state"],
+  error?: string,
+): ScorePublication {
+  if (!hasUnifiedEvaluation(run)) return "published";
+  if (awaitingRunScores(run.lifecycle)) return "loading";
+  if (report === "complete" || report === "complete_with_failures") return "published";
+  return run.benchmark_v4?.state === "complete" && !report && !error ? "loading" : "unavailable";
+}
+
 export const multiSourceProofCompletionLabel = "Multi-Source Proof Completion";
 export function formatF1Basis(tp: number, fp: number, fn: number) {
   const numerator = 2 * tp;
@@ -48,20 +65,21 @@ export function conditionPerformance(
   { graph, metrics, proof_targets }: BenchmarkCondition,
   awaitingResult = false,
   assessment?: ConditionProofAssessment,
+  publication: ScorePublication = "published",
 ) {
   const usesAssessment = assessment && usesSemanticCredit(assessment.state);
   const completeProofs = usesAssessment
     ? proof_targets.filter(target => proofStatus(target, assessment.targets.get(edgeKey(...target.edge))) === "complete").length
     : metrics.complete_proofs;
-  const graphPending = awaitingResult && graph?.f1 == null;
-  const proofPending = awaitingResult && metrics.planned_proofs > 0;
+  const graphPending = publication === "loading" || (awaitingResult && graph?.f1 == null);
+  const proofPending = (publication === "loading" || awaitingResult) && metrics.planned_proofs > 0;
   return {
     graphPending,
     proofPending,
-    completeProofs,
-    proofBasis: usesAssessment ? "Exact and equivalent" : assessment ? "Exact-only" : undefined,
-    graphF1: graphPending ? "Pending" : metric(graph?.f1 ?? null),
-    proofCompletion: proofPending ? "Pending" : metrics.planned_proofs
+    completeProofs: publication === "published" ? completeProofs : null,
+    proofBasis: publication !== "published" ? undefined : usesAssessment ? "Exact and equivalent" : assessment ? "Exact-only" : undefined,
+    graphF1: graphPending ? "Pending" : metric(publication === "published" ? graph?.f1 ?? null : null),
+    proofCompletion: proofPending ? "Pending" : publication === "published" && metrics.planned_proofs
       ? `${completeProofs}/${metrics.planned_proofs}`
       : "Unavailable",
   };

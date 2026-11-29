@@ -3,6 +3,7 @@ import { useState, type ComponentProps } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { BenchmarkV4Summary, DeliveredGraphMetrics, EvidenceQuality, RunDetail, SemanticRunSummary, SemanticSummary, WorkspaceDetail } from "../shared/contracts";
 import { GraphMetrics } from "./BenchmarkV4Summary";
+import { useRetainedAssessments } from "./use-retained-assessments";
 import { RunChart as WorkbenchRunChart } from "./RunChart";
 import type { GraphScope } from "./benchmark-metrics";
 import { PCGEvaluation } from "./PCGEvaluation";
@@ -12,9 +13,10 @@ vi.mock("./api", () => ({ getEvaluationSummary: vi.fn() }));
 const readSummary = vi.mocked(getEvaluationSummary);
 beforeEach(() => readSummary.mockReset());
 
-function RunChart(props: Omit<ComponentProps<typeof WorkbenchRunChart>, "scope">) {
+function RunChart(props: Omit<ComponentProps<typeof WorkbenchRunChart>, "scope" | "assessments">) {
   const [value, select] = useState<GraphScope>("combined_graph");
-  return <WorkbenchRunChart {...props} scope={{ value, select }} />;
+  const assessments = useRetainedAssessments(props.runs);
+  return <WorkbenchRunChart {...props} scope={{ value, select }} assessments={assessments} />;
 }
 
 function qualifiedScope() {
@@ -361,4 +363,43 @@ it("uses unavailable qualified scope from quality even if the raw graph projecti
   const row = screen.getByRole("row", { name: /34 qualified Conditions/ });
   expect(within(row).getAllByText("Unavailable").length).toBeGreaterThan(0);
   expect(within(row).queryByText("0.000")).not.toBeInTheDocument();
+});
+
+it("withholds every unified score until the evaluation is published", () => {
+  const run = qualityRun("unified", quality);
+  run.plan.preview.evidence_call_maximum = 71;
+  const view = { runNumber: 1, scope: qualifiedEvaluation, actions: [] };
+  const pending = scoreSummary(run.id, 0.62, "pending");
+  const { rerender } = render(<PCGEvaluation {...view} run={{ ...run, lifecycle: "running" }} assessment={{ summary: pending }} />);
+  expect(screen.getAllByText("Loading…", { exact: true })).toHaveLength(5);
+  expect(screen.queryByText("75.00%", { exact: true })).not.toBeInTheDocument();
+  expect(screen.queryByText("62.00%", { exact: true })).not.toBeInTheDocument();
+
+  rerender(<PCGEvaluation {...view} run={{ ...run, lifecycle: "complete" }} />);
+  expect(screen.getAllByText("Loading…", { exact: true })).toHaveLength(5);
+  rerender(<PCGEvaluation {...view} run={{ ...run, lifecycle: "complete" }}
+    assessment={{ summary: scoreSummary(run.id, 0.77) }} />);
+  expect(screen.getByText("77.00%", { exact: true })).toBeVisible();
+  expect(screen.queryByText("Loading…", { exact: true })).not.toBeInTheDocument();
+});
+
+it("keeps active unified Runs out of the plot and marks their score cells as loading", async () => {
+  const run = qualityRun("unified-running", quality);
+  run.plan.preview.evidence_call_maximum = 71;
+  const historical = qualityRun("historical", quality);
+  readSummary.mockImplementation(async id => scoreSummary(id, id === run.id ? 0.77 : 0.62,
+    id === run.id ? "pending" : "complete"));
+  const workspace = { name: "Run history", run_ids: [historical.id, run.id] } as WorkspaceDetail;
+  const view = { workspace, selected: run.id, select: vi.fn() };
+  const { rerender } = render(<RunChart {...view} runs={[historical, { ...run, lifecycle: "running" }]} />);
+  const graphPlot = within(screen.getByRole("figure", { name: "Combined Graph F1" }));
+  expect(await graphPlot.findByRole("button", { name: /Run 1, Combined Graph F1.*80\.00%/ })).toBeVisible();
+  expect(graphPlot.queryByRole("button", { name: /Run 2/ })).not.toBeInTheDocument();
+  const table = within(screen.getByRole("table", { name: "Run scores and cost estimates" }));
+  expect(within(table.getByRole("row", { name: /Run 2/ })).getAllByText("Loading…")).toHaveLength(2);
+
+  readSummary.mockImplementation(async id => scoreSummary(id, id === run.id ? 0.77 : 0.62));
+  rerender(<RunChart {...view} runs={[historical, { ...run, lifecycle: "complete" }]} />);
+  expect(await graphPlot.findByRole("button", { name: /Run 2, Combined Graph F1.*80\.00%/ })).toBeVisible();
+  expect(table.getByRole("row", { name: /Run 2/ })).toHaveTextContent("77.00%");
 });

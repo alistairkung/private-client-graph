@@ -4,6 +4,8 @@ from statistics import mean, stdev
 from typing import Any
 
 from .artifacts import Bundle
+from .benchmark_v4_operations import attempt_pricing
+from .live_accounting import is_graph_attempt
 from .plan import FiniteExperimentPlan
 from .run_plan import RunPlan
 from .metrics import estimate_cost
@@ -52,7 +54,7 @@ def summarize(bundle: Bundle, *, include_proof_members: bool = False) -> dict[st
 
 def _summarize_v4(bundle: Bundle, *, include_proof_members: bool) -> dict[str, Any]:
     from .benchmark_v4 import configured_custody, load_workload
-    from .benchmark_v4_operations import benchmark_v4_operations
+    from .benchmark_v4_operations import accounted_run_attempts, benchmark_v4_operations
     from .evidence_quality import report_evidence_quality
     from .benchmark_v4_run import evaluate_retained_run
     from .live_accounting import retained_run_attempts
@@ -67,6 +69,10 @@ def _summarize_v4(bundle: Bundle, *, include_proof_members: bool) -> dict[str, A
     protocol = retained.evaluation.qualified
     quality = report_evidence_quality(protocol, workload.qualified, retained.results,
                                       mixed=retained.evaluation.summary)
+    pipeline = benchmark_v4_operations(retained, attempts, plan.pricing, bundle=bundle,
+        live=plan.kind == 'live_experiment' and not authority_reasons)
+    if plan.evidence_stage:
+        attempts, authority_reasons = accounted_run_attempts(bundle)
     operations = _operations(bundle, attempts)
     operations.pop('attempts')  # Provider requests and responses stay in the private artifacts.
     if authority_reasons or not attempts or bundle.plan.kind != 'live_experiment':
@@ -83,8 +89,7 @@ def _summarize_v4(bundle: Bundle, *, include_proof_members: bool) -> dict[str, A
         'qualified_protocol': {'scope': asdict(protocol.scope), 'cohort': asdict(protocol.cohort),
                                'families': {name: asdict(metrics) for name, metrics in protocol.families.items()}},
         'operations': {**operations, 'authority_reasons': authority_reasons},
-        'pipeline_usage': benchmark_v4_operations(retained, attempts, bundle.plan.pricing,
-            live=bundle.plan.kind == 'live_experiment' and not authority_reasons).model_dump(mode='json'),
+        'pipeline_usage': pipeline.model_dump(mode='json'),
         'provenance': {key: value for key, value in bundle.manifest['provenance'].items() if key != 'code'},
     }
 
@@ -261,7 +266,8 @@ def _extraction_observation(bundle: Bundle, sample: dict[str, Any],
 
 def _operations(bundle: Bundle, attempts: list[dict[str, Any]]) -> dict[str, Any]:
     usages = [TokenUsage.model_validate(a.get('response', {}).get('usage', {})) for a in attempts]
-    costs = [estimate_cost(u, bundle.plan.pricing) for u in usages]
+    costs = [estimate_cost(usage, attempt_pricing(bundle, row))
+             for usage, row in zip(usages, attempts, strict=True)]
     return {
         **_attempt_counts(bundle, attempts),
         **_cost_totals(costs),
@@ -282,7 +288,7 @@ def _attempt_counts(bundle: Bundle, attempts: list[dict[str, Any]]) -> dict[str,
         'paid_attempts': len(attempts) if bundle.plan.kind != 'demonstration' else 0,
         'valid_attempts': sum(
             attempt['status'] == 'completed'
-            and attempt.get('response', {}).get('payload') is not None
+            and (not is_graph_attempt(attempt) or attempt.get('response', {}).get('payload') is not None)
             for attempt in attempts
         ),
         'uncertain_attempts': sum(attempt['status'] == 'uncertain' for attempt in attempts),

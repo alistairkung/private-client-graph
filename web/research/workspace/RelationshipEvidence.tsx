@@ -236,7 +236,7 @@ function ProofAlternatives({
         {proofLabels[status]}
         {target.joint_only && " · Multiple Sources required"}
       </p>
-      {assessment && <p role="status">{assessmentLabels[assessment.state]}</p>}
+      {assessment && assessment.state !== "complete" && <p role="status">{assessmentLabels[assessment.state]}</p>}
       {coverage != null && (
         <p>{evidenceMetricLabels.joint_only_coverage} for this relationship · {percentMetric(coverage)}</p>
       )}

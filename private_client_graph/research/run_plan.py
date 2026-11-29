@@ -8,6 +8,7 @@ from private_client_graph.extraction import ExtractorVersion
 from .agent_designs import AgentDesign, AgentDesignCommitment, get_agent_design, legacy_agent_design
 from .plan import FiniteExperimentPlan
 from .case_metadata import CaseMetadata
+from .evidence_stage import EvidenceStage
 from .retained_inputs import RetainedInputLineage, input_digests
 
 
@@ -35,6 +36,7 @@ class RunPlan(FiniteExperimentPlan):
     benchmark_v4_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
     extractor_version: ExtractorVersion = 'v1'
     agent_design: AgentDesignCommitment | None = Field(default=None, exclude_if=lambda value: value is None)
+    evidence_stage: EvidenceStage | None = Field(default=None, exclude_if=lambda value: value is None)
     evaluator_version: str = 'semantic_edges_v1'
     aggregate_version: Literal['observation_micro_f1_v1'] = 'observation_micro_f1_v1'
 
@@ -96,7 +98,11 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('No resolution has one deterministic observation per input')
         if self.invocation_cap > self.maximum_attempts or (self.maximum_attempts and not self.invocation_cap):
             raise ValueError('Invocation bound must fit the frozen matrix')
-        if self.max_calls != self.maximum_attempts:
+        if self.evidence_stage and (not self.benchmark_v4_sha256 or not live
+                                    or self.invocation_cap != self.maximum_attempts
+                                    or self.task_call_cap < self.max_calls):
+            raise ValueError('Unified evaluation requires a fully bounded live Benchmark v4 Run')
+        if self.max_calls != self.maximum_attempts + (self.evidence_stage.judge_calls if self.evidence_stage else 0):
             raise ValueError('The frozen call maximum must match the finite matrix')
         slots = self.observation_matrix()
         if 'planned_slots' in self.model_fields_set and self.planned_slots != slots:

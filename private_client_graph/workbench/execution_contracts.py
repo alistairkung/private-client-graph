@@ -75,6 +75,18 @@ class Preview(BaseModel):
     eligible_resolution_inputs: int | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     matrix_call_maximum: int
+    evidence_judge_model: str | None = Field(default=None, exclude_if=lambda value: value is None,
+                                            json_schema_extra={'x-typescript-optional': True})
+    evidence_call_maximum: int | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    total_call_maximum: int | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    maximum_cost_usd: float | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    agent_token_limits: tuple[int, int] | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    evidence_token_limits: tuple[int, int] | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
     planned_observations: int
     invocation_cap: int
     task_paid_usage: int = 0

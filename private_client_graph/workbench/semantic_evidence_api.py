@@ -14,7 +14,7 @@ from private_client_graph.research.semantic_evidence.judging import CandidatePai
 from private_client_graph.research.semantic_evidence.reporting import EvaluationState, report_run
 from private_client_graph.research.semantic_evidence.source_context import QuotationOccurrence, SourceContextSpan
 
-SemanticStatus = Literal['judged', 'invalid_judgment', 'deterministic_delivery_failure', 'no_eligible_comparison',
+SemanticStatus = Literal['judged', 'invalid_judgment', 'request_over_limit', 'deterministic_delivery_failure', 'no_eligible_comparison',
                          'unattempted', 'awaiting_receipt', 'interrupted', 'provider_failed']
 
 
@@ -29,6 +29,7 @@ class SemanticEvaluator(BaseModel):
 class SemanticOperations(BaseModel):
     planned_attempts: int
     reserved_attempts: int
+    completed_attempts: int = Field(default=0, json_schema_extra={'x-typescript-optional': True})
     reused_judgments: int
     known_estimated_peak_usd: float | None
     reserved_attempts_without_usage: int

@@ -7,19 +7,22 @@ from dataclasses import dataclass
 from collections import Counter
 from decimal import Decimal
 from math import isclose
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
 from typing import Any, Literal
 
 import httpx
+from pydantic import Field
 
-from private_client_graph.research.artifacts import checksum, dependency_versions, write_json_once
+from private_client_graph.research.artifacts import Bundle, checksum, dependency_versions, write_json_once
+from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.benchmark_v4 import configured_custody, load_workload
 from private_client_graph.research.live_accounting import (
     authorize_external_invocation, finish_external_attempt, read_task,
-    reserve_external_attempt, task_lock, task_state,
+    reserve_external_attempt, task_lock, task_state, plan_digest, read_run_authorization,
+    retained_run_attempts, validate_authorization,
 )
 from private_client_graph.research.plan import Pricing
 from private_client_graph.research.provider import ModelResponse, ModelSettings, invoke_deepseek_json
@@ -59,6 +62,7 @@ class ReusedJudgment(Contract):
 class Plan(Contract):
     version: Literal['pcg-semantic-evidence-equivalence'] = VERSION
     directory: str
+    run_plan_sha256: str | None = Field(default=None, exclude_if=lambda value: value is None)
     task_id: str
     task_root: str
     task_call_ceiling: int
@@ -85,8 +89,15 @@ class Plan(Contract):
         return self.task_call_ceiling
 
     @property
+    def comparisons(self) -> tuple[Item, ...]:
+        return tuple(item for item in self.inputs.dispatchable if not self.over_limit(item))
+
+    def over_limit(self, item: Item) -> bool:
+        return self.run_plan_sha256 is not None and _input_envelope(self.system_prompt, item) > self.max_input_tokens
+
+    @property
     def payable(self) -> tuple[Item, ...]:
-        return tuple(item for item in self.inputs.dispatchable if item.id not in self.reused)
+        return tuple(item for item in self.comparisons if item.id not in self.reused)
 
 
 def prepare(run_directory: Path, directory: Path, *, task_root: Path, task_call_ceiling: int,
@@ -94,25 +105,30 @@ def prepare(run_directory: Path, directory: Path, *, task_root: Path, task_call_
     custody = configured_custody()
     if custody is None:
         raise ValueError('Set PCG_BENCHMARK_V4_CUSTODY to the verified private custody root')
+    bundle = Bundle.open(run_directory.resolve())
+    if isinstance(bundle.plan, RunPlan) and bundle.plan.evidence_stage:
+        raise ValueError('This Run includes evidence assessment under its Workbench approval')
     inputs = extract_inputs(run_directory.resolve(), load_workload(custody))
     return freeze(directory, inputs, task_root=task_root, task_call_ceiling=task_call_ceiling,
                   donors=donors, pricing=pricing, max_usd=max_usd)
 
 
 def freeze(directory: Path, inputs: AssessmentInputs, *, task_root: Path, task_call_ceiling: int,
-           donors: Sequence[Path] = (), pricing: Pricing = PRICING, max_usd: Decimal = MAX_USD) -> str:
+           donors: Sequence[Path] = (), pricing: Pricing = PRICING, max_usd: Decimal = MAX_USD,
+           run: Bundle | None = None) -> str:
     directory = directory.resolve()
-    if any(_input_envelope(SYSTEM_PROMPT, item) > MAX_INPUT_TOKENS for item in inputs.dispatchable):
+    if run is None and any(_input_envelope(SYSTEM_PROMPT, item) > MAX_INPUT_TOKENS for item in inputs.dispatchable):
         raise ValueError('A frozen request exceeds the input-token envelope')
     task = read_task(task_root.resolve())
     plan = Plan(directory=str(directory), task_id=task['task_id'], task_root=task['root'],
         task_call_ceiling=task_call_ceiling, inputs=inputs, system_prompt=SYSTEM_PROMPT,
         request_sha256={}, dependencies=dependency_versions(),
-        settings=SETTINGS, pricing=pricing, max_usd=max_usd)
+        settings=SETTINGS, pricing=pricing, max_usd=max_usd,
+        run_plan_sha256=plan_digest(run) if run else None)
     plan = plan.model_copy(update={'request_sha256': {
-        item.id: _request_digest(plan, item) for item in inputs.dispatchable}})
-    reused = _reuse_judgments(plan, donors)
-    plan = plan.model_copy(update={'reused': reused, 'max_calls': len(inputs.dispatchable) - len(reused)})
+        item.id: _request_digest(plan, item) for item in plan.comparisons}})
+    reused = _reuse_judgments(plan, donors, strict=run is None)
+    plan = plan.model_copy(update={'reused': reused, 'max_calls': len(plan.comparisons) - len(reused)})
     _validate_plan(plan)
     # Prepare the lock before publishing a plan so read-only reporting can share it.
     with task_lock(Path(task['ledger'])):
@@ -151,7 +167,28 @@ def open_plan(directory: Path) -> tuple[Plan, str, dict[str, Any]]:
     if plan.directory != str(directory) or plan.task_id != task['task_id'] or directory.stat().st_mode & 0o077:
         raise ValueError('Assessment plan requires its original private directory and task')
     _validate_plan(plan)
+    if plan.run_plan_sha256:
+        _bound_run(plan)
     return plan, digest, task
+
+
+def _bound_run(plan: Plan) -> Bundle:
+    root = plan.ledger_root
+    run = Bundle.open(root / plan.inputs.extractor_run)
+    if not isinstance(run.plan, RunPlan) or run.plan.evidence_stage is None:
+        raise ValueError('Assessment does not belong to a unified Workbench Run')
+    stage = run.plan.evidence_stage
+    if (plan.directory != str(root / 'semantic-evidence' / run.path.name)
+            or plan.run_plan_sha256 != plan_digest(run)
+            or plan.inputs.extractor_manifest_sha256 != checksum((run.path / 'manifest.json').read_bytes())
+            or run.plan.task_id != plan.task_id or run.plan.task_call_cap != plan.task_limit
+            or stage.reference_sha256 != run.plan.benchmark_v4_sha256
+            or stage.scorer != plan.version or stage.prompt_sha256 != checksum(plan.system_prompt.encode())
+            or stage.settings != plan.settings or stage.pricing != plan.pricing
+            or plan.max_calls > stage.judge_calls or plan.max_usd != stage.judge_max_usd
+            or (plan.max_input_tokens, plan.max_output_tokens) != (stage.judge_input_tokens, stage.judge_output_tokens)):
+        raise ValueError('Assessment differs from the frozen Workbench Run authority')
+    return run
 
 
 def _validate_plan(plan: Plan) -> None:
@@ -178,13 +215,13 @@ def _validate_plan(plan: Plan) -> None:
     if (not all(rate.is_finite() and rate > 0 for rate in rates) or not plan.max_usd.is_finite()
             or plan.max_usd <= 0 or upper_cost(plan, rates) > plan.max_usd):
         raise ValueError('The estimated maximum cost exceeds the proposed USD ceiling or pricing is invalid')
-    for item in plan.inputs.dispatchable:
+    for item in plan.comparisons:
         if _input_envelope(plan.system_prompt, item) > plan.max_input_tokens:
             raise ValueError('A frozen request exceeds the input-token envelope')
         reused = plan.reused.get(item.id)
         if reused:
             _validate_reuse(plan, item, reused)
-    if plan.request_sha256 != {item.id: _request_digest(plan, item) for item in plan.inputs.dispatchable}:
+    if plan.request_sha256 != {item.id: _request_digest(plan, item) for item in plan.comparisons}:
         raise ValueError('Exact request commitment mismatch')
 
 
@@ -225,6 +262,13 @@ def execute(directory: Path, *, approved_digest: str, approval_reference: str,
     """Reserve once per frozen item, even across crashes or concurrent starts."""
     directory = directory.resolve()
     plan, digest, task = open_plan(directory)
+    if plan.run_plan_sha256:
+        raise ValueError('Use the authorized Workbench Run to execute this assessment')
+    run_path = directory.parent.parent / plan.inputs.extractor_run
+    if (run_path / 'manifest.json').is_file():
+        retained = Bundle.open(run_path)
+        if isinstance(retained.plan, RunPlan) and retained.plan.evidence_stage:
+            raise ValueError('This Run already includes an authorized evidence stage')
     if approved_digest != digest or not approval_reference.strip():
         raise ValueError('The frozen plan needs its exact approved digest and approval reference')
     if not plan.payable:
@@ -243,6 +287,59 @@ def execute(directory: Path, *, approved_digest: str, approval_reference: str,
                 _dispatch(directory, plan, authority, item, api_key.strip(), http_client)
 
 
+def execute_for_run(run: Bundle, directory: Path, *, api_key: str,
+                    should_stop: Callable[[], bool]) -> bool:
+    """Execute the frozen assessment against the Workbench invocation's original ledger."""
+    plan, digest, task = open_plan(directory)
+    if not plan.run_plan_sha256 or _bound_run(plan).path != run.path:
+        raise ValueError('Expected the assessment bound to this Workbench Run')
+    validate_authorization(run)
+    custody = configured_custody()
+    if custody is None or plan.inputs != extract_inputs(run.path, load_workload(custody)):
+        raise ValueError('Frozen assessment inputs differ from the final retained graphs')
+    if dependency_versions() != plan.dependencies or (plan.payable and not api_key.strip()):
+        raise ValueError('Judge credentials or transport environment are unavailable')
+    with task_lock(directory):
+        reservations = reservation_snapshot(plan, digest, task)
+        _require_within_envelope(directory, plan, reservations)
+        for item in plan.payable:
+            if should_stop():
+                return False
+            if item.id not in reservations.ids:
+                _dispatch_for_run(run, directory, plan, item, api_key)
+    return True
+
+
+def _dispatch_for_run(run: Bundle, directory: Path, plan: Plan, item: Item, api_key: str) -> None:
+    attempt_id = f'evidence-{item.id}'
+    lock = _attempt_lock(directory, item)
+    lock.parent.mkdir(mode=0o700, exist_ok=True)
+    with lock.open('a') as stream:
+        fcntl.flock(stream, fcntl.LOCK_EX)
+        if not run.reserve(attempt_id, _run_request(plan, item.id)):
+            return
+        receipt = _invoke(plan, item, api_key, None)
+        path = _receipt_path(directory, item)
+        write_json_once(path, receipt.model_dump(mode='json'))
+        run.complete(attempt_id, {'status': receipt_status(plan, item, receipt),
+                                  'artifact_sha256': checksum(path.read_bytes())})
+        _check_dispatch_result(plan, receipt)
+
+
+def receipt_status(plan: Plan, item: Item, receipt: Receipt) -> str:
+    if receipt.response is None:
+        return 'provider_error'
+    try:
+        validate_judge_response(plan, item, receipt.response)
+    except ValueError:
+        return 'parse_error'
+    return 'completed'
+
+
+def _run_request(plan: Plan, item_id: str) -> dict[str, str]:
+    return {'stage': 'evidence_equivalence', 'request_sha256': plan.request_sha256[item_id]}
+
+
 def _dispatch(directory: Path, plan: Plan, authority: str, item: Item,
               api_key: str, http_client: httpx.Client | None) -> None:
     lock = _attempt_lock(directory, item)
@@ -253,10 +350,14 @@ def _dispatch(directory: Path, plan: Plan, authority: str, item: Item,
             return
         receipt = _invoke(plan, item, api_key, http_client)
         _save_receipt(directory, plan, authority, item, receipt)
-        if receipt.provider_status_code in (401, 402, 403, 404):
-            raise ValueError(f'DeepSeek access failed (HTTP {receipt.provider_status_code}). Further dispatch stopped')
-        if receipt.response is not None and exceeded_envelope(plan, receipt.response):
-            raise ValueError('Reported token usage exceeded the approved envelope. Further dispatch stopped')
+        _check_dispatch_result(plan, receipt)
+
+
+def _check_dispatch_result(plan: Plan, receipt: Receipt) -> None:
+    if receipt.provider_status_code in (401, 402, 403, 404):
+        raise ValueError(f'DeepSeek access failed (HTTP {receipt.provider_status_code}). Further dispatch stopped')
+    if receipt.response is not None and exceeded_envelope(plan, receipt.response):
+        raise ValueError('Reported token usage exceeded the approved envelope. Further dispatch stopped')
 
 
 def _execution_authority(task: dict[str, Any], plan: Plan,
@@ -296,6 +397,35 @@ def _recorded_authority(task: dict[str, Any], plan: Plan, digest: str) -> dict[s
 class ReservationSnapshot:
     authorization: str | None
     ids: frozenset[str]
+    run_attempts: dict[str, dict] | None = None
+
+
+def _run_reservations(plan: Plan) -> ReservationSnapshot:
+    run = _bound_run(plan)
+    attempts, reasons = retained_run_attempts(run, include_evidence=True)
+    if reasons:
+        raise ValueError('Run evidence reservations could not be verified')
+    planned = {item.id for item in plan.payable}
+    records = {}
+    authorities = set()
+    for row in attempts:
+        if row.get('request', {}).get('stage') != 'evidence_equivalence':
+            continue
+        item_id = row['attempt_id'].removeprefix('evidence-')
+        if (item_id not in planned or row['attempt_id'] != f'evidence-{item_id}'
+                or row['request'] != _run_request(plan, item_id) or item_id in records):
+            raise ValueError('Run evidence reservation differs from the frozen assessment')
+        prefix = f'{run.path.name}-'
+        if not row['authorization'].startswith(prefix):
+            raise ValueError('Run evidence reservation belongs to another Run')
+        invocation = row['authorization'].removeprefix(prefix)
+        if invocation not in authorities:
+            authority = read_run_authorization(run, invocation)
+            if authority['invocation_cap'] != run.plan.max_calls:
+                raise ValueError('Evidence attempt was reserved outside whole-Run authorization')
+            authorities.add(invocation)
+        records[item_id] = row
+    return ReservationSnapshot(None, frozenset(records), records)
 
 
 def reservation_snapshot(plan: Plan, digest: str, task: dict[str, Any]) -> ReservationSnapshot:
@@ -304,6 +434,8 @@ def reservation_snapshot(plan: Plan, digest: str, task: dict[str, Any]) -> Reser
     with (ledger / '.lock').open('rb') as stream:
         fcntl.flock(stream, fcntl.LOCK_SH)
         used = task_state(ledger)['used']
+        if plan.run_plan_sha256:
+            return _run_reservations(plan)
         authority = _recorded_authority(task, plan, digest)
         if authority is None:
             if _has_retained_attempt(plan, digest, ledger):
@@ -386,12 +518,16 @@ def read_receipt(directory: Path, plan: Plan, item: Item, snapshot: ReservationS
     if item.id not in snapshot.ids:
         return None
     path = _receipt_path(directory, item)
-    sealed = (plan.ledger_root / 'external-invocations' / str(snapshot.authorization)
-              / 'attempts' / f'{item.id}.finished.json')
-    if not sealed.is_file():
+    if snapshot.run_attempts is not None:
+        seal = snapshot.run_attempts[item.id].get('artifact_sha256')
+    else:
+        sealed = (plan.ledger_root / 'external-invocations' / str(snapshot.authorization)
+                  / 'attempts' / f'{item.id}.finished.json')
+        seal = json.loads(sealed.read_text()).get('artifact_sha256') if sealed.is_file() else None
+    if seal is None:
         return None
     raw = path.read_bytes()
-    if json.loads(sealed.read_text()).get('artifact_sha256') != checksum(raw):
+    if seal != checksum(raw):
         raise ValueError('Provider receipt differs from the sealed completion record')
     receipt = Receipt.model_validate_json(raw)
     if receipt.request_sha256 != plan.request_sha256[item.id]:
@@ -420,25 +556,37 @@ def _require_within_envelope(directory: Path, plan: Plan, reservations: Reservat
             raise ValueError('Reported token usage exceeded the approved envelope. Further dispatch stopped')
 
 
-def _reuse_judgments(plan: Plan, donors: Sequence[Path]) -> dict[str, ReusedJudgment]:
+def _reuse_judgments(plan: Plan, donors: Sequence[Path], *, strict: bool) -> dict[str, ReusedJudgment]:
     reused: dict[str, ReusedJudgment] = {}
     for directory in sorted(set(donors)):
-        origin, digest, task = open_plan(directory)
+        try:
+            origin, digest, task = open_plan(directory)
+            reservations = reservation_snapshot(origin, digest, task)
+        except (OSError, ValueError, KeyError):
+            if strict:
+                raise
+            continue
         if (origin.inputs.evidence_quality.scope_sha256 != plan.inputs.evidence_quality.scope_sha256
                 or origin.inputs.evidence_quality.qualified_reference_sha256
                 != plan.inputs.evidence_quality.qualified_reference_sha256
                 or origin.inputs.evidence_quality.observation_origin != plan.inputs.evidence_quality.observation_origin):
-            raise ValueError('Judgment reuse requires the same frozen Benchmark v4 scope and observation origin')
-        reservations = reservation_snapshot(origin, digest, task)
-        source_items = {item.id: item for item in origin.inputs.dispatchable}
-        for item in plan.inputs.dispatchable:
+            if strict:
+                raise ValueError('Judgment reuse requires the same frozen Benchmark v4 scope and observation origin')
+            continue
+        source_items = {item.id: item for item in origin.comparisons}
+        for item in plan.comparisons:
             donor = source_items.get(item.id)
             if (item.id in reused or donor is None or donor.source_ids != item.source_ids
                     or origin.request_sha256[donor.id] != plan.request_sha256[item.id]):
                 continue
             existing = origin.reused.get(item.id)
             if existing is None:
-                receipt = read_receipt(directory, origin, donor, reservations)
+                try:
+                    receipt = read_receipt(directory, origin, donor, reservations)
+                except (OSError, ValueError, KeyError):
+                    if strict:
+                        raise
+                    continue
                 if receipt is None:
                     continue
                 existing = ReusedJudgment(origin_run=origin.inputs.extractor_run, origin_plan_sha256=digest,

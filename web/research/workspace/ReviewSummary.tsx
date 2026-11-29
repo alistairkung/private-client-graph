@@ -38,8 +38,18 @@ export function ReviewSummary({
             <dt>Agent Design</dt>
             <dd>{preview.agent_design.name}</dd>
           </>}
+          {preview.evidence_call_maximum != null && <>
+            <dt>Whole Run limit</dt>
+            <dd>{preview.total_call_maximum} calls · USD ${(Math.ceil((preview.maximum_cost_usd ?? 0) * 100) / 100).toFixed(2)} estimated maximum</dd>
+            <dt>Task allowance</dt>
+            <dd>{preview.task_paid_usage} used · cap {preview.task_paid_allowance} → {configuration.task_call_cap}</dd>
+            <dt>Per-call token ceilings</dt>
+            <dd>Agent input/output {preview.agent_token_limits?.join(" / ")} · Judge input/output {preview.evidence_token_limits?.join(" / ")}</dd>
+          </>}
           <dt>Provider attempt maxima</dt>
-          <dd>{preview.extraction_call_maximum} extraction · {preview.resolution_call_maximum} resolver</dd>
+          <dd>{preview.extraction_call_maximum} extraction · {preview.resolution_call_maximum} resolver
+            {preview.evidence_call_maximum != null && ` · ${preview.evidence_call_maximum} evidence judge`}
+          </dd>
           {preview.eligible_resolution_inputs != null && <>
             <dt>Inputs eligible for resolution</dt>
             <dd>{preview.eligible_resolution_inputs} / {preview.planned_observations}</dd>
@@ -47,10 +57,13 @@ export function ReviewSummary({
         </>}
         <dt>Observations</dt>
         <dd>{preview.planned_observations} planned</dd>
-        <dt>Model</dt>
+        <dt>{preview.evidence_call_maximum == null ? "Model" : "Agent model"}</dt>
         <dd>{configuration.model}</dd>
-        <dt>Invocation limit</dt>
-        <dd>{preview.invocation_cap} new attempts maximum</dd>
+        {preview.evidence_judge_model && <><dt>Evidence judge</dt><dd>{preview.evidence_judge_model}</dd></>}
+        {preview.total_call_maximum == null && <>
+          <dt>Invocation limit</dt>
+          <dd>{preview.invocation_cap} new attempts maximum</dd>
+        </>}
       </dl>
       <p className="muted">{preview.cost_reason}</p>
       <details>
