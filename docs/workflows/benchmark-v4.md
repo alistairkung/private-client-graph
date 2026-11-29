@@ -142,6 +142,11 @@ the [execution workflow](persistent-research-workspaces.md).
    this Run's agent calls and any newly incurred judge calls. Reused judgments
    add no cost. Costs without verified usage remain unavailable.
 
+**Completed with evaluation warnings** means the Run published scores with one
+or more invalid, failed or oversized evidence assessments. Those assessments
+contribute no additional semantic credit. **Failed** means execution failed
+before it could publish the unified evaluation.
+
 The Resolver receives the same ordered Sources and the existing candidate
 projection. Its endpoint edits are applied to the retained attributed
 candidates before construction. References and adjudication stay scorer-side.

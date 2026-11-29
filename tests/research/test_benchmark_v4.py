@@ -717,11 +717,11 @@ def _full_evidence_fixture(template):
     return replace(template, qualified=tuple(qualified), inputs=(*inputs, template.inputs[-1])), predictions
 
 
-@pytest.mark.parametrize('judge_mode', ['exact', 'equivalent', 'failed', 'interrupt', 'over_limit'])
+@pytest.mark.parametrize('judge_mode', ['exact', 'equivalent', 'invalid', 'legacy_limit', 'failed', 'interrupt', 'over_limit'])
 def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_path, monkeypatch, workload, judge_mode):
     from private_client_graph.research import provider
     from private_client_graph.research.live_accounting import initialize_task
-    from private_client_graph.research.semantic_evidence import assessment
+    from private_client_graph.research.semantic_evidence import assessment, judging
     from private_client_graph.research.semantic_evidence.reporting import report_run
     from private_client_graph.workbench import supervisor, worker
     from private_client_graph.workbench.execution_contracts import Command, LiveApproval
@@ -735,6 +735,10 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
     monkeypatch.setattr(workbench, 'load_workload', lambda _: workload)
     monkeypatch.setattr(assessment, 'load_workload', lambda _: workload)
     monkeypatch.setattr('private_client_graph.research.semantic_evidence.reporting.load_workload', lambda _: workload)
+    previous_prompt_digest = '8543833a9a172737e2d18800588b831efbf72b102cca56b60b62e0601e35ba47'
+    if judge_mode == 'legacy_limit':
+        # Simulate a Run frozen before the judge contract changed.
+        monkeypatch.setattr(judging, 'SYSTEM_PROMPT', judging.judge_prompt_for_commitment(previous_prompt_digest))
     if judge_mode == 'over_limit':
         envelope = assessment._input_envelope
         monkeypatch.setattr(assessment, '_input_envelope',
@@ -777,6 +781,10 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
                 for pair in packet['pairs']],
             'exact_context_reviews': [{**pair, 'flags': []} for pair in packet['exact_context_pairs']],
         }
+        if judge_mode == 'legacy_limit':
+            assert '1,000 characters' not in _system
+        if judge_mode in ('invalid', 'legacy_limit') and packet['relationship'][0] == 'Parent 0':
+            judgment['decisions'][0]['reason'] = 'x' * (401 if judge_mode == 'legacy_limit' else 1_001)
         return ModelResponse(returned_model='deepseek-v4-pro',
             raw_response={'content': json.dumps(judgment), 'response_metadata': {'finish_reason': 'stop'}},
             usage=provider.TokenUsage(input_tokens=200, cached_tokens=0, output_tokens=40))
@@ -849,13 +857,23 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
         assert detail.pipeline_usage.full_pipeline.unpriced_attempts == 1
     elif judge_mode == 'over_limit':
         assert result['state'] == 'complete_with_failures'
+        assert detail.lifecycle == 'complete'
         assert any(target['status'] == 'request_over_limit' for target in result['targets'])
         assert result['target_summary']['proof_completion']['count'] == 70
-    elif judge_mode == 'failed':
+    elif judge_mode in ('failed', 'invalid', 'legacy_limit'):
         assert result['state'] == 'complete_with_failures'
-        assert detail.lifecycle == 'failed'
-        assert detail.pipeline_usage.full_pipeline.unpriced_attempts == 2
-        assert result['target_summary']['proof_completion']['count'] == 69
+        assert detail.lifecycle == 'complete'
+        assert 'evaluation warnings' in detail.execution_message
+        if judge_mode in ('invalid', 'legacy_limit'):
+            if judge_mode == 'legacy_limit':
+                assert result['evaluator']['prompt_sha256'] == previous_prompt_digest
+            target = next(target for target in result['targets'] if target['edge'][0] == 'Parent 0')
+            assert target['status'] == 'invalid_judgment'
+            assert target['semantic_members'] == []
+            assert result['target_summary']['proof_completion']['count'] == 70
+        else:
+            assert detail.pipeline_usage.full_pipeline.unpriced_attempts == 2
+            assert result['target_summary']['proof_completion']['count'] == 69
     else:
         assert detail.lifecycle == result['state'] == 'complete'
         assert result['target_summary']['proof_completion']['count'] == 71

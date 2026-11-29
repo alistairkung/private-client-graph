@@ -79,7 +79,7 @@ def _evaluate_evidence(root: Path, bundle: Bundle, invocation: str, should_stop:
     if state == 'pending':
         return 'failed', 'Evidence assessment has interrupted or unsealed attempts. Reserved attempts will not be retried.'
     if state == 'complete_with_failures':
-        return 'failed', 'Evaluation finished with evidence assessment failures.'
+        return 'complete', 'Completed with evaluation warnings.'
     return 'complete', 'Evaluation complete.'
 
 

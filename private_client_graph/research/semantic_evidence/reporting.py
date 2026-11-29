@@ -34,7 +34,7 @@ def report_run(root: Path, run_id: str) -> dict[str, Any]:
     bundle = Bundle.open(root / run_id)
     inputs = extract_inputs(bundle.path, load_workload(custody))
     if isinstance(bundle.plan, RunPlan) and bundle.plan.evidence_stage:
-        return _baseline(inputs, 'pending')
+        return _baseline(inputs, 'pending', prompt_sha256=bundle.plan.evidence_stage.prompt_sha256)
     return exact_report(inputs)
 
 
@@ -43,9 +43,9 @@ def exact_report(inputs: AssessmentInputs) -> dict[str, Any]:
     return _baseline(inputs, 'exact_only')
 
 
-def _baseline(inputs: AssessmentInputs, state: EvaluationState) -> dict[str, Any]:
+def _baseline(inputs: AssessmentInputs, state: EvaluationState, *, prompt_sha256: str | None = None) -> dict[str, Any]:
     targets = [_row(item, {'status': _initial_status(item)}) for item in inputs.targets]
-    return _report(inputs, targets, state=state)
+    return _report(inputs, targets, state=state, prompt_sha256=prompt_sha256)
 
 
 def report(directory: Path) -> dict[str, Any]:
@@ -54,7 +54,8 @@ def report(directory: Path) -> dict[str, Any]:
     targets = [_row(item, _assessment_outcome(directory, plan, item, reservations))
                for item in plan.inputs.targets]
     return _report(plan.inputs, targets, state=_assessment_state(targets), digest=digest,
-                   operations=_operations(plan, targets, reservations.ids))
+                   operations=_operations(plan, targets, reservations.ids),
+                   prompt_sha256=checksum(plan.system_prompt.encode()))
 
 
 def _assessment_state(targets: list[dict[str, Any]]) -> EvaluationState:
@@ -67,7 +68,8 @@ def _assessment_state(targets: list[dict[str, Any]]) -> EvaluationState:
 
 
 def _report(inputs: AssessmentInputs, targets: list[dict[str, Any]], *, state: EvaluationState,
-            digest: str | None = None, operations: dict[str, Any] | None = None) -> dict[str, Any]:
+            digest: str | None = None, operations: dict[str, Any] | None = None,
+            prompt_sha256: str | None = None) -> dict[str, Any]:
     quality = inputs.evidence_quality
     qualified = quality.qualified_graph
     exact_only = state in ('exact_only', 'pending')
@@ -88,7 +90,7 @@ def _report(inputs: AssessmentInputs, targets: list[dict[str, Any]], *, state: E
         'run_id': inputs.extractor_run,
         'evaluator': {
             'version': VERSION,
-            'prompt_sha256': checksum(SYSTEM_PROMPT.encode()),
+            'prompt_sha256': prompt_sha256 or checksum(SYSTEM_PROMPT.encode()),
             'model': SETTINGS.model,
             'settings': SETTINGS.model_dump(mode='json'),
             'observation_origin': quality.observation_origin,

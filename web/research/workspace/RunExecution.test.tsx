@@ -86,6 +86,24 @@ it("keeps a frozen mixed-reference Run executable through explicit authorization
   }));
 });
 
+it("labels a retained published warning and offers continuation only for an execution failure", () => {
+  const retained = {
+    ...run,
+    lifecycle: "failed" as const,
+    benchmark_v4: { state: "complete" } as NonNullable<RunDetail["benchmark_v4"]>,
+    plan: { ...run.plan, preview: { ...run.plan.preview, evidence_call_maximum: 71 } },
+  };
+  const props = { number: 5, availability, refresh: vi.fn() };
+  const { rerender } = render(<RunExecution {...props}
+    run={{ ...retained, execution_message: "Evaluation finished with evidence assessment failures." }} />);
+  expect(screen.getByRole("heading", { name: /Completed with evaluation warnings/ })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Review continuation" })).not.toBeInTheDocument();
+
+  rerender(<RunExecution {...props} run={{ ...retained, execution_message: "Evidence assessment has interrupted attempts." }} />);
+  expect(screen.getByRole("heading", { name: /Execution · failed/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Review continuation" })).toBeVisible();
+});
+
 it("honors global active-run exclusion and displays rejected commands without retrying", async () => {
   const offline = {
     ...run,

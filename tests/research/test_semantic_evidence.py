@@ -169,6 +169,34 @@ def test_evidence_adjusted_f1_equals_graph_f1_without_recovered_incomplete_proof
     assert adjusted['f1'] == evaluation['graph_f1']['f1']
 
 
+def test_frozen_judge_reason_limit_matches_request_and_preserves_scoring(tmp_path, inputs):
+    latest = tmp_path / 'assessment'
+    digest = freeze(latest, inputs)
+
+    def transport(request):
+        messages = json.loads(request.content)['messages']
+        assert '1,000 characters' in messages[0]['content']
+        packet = json.loads(messages[1]['content'])
+        response = _response(packet).json()
+        judgment = _judgment(packet)
+        expected_length = 1_001 if packet['relationship'][0] == 'Parent 12' else 1_000
+        for decision in judgment['decisions']:
+            decision['reason'] = 'Explanation'.ljust(expected_length, '.')
+        response['choices'][0]['message']['content'] = json.dumps(judgment)
+        return httpx.Response(200, json=response)
+
+    with httpx.Client(transport=httpx.MockTransport(transport)) as client:
+        _run(latest, digest, client)
+    result = report(latest)
+    accepted, rejected = result['targets'][11:13]
+    assert accepted['status'] == 'judged'
+    assert len(accepted['decisions'][0]['reason']) == 1_000
+    assert accepted['semantic_members'] == ['M2']
+    assert rejected['status'] == 'invalid_judgment'
+    assert rejected['semantic_members'] == []
+    assert len(json.loads(rejected['invalid_response'])['decisions'][0]['reason']) == 1_001
+
+
 def test_fixed_targets_and_source_matched_request_boundary(tmp_path, inputs):
     directory = tmp_path / 'assessment'
     digest = freeze(directory, inputs)

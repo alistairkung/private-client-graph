@@ -156,7 +156,8 @@
 }
 .experiment-status::before { content: ""; inline-size: 6px; block-size: 6px; border-radius: 50%; background: currentColor; }
 .experiment-status:is([data-state="running"], [data-state="complete"]) { color: #245845; background: #e1efe6; }
-.experiment-status:is([data-state="draft"], [data-state="stopped"]) { color: #6d4720; background: #f2eadc; }
+.experiment-status:is([data-state="draft"], [data-state="stopped"], [data-state="evaluation-warning"]) { color: #6d4720; background: #f2eadc; }
+.workbench-index .experiment-status[data-state="evaluation-warning"] { text-transform: none; }
 .workbench-index .archive-search { align-self: flex-start; margin-block-start: 1.4em; }
 .workbench-index-footer, .workbench-index-empty, .workbench-index-count { padding: 12px 22px; color: var(--muted); }
 .workbench-index-footer { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; }
