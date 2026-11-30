@@ -15,7 +15,7 @@ import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
 import { CasePicker } from "./CasePicker";
 import { AgentDesignSelect } from "./AgentDesignSelect";
-import { benchmarkConfiguration, compatibleExtractionRuns, usesRecoveryOrigin, usesRetainedWorkers } from "./run-configuration";
+import { benchmarkConfiguration, compatibleExtractionRuns, retainedOriginLabel, usesRecoveryOrigin, usesRetainedWorkers } from "./run-configuration";
 import { authorizeReviewedRun, freezeDraft, getRun, previewDraft, saveDraft } from "./api";
 import "../configuration/configuration.css";
 
@@ -62,7 +62,7 @@ export function DraftEditor({
   const designAvailable = designs.some(item => item.id === design?.id);
   const reconciliation = usesRetainedWorkers(design);
   const recovery = usesRecoveryOrigin(design);
-  const originLabel = recovery ? "Verified Exact-Edge v2 origin" : reconciliation ? "Verified Parallel Discovery origin" : "Verified extraction origin";
+  const originLabel = retainedOriginLabel(design);
   const originMissing = (reconciliation || recovery)
     ? !origins.some(origin => origin.id === configuration.retained_run_id)
     : !configuration.retained_run_id;

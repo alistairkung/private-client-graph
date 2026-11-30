@@ -8,6 +8,11 @@ export function usesRetainedWorkers(design?: AgentDesignLabel | null) {
   return design?.reuse_extraction_from === "parallel-discovery";
 }
 
+export function retainedOriginLabel(design?: AgentDesignLabel | null) {
+  if (usesRecoveryOrigin(design)) return "Verified Exact-Edge v2 origin";
+  return usesRetainedWorkers(design) ? "Verified Parallel Discovery origin" : "Verified extraction origin";
+}
+
 export function compatibleExtractionRuns(
   runs: RunDetail[], design: AgentDesignLabel | undefined, taskId?: string, roster?: BenchmarkRoster | null,
 ) {
