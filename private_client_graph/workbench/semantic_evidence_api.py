@@ -192,7 +192,7 @@ class SemanticTransition(BaseModel):
 class SemanticComparison(BaseModel):
     methodology: str
     scope_note: str
-    evaluator: SemanticEvaluator
+    evaluator: SemanticEvaluator | None
     formal_targets: int
     comparable: bool
     paired_valid_targets: int
@@ -228,4 +228,4 @@ def mount_semantic_evidence(app: FastAPI, root: Path, prefix: str) -> None:
         try:
             return SemanticComparison.model_validate(compare_reports(report_run(root, left), report_run(root, right)))
         except (ValueError, OSError, KeyError):
-            raise HTTPException(409, 'PCG Evaluation comparison requires verified Runs with the same frozen scope and matching contract.') from None
+            raise HTTPException(409, 'PCG Evaluation comparison requires verified Runs with the same frozen target and scoring scope.') from None

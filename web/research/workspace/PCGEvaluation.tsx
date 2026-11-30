@@ -317,7 +317,9 @@ export function PCGEvaluationComparison({ left, right, scope, benchmark }: {
   return (
     <>
       <EvaluationComparisonTable left={data.left} right={data.right} comparable={data.comparable} scope={scope} benchmark={benchmark} />
-      {!data.comparable && <p>Evidence metric changes are available after both combined evaluations complete without invalid responses or provider failures.</p>}
+      {!data.comparable && <p>{data.evaluator === null
+        ? "These Runs have different evidence-judge commitments. Their evidence scores are descriptive and evidence metric changes are unavailable."
+        : "Published evidence scores are descriptive while either assessment has warnings. Evidence metric changes require compatible, complete assessments."}</p>}
       <button className="secondary" onClick={retry}>Refresh comparison</button>
       <Disclosure label="Evidence comparison diagnostics">
         <div className="semantic-comparison">

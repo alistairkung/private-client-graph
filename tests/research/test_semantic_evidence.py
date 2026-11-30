@@ -84,7 +84,30 @@ def _target(index: int, outcome: ExactOutcome) -> Item:
                           joint_only=multi_source))
 
 
+def _expanded_mock_packet(packet: dict) -> dict:
+    if 'context' not in packet:
+        return packet
+    occurrences = {}
+    for quote_id, rows in packet['occurrences'].items():
+        occurrences[quote_id] = []
+        for occurrence_id, start, spans in rows:
+            expanded = []
+            for span_id, block, offset, length, *clause in spans:
+                _, block_start, text = packet['context'][block]
+                expanded.append({'id': span_id, 'start': block_start + offset,
+                                 'text': text[offset:offset + length], 'clause': clause[0] if clause else None})
+            occurrences[quote_id].append({'id': occurrence_id, 'start': start, 'spans': expanded})
+    return {**packet, 'occurrences': occurrences, **{
+        key: [dict(zip(('id', 'source', 'text'), row)) for row in packet[key]]
+        for key in ('members', 'quotations')
+    }, **{
+        key: [dict(zip(('member_id', 'quotation_id'), row)) for row in packet[key]]
+        for key in ('pairs', 'exact_context_pairs')
+    }}
+
+
 def _judgment(packet: dict, verdict: str = 'Equivalent') -> dict:
+    packet = _expanded_mock_packet(packet)
     return {
         'decisions': [
             {**pair, 'verdict': verdict, 'reason': 'Fixture review of the attached words.',
@@ -226,8 +249,8 @@ def test_fixed_targets_and_source_matched_request_boundary(tmp_path, inputs):
         assert [message['role'] for message in request['messages']] == ['system', 'user']
         assertion = json.loads(request['messages'][1]['content'])
         assert set(assertion) == {'relationship', 'members', 'quotations', 'pairs',
-                                  'occurrences', 'exact_context_pairs'}
-        assert all(set(quote) == {'id', 'source', 'text'} for quote in assertion['quotations'])
+                                  'occurrences', 'exact_context_pairs', 'context'}
+        assert all(len(row) == 3 for row in assertion['quotations'])
         assert 'private source ID' not in request['messages'][1]['content']
         if len(requests) == 1:
             return httpx.Response(429, json={'error': {'message': 'mock rate limit'}})
@@ -371,6 +394,24 @@ def test_oversized_request_cannot_be_frozen(tmp_path, inputs):
     targets = (*inputs.targets[:12], item.model_copy(update={'quotations': (large,)}), *inputs.targets[13:])
     with pytest.raises(ValueError, match='input-token envelope'):
         freeze(tmp_path / 'oversized', inputs.model_copy(update={'targets': targets}))
+
+
+def test_compact_packet_can_fit_without_removing_approved_context(inputs):
+    from private_client_graph.research.semantic_evidence.assessment import _input_envelope, _user_prompt
+    from private_client_graph.research.semantic_evidence.judging import SYSTEM_PROMPT, judge_prompt_for_commitment
+
+    item = inputs.targets[12]
+    quotes = tuple(Quotation(id=f'Q{index}', source='S1', text=f'entry {index}') for index in range(1, 10))
+    source = 'α' * 320 + ' '.join(quote.text for quote in quotes) + 'β' * 320
+    item = item.model_copy(update={'quotations': quotes, 'occurrences': {
+        quote.id: quotation_occurrences(source, quote.id, quote.text) for quote in quotes
+    }})
+    historic = judge_prompt_for_commitment('cc36c5937a6a77dfe17d7b28e4f05771998e25f69bd4733e407e72959c1a5f1b')
+    assert _input_envelope(SYSTEM_PROMPT, item) <= 12_000 < _input_envelope(historic, item)
+    assert _user_prompt(historic, item) == item.packet.model_dump_json()
+    reconstructed = _expanded_mock_packet(json.loads(_user_prompt(SYSTEM_PROMPT, item)))
+    reconstructed.pop('context')
+    assert reconstructed == item.packet.model_dump(mode='json')
 
 
 def _standalone_packet(edge, members, quotations):
@@ -708,6 +749,24 @@ def test_in_flight_and_wrong_model_are_distinct(tmp_path, inputs):
     assert first['invalid_response']
 
 
+def test_judge_revision_difference_keeps_graph_and_individual_scores_without_evidence_deltas(inputs):
+    completed = exact_report(inputs)
+    completed['state'] = 'complete'
+    archive = {**completed, 'run_id': 'a' * 32, 'evaluator': {
+        **completed['evaluator'], 'prompt_sha256': 'cc36c5937a6a77dfe17d7b28e4f05771998e25f69bd4733e407e72959c1a5f1b',
+    }}
+    comparison = compare_reports(archive, completed)
+    assert comparison['evaluator'] is None
+    assert not comparison['comparable']
+    assert comparison['transitions'] == []
+    assert comparison['left']['graph_f1'] == archive['graph_f1']
+    assert comparison['right']['evidence_adjusted_f1'] == completed['evidence_adjusted_f1']
+
+    other_origin = {**archive, 'evaluator': {**archive['evaluator'], 'observation_origin': 'recorded'}}
+    with pytest.raises(ValueError, match='same frozen target scope'):
+        compare_reports(other_origin, completed)
+
+
 def test_mismatched_scorer_and_frozen_reference_are_rejected(tmp_path, inputs):
     left, right = tmp_path / 'left', tmp_path / 'right'
     freeze(left, inputs)
@@ -1016,6 +1075,7 @@ def test_contextual_matches_update_only_approved_members_and_complete_routes(tmp
         packet = json.loads(json.loads(request.content)['messages'][1]['content'])
         body = _response(packet, verdict='Uncertain').json()
         judgment = _judgment(packet, 'Uncertain')
+        packet = _expanded_mock_packet(packet)
         for decision in judgment['decisions']:
             if packet['relationship'][0] == 'Orla Vennick' and decision['quotation_id'] == 'Q1':
                 _context_match(decision, 'Q1.1.before', named)

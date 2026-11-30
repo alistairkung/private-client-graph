@@ -1272,7 +1272,7 @@ export type ScopeInput = {
 export type SemanticComparison = {
   methodology: string;
   scope_note: string;
-  evaluator: SemanticEvaluator;
+  evaluator: SemanticEvaluator | null;
   formal_targets: number;
   comparable: boolean;
   paired_valid_targets: number;

@@ -84,9 +84,11 @@ eligible targets have retained outcomes, the report combines exact and Equivalen
 matches. Invalid responses, provider failures and comparisons that exceed the
 judge input limit add no credit. Each appears in the target diagnostics.
 
-The current judge prompt and validator limit each verdict explanation to 1,000
-characters. Earlier Plans keep their frozen prompt and 400-character limit,
-so rereading their receipts preserves the original decisions and scores.
+Each frozen judge prompt determines its request encoding and length limits.
+Current Plans share overlapping context text within each Source and preserve
+every confirmed quotation occurrence and permitted span. Earlier Plans use
+their expanded encoding and keep their original 400- or 1,000-character
+verdict explanation limit when rereading receipts.
 
 Evidence change comparisons require two completed evaluations without failures. Comparisons also require the
 same frozen populations, approved routes, scoring scope, model settings and

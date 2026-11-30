@@ -55,7 +55,8 @@ def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
                     or plan.agent_design.prompt_hashes.get(role) != digest):
                 raise ValueError('Parallel Discovery worker prompt differs from the frozen Run')
         if plan.is_reconciliation:
-            prompt = reconciliation_prompt(hybrid=plan.is_hybrid_reconciliation)
+            prompt = reconciliation_prompt(hybrid=plan.is_hybrid_reconciliation,
+                                           commitment=plan.agent_design.prompt_hashes['reconciliation'])
             if (provenance['prompts'].get('reconciliation') != prompt
                     or prompts.get('reconciliation') != checksum(prompt.encode())):
                 raise ValueError('Reconciliation prompt differs from the frozen Run')
