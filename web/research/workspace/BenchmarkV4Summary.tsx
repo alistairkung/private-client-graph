@@ -81,14 +81,16 @@ export function BenchmarkEvidence({ summary }: { summary: Summary }) {
 }
 
 export function PipelineUsage({ usage, complete }: { usage: BenchmarkV4Operations; complete: boolean }) {
+  const showCachedTokens = Boolean(usage.reflection);
   const rows = [
-    { label: usage.evidence_assessment || usage.reconciliation ? "This Run"
+    { label: usage.evidence_assessment || usage.reconciliation || usage.reflection ? "This Run"
       : usage.origin_run_id ? "Incremental resolver" : "Extraction", value: usage.incremental },
     ...(usage.discovery ? [{ label: "Parallel discovery (included in this Run)", value: usage.discovery }] : []),
     ...(usage.reconciliation ? [{ label: "Reconciliation (included in this Run)", value: usage.reconciliation }] : []),
+    ...(usage.reflection ? [{ label: "Reflector (included in this Run)", value: usage.reflection }] : []),
     ...(usage.evidence_assessment ? [{ label: "Evidence judge (included in this Run)", value: usage.evidence_assessment }] : []),
     ...(usage.inherited_extraction ? [{
-      label: usage.reconciliation ? "Reused Parallel Discovery workers" : "Inherited extraction",
+      label: usage.reconciliation || usage.reflection ? "Reused Parallel Discovery workers" : "Inherited extraction",
       value: usage.inherited_extraction,
     }] : []),
     { label: "Full pipeline", value: usage.full_pipeline },
@@ -99,7 +101,9 @@ export function PipelineUsage({ usage, complete }: { usage: BenchmarkV4Operation
         <caption>{complete ? "Recorded usage" : "Recorded usage to date"}</caption>
         <thead><tr>
           <th scope="col">Stage</th><th scope="col">Attempts</th><th scope="col">Estimated cost</th>
-          <th scope="col">Provider latency</th><th scope="col">Input tokens</th><th scope="col">Output tokens</th>
+          <th scope="col">Provider latency</th><th scope="col">Input tokens</th>
+          {showCachedTokens && <th scope="col">Cached input tokens</th>}
+          <th scope="col">Output tokens</th>
         </tr></thead>
         <tbody>
           {rows.map(({ label, value }) => (
@@ -108,6 +112,7 @@ export function PipelineUsage({ usage, complete }: { usage: BenchmarkV4Operation
               <td>{money(value.estimated_cost, value.currency)}{value.unpriced_attempts > 0 ? ` · ${value.unpriced_attempts} unpriced` : ""}</td>
               <td>{seconds(value.provider_seconds)}</td>
               <td>{value.tokens.input_tokens?.toLocaleString() ?? "Unavailable"}</td>
+              {showCachedTokens && <td>{value.tokens.cached_tokens?.toLocaleString() ?? "Unavailable"}</td>}
               <td>{value.tokens.output_tokens?.toLocaleString() ?? "Unavailable"}</td>
             </tr>
           ))}

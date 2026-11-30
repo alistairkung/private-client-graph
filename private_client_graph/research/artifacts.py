@@ -75,7 +75,9 @@ def benchmark_v4_scoring_digest() -> str:
         'private_client_graph/research/parallel_discovery_replay.py',
         'private_client_graph/research/benchmark_v4_discovery_origin.py',
         'private_client_graph/research/reconciliation_replay.py',
+        'private_client_graph/research/reflection_replay.py',
         'private_client_graph/extraction/reasoned_reconciliation.py',
+        'private_client_graph/extraction/reflector.py',
         'private_client_graph/resolution.py',
         'private_client_graph/research/source_attribution.py',
     ]
@@ -93,6 +95,7 @@ _PARALLEL_DISCOVERY_SCORING_DIGEST = '416f96433f3530ab68d3c71fc3a46c26e91276d99d
 _REASONED_RECONCILIATION_SCORING_DIGEST = '74de3f62cfc1d56cc802e9c92ce022ec32b5f88472760d945e8baa7c73b49c83'
 _HYBRID_RECONCILIATION_SCORING_DIGEST = '941b23a395aa92a6b7a8d481cdbb7d8e5dc203aa9f544767de8f2a7cde0718f9'
 _RELIABILITY_SPRINT_SCORING_DIGEST = '0ee436fa563507fac0153a35429801fb6727781275692aecf10aa3da6d555614'
+_REFLECTOR_SCORING_DIGEST = '0de0d63d09b80bdb0df912572dd766a1cd6d872e4bd005bdbf0ef3cd822c15b4'
 
 
 def benchmark_v4_scoring_identity(digest: str) -> str:
@@ -100,7 +103,7 @@ def benchmark_v4_scoring_identity(digest: str) -> str:
     if digest in (_V2_PROMPT_COMPATIBLE_SCORING_DIGEST, _AGENT_DESIGN_SCORING_DIGEST,
                   _UNIFIED_RUN_SCORING_DIGEST, _PARALLEL_DISCOVERY_SCORING_DIGEST,
                   _REASONED_RECONCILIATION_SCORING_DIGEST, _HYBRID_RECONCILIATION_SCORING_DIGEST,
-                  _RELIABILITY_SPRINT_SCORING_DIGEST):
+                  _RELIABILITY_SPRINT_SCORING_DIGEST, _REFLECTOR_SCORING_DIGEST):
         return _LEGACY_V4_SCORING_DIGEST
     return digest
 
@@ -112,20 +115,23 @@ def dependency_versions() -> dict[str, str]:
 
 
 def _provenance(extractor_version: ExtractorVersion = 'v1', *, parallel_discovery: bool = False,
-                reconciliation: str | None = None) -> dict[str, Any]:
+                reconciliation: str | None = None, reflection: str | None = None) -> dict[str, Any]:
     def git(*args: str) -> str | None:
         try:
             result = subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True)
         except FileNotFoundError:
             return None
         return result.stdout.strip() if result.returncode == 0 else None
-    prompts: dict[str, str] = ({role: worker_prompt(role) for role in WORKER_ROLES} if parallel_discovery or reconciliation else {
+    prompts: dict[str, str] = ({role: worker_prompt(role) for role in WORKER_ROLES}
+                              if parallel_discovery or reconciliation or reflection else {
         'extraction': EXTRACTION_PROMPT,
         'sourced_extraction': sourced_extraction_prompt(extractor_version),
         'resolution': RESOLUTION_PROMPT,
     })
     if reconciliation is not None:
         prompts['reconciliation'] = reconciliation
+    if reflection is not None:
+        prompts['reflection'] = reflection
     return {'git_sha': git('rev-parse', 'HEAD'),
             'dirty': bool(git('status', '--porcelain')),
             'dependencies': dependency_versions(),
@@ -160,11 +166,15 @@ class Bundle:
                 frozen = manifest['provenance'].get('response_schema_sha256', expected)
                 if frozen != expected or value_digest(FinalSupportedResponse.model_json_schema()) != expected:
                     raise ValueError('Hybrid response schema differs from the frozen Agent Design commitment')
+            if (self.plan.is_reflection and manifest['provenance'].get('response_schema_sha256')
+                    != self.plan.benchmark_design().response_schema_sha256):
+                raise ValueError('Reflection response schema differs from the frozen Agent Design commitment')
         self.task_ledger = Path(manifest['task_ledger'])
         self.authorization_id: str | None = None
 
     @classmethod
     def create(cls, path: Path, plan: ExperimentPlan, *, task_ledger: Path | None = None) -> "Bundle":
+        from private_client_graph.extraction.reflector import REFLECTOR_PROMPT
         from .provider import reconciliation_prompt
 
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256 and plan.agent_design is None:
@@ -174,17 +184,18 @@ class Bundle:
             raise ValueError('New Hybrid Runs require the current prompt commitment')
         reconciliation = (reconciliation_prompt(hybrid=plan.is_hybrid_reconciliation)
                           if isinstance(plan, RunPlan) and plan.is_reconciliation else None)
+        reflection = REFLECTOR_PROMPT if isinstance(plan, RunPlan) and plan.is_reflection else None
         path.mkdir(parents=True, exist_ok=False)
         manifest: dict[str, Any] = {'schema_version': plan.plan_version if isinstance(plan, FiniteExperimentPlan) else 1, 'experiment_id': uuid4().hex,
                     'created_at': utc_now(), 'plan': plan.model_dump(mode='json'),
                     'task_ledger': str((task_ledger or ROOT / 'runs/research/task-ledgers' / plan.task_id).resolve()),
                     'provenance': _provenance(plan.extractor_version if isinstance(plan, RunPlan) else 'v1',
                                               parallel_discovery=isinstance(plan, RunPlan) and plan.is_parallel_discovery,
-                                              reconciliation=reconciliation)}
+                                              reconciliation=reconciliation, reflection=reflection)}
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256:
             manifest['provenance']['extractor_version'] = plan.extractor_version
             manifest['provenance']['benchmark_v4_scoring_sha256'] = benchmark_v4_scoring_digest()
-            if plan.is_hybrid_reconciliation:
+            if plan.is_hybrid_reconciliation or plan.is_reflection:
                 manifest['provenance']['response_schema_sha256'] = plan.benchmark_design().response_schema_sha256
         write_json_once(path / 'manifest.json', manifest)
         write_json_once(path / 'manifest-checksum.json', checksum((path / 'manifest.json').read_bytes()))

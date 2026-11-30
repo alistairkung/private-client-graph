@@ -231,3 +231,81 @@ it("opens the matching reconciliation decision from the selected relationship ev
   expect(screen.getByText("Evidence Worker · e-f1 · quotation 1 · attempt db000-evidence")).toBeVisible();
   expect(screen.queryByText("Unresolved")).not.toBeInTheDocument();
 });
+
+it("shows pruned relationships, uncertain flags, and exact citations alongside the parent stages", async () => {
+  const user = userEvent.setup();
+  const run = {
+    experiment_id: "child-experiment",
+    plan: { preview: { proposal: { retained_experiment_id: "parent-experiment" } } },
+    attempts: [{ attempt_id: "reflector-c0", request: { stage: "reflection" }, status: "completed" }],
+    observations: [{
+      ...reconciledObservation,
+      reconciliation: null,
+      parallel_discovery: {
+        ...reconciledObservation.parallel_discovery,
+        merge: { retained_candidates: [parentDeed], unresolved_challenges: [], directed_conflicts: [],
+          duplicates_removed: 0, failure_detail: null, attempt_ids: [], pair_seconds: 1.2 },
+      },
+      reflection: {
+        parent_run_id: "parent", status: "completed", attempt_id: "reflector-c0", failure_detail: null,
+        decisions: [{
+          relationship_id: "r1", relationship: parentDeed, status: "remove", rationale: "The instrument was superseded.",
+          citations: [{ source_id: "S1", quotation: "Alex’s mandate\nended effective 15 May." },
+            { source_id: "S2", quotation: "This replaces the prior deed." }], citation_origin: "both",
+        }, {
+          relationship_id: "r2", relationship: { ...parentDeed, source_name: "Rhea", relationship_type: "beneficiary_of" },
+          status: "unresolved", rationale: "Two deeds fit the reference.", citations: [], citation_origin: null,
+        }],
+      },
+    }],
+  } as unknown as RunDetail;
+  render(<RetainedStageOutputs run={run} />);
+
+  await user.click(screen.getByText("Retained stage outputs"));
+  await user.click(screen.getByText("D · DB000"));
+  expect(screen.getByText("Graph Worker · completed")).toBeVisible();
+  await user.click(screen.getByText("Parent Deterministic Merge"));
+  expect(screen.getByRole("row", { name: /S1 Alex establishes/ })).toBeVisible();
+  await user.click(screen.getByText("Reflector · Pruned graph published"));
+  expect(screen.getByRole("link", { name: "Parent Run parent" })).toHaveAttribute("href", "#workspace=parent-experiment&run=parent");
+  expect(screen.getByText("1 relationship removed from the parent graph.")).toBeVisible();
+  expect(screen.queryByText("reflection · reflector-c0 · completed")).not.toBeInTheDocument();
+  await user.click(screen.getByText("Removed · Alex · settlor of · Birch Trust"));
+  expect(screen.getByText("Worker-recovered and newly identified Source quotations")).toBeVisible();
+  const citations = within(screen.getByRole("list", { name: "Reflector citations" }));
+  expect(citations.getByText("Source S1").querySelector("blockquote")?.textContent).toBe("Alex’s mandate\nended effective 15 May.");
+  expect(citations.getByText("Source S2")).toHaveTextContent("This replaces the prior deed.");
+  await user.click(screen.getByText("Unresolved · Rhea · beneficiary of · Birch Trust"));
+  expect(screen.getByText("Two deeds fit the reference.")).toBeVisible();
+  expect(screen.getByText(/documentary basis uncertain.*carried forward/)).toBeVisible();
+});
+
+it.each([
+  ["inherited_unavailable", "Parent graph unavailable", null, "The Reflector requires a published parent graph."],
+  ["uncertain", "Provider outcome uncertain", "reserved", "The reserved attempt counts toward the budget."],
+  ["decision_error", "Decision validation failed", "failed", "The quotation was missing from the cited Source."],
+  ["completed", "Unchanged graph published", "unchanged", "The Reflector returned no decisions."],
+] as const)("distinguishes the retained %s outcome", async (status, label, attemptId, detail) => {
+  const user = userEvent.setup();
+  const reflection = {
+    parent_run_id: "parent", status, attempt_id: attemptId,
+    failure_detail: status === "decision_error" ? detail : null,
+    decisions: status === "completed" ? [] : null,
+    raw_response: status === "decision_error" ? { decisions: "malformed" } : null,
+  };
+  render(<RetainedStageOutputs run={{ experiment_id: "experiment", observations: [{
+    ...reconciledObservation, parallel_discovery: null, reconciliation: null, reflection,
+  }] } as unknown as RunDetail} />);
+  await user.click(screen.getByText("Retained stage outputs"));
+  await user.click(screen.getByText("D · DB000"));
+  await user.click(screen.getByText(`Reflector · ${label}`));
+  expect(screen.getByText(detail)).toBeVisible();
+  if (status !== "completed") expect(screen.getByText("The child graph is unavailable.")).toBeVisible();
+  if (attemptId) expect(screen.getByText(`Attempt ${attemptId}`)).toBeVisible();
+  else expect(screen.queryByText(/^Attempt /)).not.toBeInTheDocument();
+  expect(screen.queryByText(/relationship removed/)).not.toBeInTheDocument();
+  if (status === "decision_error") {
+    await user.click(screen.getByText("Retained Reflector response"));
+    expect(screen.getByText(/"decisions": "malformed"/)).toBeVisible();
+  }
+});

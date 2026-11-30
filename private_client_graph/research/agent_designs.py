@@ -1,5 +1,6 @@
 """Versioned Benchmark v4 execution strategies and their stage commitments."""
 from dataclasses import dataclass
+from hashlib import sha256
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -7,8 +8,10 @@ from pydantic import BaseModel, ConfigDict
 from private_client_graph.extraction import ExtractorVersion
 from private_client_graph.extraction.final_supported_relationships import final_supported_prompt_for_commitment
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES
+from private_client_graph.extraction.reflector import REFLECTOR_PROMPT, ReflectionResponse
 
 from .provider import ModelSettings
+from .retained_inputs import value_digest
 
 if TYPE_CHECKING:
     from .runner import MatrixExecutor
@@ -55,9 +58,15 @@ def _hybrid_reconciliation(*args, **kwargs):
     return execute_retained_reconciliation(*args, hybrid=True, **kwargs)
 
 
+def _reflection(*args, **kwargs):
+    from .reflection import execute_reflection
+    return execute_reflection(*args, **kwargs)
+
+
 REASONED_RECONCILIATION = 'reasoned-reconciliation'
 HYBRID_RECONCILIATION = 'hybrid-reconciliation'
 PARALLEL_DISCOVERY = 'parallel-discovery'
+PARALLEL_DISCOVERY_REFLECTOR = 'parallel-discovery-reflector'
 PARALLEL_DISCOVERY_ATTEMPT_LIMIT = 70
 
 
@@ -81,7 +90,7 @@ class AgentDesign:
 
     @property
     def reconciles_retained_workers(self) -> bool:
-        return self.label.reuse_extraction_from == PARALLEL_DISCOVERY
+        return self.label.id in (REASONED_RECONCILIATION, HYBRID_RECONCILIATION)
 
     def default_settings(self) -> ModelSettings:
         return ModelSettings(model=self.model, temperature=None, timeout_seconds=90)
@@ -156,6 +165,14 @@ _DESIGNS = {
         (*_PARALLEL_PROMPTS, ('reconciliation', 'e10f82531c897561c6c9fb335bc60ff53f7b85184d9233894ebd693a2448f14d')),
         execution_modes=('live',),
         response_schema_sha256='43bd6eaf6397184279bbd7d2635f7c5e1c4c02cc500ef02b778046a5ed846cef'),
+    PARALLEL_DISCOVERY_REFLECTOR: AgentDesign(
+        AgentDesignLabel(id=PARALLEL_DISCOVERY_REFLECTOR, version=1, name='Parallel Discovery + Reflector',
+            description='One documentary review of a published Parallel Discovery graph, with removal-only changes.',
+            reuse_extraction_from=PARALLEL_DISCOVERY),
+        'v1', 'none', _reflection, 'parallel-discovery-reflector-v1',
+        (*WORKER_ROLES, 'canonical_graph', 'reflection', 'reflected_graph'),
+        (*_PARALLEL_PROMPTS, ('reflection', sha256(REFLECTOR_PROMPT.encode()).hexdigest())),
+        execution_modes=('live',), response_schema_sha256=value_digest(ReflectionResponse.model_json_schema())),
     _V2_RESOLVER: AgentDesign(AgentDesignLabel(id=_V2_RESOLVER, version=1,
         name='Extractor v2 + Generative Resolver', description='Earlier v2 paired resolver configuration.',
         reuse_extraction_from=_V2),

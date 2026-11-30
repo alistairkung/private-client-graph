@@ -11,6 +11,7 @@ export type EvidenceSample = {
   search?: (string | null | undefined)[];
   facts?: ReactNode;
   research?: ReactNode;
+  retainedStages?: ReactNode;
   metrics: SampleMetric[];
   inspection: InspectionInput;
 };
@@ -72,6 +73,9 @@ export function EvidenceExplorer({
         {sample.facts}
         {sample.research && <details className="sample-research-details" key={sample.group}>
           <summary>Research details</summary>{sample.research}
+        </details>}
+        {sample.retainedStages && <details className="sample-research-details" key={sample.id}>
+          <summary>Retained stage outputs</summary>{sample.retainedStages}
         </details>}
         {selectors}
         <button className="secondary browse-samples" type="button" ref={browseButton}

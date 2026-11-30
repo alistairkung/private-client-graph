@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from pydantic import BaseModel, Field
 
 from .artifacts import Bundle
-from .benchmark_v4_discovery_origin import DiscoveryOrigin
+from .benchmark_v4_discovery_origin import DiscoveryOrigin, ReflectionOrigin
 from .benchmark_v4_run import VerifiedV4Run
 from .live_accounting import is_graph_attempt, retained_run_attempts
 from .run_plan import RunPlan
@@ -29,6 +29,8 @@ class BenchmarkV4Operations(BaseModel):
     evidence_assessment: BenchmarkStageUsage | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     reconciliation: BenchmarkStageUsage | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    reflection: BenchmarkStageUsage | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     discovery: BenchmarkStageUsage | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
@@ -64,7 +66,7 @@ def benchmark_v4_operations(retained: VerifiedV4Run, attempts: list[dict], prici
         if len(attempts) == 2 * len(audits):
             pair_seconds = _total([audit.pair_seconds for audit in audits])
         elapsed_provider_seconds = _total([pair_seconds, *[row.get('provider_seconds') for row, _ in evidence]])
-    elif isinstance(origin, DiscoveryOrigin):
+    elif isinstance(origin, (DiscoveryOrigin, ReflectionOrigin)):
         pair_durations = [row['parallel_pair_seconds'] for row, _ in inherited if 'parallel_pair_seconds' in row]
         if len(pair_durations) == len(origin.worker_attempt_ids):
             pair_seconds = _total(pair_durations)
@@ -77,6 +79,8 @@ def benchmark_v4_operations(retained: VerifiedV4Run, attempts: list[dict], prici
         inherited_extraction=_usage(inherited, live=live) if origin else None,
         reconciliation=(_usage(own, live=discovery_live)
                         if bundle and isinstance(bundle.plan, RunPlan) and bundle.plan.is_reconciliation else None),
+        reflection=(_usage(own, live=discovery_live)
+                    if bundle and isinstance(bundle.plan, RunPlan) and bundle.plan.is_reflection else None),
         discovery=discovery, parallel_pair_seconds=pair_seconds, full_pipeline=full,
         full_pipeline_seconds=(elapsed_provider_seconds + local_seconds
                                if elapsed_provider_seconds is not None else None))

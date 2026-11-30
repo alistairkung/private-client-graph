@@ -8,6 +8,7 @@ import { useRead } from "../shared/useRead";
 import { getEvaluation } from "./api";
 import { edgeKey } from "./benchmarkEdges";
 import type { ConditionProofAssessment } from "./proof-assessment";
+import { ConditionStageOutputs } from "./RetainedStageOutputs";
 
 export function BenchmarkSampleExplorer({ run }: { run: RunDetail }) {
   const unified = hasUnifiedEvaluation(run);
@@ -66,6 +67,8 @@ export function BenchmarkSampleExplorer({ run }: { run: RunDetail }) {
         {family && <FamilyResearchPanel context={family} axisDefinitions={run.family_context?.axis_definitions ?? {}} />}
         {published && familyMetrics && <p>{familyMetrics.valid_graphs}/{familyMetrics.planned_conditions} valid graphs · {familyMetrics.exact_graphs}/{familyMetrics.planned_conditions} exact graphs</p>}
       </>,
+      retainedStages: observation.reflection && <ConditionStageOutputs observation={observation}
+        parentExperimentId={run.plan.preview.proposal.retained_experiment_id ?? run.experiment_id} />,
       metrics,
       inspection: { observation, assessment },
     }];

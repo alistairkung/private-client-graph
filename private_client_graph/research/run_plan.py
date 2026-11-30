@@ -7,8 +7,8 @@ from private_client_graph.extraction import ExtractorVersion
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerRole
 
 from .agent_designs import (
-    HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT, AgentDesign, AgentDesignCommitment,
-    get_agent_design, legacy_agent_design,
+    HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT, PARALLEL_DISCOVERY_REFLECTOR,
+    AgentDesign, AgentDesignCommitment, get_agent_design, legacy_agent_design,
 )
 from .plan import FiniteExperimentPlan
 from .case_metadata import CaseMetadata
@@ -26,6 +26,7 @@ class ObservationSlot(BaseModel):
     extraction_attempt_id: str | None = None
     worker_attempt_ids: dict[WorkerRole, str] | None = Field(default=None, exclude_if=lambda value: value is None)
     reconciliation_attempt_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    reflection_attempt_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class RunPlan(FiniteExperimentPlan):
@@ -88,12 +89,12 @@ class RunPlan(FiniteExperimentPlan):
         live = self.execution_mode == 'live'
         if live != (self.kind == 'live_experiment'):
             raise ValueError('Live execution requires an explicit live plan')
-        if live and (not self.maximum_attempts or not self.task_call_cap):
+        if live and (not self.task_call_cap or (not self.maximum_attempts and not self.is_reflection)):
             raise ValueError('Live execution requires a paid matrix and explicit task cap')
         if not live and self.task_call_cap:
             raise ValueError('Offline plans cannot authorize paid calls')
-        if bool(self.retained_discovery_lineage) != self.is_reconciliation:
-            raise ValueError('Reconciliation requires its own verified Parallel Discovery parent')
+        if bool(self.retained_discovery_lineage) != (self.is_reconciliation or self.is_reflection):
+            raise ValueError('Retained review requires its own verified Parallel Discovery parent')
         if self.benchmark_v4_sha256:
             self._validate_benchmark_v4_matrix()
         elif self.agent_design or self.extractor_version == 'v2':
@@ -138,8 +139,8 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Parallel Discovery requires the baseline model settings')
         if len(self.inputs) != 35 or any(sample.sources is None for sample in self.inputs):
             raise ValueError('Benchmark v4 requires all 35 Source-aware frozen inputs')
-        if self.is_reconciliation:
-            self._validate_reconciliation_matrix(design)
+        if self.retained_discovery_lineage is not None:
+            self._validate_retained_discovery_matrix(design)
             return
         origin = self.retained_input_lineage
         if origin is None:
@@ -151,7 +152,7 @@ class RunPlan(FiniteExperimentPlan):
                 or self.run_id == origin.run_id):
             raise ValueError('Benchmark v4 resolution requires one verified extraction origin in this Experiment')
 
-    def _validate_reconciliation_matrix(self, design: AgentDesign) -> None:
+    def _validate_retained_discovery_matrix(self, design: AgentDesign) -> None:
         origin = self.retained_discovery_lineage
         assert origin is not None
         if (self.retained_input_lineage is not None or self.evidence_stage is None
@@ -166,6 +167,14 @@ class RunPlan(FiniteExperimentPlan):
             if (retained.source_digest != input_digests(sample)['source_digest']
                     or set(retained.receipt_digests) != set(WORKER_ROLES)):
                 raise ValueError('Retained worker lineage differs from the frozen Sources or roles')
+            if self.is_reflection:
+                if (retained.parent_outcome is None
+                        or (retained.parent_outcome == 'scored') != (retained.packet_digest is not None)
+                        or (retained.parent_graph_digest is not None) != (retained.packet_digest is not None)
+                        or (retained.request_digest is not None) != (retained.packet_digest is not None)):
+                    raise ValueError('Reflection lineage requires verified parent publication and request commitments')
+            elif any((retained.parent_outcome, retained.parent_graph_digest, retained.request_digest)):
+                raise ValueError('Only reflection lineage binds parent graph publication')
 
     def benchmark_design(self) -> AgentDesign:
         if self.agent_design is not None:
@@ -185,6 +194,10 @@ class RunPlan(FiniteExperimentPlan):
         return self.agent_design is not None and self.agent_design.id == HYBRID_RECONCILIATION
 
     @property
+    def is_reflection(self) -> bool:
+        return self.agent_design is not None and self.agent_design.id == PARALLEL_DISCOVERY_REFLECTOR
+
+    @property
     def maximum_attempts(self) -> int:
         if self.retained_discovery_lineage is not None:
             return self.retained_discovery_lineage.eligible_count
@@ -196,6 +209,8 @@ class RunPlan(FiniteExperimentPlan):
     def observation_matrix(self) -> list[ObservationSlot]:
         slots = []
         for template in self.inputs:
+            eligible = (self.retained_discovery_lineage is not None
+                        and self.retained_discovery_lineage.conditions[template.sample_id].packet_digest is not None)
             if self.benchmark_v4_sha256 and (self.retained_input_lineage or self.retained_discovery_lineage):
                 sample_ids = [f'{template.sample_id}_fresh_01']
             elif self.input_mode == 'fresh':
@@ -215,7 +230,6 @@ class RunPlan(FiniteExperimentPlan):
                         worker_attempt_ids=({role: f'{sample_id}-{role}' for role in WORKER_ROLES}
                             if self.is_parallel_discovery else None),
                         reconciliation_attempt_id=(f'{sample_id}-reconciliation'
-                            if self.retained_discovery_lineage
-                            and self.retained_discovery_lineage.conditions[template.sample_id].packet_digest is not None
-                            else None)))
+                            if self.is_reconciliation and eligible else None),
+                        reflection_attempt_id=(f'{sample_id}-reflection' if self.is_reflection and eligible else None)))
         return slots

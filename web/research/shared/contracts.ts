@@ -38,7 +38,7 @@ export type BenchmarkCondition = {
   condition: string;
   contrast: string | null;
   role: string | null;
-  outcome: "provider_failure" | "parse_failure" | "uncertain" | "not_attempted" | "scored" | "validation_failure";
+  outcome: "provider_failure" | "parse_failure" | "uncertain" | "not_attempted" | "validation_failure" | "scored";
   expected: CanonicalState;
   expected_edges: number;
   parsed_prediction: SourcedExtractionResult | null;
@@ -159,6 +159,7 @@ export type BenchmarkV4Operations = {
   inherited_extraction: BenchmarkStageUsage | null;
   evidence_assessment?: BenchmarkStageUsage | null;
   reconciliation?: BenchmarkStageUsage | null;
+  reflection?: BenchmarkStageUsage | null;
   discovery?: BenchmarkStageUsage | null;
   parallel_pair_seconds?: number | null;
   full_pipeline: BenchmarkStageUsage;
@@ -828,6 +829,8 @@ export type Preview = {
   resolution_call_maximum: number;
   reconciliation_call_maximum?: number | null;
   eligible_reconciliation_inputs?: number | null;
+  reflection_call_maximum?: number | null;
+  eligible_reflection_inputs?: number | null;
   eligible_resolution_inputs?: number | null;
   matrix_call_maximum: number;
   evidence_judge_model?: string | null;
@@ -1038,6 +1041,41 @@ export type ReferenceCostEstimate = {
   retrieved_at: string;
 };
 
+export type ReflectionAudit = {
+  parent_run_id: string;
+  status: "inherited_unavailable" | "completed" | "provider_error" | "parse_error" | "decision_error" | "graph_error" | "uncertain" | "not_attempted";
+  attempt_id: string | null;
+  receipt_sha256: string | null;
+  failure_detail: string | null;
+  returned_model: string | null;
+  system_fingerprint: string | null;
+  decisions: Array<VerifiedReflectionDecision> | null;
+};
+
+export type ReflectionCitation = {
+  source_id: string;
+  quotation: string;
+};
+
+export type ReflectionInspection = {
+  parent_run_id: string;
+  status: "inherited_unavailable" | "completed" | "provider_error" | "parse_error" | "decision_error" | "graph_error" | "uncertain" | "not_attempted";
+  attempt_id: string | null;
+  receipt_sha256: string | null;
+  failure_detail: string | null;
+  returned_model: string | null;
+  system_fingerprint: string | null;
+  decisions: Array<VerifiedReflectionDecision> | null;
+  raw_response?: Record<string, unknown> | null;
+};
+
+export type ReflectionWorkerCitation = {
+  role: "graph_worker" | "evidence_worker";
+  input_reference: string;
+  quotation_index: number | null;
+  citation_index: number;
+};
+
 export type Relationship = {
   source: string;
   type: "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of";
@@ -1088,6 +1126,7 @@ export type ResearchResult = {
   downstream_seconds: number | null;
   parallel_discovery?: ParallelDiscoveryAudit | null;
   reconciliation?: ReconciliationAudit | null;
+  reflection?: ReflectionAudit | null;
 };
 
 export type RunAggregate = {
@@ -1223,6 +1262,7 @@ export type RunObservation = {
   benchmark: BenchmarkCondition | null;
   parallel_discovery?: ParallelDiscoveryInspection | null;
   reconciliation?: ReconciliationInspection | null;
+  reflection?: ReflectionInspection | null;
 };
 
 export type RunStatus = {
@@ -1525,6 +1565,16 @@ export type VerifiedFinding = {
   axis: string;
   finding: string;
   evidence: Array<string>;
+};
+
+export type VerifiedReflectionDecision = {
+  relationship_id: string;
+  status: "remove" | "unresolved";
+  rationale: string;
+  citations: Array<ReflectionCitation>;
+  relationship: ReconciledRelationship;
+  citation_origin: "worker_recovered" | "source_only" | "both" | null;
+  worker_citations?: Array<ReflectionWorkerCitation>;
 };
 
 export type WorkerOutput = {

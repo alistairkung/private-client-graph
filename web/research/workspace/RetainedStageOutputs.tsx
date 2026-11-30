@@ -1,31 +1,36 @@
 import type {
-  DocumentaryFinding, ParallelDiscoveryInspection, ParallelMergeInspection, ParallelWorkerInspection,
+  DocumentaryFinding, ParallelMergeInspection, ParallelWorkerInspection,
   RunDetail, RunObservation, SourcedRelationshipCandidate,
 } from "../shared/contracts";
 import { DeterministicProcessing, ReconciliationOutputs } from "./ReconciliationOutputs";
+import { ReflectionOutputs } from "./ReflectionOutputs";
 import { usesRetainedWorkers } from "./run-configuration";
 
 type WorkerInput = NonNullable<RunObservation["reconciliation"]>["inputs"][number];
 
 export function RetainedStageOutputs({ run }: { run: RunDetail }) {
   const conditions = run.observations.filter(observation =>
-    observation.parallel_discovery || observation.reconciliation,
+    observation.parallel_discovery || observation.reconciliation || observation.reflection,
   );
-  const groupedAttemptIds = new Set(conditions.flatMap(({ parallel_discovery, reconciliation }) => [
+  const groupedAttemptIds = new Set(conditions.flatMap(({ parallel_discovery, reconciliation, reflection }) => [
     ...(parallel_discovery?.workers.map(worker => worker.attempt_id) ?? []),
     reconciliation?.attempt_id,
+    reflection?.attempt_id,
   ]));
   const attempts = run.attempts?.filter(attempt => !groupedAttemptIds.has(String(attempt.attempt_id))) ?? [];
   if (!conditions.length && !attempts.length) return null;
+  const parentExperimentId = run.plan?.preview.proposal.retained_experiment_id ?? run.experiment_id;
   return <details>
     <summary>Retained stage outputs</summary>
     <p>The evaluation uses the final graph.</p>
     {run.pipeline_usage?.origin_run_id && <p>
       {usesRetainedWorkers(run.agent_design) ? "Worker" : "Extraction"} receipts are retained in Run {run.pipeline_usage.origin_run_id}.
     </p>}
-    {conditions.map(observation =>
-      <ConditionOutputs key={observation.id} observation={observation} discovery={observation.parallel_discovery} />,
-    )}
+    {conditions.map(observation => <details key={observation.id}>
+      <summary>{observation.benchmark
+        ? `${observation.benchmark.family} · ${observation.benchmark.condition}` : observation.case_id}</summary>
+      <ConditionStageOutputs observation={observation} parentExperimentId={parentExperimentId} />
+    </details>)}
     {attempts.map((attempt, index) => {
       const request = attempt.request as { stage?: string } | undefined;
       const response = attempt.response as { payload?: unknown; error_type?: string } | undefined;
@@ -37,22 +42,22 @@ export function RetainedStageOutputs({ run }: { run: RunDetail }) {
   </details>;
 }
 
-function ConditionOutputs({ observation, discovery }: {
-  observation: RunObservation; discovery?: ParallelDiscoveryInspection | null;
+export function ConditionStageOutputs({ observation, parentExperimentId }: {
+  observation: RunObservation; parentExperimentId: string;
 }) {
-  const { benchmark, case_id: caseId, reconciliation } = observation;
-  return <details>
-    <summary>{benchmark ? `${benchmark.family} · ${benchmark.condition}` : caseId}</summary>
+  const { parallel_discovery: discovery, reconciliation, reflection } = observation;
+  return <>
+    {reflection && <ReflectionOutputs reflection={reflection} parentExperimentId={parentExperimentId} />}
     {discovery?.pair_seconds != null && <p>Worker pair elapsed time · {discovery.pair_seconds.toFixed(2)} s</p>}
     <WorkerOutput label="Graph Worker" worker={discovery?.workers.find(worker => worker.role === "graph_worker")}
       inputs={reconciliation?.inputs} />
     <WorkerOutput label="Evidence Worker" worker={discovery?.workers.find(worker => worker.role === "evidence_worker")}
       inputs={reconciliation?.inputs} />
     {reconciliation ? <ReconciliationOutputs observation={observation} reconciliation={reconciliation} />
-      : <MergeOutput merge={discovery?.merge ?? null} />}
+      : <MergeOutput merge={discovery?.merge ?? null} parent={!!reflection} />}
     {reconciliation?.deterministic_processing &&
       <DeterministicProcessing processing={reconciliation.deterministic_processing} />}
-  </details>;
+  </>;
 }
 
 function WorkerOutput({ label, worker, inputs }: {
@@ -77,9 +82,9 @@ function WorkerOutput({ label, worker, inputs }: {
   </details>;
 }
 
-function MergeOutput({ merge }: { merge: ParallelMergeInspection | null }) {
+function MergeOutput({ merge, parent }: { merge: ParallelMergeInspection | null; parent: boolean }) {
   return <details>
-    <summary>Deterministic Merge</summary>
+    <summary>{parent ? "Parent Deterministic Merge" : "Deterministic Merge"}</summary>
     {merge ? <>
       {merge.failure_detail && <p>Validation failure · {merge.failure_detail}</p>}
       {!!merge.attempt_ids.length && <p>Worker receipts · {merge.attempt_ids.join(" · ")}</p>}

@@ -20,6 +20,7 @@ from private_client_graph.extraction.final_supported_relationships import (
 from private_client_graph.extraction.reasoned_reconciliation import (
     RECONCILIATION_PROMPT, ReconciliationPacket, ReconciliationResult, reconciliation_messages,
 )
+from private_client_graph.extraction.reflector import ReflectionPacket, ReflectionResponse, reflection_messages
 from private_client_graph.models.source import Source
 from private_client_graph.models import ExtractionResult
 from private_client_graph.resolution import EndpointEdits, ResolutionRequest, resolution_messages
@@ -48,12 +49,13 @@ class TokenUsage(BaseModel):
 
 
 class ModelRequest(BaseModel):
-    stage: Literal["extraction", "resolution", "reconciliation"] | WorkerRole
+    stage: Literal["extraction", "resolution", "reconciliation", "reflection"] | WorkerRole
     source: str
     sources: list[Source] | None = None
     extraction: ExtractionResult | None = None
     settings: ModelSettings
     reconciliation: ReconciliationPacket | None = Field(default=None, exclude_if=lambda value: value is None)
+    reflection: ReflectionPacket | None = Field(default=None, exclude_if=lambda value: value is None)
     hybrid_reconciliation: bool = Field(default=False, exclude_if=lambda value: not value)
     # Preserve the on-disk request shape of existing v1 receipts.
     extractor_version: ExtractorVersion = Field(default='v1', exclude_if=lambda value: value == 'v1')
@@ -62,10 +64,14 @@ class ModelRequest(BaseModel):
     def stage_input(self) -> "ModelRequest":
         if (self.stage == 'reconciliation') != (self.reconciliation is not None):
             raise ValueError('Only reconciliation requests require a frozen adjudication packet')
+        if (self.stage == 'reflection') != (self.reflection is not None):
+            raise ValueError('Only reflection requests require a frozen parent graph packet')
         if self.hybrid_reconciliation and self.stage != 'reconciliation':
             raise ValueError('The Hybrid contract requires a reconciliation request')
         if self.stage == 'reconciliation' and (self.source or self.sources is not None):
             raise ValueError('Reconciliation Sources must come from its packet')
+        if self.stage == 'reflection' and (self.source or self.sources is not None):
+            raise ValueError('Reflection Sources must come from its packet')
         if self.extractor_version == 'v2' and self.sources is None:
             raise ValueError('Extractor v2 requires a Source-aware extraction request')
         if self.stage in WORKER_ROLES:
@@ -106,6 +112,8 @@ def request_messages(request: ModelRequest) -> list[tuple[str, str]]:
     if request.stage in WORKER_ROLES:
         assert request.sources is not None
         return worker_messages(request.stage, request.sources)
+    if request.reflection is not None:
+        return reflection_messages(request.reflection)
     if request.reconciliation is not None:
         if request.hybrid_reconciliation:
             return [('system', FINAL_SUPPORTED_PROMPT), ('human', request.reconciliation.model_dump_json())]
@@ -126,7 +134,7 @@ def invoke_deepseek(request: ModelRequest, *, api_key: str,
     if not api_key:
         raise ValueError("DeepSeek API key is required")
     settings = request.settings
-    if request.stage == 'reconciliation':
+    if request.stage in ('reconciliation', 'reflection'):
         from .evidence_stage import AGENT_OUTPUT_LIMIT
         max_output_tokens = min(max_output_tokens or AGENT_OUTPUT_LIMIT, AGENT_OUTPUT_LIMIT)
     llm = ChatDeepSeek(model=settings.model, api_key=SecretStr(api_key),
@@ -135,14 +143,15 @@ def invoke_deepseek(request: ModelRequest, *, api_key: str,
                       max_tokens=max_output_tokens, extra_body={"thinking": {"type": "disabled"}})
     result: dict[str, Any] | BaseModel
     with tracing_context(enabled=False):
-        if request.stage == 'reconciliation':
+        if request.stage in ('reconciliation', 'reflection'):
             system, user = request_messages(request)
             try:
                 message = llm.invoke([SystemMessage(content=system[1]), HumanMessage(content=user[1])],
                                      response_format={'type': 'json_object'})
             except LengthFinishReasonError as error:
                 return _truncated_reconciliation(error, api_key)
-            response_schema = FinalSupportedResponse if request.hybrid_reconciliation else ReconciliationResult
+            response_schema: type[BaseModel] = ReflectionResponse if request.stage == 'reflection' else (
+                FinalSupportedResponse if request.hybrid_reconciliation else ReconciliationResult)
             result = _reconciliation_json(message, response_schema)
         elif request.stage == "extraction":
             if request.sources is not None:

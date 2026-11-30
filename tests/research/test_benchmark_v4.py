@@ -225,6 +225,7 @@ def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
         ('parallel-discovery', 'Parallel Discovery'),
         ('reasoned-reconciliation', 'Reasoned Reconciliation'),
         ('hybrid-reconciliation', 'Hybrid Reconciliation'),
+        ('parallel-discovery-reflector', 'Parallel Discovery + Reflector'),
     ]
     assert all(row['description'] for row in catalogue)
     draft = workbench.default_benchmark_draft(tmp_path)
@@ -1046,8 +1047,8 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
         assert live_budget(tmp_path).used == 72
 
 
-@pytest.mark.parametrize('design_id', ['reasoned-reconciliation', 'hybrid-reconciliation'])
-def test_reconciliation_designs_are_retained_only_and_selectable(workload, design_id):
+@pytest.mark.parametrize('design_id', ['reasoned-reconciliation', 'hybrid-reconciliation', 'parallel-discovery-reflector'])
+def test_review_designs_are_retained_only_and_selectable(workload, design_id):
     from private_client_graph.research.agent_designs import agent_design_catalogue
 
     design = next(label for label in agent_design_catalogue() if label.id == design_id)
@@ -1092,8 +1093,8 @@ def test_hybrid_registry_pins_the_refined_contract_and_has_its_own_entry_point()
     assert reasoned.response_schema_sha256 is None
 
 
-@pytest.mark.parametrize('design_id', ['reasoned-reconciliation', 'hybrid-reconciliation'])
-def test_reconciliation_replays_parent_and_publishes_only_verified_decisions(tmp_path, monkeypatch, workload, design_id):
+@pytest.mark.parametrize('design_id', ['reasoned-reconciliation', 'hybrid-reconciliation', 'parallel-discovery-reflector'])
+def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tmp_path, monkeypatch, workload, design_id):
     from private_client_graph.research.live_accounting import initialize_task
     from private_client_graph.workbench.approval import authorize
     from private_client_graph.workbench.execution_contracts import LiveApproval
@@ -1148,6 +1149,10 @@ def test_reconciliation_replays_parent_and_publishes_only_verified_decisions(tmp
     draft = save_draft(tmp_path, workspace.id, DraftUpdate(request_id='child-draft',
         expected_revision=0, configuration=child_configuration))
     child = freeze_run(tmp_path, workspace.id, FreezeRun(request_id='child', expected_revision=draft.revision))
+    if design_id == 'parallel-discovery-reflector':
+        _check_reflection_workflow(tmp_path, workspace.id, parent_detail, child, approved(child, 'approve-child'),
+                                   workload)
+        return
     assert child.preview.reconciliation_call_maximum == 34
     assert child.preview.extraction_call_maximum == child.preview.resolution_call_maximum == 0
     assert child.preview.total_call_maximum == 105
@@ -1220,6 +1225,7 @@ def test_reconciliation_replays_parent_and_publishes_only_verified_decisions(tmp
     execute(child_bundle, live=True, provider=reconcile, max_new_attempts=0)
     assert first_reconciled.is_file()
     assert len(calls) == 2
+
     detail = read_run(tmp_path, workspace.id, child.id)
     assert len(detail.observations) == 35
     assert detail.benchmark_v4.qualified.inputs == 34
@@ -1270,4 +1276,68 @@ def test_reconciliation_replays_parent_and_publishes_only_verified_decisions(tmp
     receipt_path.write_text(json.dumps(receipt))
     with pytest.raises(ValueError, match='worker receipts|frozen worker lineage'):
         execute(child_bundle, live=True, provider=reconcile)
+    assert len(calls) == 2
+
+
+def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workload):
+    from copy import deepcopy
+    from private_client_graph.research.benchmark_v4_discovery_origin import verify_discovery_origin, ReflectionOrigin
+    from private_client_graph.research.reflection_replay import reflection_request
+    from private_client_graph.research.provider import request_messages
+
+    assert child.preview.reflection_call_maximum == child.preview.eligible_reflection_inputs == 33
+    assert child.preview.reconciliation_call_maximum is None
+    assert child.preview.extraction_call_maximum == child.preview.resolution_call_maximum == 0
+    assert child.preview.total_call_maximum == 104
+    assert len(bundle.plan.planned_slots) == 35
+    assert not any(slot.reflection_attempt_id for slot in bundle.plan.planned_slots[:2])
+    manifest = deepcopy(bundle.manifest)
+    del manifest['provenance']['response_schema_sha256']
+    with pytest.raises(ValueError, match='Reflection response schema'):
+        Bundle(bundle.path, manifest)
+    calls = []
+
+    def reflect(request):
+        assert request.stage == 'reflection'
+        assert request.reflection is not None
+        packet = json.loads(request_messages(request)[1][1])
+        assert set(packet) == {'sources', 'entities', 'relationships', 'evidence', 'workers'}
+        assert all('truth' not in item for item in packet['sources'])
+        calls.append(request)
+        decisions = []
+        if len(calls) == 2:
+            decisions = [{'relationship_id': request.reflection.relationships[0].id,
+                          'status': 'remove', 'rationale': 'A proposed rejection.',
+                          'citations': [{'source_id': FIRST['source_id'], 'quotation': 'Invented quote'}]}]
+        return ModelResponse(payload={'decisions': decisions}, raw_response={'content': 'fixture response'})
+
+    execute(bundle, live=True, provider=reflect, max_new_attempts=2)
+    slot = bundle.plan.planned_slots[2]
+    first = bundle.path / 'results' / f'{slot.observation_id}.json'
+    first.unlink()
+    execute(bundle, live=True, provider=lambda _: pytest.fail('Sealed response was dispatched again'),
+            max_new_attempts=0)
+    assert first.is_file()
+    origin = verify_discovery_origin(bundle, workload)
+    assert isinstance(origin, ReflectionOrigin)
+    slot = bundle.plan.planned_slots[4]
+    request = reflection_request(origin.packets[slot.sample_id], bundle.plan.settings)
+    assert bundle.reserve(slot.reflection_attempt_id, request.model_dump(mode='json'))
+    execute(bundle, live=True, provider=lambda _: pytest.fail('Uncertain response was dispatched again'),
+            max_new_attempts=0)
+    detail = read_run(root, experiment_id, child.id)
+    assert [row.status for row in detail.observations[:5]] == [
+        'parse_failure', 'validation_failure', 'scored', 'parse_failure', 'uncertain',
+    ]
+    assert [row.reflection.status for row in detail.observations[:5]] == [
+        'inherited_unavailable', 'inherited_unavailable', 'completed', 'decision_error', 'uncertain',
+    ]
+    assert detail.benchmark_v4.qualified.inputs == 34
+    assert detail.observations[2].result.state == parent.observations[2].result.state
+    assert detail.observations[2].parallel_discovery.merge is not None
+    assert detail.observations[3].result.graph is None
+    assert detail.observations[3].reflection.raw_response == {'content': 'fixture response'}
+    assert detail.pipeline_usage.reflection.attempts == 3
+    assert detail.pipeline_usage.inherited_extraction.attempts == 70
+    assert detail.pipeline_usage.origin_run_id == parent.id
     assert len(calls) == 2

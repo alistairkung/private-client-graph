@@ -9,7 +9,11 @@ export function ReviewSummary({
   frozen?: boolean;
 }) {
   const configuration = preview.proposal;
+  const reflection = preview.reflection_call_maximum != null;
   const reconciliation = preview.reconciliation_call_maximum != null;
+  const stageAttempts = reflection ? `${preview.reflection_call_maximum} Reflector`
+    : reconciliation ? `${preview.reconciliation_call_maximum} reconciliation`
+    : `${preview.resolution_call_maximum} resolver`;
   return (
     <>
       <p>
@@ -23,14 +27,16 @@ export function ReviewSummary({
       <dl className="review-summary">
         <dt>Pipeline</dt>
         <dd>
-          {reconciliation ? "Reconcile retained worker outputs → Build graph"
+          {reflection ? "Reflect on published parent graph → Build graph"
+            : reconciliation ? "Reconcile retained worker outputs → Build graph"
             : configuration.resolver === "generative"
             ? "Generative Resolver → Build graph"
             : configuration.benchmark_v4_sha256 ? "Extractor only → Build graph" : "Build graph · No resolver"}
         </dd>
         <dt>Inputs</dt>
         <dd>
-          {reconciliation ? "Verified Parallel Discovery worker outputs"
+          {reflection ? "Verified Parallel Discovery parent Run and frozen Sources"
+            : reconciliation ? "Verified Parallel Discovery worker outputs"
             : configuration.input_mode === "saved"
             ? configuration.benchmark_v4_sha256 ? "Verified candidates inherited from the selected Run" : "Saved extractions"
             : "Fresh extraction"}{" "}
@@ -41,7 +47,7 @@ export function ReviewSummary({
             <dt>Agent Design</dt>
             <dd>{preview.agent_design.name}</dd>
           </>}
-          {reconciliation && configuration.retained_run_id && <>
+          {(reflection || reconciliation) && configuration.retained_run_id && <>
             <dt>Verified parent Run</dt>
             <dd><code>{configuration.retained_run_id}</code></dd>
           </>}
@@ -54,8 +60,7 @@ export function ReviewSummary({
             <dd>Agent input/output {preview.agent_token_limits?.join(" / ")} · Judge input/output {preview.evidence_token_limits?.join(" / ")}</dd>
           </>}
           <dt>Provider attempt maxima</dt>
-          <dd>{preview.extraction_call_maximum} extraction · {reconciliation
-            ? `${preview.reconciliation_call_maximum} reconciliation` : `${preview.resolution_call_maximum} resolver`}
+          <dd>{preview.extraction_call_maximum} extraction · {stageAttempts}
             {preview.evidence_call_maximum != null && ` · ${preview.evidence_call_maximum} evidence judge`}
           </dd>
           {preview.eligible_resolution_inputs != null && <>
@@ -65,6 +70,10 @@ export function ReviewSummary({
           {preview.eligible_reconciliation_inputs != null && <>
             <dt>Inputs eligible for reconciliation</dt>
             <dd>{preview.eligible_reconciliation_inputs} / {preview.planned_observations}</dd>
+          </>}
+          {preview.eligible_reflection_inputs != null && <>
+            <dt>Inputs with a published parent graph</dt>
+            <dd>{preview.eligible_reflection_inputs} / {preview.planned_observations}</dd>
           </>}
         </>}
         <dt>Observations</dt>

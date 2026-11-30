@@ -3,7 +3,7 @@ import hashlib
 import json
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from .inputs import ResearchInput
 
@@ -50,6 +50,9 @@ class RetainedDiscoveryCondition(BaseModel):
     source_digest: str
     receipt_digests: dict[str, str | None]
     packet_digest: str | None
+    parent_graph_digest: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    parent_outcome: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    request_digest: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class RetainedDiscoveryLineage(BaseModel):
