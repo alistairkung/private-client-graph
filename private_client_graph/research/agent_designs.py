@@ -1,5 +1,5 @@
 """Versioned Benchmark v4 execution strategies and their stage commitments."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -180,11 +180,19 @@ _DESIGNS = {
 }
 _LEGACY_DESIGNS = {('v1', 'none'): _V1, ('v2', 'none'): _V2,
                    ('v1', 'generative'): _V1_RESOLVER, ('v2', 'generative'): _V2_RESOLVER}
+_REFLECTOR_V1 = replace(_DESIGNS[PARALLEL_DISCOVERY_REFLECTOR], selectable=False)
+_DESIGNS[PARALLEL_DISCOVERY_REFLECTOR] = replace(_REFLECTOR_V1,
+    label=_REFLECTOR_V1.label.model_copy(update={'version': 2,
+        'description': 'One documentary review of a published Parallel Discovery graph with exact-edge removal checks.'}),
+    implementation='parallel-discovery-reflector-v2', selectable=True,
+    prompt_hashes=(*_PARALLEL_PROMPTS, ('reflection', '275885ef34df1f3cef47b6907237a6092967037164852a1ce994ccaea5d6a116')),
+    response_schema_sha256='7bf4638f7c7dde9ff2d8685323e7a8b65572179cfcd8e4c9575c51a52e1c7526')
 
 
-def get_agent_design(identity: str, *, selectable_only: bool = False) -> AgentDesign:
-    design = _DESIGNS.get(identity)
-    if design is None or (selectable_only and not design.selectable):
+def get_agent_design(identity: str, *, selectable_only: bool = False, version: int | None = None) -> AgentDesign:
+    design = _REFLECTOR_V1 if (identity, version) == (PARALLEL_DISCOVERY_REFLECTOR, 1) else _DESIGNS.get(identity)
+    if (design is None or (version is not None and version != design.label.version)
+            or (selectable_only and not design.selectable)):
         raise ValueError(f'Agent Design is unavailable: {identity}')
     return design
 

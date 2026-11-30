@@ -74,14 +74,14 @@ def load_discovery_origin(root: Path, experiment_id: str, run_id: str,
 
 
 def load_reflection_origin(root: Path, experiment_id: str, run_id: str,
-                           workload: BenchmarkWorkload, task_id: str) -> ReflectionOrigin:
+                           workload: BenchmarkWorkload, task_id: str, *, version: int = 1) -> ReflectionOrigin:
     """Bind review packets to successfully published parent graphs and sealed workers."""
     from .agent_designs import PARALLEL_DISCOVERY_REFLECTOR, get_agent_design
     from .reflection_replay import reflection_request
 
     parent, plan, attempts, verified = _verified_parent(root, experiment_id, run_id, workload, task_id)
     receipts = {attempt['attempt_id']: attempt for attempt in attempts}
-    settings = get_agent_design(PARALLEL_DISCOVERY_REFLECTOR).default_settings()
+    settings = get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, version=version).default_settings()
     packets, unavailable, conditions, worker_ids, results = {}, {}, {}, {}, {}
     for item, template, slot in zip(workload.roster.inputs, plan.inputs, plan.planned_slots, strict=True):
         assert slot.worker_attempt_ids is not None and template.sources is not None
@@ -101,7 +101,7 @@ def load_reflection_origin(root: Path, experiment_id: str, run_id: str,
             packets[slot.sample_id] = packet
             packet_digest = value_digest(packet.model_dump(mode='json'))
             graph_digest = value_digest(result.state.model_dump(mode='json'))
-            request_digest = value_digest(reflection_request(packet, settings).model_dump(mode='json'))
+            request_digest = value_digest(reflection_request(packet, settings, version=version).model_dump(mode='json'))
         else:
             unavailable[slot.sample_id] = UnavailablePrediction(outcome.outcome, result.error_type)
         conditions[template.sample_id] = RetainedDiscoveryCondition(
@@ -157,8 +157,9 @@ def verify_discovery_origin(bundle: Bundle, workload: BenchmarkWorkload) -> Disc
         return None
     if bundle.plan.experiment_id != frozen.experiment_id:
         raise ValueError('Parallel Discovery origin must belong to this Experiment')
-    loader = load_reflection_origin if bundle.plan.is_reflection else load_discovery_origin
-    origin = loader(bundle.path.parent, frozen.experiment_id, frozen.run_id, workload, bundle.plan.task_id)
+    args = (bundle.path.parent, frozen.experiment_id, frozen.run_id, workload, bundle.plan.task_id)
+    origin = (load_reflection_origin(*args, version=bundle.plan.benchmark_design().label.version)
+              if bundle.plan.is_reflection else load_discovery_origin(*args))
     if origin.lineage != frozen:
         raise ValueError('Parallel Discovery origin differs from its frozen worker lineage')
     return origin

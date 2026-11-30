@@ -6,7 +6,7 @@ from typing import Any
 
 from private_client_graph.extraction import sourced_extraction_prompt
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerRole, worker_prompt
-from private_client_graph.extraction.reflector import REFLECTOR_PROMPT
+from private_client_graph.extraction.reflector_exact_edge import reflection_prompt_for_version
 from private_client_graph.resolution import EndpointEdits, RESOLUTION_PROMPT, ResolutionRequest, resolve_sourced_generative
 
 from pydantic import ValidationError
@@ -61,9 +61,10 @@ def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
             if (provenance['prompts'].get('reconciliation') != prompt
                     or prompts.get('reconciliation') != checksum(prompt.encode())):
                 raise ValueError('Reconciliation prompt differs from the frozen Run')
-        if plan.is_reflection and (provenance['prompts'].get('reflection') != REFLECTOR_PROMPT
-                                   or prompts.get('reflection') != checksum(REFLECTOR_PROMPT.encode())):
-            raise ValueError('Reflection prompt differs from the frozen Run')
+        if plan.is_reflection:
+            prompt = reflection_prompt_for_version(plan.benchmark_design().label.version)
+            if provenance['prompts'].get('reflection') != prompt or prompts.get('reflection') != checksum(prompt.encode()):
+                raise ValueError('Reflection prompt differs from the frozen Run')
         return plan
     prompt = sourced_extraction_prompt(plan.extractor_version)
     if (prompts.get('sourced_extraction') != checksum(prompt.encode())

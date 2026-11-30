@@ -178,7 +178,7 @@ class RunPlan(FiniteExperimentPlan):
 
     def benchmark_design(self) -> AgentDesign:
         if self.agent_design is not None:
-            return get_agent_design(self.agent_design.id)
+            return get_agent_design(self.agent_design.id, version=self.agent_design.version)
         return legacy_agent_design(self.extractor_version, self.resolver)
 
     @property

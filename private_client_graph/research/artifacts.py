@@ -78,6 +78,7 @@ def benchmark_v4_scoring_digest() -> str:
         'private_client_graph/research/reflection_replay.py',
         'private_client_graph/extraction/reasoned_reconciliation.py',
         'private_client_graph/extraction/reflector.py',
+        'private_client_graph/extraction/reflector_exact_edge.py',
         'private_client_graph/resolution.py',
         'private_client_graph/research/source_attribution.py',
     ]
@@ -96,6 +97,7 @@ _REASONED_RECONCILIATION_SCORING_DIGEST = '74de3f62cfc1d56cc802e9c92ce022ec32b5f
 _HYBRID_RECONCILIATION_SCORING_DIGEST = '941b23a395aa92a6b7a8d481cdbb7d8e5dc203aa9f544767de8f2a7cde0718f9'
 _RELIABILITY_SPRINT_SCORING_DIGEST = '0ee436fa563507fac0153a35429801fb6727781275692aecf10aa3da6d555614'
 _REFLECTOR_SCORING_DIGEST = '0de0d63d09b80bdb0df912572dd766a1cd6d872e4bd005bdbf0ef3cd822c15b4'
+_EXACT_EDGE_REFLECTOR_SCORING_DIGEST = '07751cef80e4d7fd18657fc3cbfd7e638a59c9ea6b20ef0dec6b8bee2646cf15'
 
 
 def benchmark_v4_scoring_identity(digest: str) -> str:
@@ -103,7 +105,7 @@ def benchmark_v4_scoring_identity(digest: str) -> str:
     if digest in (_V2_PROMPT_COMPATIBLE_SCORING_DIGEST, _AGENT_DESIGN_SCORING_DIGEST,
                   _UNIFIED_RUN_SCORING_DIGEST, _PARALLEL_DISCOVERY_SCORING_DIGEST,
                   _REASONED_RECONCILIATION_SCORING_DIGEST, _HYBRID_RECONCILIATION_SCORING_DIGEST,
-                  _RELIABILITY_SPRINT_SCORING_DIGEST, _REFLECTOR_SCORING_DIGEST):
+                  _RELIABILITY_SPRINT_SCORING_DIGEST, _REFLECTOR_SCORING_DIGEST, _EXACT_EDGE_REFLECTOR_SCORING_DIGEST):
         return _LEGACY_V4_SCORING_DIGEST
     return digest
 
@@ -146,14 +148,18 @@ def _safe_id(value: str) -> str:
     return value
 
 
-def _require_reflector_contract(plan: RunPlan) -> None:
-    from private_client_graph.extraction.reflector import REFLECTOR_PROMPT, ReflectionResponse
+def _require_reflector_contract(plan: RunPlan) -> str:
+    from private_client_graph.extraction.reflector_exact_edge import reflection_prompt_for_version, reflection_schema_for_version
     from .retained_inputs import value_digest
 
     design = plan.benchmark_design()
-    if (dict(design.prompt_hashes)['reflection'] != checksum(REFLECTOR_PROMPT.encode())
-            or design.response_schema_sha256 != value_digest(ReflectionResponse.model_json_schema())):
+    version = design.label.version
+    prompt = reflection_prompt_for_version(version)
+    schema = reflection_schema_for_version(version).model_json_schema()
+    if (dict(design.prompt_hashes)['reflection'] != checksum(prompt.encode())
+            or design.response_schema_sha256 != value_digest(schema)):
         raise ValueError('Reflector implementation differs from its versioned prompt or response schema')
+    return prompt
 
 
 class Bundle:
@@ -177,7 +183,9 @@ class Bundle:
                 if frozen != expected or value_digest(FinalSupportedResponse.model_json_schema()) != expected:
                     raise ValueError('Hybrid response schema differs from the frozen Agent Design commitment')
             if self.plan.is_reflection:
-                _require_reflector_contract(self.plan)
+                prompt = _require_reflector_contract(self.plan)
+                if manifest['provenance']['prompts'].get('reflection') != prompt:
+                    raise ValueError('Reflection prompt differs from the frozen Agent Design commitment')
                 if (manifest['provenance'].get('response_schema_sha256')
                         != self.plan.benchmark_design().response_schema_sha256):
                     raise ValueError('Reflection response schema differs from the frozen Agent Design commitment')
@@ -186,7 +194,7 @@ class Bundle:
 
     @classmethod
     def create(cls, path: Path, plan: ExperimentPlan, *, task_ledger: Path | None = None) -> "Bundle":
-        from private_client_graph.extraction.reflector import REFLECTOR_PROMPT
+        from .agent_designs import PARALLEL_DISCOVERY_REFLECTOR, get_agent_design
         from .provider import reconciliation_prompt
 
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256 and plan.agent_design is None:
@@ -196,9 +204,11 @@ class Bundle:
             raise ValueError('New Hybrid Runs require the current prompt commitment')
         reconciliation = (reconciliation_prompt(hybrid=plan.is_hybrid_reconciliation)
                           if isinstance(plan, RunPlan) and plan.is_reconciliation else None)
-        reflection = REFLECTOR_PROMPT if isinstance(plan, RunPlan) and plan.is_reflection else None
+        reflection = None
         if isinstance(plan, RunPlan) and plan.is_reflection:
-            _require_reflector_contract(plan)
+            if plan.agent_design != get_agent_design(PARALLEL_DISCOVERY_REFLECTOR).commit():
+                raise ValueError('New Reflector Runs require the current contract')
+            reflection = _require_reflector_contract(plan)
         path.mkdir(parents=True, exist_ok=False)
         manifest: dict[str, Any] = {'schema_version': plan.plan_version if isinstance(plan, FiniteExperimentPlan) else 1, 'experiment_id': uuid4().hex,
                     'created_at': utc_now(), 'plan': plan.model_dump(mode='json'),

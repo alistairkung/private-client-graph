@@ -9,6 +9,7 @@ selectable designs and the shared approval sequence.
 | Parallel Discovery | [Approved worker and merge specification](../design/parallel-discovery.md) |
 | Reasoned Reconciliation | [Retained workers and one-pass adjudication](reasoned-reconciliation.md) |
 | Hybrid Reconciliation | [Retained workers and final supported relationships](hybrid-reconciliation.md) |
+| Parallel Discovery + Reflector | [One-pass documentary pruning and the Exact-Edge iteration](parallel-discovery-reflector.md) |
 
 ```mermaid
 flowchart TD

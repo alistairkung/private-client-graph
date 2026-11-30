@@ -135,7 +135,7 @@ def _selected_inputs(configuration: RunConfiguration, root: Path, settings: Mode
                     configuration.retained_run_id, workload, task_id,
                     reflection=design.label.id == PARALLEL_DISCOVERY_REFLECTOR)
                 if isinstance(origin, ReflectionOrigin):
-                    require_reflection_envelopes(origin.packets.values(), settings)
+                    require_reflection_envelopes(origin.packets.values(), settings, version=design.label.version)
                 else:
                     require_packet_envelopes(origin.packets.values(), hybrid=design.label.id == HYBRID_RECONCILIATION)
                 lineage = origin.lineage

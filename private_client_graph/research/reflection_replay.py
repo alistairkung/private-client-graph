@@ -5,9 +5,8 @@ from typing import Any
 from pydantic import ValidationError
 
 from private_client_graph.canonical_state import reconstruct_graph
-from private_client_graph.extraction.reflector import (
-    ReflectionPacket, ReflectionResponse, construct_reflected_graph, verify_reflection,
-)
+from private_client_graph.extraction.reflector import ReflectionPacket, construct_reflected_graph
+from private_client_graph.extraction.reflector_exact_edge import reflection_schema_for_version, verify_reflection_decisions
 
 from .benchmark_v4_discovery_origin import ReflectionOrigin
 from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT
@@ -19,13 +18,13 @@ from .retained_inputs import value_digest
 from .run_plan import ObservationSlot, RunPlan
 
 
-def reflection_request(packet: ReflectionPacket, settings: ModelSettings) -> ModelRequest:
-    return ModelRequest(stage='reflection', source='', reflection=packet, settings=settings)
+def reflection_request(packet: ReflectionPacket, settings: ModelSettings, *, version: int = 1) -> ModelRequest:
+    return ModelRequest(stage='reflection', source='', reflection=packet, settings=settings, reflection_version=version)
 
 
-def require_reflection_envelopes(packets: Iterable[ReflectionPacket], settings: ModelSettings) -> None:
+def require_reflection_envelopes(packets: Iterable[ReflectionPacket], settings: ModelSettings, *, version: int) -> None:
     for packet in packets:
-        envelope = reconciliation_input_envelope(reflection_request(packet, settings))
+        envelope = reconciliation_input_envelope(reflection_request(packet, settings, version=version))
         if envelope + AGENT_OUTPUT_LIMIT > min(1_000_000, AGENT_INPUT_LIMIT):
             raise ValueError('A frozen reflection packet exceeds its context envelope')
 
@@ -50,7 +49,8 @@ def build_reflection_result(plan: RunPlan, origin: ReflectionOrigin, slot: Obser
         return result
     if attempt is None:
         return None
-    request = reflection_request(packet, plan.settings)
+    version = plan.benchmark_design().label.version
+    request = reflection_request(packet, plan.settings, version=version)
     if (attempt_id is None or attempt.get('attempt_id') != attempt_id
             or attempt.get('request') != request.model_dump(mode='json')):
         raise ValueError('Retained reflection attempt differs from its frozen packet')
@@ -61,14 +61,14 @@ def build_reflection_result(plan: RunPlan, origin: ReflectionOrigin, slot: Obser
         return result
 
     try:
-        parsed = ReflectionResponse.model_validate(response.payload)
+        parsed = reflection_schema_for_version(version).model_validate(response.payload)
     except ValidationError:
         result.status, result.stage = 'parse_error', 'parse'
         result.error_type = response.error_type or 'InvalidReflectionResponse'
         audit.status, audit.failure_detail = 'parse_error', 'The response does not match the reflection decision schema.'
         return result
     try:
-        audit.decisions = verify_reflection(packet, parsed)
+        audit.decisions = verify_reflection_decisions(packet, parsed)
     except ValueError as error:
         result.status, result.stage, result.error_type = 'edit_error', 'edits', 'InvalidReflectionDecision'
         audit.status, audit.failure_detail = 'decision_error', str(error)

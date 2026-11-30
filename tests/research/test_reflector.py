@@ -1,6 +1,8 @@
 """Authored responses exercise the same pruning contract used for retained parent graphs."""
+import json
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from pydantic import ValidationError
 
@@ -12,7 +14,8 @@ from private_client_graph.extraction.reflector import (
 from private_client_graph.graph import build_canonical_state
 from private_client_graph.models import SourcedExtractionResult
 from private_client_graph.models.source import Source
-from private_client_graph.research.provider import ModelSettings
+from private_client_graph.research.agent_designs import PARALLEL_DISCOVERY_REFLECTOR, get_agent_design
+from private_client_graph.research.provider import ModelSettings, invoke_deepseek
 from private_client_graph.research.reflection_replay import build_reflection_result, reflection_request
 from private_client_graph.research.results import ResearchResult
 from private_client_graph.research.run_plan import ObservationSlot
@@ -61,6 +64,58 @@ def parent():
 def _decision(relationship_id, status, *citations):
     return {'relationship_id': relationship_id, 'status': status, 'rationale': 'Read the operative record.',
             'citations': [{'source_id': source_id, 'quotation': quote} for source_id, quote in citations]}
+
+
+def test_current_reflector_binds_the_piloted_exact_edge_prompt_and_keeps_the_v1_wire(parent):
+    from private_client_graph.research.artifacts import checksum
+    from private_client_graph.research.provider import request_messages
+
+    _, _, packet, _ = parent
+    current = get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, selectable_only=True)
+    assert current.label.version == 2
+    assert current.response_schema_sha256 == '7bf4638f7c7dde9ff2d8685323e7a8b65572179cfcd8e4c9575c51a52e1c7526'
+    historical = get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, version=1)
+    assert historical.label.version == 1
+    with pytest.raises(ValueError, match='Agent Design is unavailable'):
+        get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, version=1, selectable_only=True)
+    v1 = reflection_request(packet, current.default_settings())
+    v2 = reflection_request(packet, current.default_settings(), version=2)
+    assert 'reflection_version' not in v1.model_dump()
+    assert v2.model_dump()['reflection_version'] == 2
+    assert request_messages(v1)[1] == request_messages(v2)[1]
+    assert checksum(request_messages(v1)[0][1].encode()) == '1698e703fb59aef198ab495bf386800d1033da8a43e475c4f3c9435d49308f91'
+    assert checksum(request_messages(v2)[0][1].encode()) == '275885ef34df1f3cef47b6907237a6092967037164852a1ce994ccaea5d6a116'
+
+
+@pytest.mark.parametrize('echo_present', [True, False])
+def test_exact_edge_provider_uses_the_piloted_prompt_and_parser(parent, echo_present):
+    from private_client_graph.research.artifacts import checksum
+
+    _, _, packet, ids = parent
+    model_request = reflection_request(packet, ModelSettings(), version=2)
+    decision = _decision(ids['Ada', 'trustee_of'], 'remove', ('register', 'Delivery recorded before the cutoff.'))
+    if echo_present:
+        decision['edge'] = {'source_name': 'Ada', 'relationship_type': 'trustee_of', 'target_name': 'Dale Trust'}
+    observed = []
+
+    def respond(request):
+        observed.append(json.loads(request.content))
+        return httpx.Response(200, json={'id': 'offline-reflection', 'model': 'deepseek-flash', 'choices': [
+            {'index': 0, 'finish_reason': 'stop', 'message': {'role': 'assistant',
+                'content': json.dumps({'decisions': [decision]})}},
+        ]})
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        response = invoke_deepseek(model_request, api_key='offline-key', http_client=client)
+
+    assert len(observed) == 1
+    system, user = observed[0]['messages']
+    assert checksum(system['content'].encode()) == '275885ef34df1f3cef47b6907237a6092967037164852a1ce994ccaea5d6a116'
+    assert user == {'role': 'user', 'content': packet.model_dump_json()}
+    if echo_present:
+        assert response.payload == {'decisions': [decision]}
+    else:
+        assert response.payload is None and response.error_type == 'ValidationError'
 
 
 @pytest.mark.parametrize(('citations', 'origin'), [
@@ -131,12 +186,60 @@ def test_all_removals_can_publish_a_valid_empty_graph(parent):
     assert child.sources == state.sources
 
 
+@pytest.mark.parametrize(('scenario', 'outcome'), [
+    ('valid', 'completed'), ('empty', 'completed'), ('missing_edge', 'parse_error'),
+    ('documentary_rationale', 'parse_error'), ('wrong_source', 'decision_error'),
+    ('wrong_type', 'decision_error'), ('wrong_target', 'decision_error'), ('reversed', 'decision_error'),
+])
+def test_exact_edge_replay_validates_the_whole_response_before_publication(parent, scenario, outcome):
+    state, merged, packet, ids = parent
+    slot = ObservationSlot(observation_id='case-noop', sample_id='case', case_id='case',
+                           configuration='noop', repetition=0, reflection_attempt_id='case-reflection')
+    plan = SimpleNamespace(settings=ModelSettings(), pricing=None,
+                           benchmark_design=lambda: get_agent_design(PARALLEL_DISCOVERY_REFLECTOR))
+    original = ResearchResult(sample_id='case', case_id='case', cohort='fresh',
+                              state=state, graph=reconstruct_graph(state), sourced_extraction=merged)
+    origin = SimpleNamespace(lineage=SimpleNamespace(run_id='parent'), packets={'case': packet},
+                             parent_results={'case': original})
+    request = reflection_request(packet, plan.settings, version=2)
+    good = _decision(ids['Ada', 'trustee_of'], 'remove', ('register', 'Delivery recorded before the cutoff.'))
+    good['edge'] = {'source_name': 'Ada', 'relationship_type': 'trustee_of', 'target_name': 'Dale Trust'}
+    challenged = _decision(ids['Bea', 'trustee_of'], 'remove', ('instrument', 'Bea takes office on delivery.'))
+    echoed = {'source_name': 'Bea', 'relationship_type': 'trustee_of', 'target_name': 'Dale Trust'}
+    if scenario != 'missing_edge':
+        changes = {'wrong_source': {'source_name': 'Ada'}, 'wrong_type': {'relationship_type': 'settlor_of'},
+                   'wrong_target': {'target_name': 'Different Trust'},
+                   'reversed': {'source_name': 'Dale Trust', 'target_name': 'Bea'}}
+        challenged['edge'] = {**echoed, **changes.get(scenario, {})}
+    if scenario == 'documentary_rationale':
+        challenged['documentary_rationale'] = challenged.pop('rationale')
+    flag = _decision(ids['Bea', 'trustee_of'], 'unresolved')
+    decisions = [] if scenario == 'empty' else [good, flag if scenario == 'valid' else challenged]
+    attempt = {'attempt_id': slot.reflection_attempt_id, 'request': request.model_dump(mode='json'),
+               'status': 'completed', 'response': {'payload': {'decisions': decisions}}}
+
+    result = build_reflection_result(plan, origin, slot, attempt)
+
+    assert result.reflection.status == outcome
+    if scenario == 'empty':
+        assert result.state == state and result.graph == original.graph
+    elif scenario == 'valid':
+        expected = [row for row in merged.relationships if row.source_name != 'Ada']
+        assert result.state == build_canonical_state(expected, sources=state.sources)
+        assert result.reflection.decisions[1].status == 'unresolved'
+    else:
+        assert result.state is result.graph is result.sourced_extraction is None
+        assert result.reflection.decisions is None
+        assert original.state == state
+
+
 @pytest.mark.parametrize('attempt_status', ['provider_error', 'completed'])
 def test_failed_child_keeps_the_parent_and_never_publishes_partial_state(parent, monkeypatch, attempt_status):
     state, merged, packet, ids = parent
     slot = ObservationSlot(observation_id='case-noop', sample_id='case', case_id='case',
                            configuration='noop', repetition=0, reflection_attempt_id='case-reflection')
-    plan = SimpleNamespace(settings=ModelSettings(), pricing=None)
+    plan = SimpleNamespace(settings=ModelSettings(), pricing=None,
+                           benchmark_design=lambda: get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, version=1))
     original = ResearchResult(sample_id='case', case_id='case', cohort='fresh',
                               state=state, graph=reconstruct_graph(state), sourced_extraction=merged)
     origin = SimpleNamespace(lineage=SimpleNamespace(run_id='parent'), packets={'case': packet},

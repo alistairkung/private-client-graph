@@ -20,7 +20,8 @@ from private_client_graph.extraction.final_supported_relationships import (
 from private_client_graph.extraction.reasoned_reconciliation import (
     RECONCILIATION_PROMPT, ReconciliationPacket, ReconciliationResult, reconciliation_messages,
 )
-from private_client_graph.extraction.reflector import ReflectionPacket, ReflectionResponse, reflection_messages
+from private_client_graph.extraction.reflector import ReflectionPacket
+from private_client_graph.extraction.reflector_exact_edge import reflection_prompt_for_version, reflection_schema_for_version
 from private_client_graph.models.source import Source
 from private_client_graph.models import ExtractionResult
 from private_client_graph.resolution import EndpointEdits, ResolutionRequest, resolution_messages
@@ -58,6 +59,7 @@ class ModelRequest(BaseModel):
     settings: ModelSettings
     reconciliation: ReconciliationPacket | None = Field(default=None, exclude_if=lambda value: value is None)
     reflection: ReflectionPacket | None = Field(default=None, exclude_if=lambda value: value is None)
+    reflection_version: int = Field(default=1, ge=1, le=2, exclude_if=lambda value: value == 1)
     hybrid_reconciliation: bool = Field(default=False, exclude_if=lambda value: not value)
     # Preserve the on-disk request shape of existing v1 receipts.
     extractor_version: ExtractorVersion = Field(default='v1', exclude_if=lambda value: value == 'v1')
@@ -68,6 +70,8 @@ class ModelRequest(BaseModel):
             raise ValueError('Only reconciliation requests require a frozen adjudication packet')
         if (self.stage == 'reflection') != (self.reflection is not None):
             raise ValueError('Only reflection requests require a frozen parent graph packet')
+        if self.stage != 'reflection' and self.reflection_version != 1:
+            raise ValueError('Only reflection requests can specify a Reflector contract version')
         if self.hybrid_reconciliation and self.stage != 'reconciliation':
             raise ValueError('The Hybrid contract requires a reconciliation request')
         if self.stage == 'reconciliation' and (self.source or self.sources is not None):
@@ -115,7 +119,8 @@ def request_messages(request: ModelRequest) -> list[tuple[str, str]]:
         assert request.sources is not None
         return worker_messages(request.stage, request.sources)
     if request.reflection is not None:
-        return reflection_messages(request.reflection)
+        return [('system', reflection_prompt_for_version(request.reflection_version)),
+                ('human', request.reflection.model_dump_json())]
     if request.reconciliation is not None:
         if request.hybrid_reconciliation:
             return [('system', FINAL_SUPPORTED_PROMPT), ('human', request.reconciliation.model_dump_json())]
@@ -153,8 +158,9 @@ def invoke_deepseek(request: ModelRequest, *, api_key: str,
                                      response_format={'type': 'json_object'})
             except LengthFinishReasonError as error:
                 return _truncated_reconciliation(error, api_key)
-            response_schema: type[BaseModel] = ReflectionResponse if request.stage == 'reflection' else (
-                FinalSupportedResponse if request.hybrid_reconciliation else ReconciliationResult)
+            response_schema: type[BaseModel] = (reflection_schema_for_version(request.reflection_version)
+                if request.stage == 'reflection' else
+                (FinalSupportedResponse if request.hybrid_reconciliation else ReconciliationResult))
             result = _reconciliation_json(message, response_schema)
         elif request.stage == "extraction":
             if request.sources is not None:

@@ -1047,12 +1047,14 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
         assert live_budget(tmp_path).used == 72
 
 
-@pytest.mark.parametrize('design_id', ['reasoned-reconciliation', 'hybrid-reconciliation', 'parallel-discovery-reflector'])
-def test_review_designs_are_retained_only_and_selectable(workload, design_id):
+@pytest.mark.parametrize(('design_id', 'version'), [
+    ('reasoned-reconciliation', 1), ('hybrid-reconciliation', 1), ('parallel-discovery-reflector', 2),
+])
+def test_review_designs_are_retained_only_and_selectable(workload, design_id, version):
     from private_client_graph.research.agent_designs import agent_design_catalogue
 
     design = next(label for label in agent_design_catalogue() if label.id == design_id)
-    assert (design.version, design.reuse_extraction_from) == (1, 'parallel-discovery')
+    assert (design.version, design.reuse_extraction_from) == (version, 'parallel-discovery')
     data = {
         'agent_design_id': design.id,
         'benchmark_v4_sha256': workload.roster.sha256,
@@ -1291,11 +1293,17 @@ def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workl
     from private_client_graph.research.provider import request_messages
 
     assert child.preview.reflection_call_maximum == child.preview.eligible_reflection_inputs == 33
+    assert child.preview.agent_design.version == 2
     assert child.preview.reconciliation_call_maximum is None
     assert child.preview.extraction_call_maximum == child.preview.resolution_call_maximum == 0
     assert child.preview.total_call_maximum == 104
     assert len(bundle.plan.planned_slots) == 35
     assert not any(slot.reflection_attempt_id for slot in bundle.plan.planned_slots[:2])
+    from private_client_graph.research.agent_designs import PARALLEL_DISCOVERY_REFLECTOR, get_agent_design
+    old_design = get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, version=1)
+    with pytest.raises(ValueError, match='New Reflector Runs require the current contract'):
+        Bundle.create(root / 'unexpected-v1-run', bundle.plan.model_copy(update={'agent_design': old_design.commit()}))
+    assert not (root / 'unexpected-v1-run').exists()
     manifest = deepcopy(bundle.manifest)
     del manifest['provenance']['response_schema_sha256']
     with pytest.raises(ValueError, match='Reflection response schema'):
@@ -1304,6 +1312,7 @@ def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workl
 
     def reflect(request):
         assert request.stage == 'reflection'
+        assert request.reflection_version == 2
         assert request.reflection is not None
         packet = json.loads(request_messages(request)[1][1])
         assert set(packet) == {'sources', 'entities', 'relationships', 'evidence', 'workers'}
@@ -1315,13 +1324,19 @@ def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workl
             ids = {names[edge.source]: edge.id for edge in request.reflection.relationships}
             decisions = [{'relationship_id': ids['Earlier Trustee'], 'status': 'remove',
                           'rationale': 'The earlier appointment was superseded.',
+                          'edge': {'source_name': 'Earlier Trustee', 'relationship_type': 'trustee_of',
+                                   'target_name': 'Dale Trust'},
                           'citations': [{'source_id': SECOND['source_id'], 'quotation': SECOND['supporting_text']}]}]
             decisions.extend({'relationship_id': ids[name], 'status': 'unresolved',
                               'rationale': 'The operative record is disputed.'}
                              for name in ('Tess', 'Uncertain Trustee'))
         elif len(calls) == 2:
-            decisions = [{'relationship_id': request.reflection.relationships[0].id,
+            edge = request.reflection.relationships[0]
+            names = {entity.id: entity.name for entity in request.reflection.entities}
+            decisions = [{'relationship_id': edge.id,
                           'status': 'remove', 'rationale': 'A proposed rejection.',
+                          'edge': {'source_name': names[edge.source], 'relationship_type': edge.type,
+                                   'target_name': names[edge.target]},
                           'citations': [{'source_id': FIRST['source_id'], 'quotation': 'Invented quote'}]}]
         return ModelResponse(payload={'decisions': decisions}, raw_response={'content': 'fixture response'})
 
@@ -1340,7 +1355,7 @@ def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workl
     origin = verify_discovery_origin(bundle, workload)
     assert isinstance(origin, ReflectionOrigin)
     slot = bundle.plan.planned_slots[4]
-    request = reflection_request(origin.packets[slot.sample_id], bundle.plan.settings)
+    request = reflection_request(origin.packets[slot.sample_id], bundle.plan.settings, version=2)
     assert bundle.reserve(slot.reflection_attempt_id, request.model_dump(mode='json'))
     execute(bundle, live=True, provider=lambda _: pytest.fail('Uncertain response was dispatched again'),
             max_new_attempts=0)

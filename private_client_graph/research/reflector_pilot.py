@@ -58,7 +58,7 @@ def freeze_pilot(root: Path, custody: Path, pricing: Pricing) -> dict[str, Any]:
     if {run_id: origin.lineage.plan_digest for run_id, origin in origins.items()} != _PARENT_PLAN_DIGESTS:
         raise ValueError('Pilot parent plans differ from the selected sealed Runs')
 
-    design = get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, selectable_only=True)
+    design = get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, version=1)
     settings = design.default_settings()
     attempt_cost = _peak_attempt_cost(pricing, settings.model)
     rows = [_request_record(condition, origins[run_id], order, settings)
