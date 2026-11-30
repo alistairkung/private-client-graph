@@ -12,6 +12,7 @@ comparison. See the [Agent Design architectures](../agent_architectures/README.m
 | Parallel Discovery | Independent Graph and Evidence Workers followed by deterministic merging | Fresh, full-context Sources |
 | [Reasoned Reconciliation](../agent_architectures/reasoned-reconciliation.md) | One adjudication pass over verified worker outputs | A compatible, completed Parallel Discovery Run in the same Experiment and task |
 | [Hybrid Reconciliation](../agent_architectures/hybrid-reconciliation.md) | One pass to select supported relationships, followed by deterministic candidate accounting | A compatible, completed Parallel Discovery Run in the same Experiment and task |
+| [Parallel Discovery + Reflector](../agent_architectures/parallel-discovery-reflector.md) | One documentary review with exact-edge removal checks followed by deterministic pruning | Successfully published graphs from a compatible, completed Parallel Discovery Run in the same Experiment and task |
 
 In **New run** or an Experiment's **Next run**, choose **PCG Benchmark v4**,
 then select an **Agent Design**. The resolver design has a separate
@@ -22,6 +23,17 @@ limits to the frozen Run. The resolver design uses one new call per usable
 retained extraction. Reasoned Reconciliation and Hybrid Reconciliation use the
 **Verified Parallel Discovery origin** control and one new call per
 worker-validated Condition.
+
+Parallel Discovery + Reflector uses the same origin control. Its preview
+counts only published parent graphs, with one Reflector attempt per eligible
+Condition. Unavailable parent graphs retain their original outcome and
+consume zero Reflector calls. The Reflector can request removals with verbatim
+Source citations and an exact echo of the referenced relationship, or flag
+uncertainty. Omitted and flagged relationships keep
+their existing Evidence. A failed review leaves the child graph unavailable.
+Workbench shows the decisions, citations, and the exact parent Run link in
+retained stage outputs. The evaluation uses the existing Benchmark v4 scope and
+scorer.
 
 The existing [Workbench approval sequence](persistent-research-workspaces.md)
 can also prepare an invocation for the CLI. In the same configured local
@@ -35,6 +47,23 @@ uv run python -m private_client_graph.research summarize RUN_DIRECTORY
 The CLI uses the existing worker, frozen bounds and retained authorization.
 Run inspection shows the design and stage outputs. The evaluation and
 comparisons use the final graph on the same frozen benchmark scope.
+
+## Recapture the original Reflector pilot requests
+
+Use the retained two-parent archive, the configured Benchmark v4 custody
+directory and a verified peak-rate pricing snapshot.
+
+```sh
+uv run python -m private_client_graph.research.reflector_pilot \
+  --root RETAINED_ARCHIVE --custody BENCHMARK_CUSTODY \
+  --pricing PEAK_PRICING_JSON --output NEW_PILOT_PLAN_JSON
+```
+
+The freezer verifies five published parent graphs and captures the historical
+v1 request bodies through a mock transport. It records the implementation, model,
+prompt, schema, lineage, request digests, and the cache-miss spending ceiling.
+Keep this plan in owner-only storage. The pilot requires separate paid
+approval from a full Benchmark v4 campaign.
 
 ## Add an implemented design
 
@@ -54,5 +83,5 @@ the registry.
 
 Old Benchmark v4 bundles are labelled from their frozen extractor and resolver
 fields. The earlier v2 paired resolver variant remains attributable and
-readable through that mapping. The selector offers the six designs above. Existing frozen execution plans retain their original code and
-environment checks.
+readable through that mapping. Existing frozen execution plans retain their
+original code and environment checks.

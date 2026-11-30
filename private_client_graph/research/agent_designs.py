@@ -1,5 +1,5 @@
 """Versioned Benchmark v4 execution strategies and their stage commitments."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -55,9 +55,15 @@ def _hybrid_reconciliation(*args, **kwargs):
     return execute_retained_reconciliation(*args, hybrid=True, **kwargs)
 
 
+def _reflection(*args, **kwargs):
+    from .reflection import execute_reflection
+    return execute_reflection(*args, **kwargs)
+
+
 REASONED_RECONCILIATION = 'reasoned-reconciliation'
 HYBRID_RECONCILIATION = 'hybrid-reconciliation'
 PARALLEL_DISCOVERY = 'parallel-discovery'
+PARALLEL_DISCOVERY_REFLECTOR = 'parallel-discovery-reflector'
 PARALLEL_DISCOVERY_ATTEMPT_LIMIT = 70
 
 
@@ -81,7 +87,7 @@ class AgentDesign:
 
     @property
     def reconciles_retained_workers(self) -> bool:
-        return self.label.reuse_extraction_from == PARALLEL_DISCOVERY
+        return self.label.id in (REASONED_RECONCILIATION, HYBRID_RECONCILIATION)
 
     def default_settings(self) -> ModelSettings:
         return ModelSettings(model=self.model, temperature=None, timeout_seconds=90)
@@ -119,6 +125,8 @@ _PARALLEL_PROMPTS = (
     ('graph_worker', '84d4bc09afc8e1debfe077524704596a527f2280ec753b759a6f8d1e32ca2ea2'),
     ('evidence_worker', 'e0a507d63908f079b38dd1fd7b4e29cbf188624249364c718fba004093f3e5c6'),
 )
+_REFLECTOR_PROMPT_HASH = '1698e703fb59aef198ab495bf386800d1033da8a43e475c4f3c9435d49308f91'
+_REFLECTOR_SCHEMA_HASH = '6ae0a8f8a343e3b1b6dc084778df15920a7447e23eed3b785e47d92dd9d14c5f'
 _PIPELINE = 'shared-analysis-v1'
 _EXTRACT = ('extraction', 'canonical_graph')
 _RESOLVE = ('extraction', 'resolution', 'canonical_graph')
@@ -156,6 +164,14 @@ _DESIGNS = {
         (*_PARALLEL_PROMPTS, ('reconciliation', 'e10f82531c897561c6c9fb335bc60ff53f7b85184d9233894ebd693a2448f14d')),
         execution_modes=('live',),
         response_schema_sha256='43bd6eaf6397184279bbd7d2635f7c5e1c4c02cc500ef02b778046a5ed846cef'),
+    PARALLEL_DISCOVERY_REFLECTOR: AgentDesign(
+        AgentDesignLabel(id=PARALLEL_DISCOVERY_REFLECTOR, version=1, name='Parallel Discovery + Reflector',
+            description='One documentary review of a published Parallel Discovery graph, with removal-only changes.',
+            reuse_extraction_from=PARALLEL_DISCOVERY),
+        'v1', 'none', _reflection, 'parallel-discovery-reflector-v1',
+        (*WORKER_ROLES, 'canonical_graph', 'reflection', 'reflected_graph'),
+        (*_PARALLEL_PROMPTS, ('reflection', _REFLECTOR_PROMPT_HASH)),
+        execution_modes=('live',), response_schema_sha256=_REFLECTOR_SCHEMA_HASH),
     _V2_RESOLVER: AgentDesign(AgentDesignLabel(id=_V2_RESOLVER, version=1,
         name='Extractor v2 + Generative Resolver', description='Earlier v2 paired resolver configuration.',
         reuse_extraction_from=_V2),
@@ -164,11 +180,19 @@ _DESIGNS = {
 }
 _LEGACY_DESIGNS = {('v1', 'none'): _V1, ('v2', 'none'): _V2,
                    ('v1', 'generative'): _V1_RESOLVER, ('v2', 'generative'): _V2_RESOLVER}
+_REFLECTOR_V1 = replace(_DESIGNS[PARALLEL_DISCOVERY_REFLECTOR], selectable=False)
+_DESIGNS[PARALLEL_DISCOVERY_REFLECTOR] = replace(_REFLECTOR_V1,
+    label=_REFLECTOR_V1.label.model_copy(update={'version': 2,
+        'description': 'One documentary review of a published Parallel Discovery graph with exact-edge removal checks.'}),
+    implementation='parallel-discovery-reflector-v2', selectable=True,
+    prompt_hashes=(*_PARALLEL_PROMPTS, ('reflection', '275885ef34df1f3cef47b6907237a6092967037164852a1ce994ccaea5d6a116')),
+    response_schema_sha256='7bf4638f7c7dde9ff2d8685323e7a8b65572179cfcd8e4c9575c51a52e1c7526')
 
 
-def get_agent_design(identity: str, *, selectable_only: bool = False) -> AgentDesign:
-    design = _DESIGNS.get(identity)
-    if design is None or (selectable_only and not design.selectable):
+def get_agent_design(identity: str, *, selectable_only: bool = False, version: int | None = None) -> AgentDesign:
+    design = _REFLECTOR_V1 if (identity, version) == (PARALLEL_DISCOVERY_REFLECTOR, 1) else _DESIGNS.get(identity)
+    if (design is None or (version is not None and version != design.label.version)
+            or (selectable_only and not design.selectable)):
         raise ValueError(f'Agent Design is unavailable: {identity}')
     return design
 

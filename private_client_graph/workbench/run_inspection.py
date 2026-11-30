@@ -24,6 +24,7 @@ from .execution_contracts import FrozenPlan
 from .run_evaluation import evaluate_run, retained_attempts
 from .parallel_discovery_inspection import ParallelDiscoveryInspection
 from .reconciliation_inspection import ReconciliationInspection
+from .reflection_inspection import ReflectionInspection
 from .run_evaluation_contracts import Coverage, RunEvaluation
 from .run_lifecycle import can_archive, latest_event
 from .benchmark_contracts import BenchmarkCondition, BenchmarkRun
@@ -49,6 +50,9 @@ class RunObservation(BaseModel):
         default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     reconciliation: ReconciliationInspection | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    reflection: ReflectionInspection | None = Field(
         default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
 
@@ -156,6 +160,7 @@ def _observations(bundle: Bundle, evaluation: RunEvaluation) -> list[RunObservat
         source = sample.source if sample else template.source if template else None
         outcome = coverage.get(slot.observation_id)
         correlation_keys = (slot.observation_id, slot.extraction_attempt_id, slot.reconciliation_attempt_id,
+                            slot.reflection_attempt_id,
                             *(slot.worker_attempt_ids or {}).values())
         trace_ids = [identity for key in correlation_keys if key and (identity := trace_id(bundle, key))]
         observations.append(RunObservation(id=slot.observation_id, sample_id=slot.sample_id,

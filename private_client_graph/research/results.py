@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from private_client_graph.extraction.parallel_discovery import WorkerRole
 from private_client_graph.extraction.final_supported_relationships import FinalSupportedResponse
 from private_client_graph.extraction.reasoned_reconciliation import ReconciliationDecision
+from private_client_graph.extraction.reflector import VerifiedReflectionDecision
 from private_client_graph.models import (
     CanonicalGraph, EvaluationResult, ExtractionResult, RelationshipType, SourcedExtractionResult,
 )
@@ -65,6 +66,20 @@ class ReconciliationAudit(BaseModel):
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
 
 
+class ReflectionAudit(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    parent_run_id: str
+    status: Literal['inherited_unavailable', 'completed', 'provider_error', 'parse_error',
+                    'decision_error', 'graph_error', 'uncertain', 'not_attempted', 'awaiting_publication']
+    attempt_id: str | None = None
+    receipt_sha256: str | None = None
+    failure_detail: str | None = None
+    returned_model: str | None = None
+    system_fingerprint: str | None = None
+    decisions: list[VerifiedReflectionDecision] | None = None
+
+
 class ResearchResult(BaseModel):
     model_config = ConfigDict(extra="forbid", validate_assignment=True)
 
@@ -106,5 +121,8 @@ class ResearchResult(BaseModel):
         default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     reconciliation: ReconciliationAudit | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    reflection: ReflectionAudit | None = Field(
         default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})

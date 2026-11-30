@@ -165,6 +165,29 @@ it("lists actual sample metrics and omits missing graph scores", () => {
   expect(sample).not.toHaveTextContent("Graph F1");
 });
 
+it("opens the selected Condition's retained Reflector output from the sample explorer", () => {
+  const run = makeRun();
+  run.plan = { preview: { proposal: { retained_experiment_id: "parent-experiment" } } } as RunDetail["plan"];
+  run.observations[0].reflection = {
+    parent_run_id: "parent", status: "completed", attempt_id: "reflector", failure_detail: null,
+    receipt_sha256: null, returned_model: null, system_fingerprint: null,
+    decisions: [{
+      relationship_id: "r001", status: "unresolved", rationale: "Two Sources name different parents.",
+      relationship: { source_name: "Mara", relationship_type: "parent_of", target_name: "Alex" },
+      citations: [], citation_origin: null,
+    }],
+  };
+  render(<BenchmarkSampleExplorer run={run} />);
+
+  fireEvent.click(screen.getByText("Retained stage outputs"));
+  fireEvent.click(screen.getByText("Reflector · Unchanged graph published"));
+  expect(screen.getByRole("link", { name: "Parent Run parent" })).toHaveAttribute("href", "#workspace=parent-experiment&run=parent");
+  fireEvent.click(screen.getByText("Unresolved · Mara · parent of · Alex"));
+  expect(screen.getByText("Two Sources name different parents.")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /^E001/ }));
+  expect(screen.queryByText("Reflector · Unchanged graph published")).not.toBeInTheDocument();
+});
+
 it("finds samples by condition and research axis without changing the selected condition", () => {
   render(<BenchmarkSampleExplorer run={makeRun(context)} />);
   const search = screen.getByRole("searchbox", { name: "Find a family or condition" });

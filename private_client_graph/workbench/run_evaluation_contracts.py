@@ -191,6 +191,11 @@ class VerifiedAttachmentChanges(BaseModel):
     reassigned: int = 0
 
 
+class ReflectionUnresolvedRelationship(BaseModel):
+    relationship: SemanticEdge
+    benchmark_outcome: Literal['correct', 'incorrect', 'not_qualified']
+
+
 class ReconciliationConditionComparison(BaseModel):
     family: str
     condition: str
@@ -210,6 +215,10 @@ class ReconciliationConditionComparison(BaseModel):
     lost_correct_relationships: list[SemanticEdge] = Field(default_factory=list)
     correct_relationship_evidence: list[ReconciliationRelationshipEvidence] = Field(default_factory=list)
     verified_attachments: VerifiedAttachmentChanges = Field(default_factory=VerifiedAttachmentChanges)
+    pruned_correct_relationships: list[SemanticEdge] | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    unresolved_reflection_relationships: list[ReflectionUnresolvedRelationship] | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
 
 
 class ReconciliationComparison(BaseModel):
@@ -234,6 +243,12 @@ class ReconciliationComparison(BaseModel):
     shared_graph_attachments: VerifiedAttachmentChanges = Field(default_factory=VerifiedAttachmentChanges,
         json_schema_extra={'x-typescript-optional': True})
     conditions: list[ReconciliationConditionComparison]
+    pruned_correct_relationships: int | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    unresolved_correct: int | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    unresolved_incorrect: int | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
 
 
 class BenchmarkV4Comparison(BaseModel):
@@ -247,6 +262,8 @@ class BenchmarkV4Comparison(BaseModel):
     right_usage: BenchmarkV4Operations | None = None
     shared_extraction_run_id: str | None = None
     reconciliation: ReconciliationComparison | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    reflection: ReconciliationComparison | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     left_quality: EvidenceQuality | None = Field(default=None, json_schema_extra={'x-typescript-optional': True})
     right_quality: EvidenceQuality | None = Field(default=None, json_schema_extra={'x-typescript-optional': True})

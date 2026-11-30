@@ -7,6 +7,8 @@ export function PlanSummary({
   preview: Preview;
   frozen?: boolean;
 }) {
+  const stage = preview.reflection_call_maximum != null ? "Reflector"
+    : preview.reconciliation_call_maximum != null ? "reconciliation" : "resolution";
   return (
     <section
       className="plan-summary"
@@ -26,8 +28,8 @@ export function PlanSummary({
           <dd>{preview.extraction_call_maximum}</dd>
         </div>
         <div>
-          <dt>Maximum {preview.reconciliation_call_maximum != null ? "reconciliation" : "resolution"} calls</dt>
-          <dd>{preview.reconciliation_call_maximum ?? preview.resolution_call_maximum}</dd>
+          <dt>Maximum {stage} calls</dt>
+          <dd>{preview.reflection_call_maximum ?? preview.reconciliation_call_maximum ?? preview.resolution_call_maximum}</dd>
         </div>
         <div>
           <dt>Planned observations</dt>

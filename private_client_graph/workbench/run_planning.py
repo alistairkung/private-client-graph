@@ -4,7 +4,7 @@ from math import isfinite
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-from private_client_graph.research.agent_designs import HYBRID_RECONCILIATION
+from private_client_graph.research.agent_designs import HYBRID_RECONCILIATION, PARALLEL_DISCOVERY_REFLECTOR
 from private_client_graph.research.artifacts import Bundle, checksum, write_json_once
 from .benchmark_v4 import load_private_workload, workload_metadata, run_pricing
 from .case_catalog import repository_inputs, frozen_case_metadata
@@ -44,8 +44,10 @@ def _planned_run(configuration: RunConfiguration, root: Path) -> tuple[Preview, 
     extractions = fresh_samples * (design.workers_per_extraction if design else 1)
     observations = fresh_samples or len(configuration.input_ids)
     resolutions = observations * configuration.resolver_repetitions if configuration.resolver == 'generative' else 0
-    reconciliation = lineage.eligible_count if isinstance(lineage, RetainedDiscoveryLineage) else None
-    maximum = extractions + resolutions + (reconciliation or 0)
+    retained_reviews = lineage.eligible_count if isinstance(lineage, RetainedDiscoveryLineage) else None
+    reflection = retained_reviews if design and design.label.id == PARALLEL_DISCOVERY_REFLECTOR else None
+    reconciliation = retained_reviews if design and design.reconciles_retained_workers else None
+    maximum = extractions + resolutions + (retained_reviews or 0)
     pricing = run_pricing() if configuration.benchmark_v4_sha256 else None
     if configuration.benchmark_v4_sha256 and budget:
         pricing = pricing or AGENT_PEAK_PRICING
@@ -67,6 +69,7 @@ def _planned_run(configuration: RunConfiguration, root: Path) -> tuple[Preview, 
         eligible_resolution_inputs=(len(lineage.samples)
             if configuration.benchmark_v4_sha256 and isinstance(lineage, RetainedInputLineage) else None),
         eligible_reconciliation_inputs=reconciliation, reconciliation_call_maximum=reconciliation,
+        eligible_reflection_inputs=reflection, reflection_call_maximum=reflection,
         matrix_call_maximum=maximum, planned_observations=resolutions or observations,
         invocation_cap=configuration.invocation_cap,
         evidence_judge_model=stage.settings.model if stage else None,
@@ -118,17 +121,23 @@ def _selected_inputs(configuration: RunConfiguration, root: Path, settings: Mode
         if (configuration.benchmark_v4_sha256 != workload.roster.sha256
                 or configuration.input_ids != [item.sample_id for item in workload.inputs]):
             raise ValueError('Select all 35 frozen Benchmark v4 inputs in order')
-        lineage = None
+        lineage: RetainedInputLineage | RetainedDiscoveryLineage | None = None
         if configuration.retained_run_id:
             from .retained_inputs import load_benchmark_v4_lineage
             assert configuration.retained_experiment_id is not None and task_id is not None
             design = configuration.benchmark_design()
-            if design.reconciles_retained_workers:
+            if design.reconciles_retained_workers or design.label.id == PARALLEL_DISCOVERY_REFLECTOR:
+                from private_client_graph.research.benchmark_v4_discovery_origin import ReflectionOrigin
                 from .retained_inputs import load_benchmark_v4_discovery_origin
                 from private_client_graph.research.reasoned_reconciliation import require_packet_envelopes
+                from private_client_graph.research.reflection_replay import require_reflection_envelopes
                 origin = load_benchmark_v4_discovery_origin(root, configuration.retained_experiment_id,
-                    configuration.retained_run_id, workload, task_id)
-                require_packet_envelopes(origin.packets.values(), hybrid=design.label.id == HYBRID_RECONCILIATION)
+                    configuration.retained_run_id, workload, task_id,
+                    reflection=design.label.id == PARALLEL_DISCOVERY_REFLECTOR)
+                if isinstance(origin, ReflectionOrigin):
+                    require_reflection_envelopes(origin.packets.values(), settings, version=design.label.version)
+                else:
+                    require_packet_envelopes(origin.packets.values(), hybrid=design.label.id == HYBRID_RECONCILIATION)
                 lineage = origin.lineage
             else:
                 lineage = load_benchmark_v4_lineage(root, configuration.retained_experiment_id,

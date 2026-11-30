@@ -2,11 +2,14 @@
 import json
 from pathlib import Path
 
-from private_client_graph.research.agent_designs import AgentDesign
+from private_client_graph.research.agent_designs import AgentDesign, PARALLEL_DISCOVERY_REFLECTOR, get_agent_design
 from private_client_graph.models import ExtractionResult
 from private_client_graph.research.artifacts import Bundle, checksum
 from private_client_graph.research.case_metadata import CaseMetadata
 from private_client_graph.research.benchmark_v4 import BenchmarkWorkload
+from private_client_graph.research.benchmark_v4_discovery_origin import (
+    DiscoveryOrigin, ReflectionOrigin, load_discovery_origin, load_reflection_origin,
+)
 from private_client_graph.research.benchmark_v4_origin import load_extraction_origin
 from private_client_graph.research.provider import ModelSettings
 from private_client_graph.research.inputs import ResearchInput
@@ -34,13 +37,17 @@ def load_benchmark_v4_lineage(root: Path, experiment: str, run: str, workload: B
 
 
 def load_benchmark_v4_discovery_origin(root: Path, experiment: str, run: str, workload: BenchmarkWorkload,
-                                       task_id: str):
-    from private_client_graph.research.benchmark_v4_discovery_origin import load_discovery_origin
-
+                                       task_id: str, *, reflection: bool = False
+                                       ) -> DiscoveryOrigin | ReflectionOrigin:
     if run not in read_experiment(root, experiment).run_ids:
         raise ValueError('Parallel Discovery origin must belong to this Experiment')
     _verify_execution_binding(root / run)
-    origin = load_discovery_origin(root, experiment, run, workload, task_id)
+    if reflection:
+        version = get_agent_design(PARALLEL_DISCOVERY_REFLECTOR).label.version
+        origin: DiscoveryOrigin | ReflectionOrigin = load_reflection_origin(root, experiment, run, workload, task_id,
+                                                                            version=version)
+    else:
+        origin = load_discovery_origin(root, experiment, run, workload, task_id)
     membership = read_record(experiment_path(root, experiment) / 'runs' / f'{run}.json')
     if membership['plan_digest'] != origin.lineage.plan_digest:
         raise ValueError('Parallel Discovery origin differs from its Run membership')

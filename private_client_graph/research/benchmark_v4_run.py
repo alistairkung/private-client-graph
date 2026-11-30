@@ -6,6 +6,7 @@ from typing import Any
 
 from private_client_graph.extraction import sourced_extraction_prompt
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerRole, worker_prompt
+from private_client_graph.extraction.reflector_exact_edge import reflection_prompt_for_version
 from private_client_graph.resolution import EndpointEdits, RESOLUTION_PROMPT, ResolutionRequest, resolve_sourced_generative
 
 from pydantic import ValidationError
@@ -16,7 +17,7 @@ from private_client_graph.graph import build_canonical_state
 from private_client_graph.models import SourcedExtractionResult
 from .artifacts import Bundle, benchmark_v4_scoring_digest, benchmark_v4_scoring_identity, checksum
 from .benchmark_v4 import BenchmarkWorkload
-from .benchmark_v4_discovery_origin import DiscoveryOrigin, verify_discovery_origin
+from .benchmark_v4_discovery_origin import DiscoveryOrigin, ReflectionOrigin, verify_discovery_origin
 from .benchmark_v4_origin import ExtractionOrigin, verify_extraction_origin
 from .inputs import ResearchInput
 from .benchmark_v4_scoring import MixedEvaluation, Prediction, evaluate_benchmark_v4
@@ -31,7 +32,7 @@ class VerifiedV4Run:
     evaluation: MixedEvaluation
     results: dict[str, ResearchResult]
     predictions: dict[str, Prediction]
-    origin: ExtractionOrigin | DiscoveryOrigin | None
+    origin: ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | None
 
 
 def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
@@ -46,7 +47,7 @@ def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
     if provenance.get('extractor_version', 'v1') != plan.extractor_version:
         raise ValueError('Benchmark v4 extractor version differs from the frozen Run')
     prompts = provenance['prompt_hashes']
-    if plan.is_parallel_discovery or plan.is_reconciliation:
+    if plan.is_parallel_discovery or plan.retained_discovery_lineage is not None:
         assert plan.agent_design is not None
         for role in WORKER_ROLES:
             prompt = worker_prompt(role)
@@ -60,6 +61,10 @@ def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
             if (provenance['prompts'].get('reconciliation') != prompt
                     or prompts.get('reconciliation') != checksum(prompt.encode())):
                 raise ValueError('Reconciliation prompt differs from the frozen Run')
+        if plan.is_reflection:
+            prompt = reflection_prompt_for_version(plan.benchmark_design().label.version)
+            if provenance['prompts'].get('reflection') != prompt or prompts.get('reflection') != checksum(prompt.encode()):
+                raise ValueError('Reflection prompt differs from the frozen Run')
         return plan
     prompt = sourced_extraction_prompt(plan.extractor_version)
     if (prompts.get('sourced_extraction') != checksum(prompt.encode())
@@ -82,7 +87,7 @@ def graph_stage_complete(bundle: Bundle) -> bool:
 def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
                           attempts: Sequence[dict]) -> VerifiedV4Run:
     plan = require_frozen_plan(bundle, workload)
-    origin = (verify_discovery_origin(bundle, workload) if plan.is_reconciliation
+    origin = (verify_discovery_origin(bundle, workload) if plan.retained_discovery_lineage is not None
               else verify_extraction_origin(bundle, workload))
     lifecycle = [json.loads(path.read_text()) for path in (bundle.path / 'lifecycle').glob('*.json')]
     current = max(lifecycle, key=lambda row: row['at']) if lifecycle else {'state': 'frozen'}
@@ -101,7 +106,11 @@ def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
                     slot.case_id, slot.configuration, slot.repetition):
                 raise ValueError('Retained Benchmark v4 result differs from its frozen observation slot')
             results[item.id] = result
-        if isinstance(origin, DiscoveryOrigin):
+        if isinstance(origin, ReflectionOrigin):
+            attempt = (_take_attempt(bundle, retained, slot.reflection_attempt_id, verified_invocations)
+                       if slot.reflection_attempt_id is not None else None)
+            prediction = _retained_reflection(plan, origin, slot, result, attempt, active)
+        elif isinstance(origin, DiscoveryOrigin):
             attempt = (_take_attempt(bundle, retained, slot.reconciliation_attempt_id, verified_invocations)
                        if slot.reconciliation_attempt_id is not None else None)
             prediction = _retained_reconciliation(plan, origin, slot, result, attempt, active)
@@ -176,6 +185,31 @@ def _retained_reconciliation(plan: RunPlan, origin: DiscoveryOrigin, slot: Obser
     if expected.sourced_extraction is None:
         return UnavailablePrediction('parse_failure', expected.error_type)
     # A sealed response alone cannot publish a graph. Continuation can rebuild it.
+    return expected.sourced_extraction if result is not None else None
+
+
+def _retained_reflection(plan: RunPlan, origin: ReflectionOrigin, slot: ObservationSlot,
+                         result: ResearchResult | None, attempt: Mapping[str, Any] | None,
+                         active: str | None) -> Prediction | None:
+    from .reflection_replay import build_reflection_result
+
+    expected = build_reflection_result(plan, origin, slot, attempt)
+    if result is not None:
+        fields = {'graph_seconds', 'downstream_seconds'}
+        if expected is None or expected.model_dump(exclude=fields) != result.model_dump(exclude=fields):
+            raise ValueError('Retained reflection result differs from its sealed attempt')
+    if slot.sample_id in origin.unavailable:
+        return origin.unavailable[slot.sample_id]
+    if expected is None or attempt is None:
+        return None
+    if attempt['status'] != 'completed':
+        return _failed_attempt(attempt, active)
+    if expected.status == 'graph_error':
+        return UnavailablePrediction('validation_failure', expected.error_type)
+    if expected.status == 'provider_error':
+        return UnavailablePrediction('provider_failure', expected.error_type)
+    if expected.sourced_extraction is None:
+        return UnavailablePrediction('parse_failure', expected.error_type)
     return expected.sourced_extraction if result is not None else None
 
 
