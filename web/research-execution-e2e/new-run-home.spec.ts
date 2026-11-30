@@ -121,6 +121,7 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
   await expect(design).toHaveValue("extractor-v1");
   await expect(design.getByRole("option")).toHaveText([
     "Hackathon Baseline", "Evidence-Focused Extraction", "Extraction + Name Resolution", "Parallel Discovery",
+    "Reasoned Reconciliation",
   ]);
   await design.selectOption("extractor-v2");
   await expect(page.getByText("Single-pass extraction prioritising comprehensive documentary evidence.")).toBeVisible();

@@ -82,10 +82,15 @@ export function BenchmarkEvidence({ summary }: { summary: Summary }) {
 
 export function PipelineUsage({ usage, complete }: { usage: BenchmarkV4Operations; complete: boolean }) {
   const rows = [
-    { label: usage.evidence_assessment ? "This Run" : usage.origin_run_id ? "Incremental resolver" : "Extraction", value: usage.incremental },
+    { label: usage.evidence_assessment || usage.reconciliation ? "This Run"
+      : usage.origin_run_id ? "Incremental resolver" : "Extraction", value: usage.incremental },
     ...(usage.discovery ? [{ label: "Parallel discovery (included in this Run)", value: usage.discovery }] : []),
+    ...(usage.reconciliation ? [{ label: "Reconciliation (included in this Run)", value: usage.reconciliation }] : []),
     ...(usage.evidence_assessment ? [{ label: "Evidence judge (included in this Run)", value: usage.evidence_assessment }] : []),
-    ...(usage.inherited_extraction ? [{ label: "Inherited extraction", value: usage.inherited_extraction }] : []),
+    ...(usage.inherited_extraction ? [{
+      label: usage.reconciliation ? "Reused Parallel Discovery workers" : "Inherited extraction",
+      value: usage.inherited_extraction,
+    }] : []),
     { label: "Full pipeline", value: usage.full_pipeline },
   ];
   return (

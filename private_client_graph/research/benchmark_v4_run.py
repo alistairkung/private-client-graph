@@ -16,6 +16,7 @@ from private_client_graph.graph import build_canonical_state
 from private_client_graph.models import SourcedExtractionResult
 from .artifacts import Bundle, benchmark_v4_scoring_digest, benchmark_v4_scoring_identity, checksum
 from .benchmark_v4 import BenchmarkWorkload
+from .benchmark_v4_discovery_origin import DiscoveryOrigin, verify_discovery_origin
 from .benchmark_v4_origin import ExtractionOrigin, verify_extraction_origin
 from .inputs import ResearchInput
 from .benchmark_v4_scoring import MixedEvaluation, Prediction, evaluate_benchmark_v4
@@ -30,7 +31,7 @@ class VerifiedV4Run:
     evaluation: MixedEvaluation
     results: dict[str, ResearchResult]
     predictions: dict[str, Prediction]
-    origin: ExtractionOrigin | None
+    origin: ExtractionOrigin | DiscoveryOrigin | None
 
 
 def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
@@ -45,7 +46,7 @@ def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
     if provenance.get('extractor_version', 'v1') != plan.extractor_version:
         raise ValueError('Benchmark v4 extractor version differs from the frozen Run')
     prompts = provenance['prompt_hashes']
-    if plan.is_parallel_discovery:
+    if plan.is_parallel_discovery or plan.is_reasoned_reconciliation:
         assert plan.agent_design is not None
         for role in WORKER_ROLES:
             prompt = worker_prompt(role)
@@ -53,6 +54,11 @@ def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
             if (provenance['prompts'].get(role) != prompt or prompts.get(role) != digest
                     or plan.agent_design.prompt_hashes.get(role) != digest):
                 raise ValueError('Parallel Discovery worker prompt differs from the frozen Run')
+        if plan.is_reasoned_reconciliation:
+            from private_client_graph.extraction.reasoned_reconciliation import RECONCILIATION_PROMPT
+            if (provenance['prompts'].get('reconciliation') != RECONCILIATION_PROMPT
+                    or prompts.get('reconciliation') != checksum(RECONCILIATION_PROMPT.encode())):
+                raise ValueError('Reconciliation prompt differs from the frozen Run')
         return plan
     prompt = sourced_extraction_prompt(plan.extractor_version)
     if (prompts.get('sourced_extraction') != checksum(prompt.encode())
@@ -75,7 +81,8 @@ def graph_stage_complete(bundle: Bundle) -> bool:
 def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
                           attempts: Sequence[dict]) -> VerifiedV4Run:
     plan = require_frozen_plan(bundle, workload)
-    origin = verify_extraction_origin(bundle, workload)
+    origin = (verify_discovery_origin(bundle, workload) if plan.is_reasoned_reconciliation
+              else verify_extraction_origin(bundle, workload))
     lifecycle = [json.loads(path.read_text()) for path in (bundle.path / 'lifecycle').glob('*.json')]
     current = max(lifecycle, key=lambda row: row['at']) if lifecycle else {'state': 'frozen'}
     active = f"{bundle.path.name}-{current['invocation']}" if current['state'] in ('running', 'stopping') else None
@@ -93,7 +100,11 @@ def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
                     slot.case_id, slot.configuration, slot.repetition):
                 raise ValueError('Retained Benchmark v4 result differs from its frozen observation slot')
             results[item.id] = result
-        if slot.worker_attempt_ids is not None:
+        if isinstance(origin, DiscoveryOrigin):
+            attempt = (_take_attempt(bundle, retained, slot.reconciliation_attempt_id, verified_invocations)
+                       if slot.reconciliation_attempt_id is not None else None)
+            prediction = _retained_reconciliation(plan, origin, slot, result, attempt, active)
+        elif slot.worker_attempt_ids is not None:
             worker_attempts = {}
             for role, worker_attempt_id in slot.worker_attempt_ids.items():
                 attempt = _take_attempt(bundle, retained, worker_attempt_id, verified_invocations)
@@ -143,6 +154,28 @@ def _take_attempt(bundle: Bundle, retained: dict[str, dict], attempt_id: str,
     if attempt is not None and bundle.plan.kind == 'live_experiment':
         _verify_live_attempt(bundle, attempt_id, attempt, verified_invocations)
     return attempt
+
+
+def _retained_reconciliation(plan: RunPlan, origin: DiscoveryOrigin, slot: ObservationSlot,
+                             result: ResearchResult | None, attempt: Mapping[str, Any] | None,
+                             active: str | None) -> Prediction | None:
+    from .reconciliation_replay import build_reconciliation_result
+
+    expected = build_reconciliation_result(plan, origin, slot, attempt)
+    if result is not None:
+        fields = {'graph_seconds', 'downstream_seconds'}
+        if expected is None or expected.model_dump(exclude=fields) != result.model_dump(exclude=fields):
+            raise ValueError('Retained reconciliation result differs from its sealed attempt')
+    if slot.sample_id in origin.unavailable:
+        return origin.unavailable[slot.sample_id]
+    if expected is None or attempt is None:
+        return None
+    if attempt['status'] != 'completed':
+        return _failed_attempt(attempt, active)
+    if expected.sourced_extraction is None:
+        return UnavailablePrediction('parse_failure', expected.error_type)
+    # A sealed response alone cannot publish a graph. Continuation can rebuild it.
+    return expected.sourced_extraction if result is not None else None
 
 
 def _retained_parallel(plan: RunPlan, template: ResearchInput, slot: ObservationSlot,

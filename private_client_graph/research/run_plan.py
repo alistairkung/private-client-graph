@@ -7,13 +7,13 @@ from private_client_graph.extraction import ExtractorVersion
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerRole
 
 from .agent_designs import (
-    PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT, AgentDesign, AgentDesignCommitment,
+    PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT, REASONED_RECONCILIATION, AgentDesign, AgentDesignCommitment,
     get_agent_design, legacy_agent_design,
 )
 from .plan import FiniteExperimentPlan
 from .case_metadata import CaseMetadata
 from .evidence_stage import EvidenceStage
-from .retained_inputs import RetainedInputLineage, input_digests
+from .retained_inputs import RetainedDiscoveryLineage, RetainedInputLineage, input_digests
 
 
 class ObservationSlot(BaseModel):
@@ -25,6 +25,7 @@ class ObservationSlot(BaseModel):
     repetition: int
     extraction_attempt_id: str | None = None
     worker_attempt_ids: dict[WorkerRole, str] | None = Field(default=None, exclude_if=lambda value: value is None)
+    reconciliation_attempt_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class RunPlan(FiniteExperimentPlan):
@@ -39,6 +40,8 @@ class RunPlan(FiniteExperimentPlan):
     planned_slots: list[ObservationSlot] = Field(default_factory=list)
     case_metadata: dict[str, CaseMetadata] = Field(default_factory=dict)
     retained_input_lineage: RetainedInputLineage | None = None
+    retained_discovery_lineage: RetainedDiscoveryLineage | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     benchmark_v4_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
     extractor_version: ExtractorVersion = 'v1'
     agent_design: AgentDesignCommitment | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -89,6 +92,8 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Live execution requires a paid matrix and explicit task cap')
         if not live and self.task_call_cap:
             raise ValueError('Offline plans cannot authorize paid calls')
+        if bool(self.retained_discovery_lineage) != self.is_reasoned_reconciliation:
+            raise ValueError('Reasoned Reconciliation requires its own verified Parallel Discovery parent')
         if self.benchmark_v4_sha256:
             self._validate_benchmark_v4_matrix()
         elif self.agent_design or self.extractor_version == 'v2':
@@ -133,6 +138,9 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Parallel Discovery requires the baseline model settings')
         if len(self.inputs) != 35 or any(sample.sources is None for sample in self.inputs):
             raise ValueError('Benchmark v4 requires all 35 Source-aware frozen inputs')
+        if self.is_reasoned_reconciliation:
+            self._validate_reconciliation_matrix(design)
+            return
         origin = self.retained_input_lineage
         if origin is None:
             if self.input_mode != 'fresh' or self.resolver != 'none' or self.fresh_extractions != 1:
@@ -142,6 +150,22 @@ class RunPlan(FiniteExperimentPlan):
                 or self.execution_mode != 'live' or (self.experiment_id and self.experiment_id != origin.experiment_id)
                 or self.run_id == origin.run_id):
             raise ValueError('Benchmark v4 resolution requires one verified extraction origin in this Experiment')
+
+    def _validate_reconciliation_matrix(self, design: AgentDesign) -> None:
+        origin = self.retained_discovery_lineage
+        assert origin is not None
+        if (self.retained_input_lineage is not None or self.evidence_stage is None
+                or self.settings != design.default_settings()
+                or (self.experiment_id and self.experiment_id != origin.experiment_id)
+                or self.run_id == origin.run_id):
+            raise ValueError('Reconciliation requires its frozen settings and a verified parent in this Experiment')
+        if set(origin.conditions) != {sample.sample_id for sample in self.inputs}:
+            raise ValueError('Parallel Discovery lineage must cover every frozen Condition')
+        for sample in self.inputs:
+            retained = origin.conditions[sample.sample_id]
+            if (retained.source_digest != input_digests(sample)['source_digest']
+                    or set(retained.receipt_digests) != set(WORKER_ROLES)):
+                raise ValueError('Retained worker lineage differs from the frozen Sources or roles')
 
     def benchmark_design(self) -> AgentDesign:
         if self.agent_design is not None:
@@ -153,7 +177,13 @@ class RunPlan(FiniteExperimentPlan):
         return self.agent_design is not None and self.agent_design.id == PARALLEL_DISCOVERY
 
     @property
+    def is_reasoned_reconciliation(self) -> bool:
+        return self.agent_design is not None and self.agent_design.id == REASONED_RECONCILIATION
+
+    @property
     def maximum_attempts(self) -> int:
+        if self.retained_discovery_lineage is not None:
+            return self.retained_discovery_lineage.eligible_count
         extractions = len(self.inputs) * self.fresh_extractions if self.input_mode == 'fresh' else 0
         samples = extractions if self.input_mode == 'fresh' else len(self.inputs)
         workers = self.benchmark_design().workers_per_extraction if self.benchmark_v4_sha256 else 1
@@ -162,7 +192,7 @@ class RunPlan(FiniteExperimentPlan):
     def observation_matrix(self) -> list[ObservationSlot]:
         slots = []
         for template in self.inputs:
-            if self.benchmark_v4_sha256 and self.retained_input_lineage:
+            if self.benchmark_v4_sha256 and (self.retained_input_lineage or self.retained_discovery_lineage):
                 sample_ids = [f'{template.sample_id}_fresh_01']
             elif self.input_mode == 'fresh':
                 sample_ids = [f'{template.sample_id}_fresh_{index:02d}' for index in range(1, self.fresh_extractions + 1)]
@@ -179,5 +209,9 @@ class RunPlan(FiniteExperimentPlan):
                         extraction_attempt_id=(f'{sample_id}-extraction'
                             if self.input_mode == 'fresh' and not self.is_parallel_discovery else None),
                         worker_attempt_ids=({role: f'{sample_id}-{role}' for role in WORKER_ROLES}
-                            if self.is_parallel_discovery else None)))
+                            if self.is_parallel_discovery else None),
+                        reconciliation_attempt_id=(f'{sample_id}-reconciliation'
+                            if self.retained_discovery_lineage
+                            and self.retained_discovery_lineage.conditions[template.sample_id].packet_digest is not None
+                            else None)))
         return slots

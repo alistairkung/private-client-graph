@@ -1,4 +1,5 @@
 """Single-call DeepSeek boundary. No retries, truth access or live defaults."""
+import json
 from collections.abc import Mapping
 from typing import Any, Literal
 
@@ -7,11 +8,15 @@ from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_deepseek import ChatDeepSeek
 from langsmith import tracing_context
+from openai import LengthFinishReasonError
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from private_client_graph.extraction import (ExtractorVersion, extraction_messages, build_relationship_extraction_chain,
     sourced_extraction_messages, build_sourced_relationship_extraction_chain)
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerOutput, WorkerRole, worker_messages
+from private_client_graph.extraction.reasoned_reconciliation import (
+    ReconciliationPacket, ReconciliationResult, reconciliation_messages,
+)
 from private_client_graph.models.source import Source
 from private_client_graph.models import ExtractionResult
 from private_client_graph.resolution import EndpointEdits, ResolutionRequest, resolution_messages
@@ -40,16 +45,21 @@ class TokenUsage(BaseModel):
 
 
 class ModelRequest(BaseModel):
-    stage: Literal["extraction", "resolution"] | WorkerRole
+    stage: Literal["extraction", "resolution", "reconciliation"] | WorkerRole
     source: str
     sources: list[Source] | None = None
     extraction: ExtractionResult | None = None
     settings: ModelSettings
+    reconciliation: ReconciliationPacket | None = Field(default=None, exclude_if=lambda value: value is None)
     # Preserve the on-disk request shape of existing v1 receipts.
     extractor_version: ExtractorVersion = Field(default='v1', exclude_if=lambda value: value == 'v1')
 
     @model_validator(mode="after")
     def stage_input(self) -> "ModelRequest":
+        if (self.stage == 'reconciliation') != (self.reconciliation is not None):
+            raise ValueError('Only reconciliation requests require a frozen adjudication packet')
+        if self.stage == 'reconciliation' and (self.source or self.sources is not None):
+            raise ValueError('Reconciliation Sources must come from its packet')
         if self.extractor_version == 'v2' and self.sources is None:
             raise ValueError('Extractor v2 requires a Source-aware extraction request')
         if self.stage in WORKER_ROLES:
@@ -90,6 +100,8 @@ def request_messages(request: ModelRequest) -> list[tuple[str, str]]:
     if request.stage in WORKER_ROLES:
         assert request.sources is not None
         return worker_messages(request.stage, request.sources)
+    if request.reconciliation is not None:
+        return reconciliation_messages(request.reconciliation)
     assert request.extraction is not None
     return resolution_messages(request.source, request.extraction)
 
@@ -100,12 +112,24 @@ def invoke_deepseek(request: ModelRequest, *, api_key: str,
     if not api_key:
         raise ValueError("DeepSeek API key is required")
     settings = request.settings
+    if request.stage == 'reconciliation':
+        from .evidence_stage import AGENT_OUTPUT_LIMIT
+        max_output_tokens = min(max_output_tokens or AGENT_OUTPUT_LIMIT, AGENT_OUTPUT_LIMIT)
     llm = ChatDeepSeek(model=settings.model, api_key=SecretStr(api_key),
                       max_retries=0, timeout=settings.timeout_seconds,
                       temperature=settings.temperature, http_client=http_client,
                       max_tokens=max_output_tokens, extra_body={"thinking": {"type": "disabled"}})
+    result: dict[str, Any] | BaseModel
     with tracing_context(enabled=False):
-        if request.stage == "extraction":
+        if request.stage == 'reconciliation':
+            system, user = request_messages(request)
+            try:
+                message = llm.invoke([SystemMessage(content=system[1]), HumanMessage(content=user[1])],
+                                     response_format={'type': 'json_object'})
+            except LengthFinishReasonError as error:
+                return _truncated_reconciliation(error, api_key)
+            result = _reconciliation_json(message)
+        elif request.stage == "extraction":
             if request.sources is not None:
                 chain = build_sourced_relationship_extraction_chain(
                     llm, include_raw=True, version=request.extractor_version)
@@ -123,6 +147,39 @@ def invoke_deepseek(request: ModelRequest, *, api_key: str,
     if not isinstance(result, dict):
         raise TypeError("Expected a raw structured-output response")
     return _persistable_response(result, api_key)
+
+
+def _truncated_reconciliation(error: LengthFinishReasonError, api_key: str) -> ModelResponse:
+    # The SDK rejects length-limited JSON before LangChain can create its raw message.
+    completion = error.completion
+    usage = completion.usage
+    response = ModelResponse(error_type=type(error).__name__, returned_model=completion.model,
+        usage=TokenUsage(input_tokens=usage.prompt_tokens if usage else None,
+                         output_tokens=usage.completion_tokens if usage else None,
+                         cached_tokens=getattr(usage, 'prompt_cache_hit_tokens', None)),
+        raw_response={'content': completion.choices[0].message.content if completion.choices else None,
+                      'id': completion.id, 'response_metadata': {'finish_reason': 'length',
+                          'model_name': completion.model, 'system_fingerprint': completion.system_fingerprint}})
+    return ModelResponse.model_validate(_redact_sensitive(response.model_dump(), api_key))
+
+
+def _reconciliation_json(message: AIMessage) -> dict[str, Any]:
+    """Validate the original JSON without repairing truncated or repeated decisions."""
+    try:
+        if (message.response_metadata.get('finish_reason') not in (None, 'stop')
+                or not isinstance(message.content, str) or message.tool_calls or message.invalid_tool_calls):
+            raise ValueError('Expected a complete JSON reconciliation response')
+        payload = json.loads(message.content, object_pairs_hook=_unique_json_object)
+        return {'raw': message, 'parsed': ReconciliationResult.model_validate(payload)}
+    except ValueError as error:
+        return {'raw': message, 'parsing_error': error}
+
+
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError('Duplicate keys in reconciliation JSON')
+    return result
 
 
 def invoke_deepseek_json(system_prompt: str, user_prompt: str, *, settings: ModelSettings,

@@ -244,3 +244,62 @@ it("selects a Benchmark v4 Agent Design and offers only compatible origins for t
       agent_design_id: discovery.id, input_mode: "fresh", retained_run_id: null, timeout_seconds: 90,
     }) })));
 });
+
+it("starts a Reasoned Reconciliation draft from an eligible Parallel Discovery parent", async () => {
+  const baseline = { id: "extractor-v1", version: 1, name: "Hackathon Baseline",
+    description: "Original single-pass relationship extraction.", reuse_extraction_from: null };
+  const discovery = { id: "parallel-discovery", version: 1, name: "Parallel Discovery",
+    description: "Independent discovery followed by deterministic merging.", reuse_extraction_from: null };
+  const reconciliation = { id: "reasoned-reconciliation", version: 1, name: "Reasoned Reconciliation",
+    description: "Independent Graph and Evidence Workers followed by one LLM pass that resolves documentary disagreements.",
+    reuse_extraction_from: discovery.id };
+  const live: Capabilities = { ...capabilities, agent_designs: [baseline, discovery, reconciliation], live_enabled: true,
+    live_task: { task_id: "task", label: "Test task", used: 70, cap: 200, remaining: 130 } };
+  const configuration: RunDraft["configuration"] = {
+    ...draft.configuration, benchmark_v4_sha256: "a".repeat(64), agent_design_id: baseline.id,
+    input_ids: Array.from({ length: 35 }, (_, index) => `input_${index}`),
+    input_mode: "fresh", execution_mode: "live", invocation_cap: 35,
+  };
+  const origin = (id: string, layout: { design?: typeof discovery; lifecycle?: string; task?: string } = {}) => ({
+    id, lifecycle: layout.lifecycle ?? "complete", agent_design: layout.design ?? discovery,
+    benchmark_v4: { state: "complete" }, plan: { task_id: layout.task ?? "task", preview: { proposal: configuration } },
+  }) as RunDetail;
+  const runs = [origin("parallel"), origin("baseline", { design: baseline }),
+    origin("other-task", { task: "other" }), origin("not-complete", { lifecycle: "stopped" })];
+  vi.mocked(api.previewDraft).mockImplementation(async proposal => ({
+    proposal,
+    agent_design: reconciliation,
+    extraction_call_maximum: 0,
+    resolution_call_maximum: 0,
+    reconciliation_call_maximum: 30,
+    eligible_reconciliation_inputs: 30,
+    evidence_call_maximum: 71,
+    total_call_maximum: 101,
+    maximum_cost_usd: 12,
+    planned_observations: 35,
+  }) as Preview);
+  render(<DraftEditor id="experiment" draft={{ ...draft, configuration }} cases={[]}
+    capabilities={live} extractorRuns={runs} runIds={runs.map(run => run.id)}
+    saved={() => {}} saving={() => {}} frozen={() => {}} />);
+
+  fireEvent.change(screen.getByRole("combobox", { name: "Agent Design" }), {
+    target: { value: reconciliation.id },
+  });
+
+  const picker = screen.getByRole("combobox", { name: "Verified Parallel Discovery origin" });
+  expect(picker).toHaveValue("parallel");
+  expect(picker).toHaveTextContent("Run 1 · Parallel Discovery");
+  expect(picker.querySelectorAll("option")).toHaveLength(1);
+  await waitFor(() => expect(api.saveDraft).toHaveBeenCalledWith("experiment",
+    expect.objectContaining({ configuration: expect.objectContaining({
+      agent_design_id: reconciliation.id, input_mode: "saved", retained_run_id: "parallel",
+      retained_experiment_id: "experiment", resolver: "none", invocation_cap: 35,
+    }) })));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Review run" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Review run" }));
+  expect(screen.getByText("Reconcile retained worker outputs → Build graph")).toBeVisible();
+  expect(screen.getByText("Verified parent Run")).toBeVisible();
+  expect(screen.getByText("parallel", { selector: "code" })).toBeVisible();
+  expect(screen.getByText("0 extraction · 30 reconciliation · 71 evidence judge")).toBeVisible();
+  expect(screen.getByText("30 / 35")).toBeVisible();
+});

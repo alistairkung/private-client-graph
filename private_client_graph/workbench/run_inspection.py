@@ -23,6 +23,7 @@ from .evidence import relationship_outcomes
 from .execution_contracts import FrozenPlan
 from .run_evaluation import evaluate_run, retained_attempts
 from .parallel_discovery_inspection import ParallelDiscoveryInspection
+from .reconciliation_inspection import ReconciliationInspection
 from .run_evaluation_contracts import Coverage, RunEvaluation
 from .run_lifecycle import can_archive, latest_event
 from .benchmark_contracts import BenchmarkCondition, BenchmarkRun
@@ -45,6 +46,9 @@ class RunObservation(BaseModel):
     relationships: list[RelationshipOutcome] = Field(default_factory=list)
     benchmark: BenchmarkCondition | None = None
     parallel_discovery: ParallelDiscoveryInspection | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    reconciliation: ReconciliationInspection | None = Field(
         default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
 
@@ -144,14 +148,15 @@ def _observations(bundle: Bundle, evaluation: RunEvaluation) -> list[RunObservat
     for slot in bundle.plan.planned_slots:
         row = results.get((slot.sample_id, slot.configuration, slot.repetition))
         sample = inputs.get(slot.sample_id)
-        paired = bundle.plan.benchmark_v4_sha256 and bundle.plan.retained_input_lineage
+        paired = bundle.plan.benchmark_v4_sha256 and (bundle.plan.retained_input_lineage or bundle.plan.retained_discovery_lineage)
         fresh = slot.extraction_attempt_id or slot.worker_attempt_ids or paired
         template_id = slot.sample_id.rsplit('_fresh_', 1)[0] if fresh else slot.sample_id
         metadata = bundle.plan.case_metadata.get(template_id)
         template = inputs.get(template_id)
         source = sample.source if sample else template.source if template else None
         outcome = coverage.get(slot.observation_id)
-        correlation_keys = (slot.observation_id, slot.extraction_attempt_id, *(slot.worker_attempt_ids or {}).values())
+        correlation_keys = (slot.observation_id, slot.extraction_attempt_id, slot.reconciliation_attempt_id,
+                            *(slot.worker_attempt_ids or {}).values())
         trace_ids = [identity for key in correlation_keys if key and (identity := trace_id(bundle, key))]
         observations.append(RunObservation(id=slot.observation_id, sample_id=slot.sample_id,
             case_id=slot.case_id, configuration=slot.configuration, repetition=slot.repetition,

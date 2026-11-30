@@ -1,7 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
-import type { RunDetail } from "../shared/contracts";
+import type { RunDetail, RunObservation } from "../shared/contracts";
+import { RelationshipEvidence } from "./RelationshipEvidence";
 import { RetainedStageOutputs } from "./RetainedStageOutputs";
 
 const parentDeed = {
@@ -114,4 +115,94 @@ it("preserves the flat retained attempts for a historical Run", async () => {
   await user.click(screen.getByText("Extraction · original · completed"));
   expect(screen.getByText(/"relationships": \[\]/)).toBeVisible();
   expect(screen.queryByText(/Graph Worker/)).not.toBeInTheDocument();
+});
+
+const reconciledObservation = {
+  id: "db000", benchmark: { family: "D", condition: "DB000", outcome: "scored",
+    expected_relationships: [], proof_targets: [] },
+  relationships: [],
+  parallel_discovery: {
+    pair_seconds: 1.2,
+    workers: [{
+      role: "graph_worker", attempt_id: "db000-graph", status: "completed", failure_detail: null,
+      payload: { relationships: [{
+        source_name: "Orla Vennick", relationship_type: "parent_of", target_name: "Orla Vennick",
+        source_id: "S1", supporting_text: "I am the child of Tobin Keldrow.",
+      }], findings: [] },
+    }],
+    merge: null,
+  },
+  reconciliation: {
+    status: "completed", attempt_id: "db000-reconciler", failure_detail: null,
+    inputs: [{ reference: "g-c1", role: "graph_worker", kind: "candidate", index: 0 }],
+    evidence: [{
+      reference: "q1", source_id: "S1", supporting_text: "I am the child of Tobin Keldrow.",
+      occurrences: [
+        { role: "graph_worker", item_reference: "g-c1", attempt_id: "db000-graph", quotation_index: null },
+        { role: "evidence_worker", item_reference: "e-f1", attempt_id: "db000-evidence", quotation_index: 0 },
+      ],
+    }],
+    decisions: [{
+      inputs: ["g-c1"], disposition: "correct",
+      relationship: { source_name: "Tobin Keldrow", relationship_type: "parent_of", target_name: "Orla Vennick" },
+      attachments: ["q1"], rationale: "The statement identifies Tobin as Orla's parent.",
+      rationale_evidence: ["q1"], context_sources: [],
+    }, {
+      inputs: ["g-f1"], disposition: "unresolved",
+      relationship: null, attachments: [], rationale: "The delivery date is missing.",
+      rationale_evidence: ["q1"], context_sources: ["S2"],
+    }],
+  },
+};
+
+it("shows Condition-specific reconciliation decisions and their worker origins beside inherited outputs", async () => {
+  const user = userEvent.setup();
+  const attempts = [{ attempt_id: "db000-reconciler", request: { stage: "reconciliation" }, status: "completed" }];
+  const failedObservation = {
+    ...reconciledObservation, id: "d1", benchmark: { family: "D", condition: "D1" }, parallel_discovery: null,
+    reconciliation: { status: "parse_error", attempt_id: "d1-reconciler", failure_detail: "Malformed decisions.",
+      inputs: [], decisions: null, evidence: [], raw_response: { decisions: "not a list" } },
+  };
+  render(<RetainedStageOutputs run={{ observations: [reconciledObservation, failedObservation], attempts } as unknown as RunDetail} />);
+
+  await user.click(screen.getByText("Retained stage outputs"));
+  await user.click(screen.getByText("D · DB000"));
+  const workerSummary = screen.getByText("Graph Worker · completed");
+  await user.click(workerSummary);
+  const originalWorker = within(workerSummary.parentElement!);
+  expect(originalWorker.getByRole("row", { name: /g-c1 Orla Vennick parent_of Orla Vennick/ })).toBeVisible();
+  expect(screen.queryByText("Deterministic Merge")).not.toBeInTheDocument();
+  expect(screen.queryByText("reconciliation · db000-reconciler · completed")).not.toBeInTheDocument();
+  await user.click(screen.getByText("Reconciler · completed"));
+  const corrected = screen.getByText("Correct · Tobin Keldrow · parent of · Orla Vennick");
+  await user.click(corrected);
+  const decision = within(corrected.parentElement!);
+  expect(decision.getByText("The statement identifies Tobin as Orla's parent.")).toBeVisible();
+  expect(decision.getByText(/g-c1 · Graph Worker candidate · Orla Vennick · parent of · Orla Vennick/)).toBeVisible();
+  const quote = decision.getByText("I am the child of Tobin Keldrow.").closest("li")!;
+  expect(within(quote).getByText("Graph Worker · g-c1 · attempt db000-graph")).toBeVisible();
+  expect(within(quote).getByText("Evidence Worker · e-f1 · quotation 1 · attempt db000-evidence")).toBeVisible();
+
+  await user.click(screen.getByText("Unresolved"));
+  const unresolved = within(screen.getByText("Unresolved").parentElement!);
+  expect(unresolved.getByText("The delivery date is missing.")).toBeVisible();
+  expect(unresolved.getByText("Documentary rationale quotations")).toBeVisible();
+  expect(unresolved.queryByText("Attached quotations")).not.toBeInTheDocument();
+
+  await user.click(screen.getByText("D · D1"));
+  await user.click(screen.getByText("Reconciler · parse error"));
+  expect(screen.getByText("Malformed decisions.")).toBeVisible();
+  await user.click(screen.getByText("Retained reconciliation response"));
+  expect(screen.getByText(/"decisions": "not a list"/)).toBeVisible();
+});
+
+it("opens the matching reconciliation decision from the selected relationship evidence", async () => {
+  const user = userEvent.setup();
+  render(<RelationshipEvidence observation={reconciledObservation as unknown as RunObservation}
+    edge={["Tobin Keldrow", "parent_of", "Orla Vennick"]} onBack={() => {}} />);
+
+  await user.click(screen.getByText("Correct · Tobin Keldrow · parent of · Orla Vennick"));
+  expect(screen.getByText("The statement identifies Tobin as Orla's parent.")).toBeVisible();
+  expect(screen.getByText("Evidence Worker · e-f1 · quotation 1 · attempt db000-evidence")).toBeVisible();
+  expect(screen.queryByText("Unresolved")).not.toBeInTheDocument();
 });

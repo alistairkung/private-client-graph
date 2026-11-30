@@ -223,6 +223,8 @@ def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
         ('extractor-v2', 'Evidence-Focused Extraction'),
         ('extractor-v1-generative-resolver', 'Extraction + Name Resolution'),
         ('parallel-discovery', 'Parallel Discovery'),
+        ('reasoned-reconciliation', 'Reasoned Reconciliation'),
+
     ]
     assert all(row['description'] for row in catalogue)
     draft = workbench.default_benchmark_draft(tmp_path)
@@ -1035,3 +1037,150 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
         assert summary['target_summary'] == result['target_summary']
         assert len(judge_calls) == 2
         assert live_budget(tmp_path).used == 72
+
+
+def test_reasoned_reconciliation_is_retained_only_and_selectable(workload):
+    from private_client_graph.research.agent_designs import agent_design_catalogue
+
+    design = next(label for label in agent_design_catalogue() if label.id == 'reasoned-reconciliation')
+    assert (design.version, design.reuse_extraction_from) == (1, 'parallel-discovery')
+    data = {
+        'agent_design_id': design.id,
+        'benchmark_v4_sha256': workload.roster.sha256,
+        'input_ids': [item.sample_id for item in workload.inputs],
+    }
+    with pytest.raises(ValueError, match='verified'):
+        RunConfiguration.model_validate(data)
+    config = RunConfiguration.model_validate({
+        **data, 'retained_run_id': '1' * 32, 'retained_experiment_id': '2' * 32,
+    })
+    assert (config.input_mode, config.execution_mode, config.resolver) == ('saved', 'live', 'none')
+
+
+def test_reasoned_reconciliation_replays_parent_and_publishes_only_verified_decisions(tmp_path, monkeypatch, workload):
+    from private_client_graph.research.live_accounting import initialize_task
+    from private_client_graph.workbench.approval import authorize
+    from private_client_graph.workbench.execution_contracts import LiveApproval
+    from private_client_graph.workbench.planning import live_budget, open_executable
+    from private_client_graph.workbench.workspace_contracts import DraftUpdate
+    from private_client_graph.workbench.workspaces import save_draft
+
+    monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(tmp_path))
+    monkeypatch.setenv('PCG_RESEARCH_LIVE_ENABLED', '1')
+    monkeypatch.setattr(benchmark_v4, 'load_workload', lambda _: workload)
+    monkeypatch.setattr(workbench, 'load_workload', lambda _: workload)
+    initialize_task(tmp_path, 'Reasoned Reconciliation test')
+    settings = workbench.default_benchmark_draft(tmp_path).configuration.model_dump()
+    config = RunConfiguration.model_validate({**settings, 'agent_design_id': 'parallel-discovery'})
+    workspace = create_experiment(tmp_path, CreateExperiment(request_id='new', name='Repeated inputs'),
+                                  initial_draft=RunDraft(configuration=config))
+    parent = freeze_run(tmp_path, workspace.id, FreezeRun(request_id='parent', expected_revision=0))
+
+    def approved(plan, invocation):
+        budget = live_budget(tmp_path)
+        bundle, _ = open_executable(tmp_path, plan.id)
+        authorize(bundle, plan, LiveApproval(request_id=invocation, plan_digest=plan.digest,
+            approved=True, task_id=plan.task_id, expected_task_usage=budget.used,
+            expected_task_cap=budget.cap, task_cap=plan.preview.proposal.task_call_cap), 'http://localhost')
+        bundle.authorization_id = invocation
+        return bundle
+
+    parent_bundle = approved(parent, 'approve-parent')
+    parent_calls = Counter()
+
+    def discover(request):
+        index = parent_calls[request.stage]
+        parent_calls[request.stage] += 1
+        response = _parallel_response(request)
+        if request.stage == 'graph_worker' and index == 0:
+            return ModelResponse(error_type='FixtureWorkerParseError')
+        if request.stage == 'graph_worker' and index == 1:
+            response.payload['relationships'].append(
+                _candidate('Tess', 'Tess', 'parent_of', **FIRST).model_dump())
+        return response
+
+    assert execute(parent_bundle, live=True, provider=discover)['stop_reason'] == 'matrix_complete'
+    event(parent_bundle, 'complete', 'Fixture parent complete', 'approve-parent')
+    parent_detail = read_run(tmp_path, workspace.id, parent.id)
+    assert [row.status for row in parent_detail.observations[:2]] == ['parse_failure', 'validation_failure']
+    assert parent_calls == {'graph_worker': 35, 'evidence_worker': 35}
+
+    child_configuration = RunConfiguration.model_validate({
+        **settings, 'agent_design_id': 'reasoned-reconciliation',
+        'retained_run_id': parent.id, 'retained_experiment_id': workspace.id,
+    })
+    draft = save_draft(tmp_path, workspace.id, DraftUpdate(request_id='child-draft',
+        expected_revision=0, configuration=child_configuration))
+    child = freeze_run(tmp_path, workspace.id, FreezeRun(request_id='child', expected_revision=draft.revision))
+    assert child.preview.reconciliation_call_maximum == 34
+    assert child.preview.extraction_call_maximum == child.preview.resolution_call_maximum == 0
+    assert child.preview.total_call_maximum == 105
+    child_bundle = approved(child, 'approve-child')
+    calls = []
+
+    def reconcile(request):
+        assert request.stage == 'reconciliation'
+        packet = request.reconciliation
+        calls.append(packet)
+        rows = [row for worker in packet.workers.values() for row in worker.candidates]
+        valid = [row for row in rows if row.candidate.source_name != row.candidate.target_name]
+        if not valid:
+            return ModelResponse(payload={'decisions': []}, returned_model='deepseek-flash')
+        first = valid[0].candidate
+        attachments = sorted({row.evidence_reference for row in valid})
+        if len(calls) == 2:
+            attachments = ['unverified']
+        decisions = [{
+            'inputs': [row.reference for row in valid], 'disposition': 'retain',
+            'relationship': first.model_dump(exclude={'source_id', 'supporting_text'}),
+            'attachments': attachments, 'rationale': 'Both eligible worker passages support this trusteeship.',
+        }]
+        decisions += [{'inputs': [row.reference], 'disposition': 'remove',
+                       'rationale': 'The terms do not establish this parentage.'}
+                      for row in rows if row not in valid]
+        return ModelResponse(payload={'decisions': decisions}, returned_model='deepseek-flash',
+            usage=TokenUsage(input_tokens=25, cached_tokens=0, output_tokens=10))
+
+    execute(child_bundle, live=True, provider=reconcile, max_new_attempts=2)
+    first_reconciled = child_bundle.path / 'results' / f'{child_bundle.plan.planned_slots[1].observation_id}.json'
+    first_reconciled.unlink()
+    execute(child_bundle, live=True, provider=reconcile, max_new_attempts=0)
+    assert first_reconciled.is_file()
+    assert len(calls) == 2
+    detail = read_run(tmp_path, workspace.id, child.id)
+    assert [row.status for row in detail.observations[:3]] == ['parse_failure', 'scored', 'parse_failure']
+    assert [row.reconciliation.status for row in detail.observations[:3]] == [
+        'worker_admission_failure', 'completed', 'decision_error',
+    ]
+    assert detail.observations[1].parallel_discovery.merge is None
+    assert len(detail.observations[1].reconciliation.evidence[0].occurrences) >= 2
+    assert detail.pipeline_usage.inherited_extraction.attempts == 70
+    assert detail.pipeline_usage.reconciliation.attempts == 2
+    assert detail.pipeline_usage.parallel_pair_seconds == parent_detail.pipeline_usage.parallel_pair_seconds
+    expected_elapsed = (detail.pipeline_usage.parallel_pair_seconds
+                        + detail.pipeline_usage.reconciliation.provider_seconds
+                        + detail.observations[1].result.graph_seconds)
+    assert detail.pipeline_usage.full_pipeline_seconds == pytest.approx(expected_elapsed)
+    assert detail.pipeline_usage.origin_run_id == parent.id
+
+    from private_client_graph.research.benchmark_v4_discovery_origin import verify_discovery_origin
+    from private_client_graph.research.reconciliation_replay import reconciliation_request
+
+    origin = verify_discovery_origin(child_bundle, workload)
+    reserved = child_bundle.plan.planned_slots[3]
+    request = reconciliation_request(origin.packets[reserved.sample_id], child_bundle.plan.settings)
+    assert child_bundle.reserve(reserved.reconciliation_attempt_id, request.model_dump(mode='json'))
+    execute(child_bundle, live=True, provider=reconcile, max_new_attempts=0)
+    recovered = read_run(tmp_path, workspace.id, child.id)
+    assert recovered.observations[3].reconciliation.status == 'uncertain'
+    assert len(calls) == 2
+
+    # A changed worker receipt cannot start further paid attempts, even when its parsed meaning is unchanged.
+    parent_slot = parent_bundle.plan.planned_slots[1]
+    receipt_path = parent_bundle.path / 'attempts' / f"{parent_slot.worker_attempt_ids['graph_worker']}.finished.json"
+    receipt = json.loads(receipt_path.read_text())
+    receipt['response']['raw_response'] = {'content': 'another retained response'}
+    receipt_path.write_text(json.dumps(receipt))
+    with pytest.raises(ValueError, match='worker receipts|frozen worker lineage'):
+        execute(child_bundle, live=True, provider=reconcile)
+    assert len(calls) == 2

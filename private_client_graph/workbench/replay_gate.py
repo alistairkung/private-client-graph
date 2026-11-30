@@ -18,7 +18,19 @@ SEMANTIC_FIELDS = ('case_id', 'status', 'stage', 'graph', 'state', 'sourced_extr
 def require_replay_control(bundle: Bundle, invocation: str) -> str | None:
     """Bind approval to verified original/control artifacts; never execute a Run."""
     plan = bundle.plan
-    if not isinstance(plan, RunPlan) or plan.retained_input_lineage is None or plan.resolver != 'generative':
+    if not isinstance(plan, RunPlan):
+        return None
+    if plan.is_reasoned_reconciliation:
+        from private_client_graph.research.benchmark_v4_discovery_origin import verify_discovery_origin
+        from private_client_graph.research.benchmark_v4_run import require_frozen_plan
+        from .benchmark_v4 import load_private_workload
+
+        workload = load_private_workload()
+        require_frozen_plan(bundle, workload)
+        discovery = verify_discovery_origin(bundle, workload)
+        assert discovery is not None
+        return value_digest(discovery.lineage.model_dump(mode='json'))
+    if plan.retained_input_lineage is None or plan.resolver != 'generative':
         return None
     if plan.benchmark_v4_sha256:
         # The v4 read path already replays the original receipts and checks the stored graphs.

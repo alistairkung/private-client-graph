@@ -9,6 +9,7 @@ export function ReviewSummary({
   frozen?: boolean;
 }) {
   const configuration = preview.proposal;
+  const reconciliation = preview.reconciliation_call_maximum != null;
   return (
     <>
       <p>
@@ -22,13 +23,15 @@ export function ReviewSummary({
       <dl className="review-summary">
         <dt>Pipeline</dt>
         <dd>
-          {configuration.resolver === "generative"
+          {reconciliation ? "Reconcile retained worker outputs → Build graph"
+            : configuration.resolver === "generative"
             ? "Generative Resolver → Build graph"
             : configuration.benchmark_v4_sha256 ? "Extractor only → Build graph" : "Build graph · No resolver"}
         </dd>
         <dt>Inputs</dt>
         <dd>
-          {configuration.input_mode === "saved"
+          {reconciliation ? "Verified Parallel Discovery worker outputs"
+            : configuration.input_mode === "saved"
             ? configuration.benchmark_v4_sha256 ? "Verified candidates inherited from the selected Run" : "Saved extractions"
             : "Fresh extraction"}{" "}
           · {configuration.input_ids.length} inputs
@@ -37,6 +40,10 @@ export function ReviewSummary({
           {preview.agent_design && <>
             <dt>Agent Design</dt>
             <dd>{preview.agent_design.name}</dd>
+          </>}
+          {reconciliation && configuration.retained_run_id && <>
+            <dt>Verified parent Run</dt>
+            <dd><code>{configuration.retained_run_id}</code></dd>
           </>}
           {preview.evidence_call_maximum != null && <>
             <dt>Whole Run limit</dt>
@@ -47,12 +54,17 @@ export function ReviewSummary({
             <dd>Agent input/output {preview.agent_token_limits?.join(" / ")} · Judge input/output {preview.evidence_token_limits?.join(" / ")}</dd>
           </>}
           <dt>Provider attempt maxima</dt>
-          <dd>{preview.extraction_call_maximum} extraction · {preview.resolution_call_maximum} resolver
+          <dd>{preview.extraction_call_maximum} extraction · {reconciliation
+            ? `${preview.reconciliation_call_maximum} reconciliation` : `${preview.resolution_call_maximum} resolver`}
             {preview.evidence_call_maximum != null && ` · ${preview.evidence_call_maximum} evidence judge`}
           </dd>
           {preview.eligible_resolution_inputs != null && <>
             <dt>Inputs eligible for resolution</dt>
             <dd>{preview.eligible_resolution_inputs} / {preview.planned_observations}</dd>
+          </>}
+          {preview.eligible_reconciliation_inputs != null && <>
+            <dt>Inputs eligible for reconciliation</dt>
+            <dd>{preview.eligible_reconciliation_inputs} / {preview.planned_observations}</dd>
           </>}
         </>}
         <dt>Observations</dt>

@@ -206,5 +206,7 @@ application orchestration, and presentation separate.
 - [Web application guidelines](docs/WEB_APP_GUIDELINES.md)
 - [Synthetic case authoring](docs/workflows/synthetic-case-authoring.md)
 - [Research Workbench](research/README.md) and [persistent Experiment and Run contract](docs/workflows/persistent-research-workspaces.md)
+- [Agent Design architectures](docs/agent_architectures/README.md)
+
 - [Legacy study operations](research/legacy-workbench.md) and [archive provenance](research/history/README.md)
 - [Application setup and deployment](docs/workflows/application-setup.md)

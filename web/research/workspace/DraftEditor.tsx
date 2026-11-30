@@ -15,7 +15,7 @@ import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
 import { CasePicker } from "./CasePicker";
 import { AgentDesignSelect } from "./AgentDesignSelect";
-import { benchmarkConfiguration, compatibleExtractionRuns } from "./run-configuration";
+import { benchmarkConfiguration, compatibleExtractionRuns, REASONED_RECONCILIATION } from "./run-configuration";
 import { authorizeReviewedRun, freezeDraft, getRun, previewDraft, saveDraft } from "./api";
 import "../configuration/configuration.css";
 
@@ -60,7 +60,12 @@ export function DraftEditor({
   const design = designs.find(item => item.id === configuration.agent_design_id) ?? draft.agent_design ?? designs[0];
   const origins = compatibleExtractionRuns(extractorRuns, design, capabilities.live_task?.task_id, benchmark);
   const designAvailable = designs.some(item => item.id === design?.id);
-  const needsOrigin = !!(isBenchmark && design?.reuse_extraction_from && !configuration.retained_run_id);
+  const reconciliation = design?.id === REASONED_RECONCILIATION;
+  const originLabel = reconciliation ? "Verified Parallel Discovery origin" : "Verified extraction origin";
+  const originMissing = reconciliation
+    ? !origins.some(origin => origin.id === configuration.retained_run_id)
+    : !configuration.retained_run_id;
+  const needsOrigin = !!(isBenchmark && design?.reuse_extraction_from && originMissing);
   const blockedByDesign = isBenchmark && (!designAvailable || needsOrigin);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
@@ -96,7 +101,7 @@ export function DraftEditor({
     setError("");
     setState("Checking draft…");
     if (blockedByDesign) {
-      setState(needsOrigin ? "Select a verified extraction origin" : "Choose an available Agent Design");
+      setState(needsOrigin ? `Select a ${reconciliation ? "verified Parallel Discovery origin" : "verified extraction origin"}` : "Choose an available Agent Design");
       saving(false);
       return;
     }
@@ -140,7 +145,7 @@ export function DraftEditor({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [configuration, id, blockedByDesign, needsOrigin, retry]); // saved is a notification, not an input to persistence.
+  }, [configuration, id, blockedByDesign, needsOrigin, reconciliation, retry]); // saved is a notification, not an input to persistence.
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (state !== "Saved") {
@@ -161,13 +166,15 @@ export function DraftEditor({
   function selectDesign(selected: AgentDesignLabel, runId?: string) {
     const matching = compatibleExtractionRuns(extractorRuns, selected, capabilities.live_task?.task_id, benchmark);
     const origin = matching.find(run => run.id === (runId ?? draft.copied_from_run)) ?? matching.at(-1);
-    const settings = origin?.plan.preview.proposal;
+    const usesReconciliation = selected.id === REASONED_RECONCILIATION;
+    const settings = usesReconciliation ? undefined : origin?.plan.preview.proposal;
     update({
       agent_design_id: selected.id,
       input_mode: selected.reuse_extraction_from ? "saved" : "fresh",
       invocation_cap: configuration.input_ids.length,
       retained_experiment_id: origin ? id : null,
       retained_run_id: origin?.id ?? null,
+      ...(usesReconciliation ? { resolver: "none" } : {}),
       temperature: settings?.temperature ?? null,
       timeout_seconds: settings?.timeout_seconds ?? 90,
     });
@@ -305,9 +312,10 @@ export function DraftEditor({
           }} />
           {designAvailable && design?.reuse_extraction_from && (origins.length > 0 ? (
             <label>
-              Verified extraction origin
-              <select value={configuration.retained_run_id ?? ""} disabled={busy}
+              {originLabel}
+              <select value={originMissing ? "" : configuration.retained_run_id ?? ""} disabled={busy}
                 onChange={event => selectDesign(design, event.target.value)}>
+                {reconciliation && originMissing && <option value="">Choose a Run</option>}
                 {origins.map(run => (
                   <option key={run.id} value={run.id}>
                     Run {runNumbers?.[run.id] ?? runIds.indexOf(run.id) + 1} · {run.agent_design?.name}
@@ -315,7 +323,7 @@ export function DraftEditor({
                 ))}
               </select>
             </label>
-          ) : <p>Use a compatible completed extraction Run in this Experiment.</p>)}
+          ) : <p>Use a compatible completed {reconciliation ? "Parallel Discovery" : "extraction"} Run in this Experiment.</p>)}
         </>
       ) : configuration.retained_run_id ? (
         <p>

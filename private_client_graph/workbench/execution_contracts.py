@@ -76,6 +76,10 @@ class Preview(BaseModel):
     inputs: list[InputChoice]
     extraction_call_maximum: int
     resolution_call_maximum: int
+    reconciliation_call_maximum: int | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    eligible_reconciliation_inputs: int | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
     eligible_resolution_inputs: int | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     matrix_call_maximum: int

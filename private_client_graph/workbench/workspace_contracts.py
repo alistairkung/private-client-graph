@@ -37,10 +37,11 @@ class RunConfiguration(Proposal):
             if self.agent_design_id and bool(self.retained_run_id) != bool(design.label.reuse_extraction_from):
                 raise ValueError('Agent Design requires a compatible verified extraction origin' if design.label.reuse_extraction_from
                                  else 'Agent Design requires fresh Sources')
-            expected = ('saved', 'generative') if self.retained_run_id else ('fresh', 'none')
+            expected = ((design.input_mode, design.resolver) if self.agent_design_id else
+                        ('saved', 'generative') if self.retained_run_id else ('fresh', 'none'))
             if ((self.input_mode, self.resolver) != expected or self.execution_mode != 'live'
                     or self.extraction_samples != 1 or self.resolver_repetitions != 1):
-                raise ValueError('Benchmark v4 requires fresh extraction or one resolver pass over a verified Run')
+                raise ValueError('Benchmark v4 requires the execution settings of its Agent Design')
         if bool(self.retained_run_id) != bool(self.retained_experiment_id):
             raise ValueError('Retained input selection requires an Experiment and Run')
         if self.retained_run_id and (self.input_mode != 'saved' or self.extraction_samples != 1):
