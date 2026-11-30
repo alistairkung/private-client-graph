@@ -18,14 +18,14 @@ def authorize(bundle: Bundle, plan: FrozenPlan, approval: LiveApproval, origin: 
     key = f'{plan.id}-{approval.request_id}'
     shared = bundle.task_ledger / 'authorizations' / f'{key}.json'
     local = bundle.path / 'authorizations' / f'{approval.request_id}.json'
-    stage = bundle.plan.evidence_stage if isinstance(bundle.plan, RunPlan) else None
+    unified = isinstance(bundle.plan, RunPlan) and (bundle.plan.evidence_stage is not None or bundle.plan.is_evidence_recovery)
     with task_lock(bundle.task_ledger):
-        if stage and (approval.continuation or any(
+        if unified and (approval.continuation or any(
                 path != shared for path in _unified_authorizations(bundle))):
             raise ValueError('A unified Run can have only one original approval')
         existing = shared.exists()
-        state = task_state(bundle.task_ledger) if stage or not existing else None
-        if stage and state is not None and approval.task_cap - state['used'] < bundle.plan.max_calls - bundle.attempt_count:
+        state = task_state(bundle.task_ledger) if unified or not existing else None
+        if unified and state is not None and approval.task_cap - state['used'] < bundle.plan.max_calls - bundle.attempt_count:
             raise ValueError('The approved task has insufficient allowance for the complete Run')
         if existing:
             record = json.loads(shared.read_text())
@@ -42,7 +42,7 @@ def authorize(bundle: Bundle, plan: FrozenPlan, approval: LiveApproval, origin: 
             if approval.task_cap <= state['used']:
                 raise ValueError('Task allowance exhausted; freeze and explicitly approve a larger cap')
             invocation_cap = plan.preview.invocation_cap
-            if stage:
+            if unified:
                 invocation_cap = bundle.plan.max_calls
             record = {'version': 1, 'authorization': key, 'at': utc_now(),
                 'origin': origin, 'actor': 'explicit-local-browser',

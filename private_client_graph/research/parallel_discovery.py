@@ -83,14 +83,14 @@ def _worker_attempts(bundle: Bundle, ids: Mapping[WorkerRole, str]) -> dict[Work
 def _verify_worker_attempts(bundle: Bundle, template: ResearchInput,
                             attempts: Mapping[WorkerRole, Mapping[str, Any]],
                             verified_invocations: set[str]) -> None:
-    from .benchmark_v4_run import _verify_live_attempt
+    from .live_accounting import verify_retained_attempt
 
     for role, attempt in attempts.items():
         request = worker_request(role, template, bundle.plan.settings)
         if attempt.get('request') != request.model_dump(mode='json'):
             raise ValueError('Retained worker request differs from its frozen inputs')
         if bundle.plan.kind == 'live_experiment':
-            _verify_live_attempt(bundle, attempt['attempt_id'], attempt, verified_invocations)
+            verify_retained_attempt(bundle, attempt['attempt_id'], attempt, verified_invocations)
 
 
 def _dispatch_workers(bundle: Bundle, requests: Mapping[str, ModelRequest], provider: Provider) -> None:

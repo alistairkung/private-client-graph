@@ -19,6 +19,8 @@ from .workspace_contracts import (CreateExperiment, DraftUpdate, CopyRunDraft, F
 def _type(schema: dict[str, Any]) -> str:
     if '$ref' in schema:
         return schema['$ref'].split('/')[-1]
+    if 'oneOf' in schema:
+        return ' | '.join(_type(item) for item in schema['oneOf'])
     if 'anyOf' in schema:
         return ' | '.join(_type(item) for item in schema['anyOf'])
     if 'const' in schema:

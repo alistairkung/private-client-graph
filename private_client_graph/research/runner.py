@@ -22,6 +22,7 @@ from .plan import FiniteExperimentPlan
 from .run_plan import RunPlan
 from .metrics import IdentityDiagnostics, estimate_cost, identity_diagnostics
 from .provider import ModelRequest, ModelResponse, TokenUsage, resolution_model_request
+from .recovery_inputs import RecoveryOrigin
 from .results import ResearchResult
 from .source_attribution import diagnose_source_attribution
 
@@ -30,7 +31,7 @@ Provider = Callable[[ModelRequest], ModelResponse]
 
 class MatrixExecutor(Protocol):
     def __call__(self, bundle: Bundle, *, provider: Provider,
-                 origin: ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | None,
+                 origin: ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | RecoveryOrigin | None,
                  max_new_attempts: int | None, should_stop: Callable[[], bool],
                  tracing: trace.ResearchTracing | None) -> dict[str, Any]: ...
 
@@ -49,10 +50,10 @@ def execute(bundle: Bundle, *, provider: Provider, live: bool = False,
 
 
 def execute_shared_pipeline(bundle: Bundle, *, provider: Provider,
-                            origin: ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | None,
+                            origin: ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | RecoveryOrigin | None,
                             max_new_attempts: int | None, should_stop: Callable[[], bool],
                             tracing: trace.ResearchTracing | None) -> dict[str, Any]:
-    if isinstance(origin, (DiscoveryOrigin, ReflectionOrigin)):
+    if isinstance(origin, (DiscoveryOrigin, ReflectionOrigin, RecoveryOrigin)):
         raise ValueError('The shared extraction pipeline cannot run retained discovery packets')
     initial_count = bundle.attempt_count
     stop_reason = 'matrix_complete'
@@ -74,7 +75,8 @@ def execute_shared_pipeline(bundle: Bundle, *, provider: Provider,
     return session
 
 
-def validate_execution(bundle: Bundle, live: bool) -> ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | None:
+def validate_execution(bundle: Bundle, live: bool
+                       ) -> ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | RecoveryOrigin | None:
     plan = bundle.plan
     if live != (plan.kind != 'demonstration'):
         raise ValueError('Live execution must be explicit and match the manifest kind')
@@ -94,6 +96,9 @@ def validate_execution(bundle: Bundle, live: bool) -> ExtractionOrigin | Discove
             raise ValueError('Benchmark v4 private custody is unavailable')
         workload = load_workload(custody)
         require_frozen_plan(bundle, workload)
+        if plan.is_evidence_recovery:
+            from .recovery_origin import verify_recovery_origin
+            return verify_recovery_origin(bundle, workload)
         if plan.retained_discovery_lineage is not None:
             from .benchmark_v4_discovery_origin import verify_discovery_origin
             return verify_discovery_origin(bundle, workload)

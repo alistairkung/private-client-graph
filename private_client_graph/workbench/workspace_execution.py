@@ -23,7 +23,7 @@ def prepare_authorization(root: Path, identity: str, approval: LiveApproval, ori
     with command_lock(root):
         bundle, frozen = open_executable(root, identity)
         require_live(root)
-        if frozen.preview.evidence_call_maximum:
+        if frozen.preview.evidence_call_maximum is not None:
             raise ValueError('Authorize and start a unified Run in one action')
         if bundle.plan.kind != 'live_experiment':
             raise ValueError('Only live Runs require provider authorization')
@@ -37,7 +37,7 @@ def start_run(root: Path, identity: str, command: Command, *, continuation: bool
               origin: str) -> RunStatus:
     bundle, frozen = open_executable(root, identity)
     approval = None
-    if continuation and frozen.preview.evidence_call_maximum:
+    if continuation and frozen.preview.evidence_call_maximum is not None:
         return start(root, identity, command, continuation=True, origin=origin, resume_unified=True)
     if bundle.plan.kind == 'live_experiment':
         record = json.loads((bundle.path / 'authorizations' / f'{command.request_id}.json').read_text())
@@ -113,7 +113,7 @@ def mount_workspace_commands(app: FastAPI, root: Path) -> None:
     def approve_and_start(experiment_id: str, run_id: str, command: LiveApproval, request: Request):
         member(experiment_id, run_id)
         _, frozen = open_executable(root, run_id)
-        if command.continuation or not frozen.preview.evidence_call_maximum:
+        if command.continuation or frozen.preview.evidence_call_maximum is None:
             raise ValueError('This action requires a unified Benchmark v4 Run')
         return start(root, run_id, Command(request_id=command.request_id, plan_digest=command.plan_digest),
                      continuation=command.continuation, approval=command, origin=request.headers['origin'])

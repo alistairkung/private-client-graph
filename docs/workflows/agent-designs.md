@@ -13,6 +13,7 @@ comparison. See the [Agent Design architectures](../agent_architectures/README.m
 | [Reasoned Reconciliation](../agent_architectures/reasoned-reconciliation.md) | One adjudication pass over verified worker outputs | A compatible, completed Parallel Discovery Run in the same Experiment and task |
 | [Hybrid Reconciliation](../agent_architectures/hybrid-reconciliation.md) | One pass to select supported relationships, followed by deterministic candidate accounting | A compatible, completed Parallel Discovery Run in the same Experiment and task |
 | [Parallel Discovery + Reflector](../agent_architectures/parallel-discovery-reflector.md) | One documentary review with exact-edge removal checks followed by deterministic pruning | Successfully published graphs from a compatible, completed Parallel Discovery Run in the same Experiment and task |
+| [Parallel Discovery + Reflector + Evidence Recovery](../agent_architectures/reflector-led-evidence-recovery.md) | One planner, deterministic Source scan, and one conditional reassessment per verified unresolved flag | A verified, completed Exact-Edge Reflector v2 Run in the same Experiment |
 
 In **New run** or an Experiment's **Next run**, choose **PCG Benchmark v4**,
 then select an **Agent Design**. The resolver design has a separate
@@ -34,6 +35,14 @@ their existing Evidence. A failed review leaves the child graph unavailable.
 Workbench shows the decisions, citations, and the exact parent Run link in
 retained stage outputs. The evaluation uses the existing Benchmark v4 scope and
 scorer.
+
+Evidence Recovery uses **Verified Exact-Edge Reflector origin**. Preview shows
+both per-flag attempt ceilings and exact-only evaluation. Independently
+validated changes can publish alongside unresolved flags. Recovery audit shows
+the original flag, search spans, verdict, and applied or withheld changes.
+Fallback publishes the verified reflected graph with the reason visible.
+The [pilot procedure](../agent_architectures/reflector-led-evidence-recovery.md#budget-and-execution-gates)
+requires separate approval.
 
 The existing [Workbench approval sequence](persistent-research-workspaces.md)
 can also prepare an invocation for the CLI. In the same configured local

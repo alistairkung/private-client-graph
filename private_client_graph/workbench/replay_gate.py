@@ -20,6 +20,15 @@ def require_replay_control(bundle: Bundle, invocation: str) -> str | None:
     plan = bundle.plan
     if not isinstance(plan, RunPlan):
         return None
+    if plan.retained_recovery_lineage is not None:
+        from private_client_graph.research.recovery_origin import verify_recovery_origin
+        from private_client_graph.research.benchmark_v4_run import require_frozen_plan
+        from .benchmark_v4 import load_private_workload
+
+        workload = load_private_workload()
+        require_frozen_plan(bundle, workload)
+        recovery = verify_recovery_origin(bundle, workload)
+        return value_digest(recovery.lineage.model_dump(mode='json'))
     if plan.retained_discovery_lineage is not None:
         from private_client_graph.research.benchmark_v4_discovery_origin import verify_discovery_origin
         from private_client_graph.research.benchmark_v4_run import require_frozen_plan

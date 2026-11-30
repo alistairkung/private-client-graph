@@ -8,7 +8,9 @@ from private_client_graph.extraction import ExtractorVersion
 from private_client_graph.extraction.final_supported_relationships import final_supported_prompt_for_commitment
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES
 
-from .provider import ModelSettings
+from .provider import ModelSettings, RECOVERY_STAGES, recovery_response_schema
+
+from private_client_graph.extraction.evidence_recovery import RECOVERY_PLANNING_PROMPT, RECOVERY_REASSESSMENT_PROMPT
 
 if TYPE_CHECKING:
     from .runner import MatrixExecutor
@@ -60,10 +62,16 @@ def _reflection(*args, **kwargs):
     return execute_reflection(*args, **kwargs)
 
 
+def _evidence_recovery(*args, **kwargs):
+    from .recovery_run import execute_recovery
+    return execute_recovery(*args, **kwargs)
+
+
 REASONED_RECONCILIATION = 'reasoned-reconciliation'
 HYBRID_RECONCILIATION = 'hybrid-reconciliation'
 PARALLEL_DISCOVERY = 'parallel-discovery'
 PARALLEL_DISCOVERY_REFLECTOR = 'parallel-discovery-reflector'
+EVIDENCE_RECOVERY = 'parallel-discovery-reflector-evidence-recovery'
 PARALLEL_DISCOVERY_ATTEMPT_LIMIT = 70
 
 
@@ -193,6 +201,26 @@ _REFLECTOR_NO_ECHO = replace(_DESIGNS[PARALLEL_DISCOVERY_REFLECTOR],
     implementation='parallel-discovery-reflector-no-echo-v3', selectable=False,
     prompt_hashes=(*_PARALLEL_PROMPTS, ('reflection', '4659843d760d066977e4f3111e35b51d9224442ef6f9a09701723b4eb52c7216')),
     response_schema_sha256=_REFLECTOR_SCHEMA_HASH)
+
+RECOVERY_PROMPTS = dict(zip(RECOVERY_STAGES, (RECOVERY_PLANNING_PROMPT, RECOVERY_REASSESSMENT_PROMPT), strict=True))
+
+
+def recovery_schema_digest() -> str:
+    from .retained_inputs import value_digest
+
+    return value_digest({stage: recovery_response_schema(stage).model_json_schema() for stage in RECOVERY_STAGES})
+
+
+_DESIGNS[EVIDENCE_RECOVERY] = AgentDesign(
+    AgentDesignLabel(id=EVIDENCE_RECOVERY, version=1, name='Parallel Discovery + Reflector + Evidence Recovery',
+        description='Investigates unresolved Exact-Edge flags using bounded search of the frozen Sources.',
+        reuse_extraction_from=PARALLEL_DISCOVERY_REFLECTOR),
+    'v1', 'none', _evidence_recovery, 'parallel-discovery-reflector-evidence-recovery-v1',
+    (*RECOVERY_STAGES, 'canonical_graph'),
+    (('recovery_planning', 'ecf2b1ba76f128f5ba1ac7b190f95b4c1ad71d7b356c02b89957080a84e061f1'),
+     ('recovery_reassessment', '989018c99eb4a76c57ce504c921760e5dd2c60adae1e4177b0d178df2a0a0aa1')),
+    response_schema_sha256='c9bf9042bc5764c5cab32acaf98d7bfdd0f43d746dbf9a49ff2aa402b39fc15d',
+)
 
 
 def get_agent_design(identity: str, *, selectable_only: bool = False, version: int | None = None) -> AgentDesign:

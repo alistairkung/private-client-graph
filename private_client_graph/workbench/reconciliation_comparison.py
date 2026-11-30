@@ -1,10 +1,11 @@
 """Compare recovered graphs, adjudicated relationships and attached Evidence."""
 from collections.abc import Set
+from typing import Literal
 
 from private_client_graph.evaluation import _edge
 from private_client_graph.models.evaluation_result import SemanticEdge
 from private_client_graph.research.agent_designs import (
-    HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_REFLECTOR, REASONED_RECONCILIATION,
+    EVIDENCE_RECOVERY, HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_REFLECTOR, REASONED_RECONCILIATION,
 )
 
 from .contracts import RelationshipOutcome
@@ -18,18 +19,24 @@ from .run_inspection import RunDetail, RunObservation
 
 def compare_reconciliation(left: RunDetail, right: RunDetail) -> ReconciliationComparison | None:
     """Orient the comparison from the verified control to the selected treatment."""
-    return _compare_paired_review(left, right, reflection=False)
+    return _compare_paired_review(left, right, review='reconciliation')
 
 
 def compare_reflection(left: RunDetail, right: RunDetail) -> ReconciliationComparison | None:
-    return _compare_paired_review(left, right, reflection=True)
+    return _compare_paired_review(left, right, review='reflection')
 
 
-def _compare_paired_review(left: RunDetail, right: RunDetail, *, reflection: bool) -> ReconciliationComparison | None:
-    origin = _paired_origin(left, right, reflection=reflection)
+def compare_recovery(left: RunDetail, right: RunDetail) -> ReconciliationComparison | None:
+    return _compare_paired_review(left, right, review='recovery')
+
+
+def _compare_paired_review(left: RunDetail, right: RunDetail, *,
+                           review: Literal['reconciliation', 'reflection', 'recovery']) -> ReconciliationComparison | None:
+    reflection = review == 'reflection'
+    origin = _paired_origin(left, right, review=review)
     baseline, child = left, right
     if origin is None:
-        origin = _paired_origin(right, left, reflection=reflection)
+        origin = _paired_origin(right, left, review=review)
         baseline, child = right, left
     if origin is None:
         return None
@@ -66,12 +73,18 @@ def _compare_paired_review(left: RunDetail, right: RunDetail, *, reflection: boo
         conditions=conditions)
 
 
-def _paired_origin(baseline: RunDetail, child: RunDetail, *, reflection: bool) -> str | None:
+def _paired_origin(baseline: RunDetail, child: RunDetail, *,
+                   review: Literal['reconciliation', 'reflection', 'recovery']) -> str | None:
     if (baseline.experiment_id != child.experiment_id or baseline.agent_design is None
             or child.agent_design is None or child.pipeline_usage is None):
         return None
     origin = child.pipeline_usage.origin_run_id
-    if reflection:
+    if review == 'recovery':
+        if (baseline.agent_design.id == PARALLEL_DISCOVERY_REFLECTOR and baseline.agent_design.version == 2
+                and child.agent_design.id == EVIDENCE_RECOVERY and baseline.id == origin):
+            return origin
+        return None
+    if review == 'reflection':
         if (baseline.agent_design.id == PARALLEL_DISCOVERY and baseline.id == origin
                 and child.agent_design.id == PARALLEL_DISCOVERY_REFLECTOR):
             return origin
@@ -87,7 +100,7 @@ def _paired_origin(baseline: RunDetail, child: RunDetail, *, reflection: bool) -
 
 def _compare_condition(parent: RunObservation, child: RunObservation) -> ReconciliationConditionComparison:
     benchmark = parent.benchmark
-    adjudication = child.reflection or child.reconciliation
+    adjudication = child.recovery or child.reflection or child.reconciliation
     row = ReconciliationConditionComparison(
         family=benchmark.family if benchmark else parent.case_id,
         condition=benchmark.condition if benchmark else parent.sample_id,

@@ -2,7 +2,7 @@
 import json
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, cast
 
 from private_client_graph.extraction import sourced_extraction_prompt
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerRole, worker_prompt
@@ -11,7 +11,7 @@ from private_client_graph.resolution import EndpointEdits, RESOLUTION_PROMPT, Re
 
 from pydantic import ValidationError
 
-from benchmark_v3.evaluation_protocol import UnavailablePrediction
+from benchmark_v3.evaluation_protocol import Unavailable, UnavailablePrediction
 from private_client_graph.canonical_state import reconstruct_graph
 from private_client_graph.graph import build_canonical_state
 from private_client_graph.models import SourcedExtractionResult
@@ -21,8 +21,9 @@ from .benchmark_v4_discovery_origin import DiscoveryOrigin, ReflectionOrigin, ve
 from .benchmark_v4_origin import ExtractionOrigin, verify_extraction_origin
 from .inputs import ResearchInput
 from .benchmark_v4_scoring import MixedEvaluation, Prediction, evaluate_benchmark_v4
-from .live_accounting import read_run_authorization
+from .live_accounting import verify_retained_attempt
 from .provider import ModelRequest, reconciliation_prompt, resolution_model_request
+from .recovery_inputs import RecoveryOrigin
 from .results import ResearchResult
 from .run_plan import ObservationSlot, RunPlan
 
@@ -32,7 +33,7 @@ class VerifiedV4Run:
     evaluation: MixedEvaluation
     results: dict[str, ResearchResult]
     predictions: dict[str, Prediction]
-    origin: ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | None
+    origin: ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | RecoveryOrigin | None
 
 
 def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
@@ -46,6 +47,8 @@ def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
         raise ValueError('Benchmark v4 scorer differs from the frozen Run')
     if provenance.get('extractor_version', 'v1') != plan.extractor_version:
         raise ValueError('Benchmark v4 extractor version differs from the frozen Run')
+    if plan.is_evidence_recovery:
+        return plan
     prompts = provenance['prompt_hashes']
     if plan.is_parallel_discovery or plan.retained_discovery_lineage is not None:
         assert plan.agent_design is not None
@@ -87,8 +90,13 @@ def graph_stage_complete(bundle: Bundle) -> bool:
 def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
                           attempts: Sequence[dict]) -> VerifiedV4Run:
     plan = require_frozen_plan(bundle, workload)
-    origin = (verify_discovery_origin(bundle, workload) if plan.retained_discovery_lineage is not None
-              else verify_extraction_origin(bundle, workload))
+    origin: ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | RecoveryOrigin | None
+    if plan.is_evidence_recovery:
+        from .recovery_origin import verify_recovery_origin
+        origin = verify_recovery_origin(bundle, workload)
+    else:
+        origin = (verify_discovery_origin(bundle, workload) if plan.retained_discovery_lineage is not None
+                  else verify_extraction_origin(bundle, workload))
     lifecycle = [json.loads(path.read_text()) for path in (bundle.path / 'lifecycle').glob('*.json')]
     current = max(lifecycle, key=lambda row: row['at']) if lifecycle else {'state': 'frozen'}
     active = f"{bundle.path.name}-{current['invocation']}" if current['state'] in ('running', 'stopping') else None
@@ -106,7 +114,9 @@ def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
                     slot.case_id, slot.configuration, slot.repetition):
                 raise ValueError('Retained Benchmark v4 result differs from its frozen observation slot')
             results[item.id] = result
-        if isinstance(origin, ReflectionOrigin):
+        if isinstance(origin, RecoveryOrigin):
+            prediction = _retained_recovery(bundle, plan, origin, slot, result, retained, verified_invocations)
+        elif isinstance(origin, ReflectionOrigin):
             attempt = (_take_attempt(bundle, retained, slot.reflection_attempt_id, verified_invocations)
                        if slot.reflection_attempt_id is not None else None)
             prediction = _retained_reflection(plan, origin, slot, result, attempt, active)
@@ -140,7 +150,8 @@ def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
 
     mixed = evaluate_benchmark_v4(workload, predictions,
         observation_origin='live' if plan.execution_mode == 'live' else 'offline_fixture',
-        complete=current['state'] == 'complete' or (plan.evidence_stage is not None and graph_stage_complete(bundle)))
+        complete=current['state'] == 'complete' or (
+            (plan.evidence_stage is not None or plan.is_evidence_recovery) and graph_stage_complete(bundle)))
     mixed.summary.scoring_sha256 = benchmark_v4_scoring_identity(
         bundle.manifest['provenance']['benchmark_v4_scoring_sha256'])
     for item, template in zip(workload.roster.inputs, plan.inputs, strict=True):
@@ -162,8 +173,24 @@ def _take_attempt(bundle: Bundle, retained: dict[str, dict], attempt_id: str,
                   verified_invocations: set[str]) -> dict | None:
     attempt = retained.pop(attempt_id, None)
     if attempt is not None and bundle.plan.kind == 'live_experiment':
-        _verify_live_attempt(bundle, attempt_id, attempt, verified_invocations)
+        verify_retained_attempt(bundle, attempt_id, attempt, verified_invocations)
     return attempt
+
+
+def _retained_recovery(bundle: Bundle, plan: RunPlan, origin: RecoveryOrigin, slot: ObservationSlot,
+                       result: ResearchResult | None, retained: dict[str, dict], invocations: set[str]
+                       ) -> Prediction | None:
+    from .recovery_run import build_recovery_result, verify_replayed_result, verify_retained_search
+
+    expected = build_recovery_result(origin, slot, plan.settings,
+        lambda attempt_id, request: _take_attempt(bundle, retained, attempt_id, invocations),
+        record_search=lambda identity, search: verify_retained_search(bundle, identity, search))
+    if result is not None:
+        verify_replayed_result(result, expected)
+    condition = origin.conditions[slot.sample_id]
+    if condition.commitment.inherited_status is not None:
+        return UnavailablePrediction(cast(Unavailable, condition.commitment.inherited_status), condition.inherited_error)
+    return result.sourced_extraction if result is not None else None
 
 
 def _retained_reconciliation(plan: RunPlan, origin: DiscoveryOrigin, slot: ObservationSlot,
@@ -248,26 +275,6 @@ def _parallel_worker_failure(result: ResearchResult) -> UnavailablePrediction | 
     if result.status == 'uncertain':
         return UnavailablePrediction('uncertain')
     return None
-
-
-def _verify_live_attempt(bundle: Bundle, attempt_id: str, attempt: Mapping[str, Any],
-                         verified_invocations: set[str]) -> None:
-    prefix = f'{bundle.path.name}-'
-    authority = attempt.get('authorization', '')
-    if not authority.startswith(prefix):
-        raise ValueError('Retained Benchmark v4 attempt has no matching live authorization')
-    invocation = authority.removeprefix(prefix)
-    if invocation not in verified_invocations:
-        read_run_authorization(bundle, invocation)
-        verified_invocations.add(invocation)
-    identity = bundle.manifest['experiment_id']
-    ledger = bundle.task_ledger / 'reservations' / f'{identity}-{attempt_id}.json'
-    started = bundle.path / 'attempts' / f'{attempt_id}.started.json'
-    reservation = json.loads(ledger.read_text())
-    if (reservation.get('attempt_id') != attempt_id or reservation.get('authorization') != authority
-            or reservation.get('request') != attempt['request']
-            or (started.exists() and json.loads(started.read_text()) != reservation)):
-        raise ValueError('Retained Benchmark v4 attempt differs from the shared reservation')
 
 
 def _indexed(records: Sequence[dict], field: str) -> dict[str, dict]:

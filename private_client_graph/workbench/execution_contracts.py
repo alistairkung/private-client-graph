@@ -92,6 +92,12 @@ class Preview(BaseModel):
         json_schema_extra={'x-typescript-optional': True})
     eligible_resolution_inputs: int | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
+    recovery_flag_count: int | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    recovery_planning_call_maximum: int | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    recovery_reassessment_call_maximum: int | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
     matrix_call_maximum: int
     evidence_judge_model: str | None = Field(default=None, exclude_if=lambda value: value is None,
                                             json_schema_extra={'x-typescript-optional': True})

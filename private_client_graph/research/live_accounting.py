@@ -4,11 +4,12 @@ The registry is provisioned explicitly once, not when a bundle is created or an
 index is rebuilt. Authorization records are the task's append-only cap history.
 """
 from contextlib import contextmanager
+from collections.abc import Mapping
 import fcntl
 import json
 import re
 from pathlib import Path
-from typing import Iterator, Literal, TYPE_CHECKING
+from typing import Any, Iterator, Literal, TYPE_CHECKING
 from uuid import uuid4
 
 from .artifacts import BudgetExceeded, checksum, utc_now, write_json_once
@@ -121,6 +122,26 @@ def read_run_authorization(bundle: 'Bundle', invocation: str) -> dict:
     if record != json.loads((bundle.path / 'authorizations' / f'{invocation}.json').read_text()):
         raise ValueError('Approval publication is incomplete')
     return record
+
+
+def verify_retained_attempt(bundle: 'Bundle', attempt_id: str, attempt: Mapping[str, Any],
+                            verified_invocations: set[str]) -> None:
+    prefix = f'{bundle.path.name}-'
+    authority = attempt.get('authorization', '')
+    if not authority.startswith(prefix):
+        raise ValueError('Retained attempt has no matching live authorization')
+    invocation = authority.removeprefix(prefix)
+    if invocation not in verified_invocations:
+        read_run_authorization(bundle, invocation)
+        verified_invocations.add(invocation)
+    identity = bundle.manifest['experiment_id']
+    ledger = bundle.task_ledger / 'reservations' / f'{identity}-{attempt_id}.json'
+    started = bundle.path / 'attempts' / f'{attempt_id}.started.json'
+    reservation = json.loads(ledger.read_text())
+    if (reservation.get('attempt_id') != attempt_id or reservation.get('authorization') != authority
+            or reservation.get('request') != attempt['request']
+            or (started.exists() and json.loads(started.read_text()) != reservation)):
+        raise ValueError('Retained attempt differs from the shared reservation')
 
 
 def recover_reservations(bundle: 'Bundle') -> None:

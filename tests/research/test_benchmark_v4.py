@@ -226,6 +226,7 @@ def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
         ('reasoned-reconciliation', 'Reasoned Reconciliation'),
         ('hybrid-reconciliation', 'Hybrid Reconciliation'),
         ('parallel-discovery-reflector', 'Parallel Discovery + Reflector'),
+        ('parallel-discovery-reflector-evidence-recovery', 'Parallel Discovery + Reflector + Evidence Recovery'),
     ]
     assert all(row['description'] for row in catalogue)
     draft = workbench.default_benchmark_draft(tmp_path)
@@ -1410,8 +1411,109 @@ def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workl
     assert comparison.conditions[3].removed_incorrect_relationships == []
     assert comparison.shared_graph_attachments.preserved == 3
 
+    _check_recovery_workflow(root, experiment_id, child, bundle, workload, reflect)
+
     saved = json.loads(first.read_text())
     saved['reflection']['decisions'][0]['rationale'] = 'Tampered documentary rationale.'
     first.write_text(json.dumps(saved))
     with pytest.raises(ValueError, match='Retained reflection result differs'):
+        evaluate_retained_run(bundle, workload, attempts=bundle.attempts())
+
+
+def _check_recovery_workflow(root, experiment_id, reflector, reflected_bundle, workload, reflect):
+    from dataclasses import replace
+
+    from private_client_graph.research.agent_designs import EVIDENCE_RECOVERY
+    from private_client_graph.research.artifacts import checksum, write_json_once
+    from private_client_graph.research.provider import request_messages
+    from private_client_graph.research.recovery_origin import load_recovery_origin
+    from private_client_graph.workbench.approval import authorize
+    from private_client_graph.workbench.execution_contracts import LiveApproval
+    from private_client_graph.workbench.planning import live_budget, open_executable
+    from private_client_graph.workbench.workspace_contracts import DraftUpdate
+    from private_client_graph.workbench.workspaces import read_experiment, save_draft
+
+    execute(reflected_bundle, live=True, provider=reflect)
+    write_json_once(reflected_bundle.path / 'graph-complete.json',
+                    checksum((reflected_bundle.path / 'manifest.json').read_bytes()))
+    event(reflected_bundle, 'complete', 'Fixture Exact-Edge complete', 'approve-child')
+    control = read_run(root, experiment_id, reflector.id)
+    retained_result = control.observations[2].result.model_dump(mode='json')
+    verified_origin = load_recovery_origin(root, experiment_id, reflector.id, workload)
+    planned = workload.qualified[2]
+    saved = planned.frozen.saved.model_dump(mode='json')
+    saved['truth']['entities'].append({'id': 'isolated', 'name': 'private-evaluation-marker', 'type': 'person'})
+    saved['sufficient_evidence'][0]['alternatives'][0].reverse()
+    alternate = replace(planned, frozen=replace(planned.frozen, saved=SavedIdeal.model_validate(saved)))
+    changed_evaluation = replace(workload, qualified=(*workload.qualified[:2], alternate, *workload.qualified[3:]))
+    assert load_recovery_origin(root, experiment_id, reflector.id, changed_evaluation) == verified_origin
+    workspace = read_experiment(root, experiment_id)
+    proposal = RunConfiguration.model_validate({**reflector.preview.proposal.model_dump(),
+        'agent_design_id': EVIDENCE_RECOVERY, 'agent_design_version': None,
+        'retained_run_id': reflector.id, 'retained_experiment_id': experiment_id})
+    draft = save_draft(root, experiment_id, DraftUpdate(request_id='recovery-draft',
+        expected_revision=workspace.draft.revision, configuration=proposal))
+    run = freeze_run(root, experiment_id, FreezeRun(request_id='recovery', expected_revision=draft.revision))
+    assert run.preview.total_call_maximum == 4
+    assert run.preview.evidence_call_maximum == 0
+    bundle, _ = open_executable(root, run.id)
+    budget = live_budget(root)
+    authorize(bundle, run, LiveApproval(request_id='approve-recovery', plan_digest=run.digest,
+        approved=True, task_id=run.task_id, expected_task_usage=budget.used, expected_task_cap=budget.cap,
+        task_cap=run.preview.proposal.task_call_cap), 'http://localhost')
+    bundle.authorization_id = 'approve-recovery'
+    calls = []
+
+    def recover(request):
+        calls.append(request.stage)
+        packet = json.loads(request_messages(request)[1][1])
+        assert set(packet) == ({'version', 'flag'} if request.stage == 'recovery_planning'
+                               else {'version', 'flag', 'plan', 'search'})
+        flag = packet['flag']
+        claim = flag['relationship']['source_name']
+        assert claim in ('Tess', 'Uncertain Trustee')
+        expected_sources = {FIRST['source_id'], SECOND['source_id']} if claim == 'Tess' else {FIRST['source_id']}
+        assert {item['source_id'] for item in flag['existing_evidence']} == expected_sources
+        if request.stage == 'recovery_planning':
+            decision = {'flag_id': flag['flag_id'], 'status': 'search',
+                'missing_fact': f'Did {claim} hold office by the cutoff?',
+                'hints': [{'id': 'h1', 'kind': 'phrase', 'text': 'office'}]}
+        else:
+            assert packet['search']['passages']
+            assert 'source_hashes' not in packet['search']
+            assert 'hits' not in packet['search']['passages'][0]
+            if claim == 'Uncertain Trustee':
+                raise TimeoutError('Substituted provider failure')
+            decision = {'flag_id': flag['flag_id'], 'status': 'confirm',
+                'rationale': 'The verified passage bears on the flagged trusteeship.',
+                'passage_ids': [packet['search']['passages'][0]['id']], 'attachments': []}
+        return ModelResponse(payload={'decision': decision}, usage=TokenUsage(input_tokens=20, output_tokens=10))
+
+    stopped = execute(bundle, live=True, provider=recover, max_new_attempts=1)
+    assert stopped['new_attempts'] == 1
+    assert stopped['stop_reason'] != 'matrix_complete'
+    assert execute(bundle, live=True, provider=recover)['stop_reason'] == 'matrix_complete'
+    assert calls == ['recovery_planning', 'recovery_reassessment'] * 2
+    slot = bundle.plan.planned_slots[2]
+    (bundle.path / 'results' / f'{slot.observation_id}.json').unlink()
+    assert execute(bundle, live=True, provider=lambda _: pytest.fail('Recovery retried a sealed attempt'),
+                   max_new_attempts=0)['new_attempts'] == 0
+    event(bundle, 'complete', 'Fixture Evidence Recovery complete', 'approve-recovery')
+    detail = read_run(root, experiment_id, run.id)
+    assert len(detail.observations) == 35
+    assert detail.observations[0].recovery.status == 'inherited_unavailable'
+    audit = detail.observations[2].recovery
+    assert audit.status == 'partially_recovered'
+    assert [(row.applied, row.reassessment.status) for row in audit.flags] == [
+        (True, 'completed'), (False, 'provider_error')]
+    assert detail.observations[2].result.state == control.observations[2].result.state
+    assert read_run(root, experiment_id, reflector.id).observations[2].result.model_dump(mode='json') == retained_result
+    assert detail.pipeline_usage.inherited_extraction.attempts == 70
+    assert detail.pipeline_usage.reflection.attempts == 33
+    assert detail.pipeline_usage.recovery_planning.attempts == detail.pipeline_usage.recovery_reassessment.attempts == 2
+    paired = compare_benchmark_v4_runs(control, detail).benchmark_v4.recovery
+    assert paired.baseline_run_id == reflector.id
+    path = next((bundle.path / 'recovery-search').glob('*.json'))
+    path.write_text('{}')
+    with pytest.raises(ValueError, match='Retained recovery search differs'):
         evaluate_retained_run(bundle, workload, attempts=bundle.attempts())

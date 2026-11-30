@@ -1,16 +1,10 @@
 """Frozen provenance for actual fresh outputs reused as saved research inputs."""
-import hashlib
-import json
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .digests import value_digest as value_digest
 from .inputs import ResearchInput
-
-
-def value_digest(value: object) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
-        separators=(',', ':')).encode()).hexdigest()
 
 
 def input_digests(sample: ResearchInput) -> dict[str, str]:

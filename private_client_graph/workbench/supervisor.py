@@ -96,7 +96,7 @@ def start(root: Path, identity: str, command: Command, *, continuation: bool = F
         live = bundle.plan.kind == 'live_experiment'
         if approval is not None and not live:
             raise ValueError('Live approval requires a live plan')
-        unified = isinstance(bundle.plan, RunPlan) and bundle.plan.evidence_stage is not None
+        unified = isinstance(bundle.plan, RunPlan) and (bundle.plan.evidence_stage is not None or bundle.plan.is_evidence_recovery)
         if unified and continuation and (not resume_unified or approval is not None):
             raise ValueError('Unified Run continuation uses the original approval')
         if approval is not None and approval.continuation != continuation:
@@ -157,7 +157,7 @@ def start(root: Path, identity: str, command: Command, *, continuation: bool = F
 def _original_approval(bundle: Bundle, origin: str) -> str:
     from private_client_graph.research.live_accounting import read_run_authorization
 
-    if not isinstance(bundle.plan, RunPlan) or not bundle.plan.evidence_stage:
+    if not isinstance(bundle.plan, RunPlan) or not (bundle.plan.evidence_stage or bundle.plan.is_evidence_recovery):
         raise ValueError('Continuation under the original approval requires a unified Run')
     initial = []
     for path in (bundle.path / 'commands').glob('*.json'):

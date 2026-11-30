@@ -15,6 +15,7 @@ from .source_attribution import SourceAttributionDiagnostic
 
 from .metrics import IdentityDiagnostics
 from .provider import TokenUsage
+from .recovery_audit import RecoveryAudit
 
 
 DiscoveryWorkerStatus = Literal['completed', 'provider_error', 'parse_error', 'uncertain', 'not_attempted']
@@ -124,5 +125,8 @@ class ResearchResult(BaseModel):
         default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     reflection: ReflectionAudit | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    recovery: RecoveryAudit | None = Field(
         default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})

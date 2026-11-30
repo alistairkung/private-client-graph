@@ -207,6 +207,7 @@ application orchestration, and presentation separate.
 - [Synthetic case authoring](docs/workflows/synthetic-case-authoring.md)
 - [Research Workbench](research/README.md) and [persistent Experiment and Run contract](docs/workflows/persistent-research-workspaces.md)
 - [Agent Design architectures](docs/agent_architectures/README.md)
+- [Benchmark v4 evaluation methodology](docs/evaluation-methodology.md)
 
 - [Legacy study operations](research/legacy-workbench.md) and [archive provenance](research/history/README.md)
 - [Application setup and deployment](docs/workflows/application-setup.md)

@@ -1,5 +1,9 @@
 import type { AgentDesignLabel, BenchmarkRoster, Capabilities, RunConfiguration, RunDetail } from "../shared/contracts";
 
+export function usesRecoveryOrigin(design?: AgentDesignLabel | null) {
+  return design?.id === "parallel-discovery-reflector-evidence-recovery";
+}
+
 export function usesRetainedWorkers(design?: AgentDesignLabel | null) {
   return design?.reuse_extraction_from === "parallel-discovery";
 }
@@ -11,8 +15,9 @@ export function compatibleExtractionRuns(
   return runs.filter(run =>
     run.agent_design?.id === design.reuse_extraction_from &&
     (!usesRetainedWorkers(design) || (run.lifecycle === "complete" && run.agent_design.version === 1)) &&
+    (!usesRecoveryOrigin(design) || (run.lifecycle === "complete" && run.agent_design.version === 2)) &&
     run.benchmark_v4?.state === "complete" &&
-    run.plan.task_id === taskId &&
+    (usesRecoveryOrigin(design) || run.plan.task_id === taskId) &&
     run.plan.preview.proposal.execution_mode === "live" &&
     (!roster || run.plan.preview.proposal.benchmark_v4_sha256 === roster.sha256),
   );
@@ -41,7 +46,7 @@ export function benchmarkConfiguration(
   design: AgentDesignLabel, roster: BenchmarkRoster, capabilities: Capabilities,
   origin?: RunDetail, invocationLimit: number = roster.definition.input_count,
 ): RunConfiguration {
-  const settings = usesRetainedWorkers(design) ? undefined : origin?.plan.preview.proposal;
+  const settings = (usesRetainedWorkers(design) || usesRecoveryOrigin(design)) ? undefined : origin?.plan.preview.proposal;
   const count = roster.definition.input_count;
   const inputIds = roster.inputs.map(({ sample_id }) => sample_id);
   return {

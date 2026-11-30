@@ -11,6 +11,7 @@ from .run_plan import RunPlan
 from .metrics import estimate_cost
 from .plan import Pricing
 from .provider import TokenUsage
+from .recovery_inputs import RecoveryOrigin
 
 
 class BenchmarkStageUsage(BaseModel):
@@ -32,6 +33,10 @@ class BenchmarkV4Operations(BaseModel):
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     reflection: BenchmarkStageUsage | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    recovery_planning: BenchmarkStageUsage | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    recovery_reassessment: BenchmarkStageUsage | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     discovery: BenchmarkStageUsage | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     parallel_pair_seconds: float | None = Field(
@@ -43,7 +48,7 @@ class BenchmarkV4Operations(BaseModel):
 def benchmark_v4_operations(retained: VerifiedV4Run, attempts: list[dict], pricing: Pricing | None,
                             *, live: bool, bundle: Bundle | None = None) -> BenchmarkV4Operations:
     origin = retained.origin
-    inherited = [(row, origin.pricing) for row in origin.attempts] if origin else []
+    inherited, reflection = _inherited_attempts(retained, bundle)
     own = [(row, pricing) for row in attempts]
     stage = bundle.plan.evidence_stage if bundle and isinstance(bundle.plan, RunPlan) else None
     evidence = []
@@ -52,7 +57,7 @@ def benchmark_v4_operations(retained: VerifiedV4Run, attempts: list[dict], prici
         all_attempts, reasons = accounted_run_attempts(bundle)
         live = live and not reasons
         evidence = [(row, stage.pricing) for row in all_attempts if not is_graph_attempt(row)]
-    full = _usage([*inherited, *own, *evidence], live=live)
+    full = _usage([*inherited, *reflection, *own, *evidence], live=live)
     # The composed pipeline constructs one final graph, using the current Run's local timings.
     local_seconds = sum((row.edit_seconds or 0) + (row.graph_seconds or 0)
                         for row in retained.results.values())
@@ -66,12 +71,13 @@ def benchmark_v4_operations(retained: VerifiedV4Run, attempts: list[dict], prici
         if len(attempts) == 2 * len(audits):
             pair_seconds = _total([audit.pair_seconds for audit in audits])
         elapsed_provider_seconds = _total([pair_seconds, *[row.get('provider_seconds') for row, _ in evidence]])
-    elif isinstance(origin, (DiscoveryOrigin, ReflectionOrigin)):
+    elif isinstance(origin, (DiscoveryOrigin, ReflectionOrigin, RecoveryOrigin)):
         pair_durations = [row['parallel_pair_seconds'] for row, _ in inherited if 'parallel_pair_seconds' in row]
-        if len(pair_durations) == len(origin.worker_attempt_ids):
+        expected = (len(origin.conditions) if isinstance(origin, RecoveryOrigin) else len(origin.worker_attempt_ids))
+        if len(pair_durations) == expected:
             pair_seconds = _total(pair_durations)
         elapsed_provider_seconds = _total([
-            pair_seconds, *[row.get('provider_seconds') for row, _ in [*own, *evidence]],
+            pair_seconds, *[row.get('provider_seconds') for row, _ in [*reflection, *own, *evidence]],
         ])
     return BenchmarkV4Operations(origin_run_id=origin.lineage.run_id if origin else None,
         incremental=_usage([*own, *evidence], live=live),
@@ -79,8 +85,12 @@ def benchmark_v4_operations(retained: VerifiedV4Run, attempts: list[dict], prici
         inherited_extraction=_usage(inherited, live=live) if origin else None,
         reconciliation=(_usage(own, live=discovery_live)
                         if bundle and isinstance(bundle.plan, RunPlan) and bundle.plan.is_reconciliation else None),
-        reflection=(_usage(own, live=discovery_live)
+        reflection=(_usage(reflection, live=discovery_live) if isinstance(origin, RecoveryOrigin) else
+                    _usage(own, live=discovery_live)
                     if bundle and isinstance(bundle.plan, RunPlan) and bundle.plan.is_reflection else None),
+        recovery_planning=_recovery_stage(own, 'recovery_planning', live=live) if isinstance(origin, RecoveryOrigin) else None,
+        recovery_reassessment=_recovery_stage(own, 'recovery_reassessment', live=live)
+        if isinstance(origin, RecoveryOrigin) else None,
         discovery=discovery, parallel_pair_seconds=pair_seconds, full_pipeline=full,
         full_pipeline_seconds=(elapsed_provider_seconds + local_seconds
                                if elapsed_provider_seconds is not None else None))
@@ -130,10 +140,37 @@ def attempt_pricing(bundle: Bundle, row: dict) -> Pricing | None:
     return bundle.plan.pricing
 
 
-def estimate_at_reference_rate(retained: VerifiedV4Run, attempts: list[dict], pricing: Pricing) -> float | None:
+def estimate_at_reference_rate(retained: VerifiedV4Run, attempts: list[dict], pricing: Pricing,
+                               bundle: Bundle | None = None) -> float | None:
     """Price the full pipeline uniformly for a read-time cost comparison."""
-    inherited = retained.origin.attempts if retained.origin else []
-    return _usage([(row, pricing) for row in [*inherited, *attempts]], live=True).estimated_cost
+    inherited, reflection = _inherited_attempts(retained, bundle)
+    return _usage([(row, pricing) for row in [*(row for row, _ in [*inherited, *reflection]), *attempts]],
+                  live=True).estimated_cost
+
+
+def _inherited_attempts(retained: VerifiedV4Run, bundle: Bundle | None
+                        ) -> tuple[list[tuple[dict, Pricing | None]], list[tuple[dict, Pricing | None]]]:
+    origin = retained.origin
+    if origin is None:
+        return [], []
+    if not isinstance(origin, RecoveryOrigin):
+        return [(row, origin.pricing) for row in origin.attempts], []
+    if bundle is None:
+        raise ValueError('Recovery usage requires the verified retained Run location')
+    root = bundle.path.parent
+    return (_upstream_attempts(Bundle.open(root / origin.lineage.discovery_run_id)),
+            _upstream_attempts(Bundle.open(root / origin.lineage.run_id)))
+
+
+def _upstream_attempts(bundle: Bundle) -> list[tuple[dict, Pricing | None]]:
+    rows, reasons = retained_run_attempts(bundle)
+    if reasons:
+        raise ValueError('Verified recovery lineage is missing authoritative usage records')
+    return [(row, bundle.plan.pricing) for row in rows]
+
+
+def _recovery_stage(rows: list[tuple[dict, Pricing | None]], stage: str, *, live: bool) -> BenchmarkStageUsage:
+    return _usage([row for row in rows if row[0].get('request', {}).get('stage') == stage], live=live)
 
 
 def _usage(rows: Sequence[tuple[dict, Pricing | None]], *, live: bool) -> BenchmarkStageUsage:

@@ -1,6 +1,6 @@
 """Descriptive comparison across identical Benchmark v4 reference commitments."""
 from private_client_graph.research.evidence_quality import EvidenceQuality
-from .reconciliation_comparison import compare_reconciliation, compare_reflection
+from .reconciliation_comparison import compare_reconciliation, compare_reflection, compare_recovery
 from .run_evaluation_contracts import BenchmarkV4Comparison, EvidenceQualityDelta, RunComparison, ObservationPair
 from .run_inspection import RunDetail
 
@@ -34,6 +34,7 @@ def compare_benchmark_v4_runs(left: RunDetail, right: RunDetail) -> RunCompariso
         quality_delta=_quality_delta(left.quality, right.quality),
         reconciliation=compare_reconciliation(left, right),
         reflection=compare_reflection(left, right),
+        recovery=compare_recovery(left, right),
         shared_extraction_run_id=(left_origin or right_origin) if paired else None)
     output.reasons = ['Differences are descriptive. A controlled comparison requires matched model, '
                       'prompt and execution settings apart from the intended configuration change.']

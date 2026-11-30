@@ -20,6 +20,7 @@ from .run_evaluation_contracts import Coverage
 from .parallel_discovery_inspection import project_parallel_discovery
 from .reconciliation_inspection import project_reconciliation_inspection
 from .reflection_inspection import project_reflection_inspection
+from .recovery_inspection import project_recovery_inspection
 
 if TYPE_CHECKING:
     from .run_inspection import RunDetail, RunObservation
@@ -54,6 +55,7 @@ def attach_benchmark_v4(detail: 'RunDetail', bundle: Bundle) -> None:
             detail.observations, projections, bundle.plan.inputs, bundle.plan.planned_slots, strict=True):
         consensus = condition.role == 'consensus'
         outcome = mixed.consensus if consensus else mixed.qualified.conditions[condition.condition]
+        observation.recovery = project_recovery_inspection(observation.result, own_attempts)
         observation.sources = template.sources
         observation.benchmark = condition
         observation.status = condition.outcome
@@ -96,7 +98,7 @@ def _attach_reference_cost(detail: 'RunDetail', bundle: Bundle, retained: Verifi
         return
     if pricing is None or pricing.model != bundle.plan.settings.model:
         return
-    total = estimate_at_reference_rate(retained, detail.attempts, pricing)
+    total = estimate_at_reference_rate(retained, detail.attempts, pricing, bundle=bundle)
     if total is not None:
         detail.reference_cost = ReferenceCostEstimate(total=total, currency=pricing.currency,
             source_url=pricing.source_url, retrieved_at=pricing.retrieved_at)
