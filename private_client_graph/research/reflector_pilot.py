@@ -18,13 +18,12 @@ from .benchmark_v4 import load_workload
 from .benchmark_v4_discovery_origin import ReflectionOrigin, load_reflection_origin
 from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT
 from .plan import Pricing
-from .provider import ModelRequest, ModelSettings, invoke_deepseek
+from .provider import REFLECTOR_BASE_URL, ModelRequest, ModelSettings, invoke_deepseek
 from .reconciliation_replay import reconciliation_input_envelope
 from .reflection_replay import reflection_request
 from .retained_inputs import value_digest
 
-BASE_URL = 'https://api.deepseek.com'
-_CHAT_COMPLETIONS_URL = f'{BASE_URL}/v1/chat/completions'
+_CHAT_COMPLETIONS_URL = f'{REFLECTOR_BASE_URL}/chat/completions'
 PRICING_URL = 'https://api-docs.deepseek.com/quick_start/pricing/'
 PROVIDER_MODEL_VERSION = 'DeepSeek-V4.1-Flash-1017'
 _CONTEXT_LIMIT = 1_000_000
@@ -52,6 +51,7 @@ _PANEL = (
 
 def freeze_pilot(root: Path, custody: Path, pricing: Pricing) -> dict[str, Any]:
     """Verify the sealed parents and capture the production request at an in-memory transport."""
+    implementation = _implementation_revision()
     workload = load_workload(custody)
     origins = {run_id: load_reflection_origin(root, _PARENT_EXPERIMENT, run_id, workload, _PARENT_TASK)
                for run_id in _PARENT_PLAN_DIGESTS}
@@ -65,17 +65,21 @@ def freeze_pilot(root: Path, custody: Path, pricing: Pricing) -> dict[str, Any]:
             for order, (condition, run_id, _) in enumerate(_PANEL, 1)]
     peak_cost = len(rows) * attempt_cost
     schema = ReflectionResponse.model_json_schema()
+    prompt_digest = checksum(REFLECTOR_PROMPT.encode())
+    schema_digest = value_digest(schema)
+    if (dict(design.prompt_hashes)['reflection'], design.response_schema_sha256) != (prompt_digest, schema_digest):
+        raise ValueError('Pilot prompt or schema differs from the versioned Reflector commitment')
     return {
         'contract': 'parallel-discovery-reflector-five-condition-pilot-v1',
         'status': 'frozen_awaiting_separate_paid_approval',
-        'implementation': _implementation_revision(),
+        'implementation': implementation,
         'agent_design': design.commit().model_dump(mode='json'),
         'benchmark_roster_sha256': workload.roster.sha256,
         'evaluator_sha256': benchmark_v4_scoring_digest(),
-        'prompt_sha256': checksum(REFLECTOR_PROMPT.encode()),
-        'response_schema_sha256': value_digest(schema),
+        'prompt_sha256': prompt_digest,
+        'response_schema_sha256': schema_digest,
         'response_schema': schema,
-        'base_url': BASE_URL,
+        'base_url': REFLECTOR_BASE_URL,
         'request_url': _CHAT_COMPLETIONS_URL,
         'documented_provider_model_version': PROVIDER_MODEL_VERSION,
         'settings': settings.model_dump(mode='json'),
@@ -176,9 +180,11 @@ def _peak_attempt_cost(pricing: Pricing, request_model: str) -> Decimal:
 
 def _implementation_revision() -> dict[str, Any]:
     checkout = Path(__file__).resolve().parents[2]
+    if subprocess.check_output(['git', 'status', '--porcelain'], cwd=checkout, text=True).strip():
+        raise ValueError('Commit the Reflector implementation before freezing an approval-ready pilot')
     return {
         'commit': subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=checkout, text=True).strip(),
-        'worktree_clean': not subprocess.check_output(['git', 'status', '--porcelain'], cwd=checkout, text=True).strip(),
+        'worktree_clean': True,
         'code_sha256': value_digest(code_snapshot()),
         'dependencies': dependency_versions(),
     }

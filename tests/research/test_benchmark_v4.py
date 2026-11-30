@@ -1134,6 +1134,11 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
         if request.stage == 'graph_worker' and index == 1:
             response.payload['relationships'].append(
                 _candidate('Tess', 'Tess', 'parent_of', **FIRST).model_dump())
+        if (design_id == 'parallel-discovery-reflector' and request.stage == 'graph_worker'
+                and index in (2, 3)):
+            response.payload['relationships'].extend(
+                _candidate(name, 'Dale Trust', 'trustee_of', **FIRST).model_dump()
+                for name in ('Earlier Trustee', 'Uncertain Trustee'))
         return response
 
     assert execute(parent_bundle, live=True, provider=discover)['stop_reason'] == 'matrix_complete'
@@ -1305,7 +1310,16 @@ def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workl
         assert all('truth' not in item for item in packet['sources'])
         calls.append(request)
         decisions = []
-        if len(calls) == 2:
+        if len(calls) == 1:
+            names = {entity.id: entity.name for entity in request.reflection.entities}
+            ids = {names[edge.source]: edge.id for edge in request.reflection.relationships}
+            decisions = [{'relationship_id': ids['Earlier Trustee'], 'status': 'remove',
+                          'rationale': 'The earlier appointment was superseded.',
+                          'citations': [{'source_id': SECOND['source_id'], 'quotation': SECOND['supporting_text']}]}]
+            decisions.extend({'relationship_id': ids[name], 'status': 'unresolved',
+                              'rationale': 'The operative record is disputed.'}
+                             for name in ('Tess', 'Uncertain Trustee'))
+        elif len(calls) == 2:
             decisions = [{'relationship_id': request.reflection.relationships[0].id,
                           'status': 'remove', 'rationale': 'A proposed rejection.',
                           'citations': [{'source_id': FIRST['source_id'], 'quotation': 'Invented quote'}]}]
@@ -1315,6 +1329,11 @@ def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workl
     slot = bundle.plan.planned_slots[2]
     first = bundle.path / 'results' / f'{slot.observation_id}.json'
     first.unlink()
+    pending = read_run(root, experiment_id, child.id).observations[2]
+    assert pending.result is None
+    assert pending.reflection.status == 'awaiting_publication'
+    assert pending.reflection.attempt_id == slot.reflection_attempt_id
+    assert pending.reflection.decisions[0].status == 'remove'
     execute(bundle, live=True, provider=lambda _: pytest.fail('Sealed response was dispatched again'),
             max_new_attempts=0)
     assert first.is_file()
@@ -1333,7 +1352,12 @@ def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workl
         'inherited_unavailable', 'inherited_unavailable', 'completed', 'decision_error', 'uncertain',
     ]
     assert detail.benchmark_v4.qualified.inputs == 34
-    assert detail.observations[2].result.state == parent.observations[2].result.state
+    published = detail.observations[2]
+    expected = parent.observations[2].result.sourced_extraction.relationships
+    assert published.result.state == build_canonical_state(
+        [row for row in expected if row.source_name != 'Earlier Trustee'], sources=published.sources)
+    assert published.reflection.decisions[0].citation_origin == 'worker_recovered'
+    assert [decision.status for decision in published.reflection.decisions] == ['remove', 'unresolved', 'unresolved']
     assert detail.observations[2].parallel_discovery.merge is not None
     assert detail.observations[3].result.graph is None
     assert detail.observations[3].reflection.raw_response == {'content': 'fixture response'}
@@ -1341,3 +1365,16 @@ def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workl
     assert detail.pipeline_usage.inherited_extraction.attempts == 70
     assert detail.pipeline_usage.origin_run_id == parent.id
     assert len(calls) == 2
+    comparison = compare_benchmark_v4_runs(parent, detail).benchmark_v4.reflection
+    assert comparison.removed_incorrect_relationships == 1
+    assert comparison.pruned_correct_relationships == 0
+    assert comparison.unresolved_correct == comparison.unresolved_incorrect == 1
+    assert comparison.lost_graphs == 2
+    assert comparison.conditions[3].removed_incorrect_relationships == []
+    assert comparison.shared_graph_attachments.preserved == 3
+
+    saved = json.loads(first.read_text())
+    saved['reflection']['decisions'][0]['rationale'] = 'Tampered documentary rationale.'
+    first.write_text(json.dumps(saved))
+    with pytest.raises(ValueError, match='Retained reflection result differs'):
+        evaluate_retained_run(bundle, workload, attempts=bundle.attempts())

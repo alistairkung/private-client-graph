@@ -1,6 +1,5 @@
 """Versioned Benchmark v4 execution strategies and their stage commitments."""
 from dataclasses import dataclass
-from hashlib import sha256
 from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict
@@ -8,10 +7,8 @@ from pydantic import BaseModel, ConfigDict
 from private_client_graph.extraction import ExtractorVersion
 from private_client_graph.extraction.final_supported_relationships import final_supported_prompt_for_commitment
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES
-from private_client_graph.extraction.reflector import REFLECTOR_PROMPT, ReflectionResponse
 
 from .provider import ModelSettings
-from .retained_inputs import value_digest
 
 if TYPE_CHECKING:
     from .runner import MatrixExecutor
@@ -128,6 +125,8 @@ _PARALLEL_PROMPTS = (
     ('graph_worker', '84d4bc09afc8e1debfe077524704596a527f2280ec753b759a6f8d1e32ca2ea2'),
     ('evidence_worker', 'e0a507d63908f079b38dd1fd7b4e29cbf188624249364c718fba004093f3e5c6'),
 )
+_REFLECTOR_PROMPT_HASH = '1698e703fb59aef198ab495bf386800d1033da8a43e475c4f3c9435d49308f91'
+_REFLECTOR_SCHEMA_HASH = '6ae0a8f8a343e3b1b6dc084778df15920a7447e23eed3b785e47d92dd9d14c5f'
 _PIPELINE = 'shared-analysis-v1'
 _EXTRACT = ('extraction', 'canonical_graph')
 _RESOLVE = ('extraction', 'resolution', 'canonical_graph')
@@ -171,8 +170,8 @@ _DESIGNS = {
             reuse_extraction_from=PARALLEL_DISCOVERY),
         'v1', 'none', _reflection, 'parallel-discovery-reflector-v1',
         (*WORKER_ROLES, 'canonical_graph', 'reflection', 'reflected_graph'),
-        (*_PARALLEL_PROMPTS, ('reflection', sha256(REFLECTOR_PROMPT.encode()).hexdigest())),
-        execution_modes=('live',), response_schema_sha256=value_digest(ReflectionResponse.model_json_schema())),
+        (*_PARALLEL_PROMPTS, ('reflection', _REFLECTOR_PROMPT_HASH)),
+        execution_modes=('live',), response_schema_sha256=_REFLECTOR_SCHEMA_HASH),
     _V2_RESOLVER: AgentDesign(AgentDesignLabel(id=_V2_RESOLVER, version=1,
         name='Extractor v2 + Generative Resolver', description='Earlier v2 paired resolver configuration.',
         reuse_extraction_from=_V2),

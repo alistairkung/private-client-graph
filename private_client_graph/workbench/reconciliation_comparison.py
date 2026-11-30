@@ -3,11 +3,13 @@ from collections.abc import Set
 
 from private_client_graph.evaluation import _edge
 from private_client_graph.models.evaluation_result import SemanticEdge
-from private_client_graph.research.agent_designs import HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, REASONED_RECONCILIATION
+from private_client_graph.research.agent_designs import (
+    HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_REFLECTOR, REASONED_RECONCILIATION,
+)
 
 from .contracts import RelationshipOutcome
 from .run_evaluation_contracts import (
-    ReconciliationComparison, ReconciliationConditionComparison, ReconciliationQuotation,
+    ReconciliationComparison, ReconciliationConditionComparison, ReconciliationQuotation, ReflectionUnresolvedRelationship,
     ReconciliationRelationshipCorrection, ReconciliationRelationshipEvidence,
     VerifiedAttachmentChanges,
 )
@@ -16,10 +18,18 @@ from .run_inspection import RunDetail, RunObservation
 
 def compare_reconciliation(left: RunDetail, right: RunDetail) -> ReconciliationComparison | None:
     """Orient the comparison from the verified control to the selected treatment."""
-    origin = _paired_origin(left, right)
+    return _compare_paired_review(left, right, reflection=False)
+
+
+def compare_reflection(left: RunDetail, right: RunDetail) -> ReconciliationComparison | None:
+    return _compare_paired_review(left, right, reflection=True)
+
+
+def _compare_paired_review(left: RunDetail, right: RunDetail, *, reflection: bool) -> ReconciliationComparison | None:
+    origin = _paired_origin(left, right, reflection=reflection)
     baseline, child = left, right
     if origin is None:
-        origin = _paired_origin(right, left)
+        origin = _paired_origin(right, left, reflection=reflection)
         baseline, child = right, left
     if origin is None:
         return None
@@ -29,6 +39,7 @@ def compare_reconciliation(left: RunDetail, right: RunDetail) -> ReconciliationC
                   if row.sample_id in child_observations]
     evidence = [item for row in conditions for item in row.correct_relationship_evidence]
     shared = [row for row in conditions if row.parent_outcome == row.child_outcome == 'scored']
+    unresolved = [item for row in conditions for item in row.unresolved_reflection_relationships or ()]
     return ReconciliationComparison(parent_run_id=origin, baseline_run_id=baseline.id, child_run_id=child.id,
         recovered_graphs=sum(row.graph_recovered for row in conditions),
         lost_graphs=sum(row.graph_lost for row in conditions),
@@ -48,14 +59,23 @@ def compare_reconciliation(left: RunDetail, right: RunDetail) -> ReconciliationC
         added_evidence_attachments=sum(len(row.added) for row in evidence),
         verified_attachments=_sum_attachment_changes(conditions),
         shared_graph_attachments=_sum_attachment_changes(shared),
+        pruned_correct_relationships=(sum(len(row.pruned_correct_relationships or ()) for row in shared)
+                                      if reflection else None),
+        unresolved_correct=sum(item.benchmark_outcome == 'correct' for item in unresolved) if reflection else None,
+        unresolved_incorrect=sum(item.benchmark_outcome == 'incorrect' for item in unresolved) if reflection else None,
         conditions=conditions)
 
 
-def _paired_origin(baseline: RunDetail, child: RunDetail) -> str | None:
+def _paired_origin(baseline: RunDetail, child: RunDetail, *, reflection: bool) -> str | None:
     if (baseline.experiment_id != child.experiment_id or baseline.agent_design is None
             or child.agent_design is None or child.pipeline_usage is None):
         return None
     origin = child.pipeline_usage.origin_run_id
+    if reflection:
+        if (baseline.agent_design.id == PARALLEL_DISCOVERY and baseline.id == origin
+                and child.agent_design.id == PARALLEL_DISCOVERY_REFLECTOR):
+            return origin
+        return None
     if (baseline.agent_design.id == PARALLEL_DISCOVERY and baseline.id == origin
             and child.agent_design.id in (REASONED_RECONCILIATION, HYBRID_RECONCILIATION)):
         return origin
@@ -67,7 +87,7 @@ def _paired_origin(baseline: RunDetail, child: RunDetail) -> str | None:
 
 def _compare_condition(parent: RunObservation, child: RunObservation) -> ReconciliationConditionComparison:
     benchmark = parent.benchmark
-    adjudication = child.reconciliation
+    adjudication = child.reflection or child.reconciliation
     row = ReconciliationConditionComparison(
         family=benchmark.family if benchmark else parent.case_id,
         condition=benchmark.condition if benchmark else parent.sample_id,
@@ -91,15 +111,42 @@ def _compare_condition(parent: RunObservation, child: RunObservation) -> Reconci
                                          for edge in sorted(parent_correct.keys() | child_correct.keys())]
 
     if parent.status == child.status == 'scored':
+        if child.reflection is not None:
+            _add_reflection_decisions(row, child, parent_correct.keys())
         parent_incorrect = {item.edge for item in parent.relationships if item.outcome == 'extra'}
         child_incorrect = {item.edge for item in child.relationships if item.outcome == 'extra'}
         eliminated = parent_incorrect - child_incorrect
-        corrections = _corrected_relationships(child, eliminated, child_correct.keys())
-        row.corrected_incorrect_relationships = [ReconciliationRelationshipCorrection(original=original, corrected=final)
-                                                 for original, final in sorted(corrections)]
-        row.removed_incorrect_relationships = sorted(eliminated - {original for original, _ in corrections})
+        if child.reflection is None:
+            corrections = _corrected_relationships(child, eliminated, child_correct.keys())
+            row.corrected_incorrect_relationships = [
+                ReconciliationRelationshipCorrection(original=original, corrected=final)
+                for original, final in sorted(corrections)]
+            row.removed_incorrect_relationships = sorted(eliminated - {original for original, _ in corrections})
+        elif row.reference_scope == 'qualified':
+            row.removed_incorrect_relationships = sorted(eliminated & _reviewed_edges(child, 'remove'))
         row.introduced_incorrect_relationships = sorted(child_incorrect - parent_incorrect)
     return row
+
+
+def _add_reflection_decisions(row: ReconciliationConditionComparison, child: RunObservation,
+                              parent_correct: Set[SemanticEdge]) -> None:
+    qualified = row.reference_scope == 'qualified'
+    row.unresolved_reflection_relationships = [
+        ReflectionUnresolvedRelationship(relationship=edge, benchmark_outcome=(
+            ('correct' if edge in parent_correct else 'incorrect') if qualified else 'not_qualified'))
+        for edge in sorted(_reviewed_edges(child, 'unresolved'))
+    ]
+    if qualified:
+        row.pruned_correct_relationships = sorted(
+            set(row.lost_correct_relationships) & _reviewed_edges(child, 'remove'))
+
+
+def _reviewed_edges(child: RunObservation, status: str) -> set[SemanticEdge]:
+    audit = child.reflection
+    if audit is None or audit.status != 'completed' or audit.decisions is None:
+        return set()
+    return {_edge(decision.relationship.source_name, decision.relationship.relationship_type,
+                  decision.relationship.target_name) for decision in audit.decisions if decision.status == status}
 
 
 def _correct_relationships(observation: RunObservation) -> dict[SemanticEdge, RelationshipOutcome]:

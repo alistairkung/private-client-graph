@@ -21,9 +21,8 @@ def project_reflection_inspection(plan: RunPlan, origin: ReflectionOrigin, slot:
     audit = audit or ReflectionAudit(parent_run_id=origin.lineage.run_id, status='not_attempted',
                                      attempt_id=slot.reflection_attempt_id)
     # A sealed response can be retained before deterministic publication completes.
-    data = audit.model_dump()
     if result is None and audit.status == 'completed':
-        data.update(status='not_attempted', decisions=None)
+        audit = audit.model_copy(update={'status': 'awaiting_publication'})
     raw = (attempt.get('response', {}).get('raw_response')
-           if attempt and data['decisions'] is None else None)
-    return ReflectionInspection(**data, raw_response=raw)
+           if attempt and audit.decisions is None else None)
+    return ReflectionInspection(**audit.model_dump(), raw_response=raw)

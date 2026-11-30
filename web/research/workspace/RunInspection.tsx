@@ -294,12 +294,16 @@ function RunComparisonPanel({
             ? <PCGEvaluationComparison left={left} right={right} scope={graphScope} benchmark={data.benchmark_v4} />
             : <p>The metric comparison becomes available after both Benchmark Runs finish.</p>}
           {data.benchmark_v4.shared_extraction_run_id && (
-            <p>{data.benchmark_v4.reconciliation
+            <p>{data.benchmark_v4.reflection
+              ? "Verified Parallel Discovery parent and retained worker outputs."
+              : data.benchmark_v4.reconciliation
               ? "Verified shared Parallel Discovery worker outputs."
               : "Verified shared extraction candidates."}</p>
           )}
           <details>
             <summary>Graph delivery and pipeline diagnostics</summary>
+            {data.benchmark_v4.reflection && <ReconciliationComparisonSummary
+              comparison={data.benchmark_v4.reflection} reflector />}
             {data.benchmark_v4.reconciliation && <ReconciliationComparisonSummary
               comparison={data.benchmark_v4.reconciliation} />}
             <h4>Comparison Run</h4>
@@ -493,20 +497,85 @@ function BenchmarkRunInspection({
 
 export function ReconciliationComparisonSummary({
   comparison,
-}: { comparison: ReconciliationComparison }) {
+  reflector = false,
+}: { comparison: ReconciliationComparison; reflector?: boolean }) {
   const attachments = comparison.verified_attachments;
-  return <section aria-label="Paired reconciliation outcomes">
-    <h4>Paired reconciliation outcomes</h4>
+  const heading = reflector ? "Paired Reflector outcomes" : "Paired reconciliation outcomes";
+  return <section aria-label={heading}>
+    <h4>{heading}</h4>
+    {reflector && <p>Pruning and flag classifications use the qualified Conditions.</p>}
     <ul>
-      <li>Previously unavailable graphs recovered · {comparison.recovered_graphs}</li>
+      {!reflector && <li>Previously unavailable graphs recovered · {comparison.recovered_graphs}</li>}
       {comparison.lost_graphs != null && <li>Previously published graphs lost · {comparison.lost_graphs}</li>}
-      <li>Incorrect relationships corrected · {comparison.corrected_incorrect_relationships} · Removed · {comparison.removed_incorrect_relationships}</li>
-      {comparison.introduced_incorrect_relationships != null && <li>Incorrect relationships introduced on shared graphs · {comparison.introduced_incorrect_relationships}</li>}
+      {reflector ? <>
+        <li>False positives explicitly removed · {comparison.removed_incorrect_relationships}</li>
+        {comparison.pruned_correct_relationships != null && <li>True positives incorrectly pruned · {comparison.pruned_correct_relationships}</li>}
+        {comparison.unresolved_correct != null && <li>Unresolved flags on correct relationships · {comparison.unresolved_correct}</li>}
+        {comparison.unresolved_incorrect != null && <li>Unresolved flags on incorrect relationships · {comparison.unresolved_incorrect}</li>}
+      </> : <>
+        <li>Incorrect relationships corrected · {comparison.corrected_incorrect_relationships} · Removed · {comparison.removed_incorrect_relationships}</li>
+        {comparison.introduced_incorrect_relationships != null && <li>Incorrect relationships introduced on shared graphs · {comparison.introduced_incorrect_relationships}</li>}
+      </>}
       <li>Correct relationships preserved · {comparison.preserved_correct_relationships} · {attachments ? "Lost overall" : "Lost"} · {comparison.lost_correct_relationships}</li>
-      {comparison.correct_relationships_gained_on_shared_graphs != null && <li>Correct relationships gained on shared graphs · {comparison.correct_relationships_gained_on_shared_graphs} · On recovered graphs · {comparison.correct_relationships_gained_on_recovered_graphs}</li>}
+      {!reflector && comparison.correct_relationships_gained_on_shared_graphs != null && <li>Correct relationships gained on shared graphs · {comparison.correct_relationships_gained_on_shared_graphs} · On recovered graphs · {comparison.correct_relationships_gained_on_recovered_graphs}</li>}
       {comparison.correct_relationships_lost_to_unavailability != null && <li>Correct relationships lost to unavailable graphs · {comparison.correct_relationships_lost_to_unavailability}</li>}
       <li>{attachments ? "Attachments on correct relationships" : "Evidence attachments"} preserved · {comparison.preserved_evidence_attachments} · Lost · {comparison.lost_evidence_attachments}</li>
       {attachments && <li>Verified attachments across all relationships · Preserved · {attachments.preserved} · Added · {attachments.added} · Omitted · {attachments.omitted} · Reassigned · {attachments.reassigned}</li>}
     </ul>
+    {reflector && comparison.conditions.length > 0 && <details>
+      <summary>Reflector outcomes by Condition</summary>
+      {comparison.conditions.map(condition => <ReflectorConditionOutcome
+        key={`${condition.family}/${condition.condition}`} condition={condition} />)}
+    </details>}
   </section>;
+}
+
+type ConditionComparison = ReconciliationComparison["conditions"][number];
+type ComparedEdge = ConditionComparison["removed_incorrect_relationships"][number];
+const flagOutcomes = {
+  correct: "Correct in benchmark",
+  incorrect: "Incorrect in benchmark",
+  not_qualified: "Outside qualified benchmark",
+};
+
+function ReflectorConditionOutcome({ condition }: { condition: ConditionComparison }) {
+  const flags = condition.unresolved_reflection_relationships ?? [];
+  return <details>
+    <summary>{condition.family} · {condition.condition}
+      {condition.reference_scope === "consensus" && " · Consensus"}
+      {condition.reconciliation_status && ` · ${condition.reconciliation_status.replaceAll("_", " ")}`}
+    </summary>
+    <p>Parent graph · {graphOutcome(condition.parent_outcome)}</p>
+    {condition.parent_failure_detail && <p>{condition.parent_failure_detail}</p>}
+    <p>Child graph · {graphOutcome(condition.child_outcome)}</p>
+    {condition.child_failure_detail && <p>{condition.child_failure_detail}</p>}
+    <PrunedRelationships label="False positives removed" edges={condition.removed_incorrect_relationships} />
+    <PrunedRelationships label="True positives incorrectly pruned" edges={condition.pruned_correct_relationships ?? []} />
+    {flags.length > 0 && <>
+      <h5>Unresolved flags</h5>
+      <ul aria-label="Unresolved flags">
+        {flags.map(({ relationship, benchmark_outcome }) => <li key={JSON.stringify(relationship)}>
+          {comparedRelationship(relationship)} · {flagOutcomes[benchmark_outcome]}
+        </li>)}
+      </ul>
+    </>}
+  </details>;
+}
+
+function graphOutcome(outcome: string) {
+  return outcome === "scored" ? "Published" : outcome.replaceAll("_", " ");
+}
+
+function PrunedRelationships({ label, edges }: { label: string; edges: ComparedEdge[] }) {
+  if (edges.length === 0) return null;
+  return <>
+    <h5>{label}</h5>
+    <ul aria-label={label}>
+      {edges.map(edge => <li key={JSON.stringify(edge)}>{comparedRelationship(edge)}</li>)}
+    </ul>
+  </>;
+}
+
+function comparedRelationship([source, type, target]: ComparedEdge) {
+  return `${source} · ${type.replaceAll("_", " ")} · ${target}`;
 }

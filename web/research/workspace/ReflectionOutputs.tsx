@@ -5,6 +5,7 @@ type Decision = NonNullable<Reflection["decisions"]>[number];
 
 const outcomeLabels: Record<Exclude<Reflection["status"], "completed">, string> = {
   not_attempted: "No attempt made",
+  awaiting_publication: "Awaiting graph publication",
   inherited_unavailable: "Parent graph unavailable",
   provider_error: "Provider failed",
   uncertain: "Provider outcome uncertain",
@@ -33,7 +34,8 @@ export function ReflectionOutputs({ reflection, parentExperimentId }: {
     <summary>Reflector · {outcome}</summary>
     <p><a href={`#${parent}`}>Parent Run <code>{parentId}</code></a></p>
     {reflection.attempt_id && <p>{status === "not_attempted" ? "Planned attempt" : "Attempt"} {reflection.attempt_id}</p>}
-    {!published && status !== "not_attempted" && <p>The child graph is unavailable.</p>}
+    {status === "awaiting_publication" && <p>The retained Reflector attempt counts toward the budget. The child graph is pending publication.</p>}
+    {!published && status !== "not_attempted" && status !== "awaiting_publication" && <p>The child graph is unavailable.</p>}
     {status === "inherited_unavailable" && <p>The Reflector requires a published parent graph.</p>}
     {status === "uncertain" && <p>The reserved attempt counts toward the budget.</p>}
     {reflection.failure_detail && <p>{reflection.failure_detail}</p>}
@@ -52,7 +54,8 @@ function ReflectionDecision({ decision, published }: { decision: Decision; publi
   const { source_name, relationship_type, target_name } = decision.relationship;
   const citations = decision.citations ?? [];
   const removed = decision.status === "remove";
-  const label = removed ? (published ? "Removed" : "Proposed removal") : "Unresolved";
+  const label = published ? (removed ? "Removed" : "Unresolved")
+    : removed ? "Proposed removal" : "Proposed unresolved flag";
   return <details>
     <summary>{label} · {source_name} · {relationship_type.replaceAll("_", " ")} · {target_name}</summary>
     <p>{decision.rationale}</p>

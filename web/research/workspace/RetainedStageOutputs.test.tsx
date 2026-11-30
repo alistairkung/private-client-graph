@@ -309,3 +309,33 @@ it.each([
     expect(screen.getByText(/"decisions": "malformed"/)).toBeVisible();
   }
 });
+
+it("shows a retained Reflector call and proposed decisions while the child graph awaits publication", async () => {
+  const user = userEvent.setup();
+  const reflection = {
+    parent_run_id: "parent", status: "awaiting_publication", attempt_id: "retained", failure_detail: null,
+    decisions: [{
+      relationship_id: "r1", status: "remove", relationship: parentDeed, rationale: "The newer instrument controls.",
+      citations: [{ source_id: "S2", quotation: "This supersedes the earlier deed." }],
+      citation_origin: "source_only",
+    }, {
+      relationship_id: "r2", status: "unresolved", rationale: "The delivery date is unclear.",
+      relationship: { ...parentDeed, source_name: "Rhea", relationship_type: "beneficiary_of" },
+      citations: [], citation_origin: null,
+    }],
+  };
+  render(<RetainedStageOutputs run={{ experiment_id: "experiment", observations: [{
+    ...reconciledObservation, parallel_discovery: null, reconciliation: null, reflection,
+  }] } as unknown as RunDetail} />);
+
+  await user.click(screen.getByText("Retained stage outputs"));
+  await user.click(screen.getByText("D · DB000"));
+  await user.click(screen.getByText("Reflector · Awaiting graph publication"));
+  expect(screen.getByText("Attempt retained")).toBeVisible();
+  expect(screen.getByText(/retained Reflector attempt counts toward the budget.*pending publication/)).toBeVisible();
+  await user.click(screen.getByText("Proposed removal · Alex · settlor of · Birch Trust"));
+  expect(screen.getByText("The newer instrument controls.")).toBeVisible();
+  await user.click(screen.getByText("Proposed unresolved flag · Rhea · beneficiary of · Birch Trust"));
+  expect(screen.getByText("The delivery date is unclear.")).toBeVisible();
+  expect(screen.queryByText(/carried forward|relationship removed|child graph is unavailable/)).not.toBeInTheDocument();
+});

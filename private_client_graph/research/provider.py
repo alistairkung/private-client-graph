@@ -25,6 +25,8 @@ from private_client_graph.models.source import Source
 from private_client_graph.models import ExtractionResult
 from private_client_graph.resolution import EndpointEdits, ResolutionRequest, resolution_messages
 
+REFLECTOR_BASE_URL = 'https://api.deepseek.com/v1'
+
 
 class ModelSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -137,10 +139,11 @@ def invoke_deepseek(request: ModelRequest, *, api_key: str,
     if request.stage in ('reconciliation', 'reflection'):
         from .evidence_stage import AGENT_OUTPUT_LIMIT
         max_output_tokens = min(max_output_tokens or AGENT_OUTPUT_LIMIT, AGENT_OUTPUT_LIMIT)
+    transport: dict[str, Any] = {'base_url': REFLECTOR_BASE_URL} if request.stage == 'reflection' else {}
     llm = ChatDeepSeek(model=settings.model, api_key=SecretStr(api_key),
                       max_retries=0, timeout=settings.timeout_seconds,
                       temperature=settings.temperature, http_client=http_client,
-                      max_tokens=max_output_tokens, extra_body={"thinking": {"type": "disabled"}})
+                      max_tokens=max_output_tokens, extra_body={"thinking": {"type": "disabled"}}, **transport)
     result: dict[str, Any] | BaseModel
     with tracing_context(enabled=False):
         if request.stage in ('reconciliation', 'reflection'):

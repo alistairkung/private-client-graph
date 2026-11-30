@@ -148,6 +148,7 @@ export type BenchmarkV4Comparison = {
   right_usage: BenchmarkV4Operations | null;
   shared_extraction_run_id: string | null;
   reconciliation?: ReconciliationComparison | null;
+  reflection?: ReconciliationComparison | null;
   left_quality?: EvidenceQuality | null;
   right_quality?: EvidenceQuality | null;
   quality_delta?: EvidenceQualityDelta | null;
@@ -950,6 +951,9 @@ export type ReconciliationComparison = {
   verified_attachments?: VerifiedAttachmentChanges;
   shared_graph_attachments?: VerifiedAttachmentChanges;
   conditions: Array<ReconciliationConditionComparison>;
+  pruned_correct_relationships?: number | null;
+  unresolved_correct?: number | null;
+  unresolved_incorrect?: number | null;
 };
 
 export type ReconciliationConditionComparison = {
@@ -971,6 +975,8 @@ export type ReconciliationConditionComparison = {
   lost_correct_relationships: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]>;
   correct_relationship_evidence: Array<ReconciliationRelationshipEvidence>;
   verified_attachments: VerifiedAttachmentChanges;
+  pruned_correct_relationships?: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]> | null;
+  unresolved_reflection_relationships?: Array<ReflectionUnresolvedRelationship> | null;
 };
 
 export type ReconciliationDecision = {
@@ -1043,7 +1049,7 @@ export type ReferenceCostEstimate = {
 
 export type ReflectionAudit = {
   parent_run_id: string;
-  status: "inherited_unavailable" | "completed" | "provider_error" | "parse_error" | "decision_error" | "graph_error" | "uncertain" | "not_attempted";
+  status: "inherited_unavailable" | "completed" | "provider_error" | "parse_error" | "decision_error" | "graph_error" | "uncertain" | "not_attempted" | "awaiting_publication";
   attempt_id: string | null;
   receipt_sha256: string | null;
   failure_detail: string | null;
@@ -1059,7 +1065,7 @@ export type ReflectionCitation = {
 
 export type ReflectionInspection = {
   parent_run_id: string;
-  status: "inherited_unavailable" | "completed" | "provider_error" | "parse_error" | "decision_error" | "graph_error" | "uncertain" | "not_attempted";
+  status: "inherited_unavailable" | "completed" | "provider_error" | "parse_error" | "decision_error" | "graph_error" | "uncertain" | "not_attempted" | "awaiting_publication";
   attempt_id: string | null;
   receipt_sha256: string | null;
   failure_detail: string | null;
@@ -1067,6 +1073,11 @@ export type ReflectionInspection = {
   system_fingerprint: string | null;
   decisions: Array<VerifiedReflectionDecision> | null;
   raw_response?: Record<string, unknown> | null;
+};
+
+export type ReflectionUnresolvedRelationship = {
+  relationship: [string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string];
+  benchmark_outcome: "correct" | "incorrect" | "not_qualified";
 };
 
 export type ReflectionWorkerCitation = {

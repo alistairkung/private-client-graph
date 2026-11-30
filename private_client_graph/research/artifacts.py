@@ -146,6 +146,16 @@ def _safe_id(value: str) -> str:
     return value
 
 
+def _require_reflector_contract(plan: RunPlan) -> None:
+    from private_client_graph.extraction.reflector import REFLECTOR_PROMPT, ReflectionResponse
+    from .retained_inputs import value_digest
+
+    design = plan.benchmark_design()
+    if (dict(design.prompt_hashes)['reflection'] != checksum(REFLECTOR_PROMPT.encode())
+            or design.response_schema_sha256 != value_digest(ReflectionResponse.model_json_schema())):
+        raise ValueError('Reflector implementation differs from its versioned prompt or response schema')
+
+
 class Bundle:
     """One experiment's immutable manifest and persistent attempt ledger."""
     def __init__(self, path: Path, manifest: dict[str, Any]):
@@ -166,9 +176,11 @@ class Bundle:
                 frozen = manifest['provenance'].get('response_schema_sha256', expected)
                 if frozen != expected or value_digest(FinalSupportedResponse.model_json_schema()) != expected:
                     raise ValueError('Hybrid response schema differs from the frozen Agent Design commitment')
-            if (self.plan.is_reflection and manifest['provenance'].get('response_schema_sha256')
-                    != self.plan.benchmark_design().response_schema_sha256):
-                raise ValueError('Reflection response schema differs from the frozen Agent Design commitment')
+            if self.plan.is_reflection:
+                _require_reflector_contract(self.plan)
+                if (manifest['provenance'].get('response_schema_sha256')
+                        != self.plan.benchmark_design().response_schema_sha256):
+                    raise ValueError('Reflection response schema differs from the frozen Agent Design commitment')
         self.task_ledger = Path(manifest['task_ledger'])
         self.authorization_id: str | None = None
 
@@ -185,6 +197,8 @@ class Bundle:
         reconciliation = (reconciliation_prompt(hybrid=plan.is_hybrid_reconciliation)
                           if isinstance(plan, RunPlan) and plan.is_reconciliation else None)
         reflection = REFLECTOR_PROMPT if isinstance(plan, RunPlan) and plan.is_reflection else None
+        if isinstance(plan, RunPlan) and plan.is_reflection:
+            _require_reflector_contract(plan)
         path.mkdir(parents=True, exist_ok=False)
         manifest: dict[str, Any] = {'schema_version': plan.plan_version if isinstance(plan, FiniteExperimentPlan) else 1, 'experiment_id': uuid4().hex,
                     'created_at': utc_now(), 'plan': plan.model_dump(mode='json'),

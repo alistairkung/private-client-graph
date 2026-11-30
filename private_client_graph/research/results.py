@@ -71,7 +71,7 @@ class ReflectionAudit(BaseModel):
 
     parent_run_id: str
     status: Literal['inherited_unavailable', 'completed', 'provider_error', 'parse_error',
-                    'decision_error', 'graph_error', 'uncertain', 'not_attempted']
+                    'decision_error', 'graph_error', 'uncertain', 'not_attempted', 'awaiting_publication']
     attempt_id: str | None = None
     receipt_sha256: str | None = None
     failure_detail: str | None = None

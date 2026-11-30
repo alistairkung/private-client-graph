@@ -48,6 +48,8 @@ def local_pilot(monkeypatch):
     monkeypatch.setattr(pilot, 'load_workload', lambda _: SimpleNamespace(
         roster=SimpleNamespace(sha256='roster-sha'), truth='Sensitive evaluation-only sentinel'))
     monkeypatch.setattr(pilot, 'load_reflection_origin', lambda root, experiment, run, workload, task: origins[run])
+    monkeypatch.setattr(pilot, '_implementation_revision', lambda: {'commit': 'fixture', 'worktree_clean': True})
+    monkeypatch.setenv('DEEPSEEK_API_BASE', 'https://example.invalid/v1')
     pricing = Pricing(input_per_million=0.3, output_per_million=1.2, cached_input_per_million=0.006,
         source_url=pilot.PRICING_URL, retrieved_at='2026-11-30', model='deepseek-flash')
     return packet, origins, pricing
@@ -101,3 +103,9 @@ def test_freeze_rejects_a_condition_without_a_published_parent(tmp_path, local_p
 
     with pytest.raises(ValueError, match='published parent graph for A0'):
         pilot.freeze_pilot(tmp_path, tmp_path, pricing)
+
+
+def test_freeze_requires_a_clean_implementation_checkout(tmp_path, monkeypatch):
+    monkeypatch.setattr(pilot.subprocess, 'check_output', lambda *args, **kwargs: ' M code.py')
+    with pytest.raises(ValueError, match='Commit the Reflector implementation'):
+        pilot.freeze_pilot(tmp_path, tmp_path, None)
