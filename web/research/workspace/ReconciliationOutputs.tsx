@@ -3,6 +3,8 @@ import { edgeKey } from "./benchmarkEdges";
 
 type Reconciliation = NonNullable<RunObservation["reconciliation"]>;
 type Decision = NonNullable<Reconciliation["decisions"]>[number];
+type Supported = NonNullable<Reconciliation["final_supported"]>["relationships"][number];
+type Processing = NonNullable<Reconciliation["deterministic_processing"]>;
 type VerifiedEvidence = Reconciliation["evidence"][number];
 type Relationship = Pick<SourcedRelationshipCandidate, "source_name" | "relationship_type" | "target_name">;
 
@@ -17,19 +19,61 @@ const dispositionLabels: Record<Decision["disposition"], string> = {
 export function ReconciliationOutputs({ observation, reconciliation }: {
   observation: RunObservation; reconciliation: Reconciliation;
 }) {
+  const supported = reconciliation.final_supported;
+  const processing = reconciliation.deterministic_processing;
   return <details>
-    <summary>Reconciler · {reconciliation.status.replaceAll("_", " ")}</summary>
+    <summary>{processing ? "Hybrid Reconciler" : "Reconciler"} · {reconciliation.status.replaceAll("_", " ")}</summary>
     {reconciliation.attempt_id && <p>Attempt {reconciliation.attempt_id}</p>}
-    {reconciliation.failure_detail && <p>{reconciliation.failure_detail}</p>}
-    {reconciliation.decisions === null && <p>No structured reconciliation decisions were retained.</p>}
+    {reconciliation.failure_detail && !processing?.failure_detail && <p>{reconciliation.failure_detail}</p>}
+    {!supported && reconciliation.decisions === null && <p>No structured reconciliation output was retained.</p>}
     {reconciliation.decisions?.length === 0 && <p>No relationships required adjudication.</p>}
     {reconciliation.decisions?.map((decision, index) => (
       <DecisionDetails key={index} observation={observation} reconciliation={reconciliation} decision={decision} />
     ))}
-    {reconciliation.decisions === null && reconciliation.raw_response && <details>
+    {supported?.relationships.map(item => <SupportedDetails key={relationshipLabel(item.relationship)}
+      reconciliation={reconciliation} item={item} />)}
+    {supported?.unresolved?.map((issue, index) => <details key={index}>
+      <summary>Unresolved · {issue.anchor_refs.join(", ")}</summary>
+      <p>{issue.rationale}</p>
+      <EvidenceReferences label="Documentary rationale quotations" references={issue.evidence_refs ?? []}
+        evidence={new Map(reconciliation.evidence.map(pair => [pair.reference, pair]))} />
+    </details>)}
+    {supported && supported.relationships.length === 0 && <p>No supported relationships were selected.</p>}
+    {!supported && reconciliation.decisions === null && reconciliation.raw_response && <details>
       <summary>Retained reconciliation response</summary>
       <pre>{JSON.stringify(reconciliation.raw_response, null, 2)}</pre>
     </details>}
+  </details>;
+}
+
+const processingStatuses: Record<Processing["status"], string> = {
+  not_run: "Deterministic processing did not run.",
+  validation_failed: "Candidate validation failed.",
+  construction_failed: "Canonical graph construction failed.",
+  awaiting_publication: "Validated from the sealed response. Awaiting graph publication.",
+  constructed: "Canonical graph constructed.",
+};
+
+export function DeterministicProcessing({ processing }: { processing: Processing }) {
+  const groups = [
+    ["Retained candidates", processing.retained],
+    ["Supported relationships added", processing.added],
+    ["Omitted candidates", processing.omitted],
+  ] as const;
+  return <details>
+    <summary>Deterministic Processing</summary>
+    <p>{processingStatuses[processing.status]}</p>
+    {processing.failure_detail && <p>{processing.failure_detail}</p>}
+    {groups.map(([label, edges]) => !!edges?.length && <section key={label}>
+      <h5>{label}</h5>
+      <ul>{edges.map(edge => <li key={JSON.stringify(edge)}>{tripleLabel(edge)}</li>)}</ul>
+    </section>)}
+    {!!processing.corrections?.length && <section>
+      <h5>Corrections</h5>
+      <ul>{processing.corrections.map(({ anchor, original, final }) =>
+        <li key={JSON.stringify(final)}>{anchor} · {tripleLabel(original)} → {tripleLabel(final)}</li>,
+      )}</ul>
+    </section>}
   </details>;
 }
 
@@ -39,9 +83,22 @@ export function SelectedReconciliationDecision({ observation, edge }: {
   const reconciliation = observation.reconciliation;
   if (!reconciliation || observation.benchmark?.outcome !== "scored") return null;
   const selected = edgeKey(...edge);
+  const supported = reconciliation.final_supported?.relationships.find(({ relationship }) =>
+    edgeKey(relationship.source_name, relationship.relationship_type, relationship.target_name) === selected);
+  if (supported) return <SupportedDetails reconciliation={reconciliation} item={supported} />;
   const decision = reconciliation.decisions?.find(({ relationship }) => relationship
     && edgeKey(relationship.source_name, relationship.relationship_type, relationship.target_name) === selected);
   return decision ? <DecisionDetails observation={observation} reconciliation={reconciliation} decision={decision} /> : null;
+}
+
+function SupportedDetails({ reconciliation, item }: { reconciliation: Reconciliation; item: Supported }) {
+  return <details>
+    <summary>{relationshipLabel(item.relationship)}</summary>
+    <p>{item.rationale}</p>
+    <p>Worker claim · {item.anchor}</p>
+    <EvidenceReferences label={reconciliation.status === "completed" ? "Attached quotations" : "Proposed attachments"}
+      references={item.evidence_refs} evidence={new Map(reconciliation.evidence.map(pair => [pair.reference, pair]))} />
+  </details>;
 }
 
 function DecisionDetails({ observation, reconciliation, decision }: {
@@ -97,7 +154,11 @@ function EvidenceReferences({ label, references, evidence }: {
 }
 
 function relationshipLabel({ source_name, relationship_type, target_name }: Relationship) {
-  return `${source_name} · ${relationship_type.replaceAll("_", " ")} · ${target_name}`;
+  return tripleLabel([source_name, relationship_type, target_name]);
+}
+
+function tripleLabel([source, type, target]: [string, string, string]) {
+  return `${source} · ${type.replaceAll("_", " ")} · ${target}`;
 }
 
 function workerLabel(role: string) {

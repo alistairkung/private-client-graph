@@ -209,13 +209,17 @@ def test_recorded_extraction_cannot_reuse_the_v1_response_for_v2():
         recorded_response(treatment, records=records)
 
 
-@pytest.mark.parametrize(('content', 'finish_reason', 'expected'), [
-    ('{"decisions":[]}', 'stop', {'decisions': []}),
-    ('{"decisions":[', 'stop', None),
-    ('{"decisions":[],"decisions":[]}', 'stop', None),
-    ('{"decisions":[]}', 'length', None),
+@pytest.mark.parametrize(('hybrid', 'content', 'finish_reason', 'expected'), [
+    (False, '{"decisions":[]}', 'stop', {'decisions': []}),
+    (False, '{"decisions":[', 'stop', None),
+    (False, '{"decisions":[],"decisions":[]}', 'stop', None),
+    (False, '{"decisions":[]}', 'length', None),
+    (True, '{"relationships":[]}', 'stop', {'relationships': [], 'unresolved': []}),
+    (True, '{"decisions":[]}', 'stop', None),
+    (True, '{"relationships":[],"relationships":[]}', 'stop', None),
 ])
-def test_reconciliation_sdk_uses_single_strict_json_call_and_no_tools(content, finish_reason, expected):
+def test_reconciliation_sdk_uses_single_strict_json_call_and_no_tools(hybrid, content, finish_reason, expected):
+    from private_client_graph.extraction.final_supported_relationships import FINAL_SUPPORTED_PROMPT
     from private_client_graph.extraction.parallel_discovery import WorkerOutput
     from private_client_graph.extraction.reasoned_reconciliation import build_reconciliation_packet
     from private_client_graph.research.reconciliation_replay import reconciliation_request
@@ -235,7 +239,7 @@ def test_reconciliation_sdk_uses_single_strict_json_call_and_no_tools(content, f
         })
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        response = invoke_deepseek(reconciliation_request(packet, ModelSettings()),
+        response = invoke_deepseek(reconciliation_request(packet, ModelSettings(), hybrid=hybrid),
             api_key='test-only', http_client=client, max_output_tokens=8192)
 
     assert response.payload == expected
@@ -243,6 +247,8 @@ def test_reconciliation_sdk_uses_single_strict_json_call_and_no_tools(content, f
     assert response.usage.input_tokens == 50
     assert len(bodies) == 1
     body = bodies[0]
+    if hybrid:
+        assert body['messages'][0]['content'] == FINAL_SUPPORTED_PROMPT
     assert body['response_format'] == {'type': 'json_object'}
     assert body['max_tokens'] == 8192 and 'tools' not in body
     assert json.loads(body['messages'][1]['content'])['sources'] == [source.model_dump()]

@@ -3,7 +3,11 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from private_client_graph.extraction.final_supported_relationships import (
+    AnchoredCorrection, RelationshipTriple, project_final_supported_relationships,
+)
 from private_client_graph.extraction.parallel_discovery import WorkerRole
+from private_client_graph.extraction.reasoned_reconciliation import ReconciliationPacket
 from private_client_graph.research.benchmark_v4_discovery_origin import DiscoveryOrigin
 from private_client_graph.research.reconciliation_replay import build_reconciliation_result
 from private_client_graph.research.results import ReconciliationAudit, ResearchResult
@@ -31,20 +35,33 @@ class ReconciliationEvidenceInspection(BaseModel):
     occurrences: list[ReconciliationEvidenceOrigin]
 
 
+class DeterministicProcessingInspection(BaseModel):
+    status: Literal['not_run', 'validation_failed', 'construction_failed', 'awaiting_publication', 'constructed']
+    failure_detail: str | None = None
+    retained: list[RelationshipTriple] = Field(default_factory=list)
+    corrections: list[AnchoredCorrection] = Field(default_factory=list)
+    added: list[RelationshipTriple] = Field(default_factory=list)
+    omitted: list[RelationshipTriple] = Field(default_factory=list)
+
+
 class ReconciliationInspection(ReconciliationAudit):
     inputs: list[ReconciliationInputInspection]
     evidence: list[ReconciliationEvidenceInspection]
     raw_response: dict[str, Any] | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    deterministic_processing: DeterministicProcessingInspection | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
 
 
 def project_reconciliation_inspection(plan: RunPlan, origin: DiscoveryOrigin, slot: ObservationSlot,
                                       result: ResearchResult | None, attempt: dict | None) -> ReconciliationInspection:
+    retained = result is not None
     result = result or build_reconciliation_result(plan, origin, slot, attempt)
     audit = result.reconciliation if result else None
     audit = audit or ReconciliationAudit(status='not_attempted', attempt_id=slot.reconciliation_attempt_id)
     packet = origin.packets.get(slot.sample_id)
-    raw = (attempt.get('response', {}).get('raw_response') if attempt and audit.decisions is None else None)
+    raw = (attempt.get('response', {}).get('raw_response')
+           if attempt and audit.decisions is None and audit.final_supported is None else None)
     inputs: list[ReconciliationInputInspection] = []
     evidence: list[ReconciliationEvidenceInspection] = []
     if packet is not None:
@@ -58,4 +75,22 @@ def project_reconciliation_inspection(plan: RunPlan, origin: DiscoveryOrigin, sl
             supporting_text=item.supporting_text, occurrences=[ReconciliationEvidenceOrigin(
                 role=ref.role, item_reference=ref.input_reference, attempt_id=attempt_ids[ref.role],
                 quotation_index=ref.quotation_index) for ref in item.occurrences]) for item in packet.evidence]
-    return ReconciliationInspection(**audit.model_dump(), inputs=inputs, evidence=evidence, raw_response=raw)
+    return ReconciliationInspection(**audit.model_dump(), inputs=inputs, evidence=evidence, raw_response=raw,
+        deterministic_processing=_hybrid_processing(packet, audit, retained) if plan.is_hybrid_reconciliation else None)
+
+
+def _hybrid_processing(packet: ReconciliationPacket | None, audit: ReconciliationAudit,
+                       retained: bool) -> DeterministicProcessingInspection:
+    if audit.status == 'decision_error':
+        return DeterministicProcessingInspection(status='validation_failed', failure_detail=audit.failure_detail)
+    if packet is None or audit.final_supported is None:
+        return DeterministicProcessingInspection(status='not_run')
+    changes = project_final_supported_relationships(packet, audit.final_supported)
+    status: Literal['construction_failed', 'awaiting_publication', 'constructed']
+    if audit.status == 'graph_error':
+        status = 'construction_failed'
+    else:
+        status = 'constructed' if retained else 'awaiting_publication'
+    return DeterministicProcessingInspection(status=status, failure_detail=audit.failure_detail,
+        retained=list(changes.retained), corrections=list(changes.corrections),
+        added=list(changes.added), omitted=list(changes.omitted))

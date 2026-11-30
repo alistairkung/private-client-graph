@@ -21,7 +21,7 @@ from .benchmark_v4_origin import ExtractionOrigin, verify_extraction_origin
 from .inputs import ResearchInput
 from .benchmark_v4_scoring import MixedEvaluation, Prediction, evaluate_benchmark_v4
 from .live_accounting import read_run_authorization
-from .provider import ModelRequest, resolution_model_request
+from .provider import ModelRequest, reconciliation_prompt, resolution_model_request
 from .results import ResearchResult
 from .run_plan import ObservationSlot, RunPlan
 
@@ -46,7 +46,7 @@ def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
     if provenance.get('extractor_version', 'v1') != plan.extractor_version:
         raise ValueError('Benchmark v4 extractor version differs from the frozen Run')
     prompts = provenance['prompt_hashes']
-    if plan.is_parallel_discovery or plan.is_reasoned_reconciliation:
+    if plan.is_parallel_discovery or plan.is_reconciliation:
         assert plan.agent_design is not None
         for role in WORKER_ROLES:
             prompt = worker_prompt(role)
@@ -54,10 +54,10 @@ def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
             if (provenance['prompts'].get(role) != prompt or prompts.get(role) != digest
                     or plan.agent_design.prompt_hashes.get(role) != digest):
                 raise ValueError('Parallel Discovery worker prompt differs from the frozen Run')
-        if plan.is_reasoned_reconciliation:
-            from private_client_graph.extraction.reasoned_reconciliation import RECONCILIATION_PROMPT
-            if (provenance['prompts'].get('reconciliation') != RECONCILIATION_PROMPT
-                    or prompts.get('reconciliation') != checksum(RECONCILIATION_PROMPT.encode())):
+        if plan.is_reconciliation:
+            prompt = reconciliation_prompt(hybrid=plan.is_hybrid_reconciliation)
+            if (provenance['prompts'].get('reconciliation') != prompt
+                    or prompts.get('reconciliation') != checksum(prompt.encode())):
                 raise ValueError('Reconciliation prompt differs from the frozen Run')
         return plan
     prompt = sourced_extraction_prompt(plan.extractor_version)
@@ -81,7 +81,7 @@ def graph_stage_complete(bundle: Bundle) -> bool:
 def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
                           attempts: Sequence[dict]) -> VerifiedV4Run:
     plan = require_frozen_plan(bundle, workload)
-    origin = (verify_discovery_origin(bundle, workload) if plan.is_reasoned_reconciliation
+    origin = (verify_discovery_origin(bundle, workload) if plan.is_reconciliation
               else verify_extraction_origin(bundle, workload))
     lifecycle = [json.loads(path.read_text()) for path in (bundle.path / 'lifecycle').glob('*.json')]
     current = max(lifecycle, key=lambda row: row['at']) if lifecycle else {'state': 'frozen'}

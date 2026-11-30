@@ -1,6 +1,8 @@
 import type { AgentDesignLabel, BenchmarkRoster, Capabilities, RunConfiguration, RunDetail } from "../shared/contracts";
 
-export const REASONED_RECONCILIATION = "reasoned-reconciliation";
+export function usesRetainedWorkers(design?: AgentDesignLabel | null) {
+  return design?.reuse_extraction_from === "parallel-discovery";
+}
 
 export function compatibleExtractionRuns(
   runs: RunDetail[], design: AgentDesignLabel | undefined, taskId?: string, roster?: BenchmarkRoster | null,
@@ -8,7 +10,7 @@ export function compatibleExtractionRuns(
   if (!taskId || !design?.reuse_extraction_from) return [];
   return runs.filter(run =>
     run.agent_design?.id === design.reuse_extraction_from &&
-    (design.id !== REASONED_RECONCILIATION || (run.lifecycle === "complete" && run.agent_design.version === 1)) &&
+    (!usesRetainedWorkers(design) || (run.lifecycle === "complete" && run.agent_design.version === 1)) &&
     run.benchmark_v4?.state === "complete" &&
     run.plan.task_id === taskId &&
     run.plan.preview.proposal.execution_mode === "live" &&
@@ -39,7 +41,7 @@ export function benchmarkConfiguration(
   design: AgentDesignLabel, roster: BenchmarkRoster, capabilities: Capabilities,
   origin?: RunDetail, invocationLimit: number = roster.definition.input_count,
 ): RunConfiguration {
-  const settings = design.id === REASONED_RECONCILIATION ? undefined : origin?.plan.preview.proposal;
+  const settings = usesRetainedWorkers(design) ? undefined : origin?.plan.preview.proposal;
   const count = roster.definition.input_count;
   const inputIds = roster.inputs.map(({ sample_id }) => sample_id);
   return {

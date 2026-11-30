@@ -2,8 +2,8 @@ import type {
   DocumentaryFinding, ParallelDiscoveryInspection, ParallelMergeInspection, ParallelWorkerInspection,
   RunDetail, RunObservation, SourcedRelationshipCandidate,
 } from "../shared/contracts";
-import { ReconciliationOutputs } from "./ReconciliationOutputs";
-import { REASONED_RECONCILIATION } from "./run-configuration";
+import { DeterministicProcessing, ReconciliationOutputs } from "./ReconciliationOutputs";
+import { usesRetainedWorkers } from "./run-configuration";
 
 type WorkerInput = NonNullable<RunObservation["reconciliation"]>["inputs"][number];
 
@@ -21,7 +21,7 @@ export function RetainedStageOutputs({ run }: { run: RunDetail }) {
     <summary>Retained stage outputs</summary>
     <p>The evaluation uses the final graph.</p>
     {run.pipeline_usage?.origin_run_id && <p>
-      {run.agent_design?.id === REASONED_RECONCILIATION ? "Worker" : "Extraction"} receipts are retained in Run {run.pipeline_usage.origin_run_id}.
+      {usesRetainedWorkers(run.agent_design) ? "Worker" : "Extraction"} receipts are retained in Run {run.pipeline_usage.origin_run_id}.
     </p>}
     {conditions.map(observation =>
       <ConditionOutputs key={observation.id} observation={observation} discovery={observation.parallel_discovery} />,
@@ -50,6 +50,8 @@ function ConditionOutputs({ observation, discovery }: {
       inputs={reconciliation?.inputs} />
     {reconciliation ? <ReconciliationOutputs observation={observation} reconciliation={reconciliation} />
       : <MergeOutput merge={discovery?.merge ?? null} />}
+    {reconciliation?.deterministic_processing &&
+      <DeterministicProcessing processing={reconciliation.deterministic_processing} />}
   </details>;
 }
 

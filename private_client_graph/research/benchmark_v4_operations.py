@@ -76,7 +76,7 @@ def benchmark_v4_operations(retained: VerifiedV4Run, attempts: list[dict], prici
         evidence_assessment=_usage(evidence, live=live) if stage else None,
         inherited_extraction=_usage(inherited, live=live) if origin else None,
         reconciliation=(_usage(own, live=discovery_live)
-                        if bundle and isinstance(bundle.plan, RunPlan) and bundle.plan.is_reasoned_reconciliation else None),
+                        if bundle and isinstance(bundle.plan, RunPlan) and bundle.plan.is_reconciliation else None),
         discovery=discovery, parallel_pair_seconds=pair_seconds, full_pipeline=full,
         full_pipeline_seconds=(elapsed_provider_seconds + local_seconds
                                if elapsed_provider_seconds is not None else None))

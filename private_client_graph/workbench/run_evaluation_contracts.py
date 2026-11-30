@@ -184,6 +184,13 @@ class ReconciliationRelationshipEvidence(BaseModel):
     added: list[ReconciliationQuotation]
 
 
+class VerifiedAttachmentChanges(BaseModel):
+    preserved: int = 0
+    added: int = 0
+    omitted: int = 0
+    reassigned: int = 0
+
+
 class ReconciliationConditionComparison(BaseModel):
     family: str
     condition: str
@@ -194,16 +201,21 @@ class ReconciliationConditionComparison(BaseModel):
     child_failure_detail: str | None = None
     reconciliation_status: str | None = None
     graph_recovered: bool = False
+    graph_lost: bool = False
     corrected_incorrect_relationships: list[ReconciliationRelationshipCorrection] = Field(default_factory=list)
     removed_incorrect_relationships: list[SemanticEdge] = Field(default_factory=list)
+    introduced_incorrect_relationships: list[SemanticEdge] = Field(default_factory=list)
     preserved_correct_relationships: list[SemanticEdge] = Field(default_factory=list)
+    gained_correct_relationships: list[SemanticEdge] = Field(default_factory=list)
     lost_correct_relationships: list[SemanticEdge] = Field(default_factory=list)
     correct_relationship_evidence: list[ReconciliationRelationshipEvidence] = Field(default_factory=list)
+    verified_attachments: VerifiedAttachmentChanges = Field(default_factory=VerifiedAttachmentChanges)
 
 
 class ReconciliationComparison(BaseModel):
     parent_run_id: str
     child_run_id: str
+    baseline_run_id: str | None = Field(default=None, json_schema_extra={'x-typescript-optional': True})
     recovered_graphs: int
     corrected_incorrect_relationships: int
     removed_incorrect_relationships: int
@@ -211,6 +223,16 @@ class ReconciliationComparison(BaseModel):
     lost_correct_relationships: int
     preserved_evidence_attachments: int
     lost_evidence_attachments: int
+    lost_graphs: int = Field(default=0, json_schema_extra={'x-typescript-optional': True})
+    correct_relationships_lost_to_unavailability: int = Field(default=0, json_schema_extra={'x-typescript-optional': True})
+    correct_relationships_gained_on_shared_graphs: int = Field(default=0, json_schema_extra={'x-typescript-optional': True})
+    correct_relationships_gained_on_recovered_graphs: int = Field(default=0, json_schema_extra={'x-typescript-optional': True})
+    introduced_incorrect_relationships: int = Field(default=0, json_schema_extra={'x-typescript-optional': True})
+    added_evidence_attachments: int = Field(default=0, json_schema_extra={'x-typescript-optional': True})
+    verified_attachments: VerifiedAttachmentChanges = Field(default_factory=VerifiedAttachmentChanges,
+        json_schema_extra={'x-typescript-optional': True})
+    shared_graph_attachments: VerifiedAttachmentChanges = Field(default_factory=VerifiedAttachmentChanges,
+        json_schema_extra={'x-typescript-optional': True})
     conditions: list[ReconciliationConditionComparison]
 
 

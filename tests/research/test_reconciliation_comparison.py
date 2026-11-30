@@ -122,6 +122,59 @@ def test_paired_report_requires_the_verified_parallel_parent_and_matching_scope(
     assert compare_benchmark_v4_runs(parent, child).benchmark_v4 is None
 
 
+def test_hybrid_compares_to_both_baselines_and_keeps_unavailability_separate():
+    parent_rows = [
+        _row('recovered', 'validation_failure'),
+        _row('shared', 'scored', [_relationship(REVERSED, 'extra', 'moved'), _relationship(PRESERVED, 'matched', 'kept')]),
+        _row('lost', 'scored', [_relationship(LOST, 'matched', 'original'), _relationship(REVERSED, 'extra')]),
+    ]
+    hybrid_rows = [
+        _row('recovered', 'scored', [_relationship(CORRECTED, 'matched', 'recovered')]),
+        _row('shared', 'scored', [_relationship(CORRECTED, 'matched', 'moved'), _relationship(UNSUPPORTED, 'extra', 'kept'),
+                                  _relationship(PRESERVED, 'matched', 'kept', 'new')]).model_copy(update={
+            'reconciliation': ReconciliationInspection.model_validate({'status': 'completed', 'evidence': [], 'inputs': [],
+                'deterministic_processing': {'status': 'constructed', 'corrections': [
+                    {'anchor': 'g-f1', 'original': REVERSED, 'final': CORRECTED}]}}),
+        }),
+        _row('lost', 'parse_failure'),
+    ]
+    hybrid = _run('hybrid', 'hybrid-reconciliation', hybrid_rows, origin='parent')
+    parent = _run('parent', 'parallel-discovery', parent_rows)
+    reasoned = _run('reasoned', 'reasoned-reconciliation', parent_rows, origin='parent')
+    for control in (parent, reasoned):
+        comparison = compare_benchmark_v4_runs(hybrid, control)
+        assert comparison.matched_inputs == 3
+        assert comparison.benchmark_v4.shared_extraction_run_id == 'parent'
+        report = comparison.benchmark_v4.reconciliation
+        assert (report.parent_run_id, report.baseline_run_id, report.child_run_id) == ('parent', control.id, 'hybrid')
+        assert report.recovered_graphs == report.lost_graphs == 1
+        assert report.corrected_incorrect_relationships == report.introduced_incorrect_relationships == 1
+        assert report.removed_incorrect_relationships == 0
+        assert report.lost_correct_relationships == report.correct_relationships_lost_to_unavailability == 1
+        assert report.correct_relationships_gained_on_shared_graphs == report.correct_relationships_gained_on_recovered_graphs == 1
+        assert report.added_evidence_attachments == 3
+        assert report.verified_attachments.model_dump() == {'preserved': 1, 'added': 4, 'omitted': 2, 'reassigned': 1}
+        assert report.shared_graph_attachments.model_dump() == {'preserved': 1, 'added': 3, 'omitted': 1, 'reassigned': 1}
+    unrelated = _run('other', 'reasoned-reconciliation', parent_rows, origin='different-parent')
+    assert compare_benchmark_v4_runs(hybrid, unrelated).benchmark_v4.reconciliation is None
+
+
+def test_one_worker_anchor_can_correct_multiple_final_relationships_without_counting_the_fp_twice():
+    other: SemanticEdge = ('Tobin', 'parent_of', 'Leona')
+    baseline = _run('parent', 'parallel-discovery', [_row('shared', 'scored', [_relationship(REVERSED, 'extra')])])
+    adjudication = ReconciliationInspection.model_validate({'status': 'completed', 'evidence': [], 'inputs': [],
+        'deterministic_processing': {'status': 'constructed', 'corrections': [
+            {'anchor': 'g-f1', 'original': REVERSED, 'final': edge} for edge in (CORRECTED, other)]}})
+    final = _row('shared', 'scored', [_relationship(edge, 'matched', 'ref') for edge in (CORRECTED, other)])
+    hybrid = _run('hybrid', 'hybrid-reconciliation', [final.model_copy(update={'reconciliation': adjudication})],
+                  origin='parent')
+    comparison = compare_benchmark_v4_runs(baseline, hybrid).benchmark_v4.reconciliation
+    assert comparison.corrected_incorrect_relationships == 1
+    assert {(item.original, item.corrected) for item in comparison.conditions[0].corrected_incorrect_relationships} == {
+        (REVERSED, CORRECTED), (REVERSED, other),
+    }
+
+
 def _relationship(edge: SemanticEdge, outcome: str, *source_ids: str) -> RelationshipOutcome:
     return RelationshipOutcome.model_validate(dict(
         id=repr(edge), edge=edge, outcome=outcome, expected=[],

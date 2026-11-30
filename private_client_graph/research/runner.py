@@ -92,7 +92,7 @@ def validate_execution(bundle: Bundle, live: bool) -> ExtractionOrigin | Discove
             raise ValueError('Benchmark v4 private custody is unavailable')
         workload = load_workload(custody)
         require_frozen_plan(bundle, workload)
-        if plan.is_reasoned_reconciliation:
+        if plan.is_reconciliation:
             from .benchmark_v4_discovery_origin import verify_discovery_origin
             return verify_discovery_origin(bundle, workload)
         return verify_extraction_origin(bundle, workload)

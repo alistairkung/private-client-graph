@@ -7,6 +7,12 @@ export type AgentDesignLabel = {
   reuse_extraction_from: string | null;
 };
 
+export type AnchoredCorrection = {
+  anchor: string;
+  original: [string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string];
+  final: [string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string];
+};
+
 export type AttributionFailure = {
   edge: [string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string];
   evidence_id: string;
@@ -367,6 +373,15 @@ export type DeliveredGraphMetrics = {
   outcomes: Record<string, number>;
 };
 
+export type DeterministicProcessingInspection = {
+  status: "not_run" | "validation_failed" | "construction_failed" | "awaiting_publication" | "constructed";
+  failure_detail: string | null;
+  retained: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]>;
+  corrections: Array<AnchoredCorrection>;
+  added: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]>;
+  omitted: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]>;
+};
+
 export type DirectedDiscoveryConflict = {
   source_name: string;
   target_name: string;
@@ -547,6 +562,11 @@ export type FamilyResearchContext = {
   verified_findings: Array<VerifiedFinding>;
   incidental_challenges: Array<string>;
   scope_limits: string;
+};
+
+export type FinalSupportedResponse = {
+  relationships: Array<SupportedRelationship>;
+  unresolved: Array<UnresolvedIssue>;
 };
 
 export type FindingQuotation = {
@@ -904,11 +924,13 @@ export type ReconciliationAudit = {
   receipt_sha256: string | null;
   failure_detail: string | null;
   decisions: Array<ReconciliationDecision> | null;
+  final_supported?: FinalSupportedResponse | null;
 };
 
 export type ReconciliationComparison = {
   parent_run_id: string;
   child_run_id: string;
+  baseline_run_id?: string | null;
   recovered_graphs: number;
   corrected_incorrect_relationships: number;
   removed_incorrect_relationships: number;
@@ -916,6 +938,14 @@ export type ReconciliationComparison = {
   lost_correct_relationships: number;
   preserved_evidence_attachments: number;
   lost_evidence_attachments: number;
+  lost_graphs?: number;
+  correct_relationships_lost_to_unavailability?: number;
+  correct_relationships_gained_on_shared_graphs?: number;
+  correct_relationships_gained_on_recovered_graphs?: number;
+  introduced_incorrect_relationships?: number;
+  added_evidence_attachments?: number;
+  verified_attachments?: VerifiedAttachmentChanges;
+  shared_graph_attachments?: VerifiedAttachmentChanges;
   conditions: Array<ReconciliationConditionComparison>;
 };
 
@@ -929,11 +959,15 @@ export type ReconciliationConditionComparison = {
   child_failure_detail: string | null;
   reconciliation_status: string | null;
   graph_recovered: boolean;
+  graph_lost: boolean;
   corrected_incorrect_relationships: Array<ReconciliationRelationshipCorrection>;
   removed_incorrect_relationships: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]>;
+  introduced_incorrect_relationships: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]>;
   preserved_correct_relationships: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]>;
+  gained_correct_relationships: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]>;
   lost_correct_relationships: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]>;
   correct_relationship_evidence: Array<ReconciliationRelationshipEvidence>;
+  verified_attachments: VerifiedAttachmentChanges;
 };
 
 export type ReconciliationDecision = {
@@ -973,9 +1007,11 @@ export type ReconciliationInspection = {
   receipt_sha256: string | null;
   failure_detail: string | null;
   decisions: Array<ReconciliationDecision> | null;
+  final_supported?: FinalSupportedResponse | null;
   inputs: Array<ReconciliationInputInspection>;
   evidence: Array<ReconciliationEvidenceInspection>;
   raw_response?: Record<string, unknown> | null;
+  deterministic_processing?: DeterministicProcessingInspection | null;
 };
 
 export type ReconciliationQuotation = {
@@ -1451,6 +1487,13 @@ export type SourcedRelationshipCandidate = {
   source_id: string;
 };
 
+export type SupportedRelationship = {
+  relationship: ReconciledRelationship;
+  anchor: string;
+  evidence_refs: Array<string>;
+  rationale: string;
+};
+
 export type TaskBudget = {
   task_id: string;
   label: string;
@@ -1463,6 +1506,19 @@ export type TokenUsage = {
   input_tokens: number | null;
   output_tokens: number | null;
   cached_tokens: number | null;
+};
+
+export type UnresolvedIssue = {
+  anchor_refs: Array<string>;
+  evidence_refs: Array<string>;
+  rationale: string;
+};
+
+export type VerifiedAttachmentChanges = {
+  preserved: number;
+  added: number;
+  omitted: number;
+  reassigned: number;
 };
 
 export type VerifiedFinding = {

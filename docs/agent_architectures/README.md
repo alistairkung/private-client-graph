@@ -8,3 +8,21 @@ selectable designs and the shared approval sequence.
 | --- | --- |
 | Parallel Discovery | [Approved worker and merge specification](../design/parallel-discovery.md) |
 | Reasoned Reconciliation | [Retained workers and one-pass adjudication](reasoned-reconciliation.md) |
+| Hybrid Reconciliation | [Retained workers and final supported relationships](hybrid-reconciliation.md) |
+
+```mermaid
+flowchart TD
+    S[Frozen ordered Sources] --> W[Independent Graph and Evidence Workers]
+    W --> P[Parallel Discovery: deterministic merge]
+    W --> R[Reasoned Reconciliation: LLM disposition ledger]
+    W --> H[Hybrid Reconciliation: LLM selects supported relationships]
+    H --> D[Deterministic candidate accounting]
+    P --> G[Canonical graph validation and construction]
+    R --> G
+    D --> G
+    G --> E[Unified PCG Evaluation]
+```
+
+Both reconciliation designs can use the same sealed worker outputs from a
+completed Parallel Discovery Run. Each child commits its own reconciliation
+contract and accounts for its own provider calls.

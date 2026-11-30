@@ -224,7 +224,7 @@ def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
         ('extractor-v1-generative-resolver', 'Extraction + Name Resolution'),
         ('parallel-discovery', 'Parallel Discovery'),
         ('reasoned-reconciliation', 'Reasoned Reconciliation'),
-
+        ('hybrid-reconciliation', 'Hybrid Reconciliation'),
     ]
     assert all(row['description'] for row in catalogue)
     draft = workbench.default_benchmark_draft(tmp_path)
@@ -1039,10 +1039,11 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
         assert live_budget(tmp_path).used == 72
 
 
-def test_reasoned_reconciliation_is_retained_only_and_selectable(workload):
+@pytest.mark.parametrize('design_id', ['reasoned-reconciliation', 'hybrid-reconciliation'])
+def test_reconciliation_designs_are_retained_only_and_selectable(workload, design_id):
     from private_client_graph.research.agent_designs import agent_design_catalogue
 
-    design = next(label for label in agent_design_catalogue() if label.id == 'reasoned-reconciliation')
+    design = next(label for label in agent_design_catalogue() if label.id == design_id)
     assert (design.version, design.reuse_extraction_from) == (1, 'parallel-discovery')
     data = {
         'agent_design_id': design.id,
@@ -1057,7 +1058,24 @@ def test_reasoned_reconciliation_is_retained_only_and_selectable(workload):
     assert (config.input_mode, config.execution_mode, config.resolver) == ('saved', 'live', 'none')
 
 
-def test_reasoned_reconciliation_replays_parent_and_publishes_only_verified_decisions(tmp_path, monkeypatch, workload):
+def test_hybrid_registry_pins_the_refined_contract_and_has_its_own_entry_point():
+    from private_client_graph.extraction.final_supported_relationships import FinalSupportedResponse
+    from private_client_graph.research.agent_designs import get_agent_design
+    from private_client_graph.research.retained_inputs import value_digest
+
+    discovery, reasoned, hybrid = [get_agent_design(identity, selectable_only=True) for identity in (
+        'parallel-discovery', 'reasoned-reconciliation', 'hybrid-reconciliation')]
+    assert len({item.entry_point for item in (discovery, reasoned, hybrid)}) == 3
+    assert hybrid.label.description == ('Independent Graph and Evidence Workers followed by '
+        'LLM-supported relationship selection and deterministic candidate accounting.')
+    assert hybrid.commit().prompt_hashes['reconciliation'] == (
+        'b911e681b8f109534079ca60eb25a65684f4aa4775105f2d025e4ce953b726bd')
+    assert hybrid.response_schema_sha256 == value_digest(FinalSupportedResponse.model_json_schema())
+    assert reasoned.response_schema_sha256 is None
+
+
+@pytest.mark.parametrize('design_id', ['reasoned-reconciliation', 'hybrid-reconciliation'])
+def test_reconciliation_replays_parent_and_publishes_only_verified_decisions(tmp_path, monkeypatch, workload, design_id):
     from private_client_graph.research.live_accounting import initialize_task
     from private_client_graph.workbench.approval import authorize
     from private_client_graph.workbench.execution_contracts import LiveApproval
@@ -1106,7 +1124,7 @@ def test_reasoned_reconciliation_replays_parent_and_publishes_only_verified_deci
     assert parent_calls == {'graph_worker': 35, 'evidence_worker': 35}
 
     child_configuration = RunConfiguration.model_validate({
-        **settings, 'agent_design_id': 'reasoned-reconciliation',
+        **settings, 'agent_design_id': design_id,
         'retained_run_id': parent.id, 'retained_experiment_id': workspace.id,
     })
     draft = save_draft(tmp_path, workspace.id, DraftUpdate(request_id='child-draft',
@@ -1117,6 +1135,17 @@ def test_reasoned_reconciliation_replays_parent_and_publishes_only_verified_deci
     assert child.preview.total_call_maximum == 105
     child_bundle = approved(child, 'approve-child')
     calls = []
+    hybrid = design_id == 'hybrid-reconciliation'
+    if hybrid:
+        from copy import deepcopy
+
+        manifest = deepcopy(child_bundle.manifest)
+        provenance = manifest['provenance']
+        assert provenance.pop('response_schema_sha256') == '43bd6eaf6397184279bbd7d2635f7c5e1c4c02cc500ef02b778046a5ed846cef'
+        assert Bundle(child_bundle.path, manifest).plan == child_bundle.plan
+        provenance['response_schema_sha256'] = '0' * 64
+        with pytest.raises(ValueError, match='Hybrid response schema'):
+            Bundle(child_bundle.path, manifest)
 
     def reconcile(request):
         assert request.stage == 'reconciliation'
@@ -1125,21 +1154,28 @@ def test_reasoned_reconciliation_replays_parent_and_publishes_only_verified_deci
         rows = [row for worker in packet.workers.values() for row in worker.candidates]
         valid = [row for row in rows if row.candidate.source_name != row.candidate.target_name]
         if not valid:
-            return ModelResponse(payload={'decisions': []}, returned_model='deepseek-flash')
+            return ModelResponse(payload={'relationships' if hybrid else 'decisions': []},
+                                 returned_model='deepseek-flash')
         first = valid[0].candidate
         attachments = sorted({row.evidence_reference for row in valid})
         if len(calls) == 2:
             attachments = ['unverified']
+        relationship = first.model_dump(exclude={'source_id', 'supporting_text'})
+        rationale = 'Both eligible worker passages support this trusteeship.'
+        usage = TokenUsage(input_tokens=25, cached_tokens=0, output_tokens=10)
+        if hybrid:
+            return ModelResponse(payload={'relationships': [{'relationship': relationship,
+                'anchor': valid[0].reference, 'evidence_refs': attachments, 'rationale': rationale}]},
+                returned_model='deepseek-flash', usage=usage)
         decisions = [{
             'inputs': [row.reference for row in valid], 'disposition': 'retain',
-            'relationship': first.model_dump(exclude={'source_id', 'supporting_text'}),
-            'attachments': attachments, 'rationale': 'Both eligible worker passages support this trusteeship.',
+            'relationship': relationship, 'attachments': attachments, 'rationale': rationale,
         }]
         decisions += [{'inputs': [row.reference], 'disposition': 'remove',
                        'rationale': 'The terms do not establish this parentage.'}
                       for row in rows if row not in valid]
         return ModelResponse(payload={'decisions': decisions}, returned_model='deepseek-flash',
-            usage=TokenUsage(input_tokens=25, cached_tokens=0, output_tokens=10))
+                             usage=usage)
 
     execute(child_bundle, live=True, provider=reconcile, max_new_attempts=2)
     first_reconciled = child_bundle.path / 'results' / f'{child_bundle.plan.planned_slots[1].observation_id}.json'
@@ -1148,12 +1184,26 @@ def test_reasoned_reconciliation_replays_parent_and_publishes_only_verified_deci
     assert first_reconciled.is_file()
     assert len(calls) == 2
     detail = read_run(tmp_path, workspace.id, child.id)
+    assert len(detail.observations) == 35
+    assert detail.benchmark_v4.qualified.inputs == 34
     assert [row.status for row in detail.observations[:3]] == ['parse_failure', 'scored', 'parse_failure']
     assert [row.reconciliation.status for row in detail.observations[:3]] == [
         'worker_admission_failure', 'completed', 'decision_error',
     ]
     assert detail.observations[1].parallel_discovery.merge is None
     assert len(detail.observations[1].reconciliation.evidence[0].occurrences) >= 2
+    if hybrid:
+        assert detail.observations[1].reconciliation.final_supported.relationships[0].evidence_refs
+        assert detail.observations[1].reconciliation.decisions is None
+        processing = detail.observations[1].reconciliation.deterministic_processing
+        assert processing is not None and processing.status == 'constructed'
+        assert len(processing.retained) == 1 and processing.omitted == [('Tess', 'parent_of', 'Tess')]
+        rejected = detail.observations[2].reconciliation.deterministic_processing
+        assert rejected is not None and rejected.status == 'validation_failed'
+        assert 'Unknown verified quotation' in rejected.failure_detail
+        assert detail.observations[0].reconciliation.deterministic_processing.status == 'not_run'
+    else:
+        assert detail.observations[1].reconciliation.deterministic_processing is None
     assert detail.pipeline_usage.inherited_extraction.attempts == 70
     assert detail.pipeline_usage.reconciliation.attempts == 2
     assert detail.pipeline_usage.parallel_pair_seconds == parent_detail.pipeline_usage.parallel_pair_seconds
@@ -1168,7 +1218,7 @@ def test_reasoned_reconciliation_replays_parent_and_publishes_only_verified_deci
 
     origin = verify_discovery_origin(child_bundle, workload)
     reserved = child_bundle.plan.planned_slots[3]
-    request = reconciliation_request(origin.packets[reserved.sample_id], child_bundle.plan.settings)
+    request = reconciliation_request(origin.packets[reserved.sample_id], child_bundle.plan.settings, hybrid=hybrid)
     assert child_bundle.reserve(reserved.reconciliation_attempt_id, request.model_dump(mode='json'))
     execute(child_bundle, live=True, provider=reconcile, max_new_attempts=0)
     recovered = read_run(tmp_path, workspace.id, child.id)

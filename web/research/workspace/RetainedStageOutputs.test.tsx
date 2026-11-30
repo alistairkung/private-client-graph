@@ -155,6 +155,31 @@ const reconciledObservation = {
   },
 };
 
+it("shows Hybrid selections and independently derived processing for the same Condition", async () => {
+  const user = userEvent.setup();
+  const original = reconciledObservation.reconciliation;
+  const response = { ...original, decisions: null,
+    final_supported: { relationships: [{ relationship: original.decisions[0].relationship, anchor: "g-c1",
+      evidence_refs: ["q1"], rationale: "The signed statement identifies the parent." }], unresolved: [] },
+    deterministic_processing: { status: "constructed", retained: [], added: [], omitted: [], corrections: [{
+      anchor: "g-c1", original: ["Orla Vennick", "parent_of", "Orla Vennick"],
+      final: ["Tobin Keldrow", "parent_of", "Orla Vennick"],
+    }] },
+  };
+  const run = { observations: [{ ...reconciledObservation, reconciliation: response }] } as unknown as RunDetail;
+  render(<RetainedStageOutputs run={run} />);
+  await user.click(screen.getByText("Retained stage outputs"));
+  await user.click(screen.getByText("D · DB000"));
+  const reconcilerSummary = screen.getByText("Hybrid Reconciler · completed");
+  await user.click(reconcilerSummary);
+  await user.click(screen.getByText("Tobin Keldrow · parent of · Orla Vennick"));
+  expect(within(reconcilerSummary.parentElement!).getByText("I am the child of Tobin Keldrow.")).toBeVisible();
+  expect(screen.getByText(/Evidence Worker · e-f1 · quotation 1 · attempt db000-evidence/)).toBeVisible();
+  await user.click(screen.getByText("Deterministic Processing"));
+  expect(screen.getByText("Canonical graph constructed.")).toBeVisible();
+  expect(screen.getByText(/g-c1 · Orla Vennick · parent of · Orla Vennick → Tobin Keldrow/)).toBeVisible();
+});
+
 it("shows Condition-specific reconciliation decisions and their worker origins beside inherited outputs", async () => {
   const user = userEvent.setup();
   const attempts = [{ attempt_id: "db000-reconciler", request: { stage: "reconciliation" }, status: "completed" }];

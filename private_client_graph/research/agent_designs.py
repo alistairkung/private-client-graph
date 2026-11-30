@@ -45,11 +45,17 @@ def _parallel_discovery(*args, **kwargs):
 
 
 def _reasoned_reconciliation(*args, **kwargs):
-    from .reasoned_reconciliation import execute_reasoned_reconciliation
-    return execute_reasoned_reconciliation(*args, **kwargs)
+    from .reasoned_reconciliation import execute_retained_reconciliation
+    return execute_retained_reconciliation(*args, hybrid=False, **kwargs)
+
+
+def _hybrid_reconciliation(*args, **kwargs):
+    from .reasoned_reconciliation import execute_retained_reconciliation
+    return execute_retained_reconciliation(*args, hybrid=True, **kwargs)
 
 
 REASONED_RECONCILIATION = 'reasoned-reconciliation'
+HYBRID_RECONCILIATION = 'hybrid-reconciliation'
 PARALLEL_DISCOVERY = 'parallel-discovery'
 PARALLEL_DISCOVERY_ATTEMPT_LIMIT = 70
 
@@ -66,10 +72,15 @@ class AgentDesign:
     model: Literal['deepseek-flash'] = 'deepseek-flash'
     execution_modes: tuple[Literal['live', 'recorded'], ...] = ('live', 'recorded')
     selectable: bool = True
+    response_schema_sha256: str | None = None
 
     @property
     def workers_per_extraction(self) -> int:
         return len(WORKER_ROLES) if self.label.id == PARALLEL_DISCOVERY else 1
+
+    @property
+    def reconciles_retained_workers(self) -> bool:
+        return self.label.reuse_extraction_from == PARALLEL_DISCOVERY
 
     def default_settings(self) -> ModelSettings:
         return ModelSettings(model=self.model, temperature=None, timeout_seconds=90)
@@ -124,6 +135,15 @@ _DESIGNS = {
         'v1', 'none', _reasoned_reconciliation, 'reasoned-reconciliation-v1',
         (*WORKER_ROLES, 'reconciliation', 'canonical_graph'),
         (*_PARALLEL_PROMPTS, ('reconciliation', '12a155ce4960ecd6d9f6f4f952bcee769888778666a981ad52c478328bd9d4e2')), execution_modes=('live',)),
+    HYBRID_RECONCILIATION: AgentDesign(AgentDesignLabel(id=HYBRID_RECONCILIATION, version=1,
+        name='Hybrid Reconciliation',
+        description='Independent Graph and Evidence Workers followed by LLM-supported relationship selection and deterministic candidate accounting.',
+        reuse_extraction_from=PARALLEL_DISCOVERY),
+        'v1', 'none', _hybrid_reconciliation, 'hybrid-reconciliation-v1',
+        (*WORKER_ROLES, 'reconciliation', 'canonical_graph'),
+        (*_PARALLEL_PROMPTS, ('reconciliation', 'b911e681b8f109534079ca60eb25a65684f4aa4775105f2d025e4ce953b726bd')),
+        execution_modes=('live',),
+        response_schema_sha256='43bd6eaf6397184279bbd7d2635f7c5e1c4c02cc500ef02b778046a5ed846cef'),
     _V2_RESOLVER: AgentDesign(AgentDesignLabel(id=_V2_RESOLVER, version=1,
         name='Extractor v2 + Generative Resolver', description='Earlier v2 paired resolver configuration.',
         reuse_extraction_from=_V2),

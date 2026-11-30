@@ -204,13 +204,17 @@ it("keeps both plots in sync while filtering, changing axes and switching graph 
   expect(evidence.queryByRole("button")).not.toBeInTheDocument();
 });
 
-it("inspects the design and plotted metric by hovering, focusing and selecting a point", async () => {
+it.each([
+  { id: "parallel-discovery", version: 1, name: "Parallel Discovery",
+    description: "Independent Graph and Evidence Workers with deterministic merging.", reuse_extraction_from: null },
+  { id: "hybrid-reconciliation", version: 1, name: "Hybrid Reconciliation",
+    description: "Independent Graph and Evidence Workers followed by LLM-supported relationship selection and deterministic candidate accounting.",
+    reuse_extraction_from: "parallel-discovery" },
+])("inspects $name by hovering, focusing and selecting a point", async (design) => {
   const baseline = qualityRun("baseline", quality);
   baseline.agent_design = { id: "extractor-v1", version: 1, name: "Hackathon Baseline",
     description: "Original single-pass relationship extraction.", reuse_extraction_from: null };
   const discovery = qualityRun("parallel", quality);
-  const design = { id: "parallel-discovery", version: 1, name: "Parallel Discovery",
-    description: "Independent Graph and Evidence Workers with deterministic merging.", reuse_extraction_from: null };
   discovery.agent_design = design;
   readSummary.mockImplementation(async id => scoreSummary(id, id === baseline.id ? 0.62 : 0.69));
   const runs = [baseline, discovery];
@@ -223,7 +227,9 @@ it("inspects the design and plotted metric by hovering, focusing and selecting a
   const user = userEvent.setup();
   render(<Comparison />);
   const adjusted = within(await screen.findByRole("figure", { name: "Evidence-Adjusted F1" }));
-  const point = await adjusted.findByRole("button", { name: /Run 2 · Parallel Discovery, Evidence-Adjusted F1.*69\.00%/ });
+  const point = await adjusted.findByRole("button", {
+    name: new RegExp(`Run 2 · ${design.name}, Evidence-Adjusted F1.*69\\.00%`),
+  });
   const inspection = adjusted.getByRole("group", { name: "Inspected Run" });
   await user.hover(point);
   expect(inspection).toHaveTextContent(design.name);

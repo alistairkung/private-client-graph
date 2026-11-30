@@ -14,8 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from private_client_graph.extraction import (ExtractorVersion, extraction_messages, build_relationship_extraction_chain,
     sourced_extraction_messages, build_sourced_relationship_extraction_chain)
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerOutput, WorkerRole, worker_messages
+from private_client_graph.extraction.final_supported_relationships import FINAL_SUPPORTED_PROMPT, FinalSupportedResponse
 from private_client_graph.extraction.reasoned_reconciliation import (
-    ReconciliationPacket, ReconciliationResult, reconciliation_messages,
+    RECONCILIATION_PROMPT, ReconciliationPacket, ReconciliationResult, reconciliation_messages,
 )
 from private_client_graph.models.source import Source
 from private_client_graph.models import ExtractionResult
@@ -51,6 +52,7 @@ class ModelRequest(BaseModel):
     extraction: ExtractionResult | None = None
     settings: ModelSettings
     reconciliation: ReconciliationPacket | None = Field(default=None, exclude_if=lambda value: value is None)
+    hybrid_reconciliation: bool = Field(default=False, exclude_if=lambda value: not value)
     # Preserve the on-disk request shape of existing v1 receipts.
     extractor_version: ExtractorVersion = Field(default='v1', exclude_if=lambda value: value == 'v1')
 
@@ -58,6 +60,8 @@ class ModelRequest(BaseModel):
     def stage_input(self) -> "ModelRequest":
         if (self.stage == 'reconciliation') != (self.reconciliation is not None):
             raise ValueError('Only reconciliation requests require a frozen adjudication packet')
+        if self.hybrid_reconciliation and self.stage != 'reconciliation':
+            raise ValueError('The Hybrid contract requires a reconciliation request')
         if self.stage == 'reconciliation' and (self.source or self.sources is not None):
             raise ValueError('Reconciliation Sources must come from its packet')
         if self.extractor_version == 'v2' and self.sources is None:
@@ -101,9 +105,15 @@ def request_messages(request: ModelRequest) -> list[tuple[str, str]]:
         assert request.sources is not None
         return worker_messages(request.stage, request.sources)
     if request.reconciliation is not None:
+        if request.hybrid_reconciliation:
+            return [('system', FINAL_SUPPORTED_PROMPT), ('human', request.reconciliation.model_dump_json())]
         return reconciliation_messages(request.reconciliation)
     assert request.extraction is not None
     return resolution_messages(request.source, request.extraction)
+
+
+def reconciliation_prompt(*, hybrid: bool) -> str:
+    return FINAL_SUPPORTED_PROMPT if hybrid else RECONCILIATION_PROMPT
 
 
 def invoke_deepseek(request: ModelRequest, *, api_key: str,
@@ -128,7 +138,8 @@ def invoke_deepseek(request: ModelRequest, *, api_key: str,
                                      response_format={'type': 'json_object'})
             except LengthFinishReasonError as error:
                 return _truncated_reconciliation(error, api_key)
-            result = _reconciliation_json(message)
+            response_schema = FinalSupportedResponse if request.hybrid_reconciliation else ReconciliationResult
+            result = _reconciliation_json(message, response_schema)
         elif request.stage == "extraction":
             if request.sources is not None:
                 chain = build_sourced_relationship_extraction_chain(
@@ -163,14 +174,14 @@ def _truncated_reconciliation(error: LengthFinishReasonError, api_key: str) -> M
     return ModelResponse.model_validate(_redact_sensitive(response.model_dump(), api_key))
 
 
-def _reconciliation_json(message: AIMessage) -> dict[str, Any]:
+def _reconciliation_json(message: AIMessage, schema: type[BaseModel]) -> dict[str, Any]:
     """Validate the original JSON without repairing truncated or repeated decisions."""
     try:
         if (message.response_metadata.get('finish_reason') not in (None, 'stop')
                 or not isinstance(message.content, str) or message.tool_calls or message.invalid_tool_calls):
             raise ValueError('Expected a complete JSON reconciliation response')
         payload = json.loads(message.content, object_pairs_hook=_unique_json_object)
-        return {'raw': message, 'parsed': ReconciliationResult.model_validate(payload)}
+        return {'raw': message, 'parsed': schema.model_validate(payload)}
     except ValueError as error:
         return {'raw': message, 'parsing_error': error}
 

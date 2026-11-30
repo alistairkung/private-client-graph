@@ -245,13 +245,16 @@ it("selects a Benchmark v4 Agent Design and offers only compatible origins for t
     }) })));
 });
 
-it("starts a Reasoned Reconciliation draft from an eligible Parallel Discovery parent", async () => {
+it.each([
+  ["reasoned-reconciliation", "Reasoned Reconciliation"],
+  ["hybrid-reconciliation", "Hybrid Reconciliation"],
+])("starts a %s draft from an eligible Parallel Discovery parent", async (designId, designName) => {
   const baseline = { id: "extractor-v1", version: 1, name: "Hackathon Baseline",
     description: "Original single-pass relationship extraction.", reuse_extraction_from: null };
   const discovery = { id: "parallel-discovery", version: 1, name: "Parallel Discovery",
     description: "Independent discovery followed by deterministic merging.", reuse_extraction_from: null };
-  const reconciliation = { id: "reasoned-reconciliation", version: 1, name: "Reasoned Reconciliation",
-    description: "Independent Graph and Evidence Workers followed by one LLM pass that resolves documentary disagreements.",
+  const reconciliation = { id: designId, version: 1, name: designName,
+    description: "Reconciles retained Graph and Evidence Worker outputs.",
     reuse_extraction_from: discovery.id };
   const live: Capabilities = { ...capabilities, agent_designs: [baseline, discovery, reconciliation], live_enabled: true,
     live_task: { task_id: "task", label: "Test task", used: 70, cap: 200, remaining: 130 } };

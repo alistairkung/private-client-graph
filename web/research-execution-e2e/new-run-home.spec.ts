@@ -84,6 +84,7 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
   const verified = "a".repeat(32);
   const otherScope = "b".repeat(32);
   const incompatible = "f".repeat(32);
+  const discoveryOrigin = "1".repeat(32);
   const commitment = "c".repeat(64);
   const inputs = Array.from({ length: 35 }, (_, index) => ({ sample_id: `sample_${index}` }));
   await page.route("**/api/research/v1/capabilities", async route => {
@@ -94,18 +95,20 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
     route.fulfill({ json: { sha256: commitment, definition: { input_count: 35 }, inputs } }),
   );
   const title = "Verified extractor example";
-  const runIds = [verified, otherScope, incompatible];
+  const runIds = [verified, otherScope, incompatible, discoveryOrigin];
   await page.route("**/api/research/v2/experiments", route => route.fulfill({
     json: { items: [{ id: experiment, name: title, integrity: "verified", read_only_import: false, run_ids: runIds }] },
   }));
   await page.route(`**/api/research/v2/experiments/${experiment}`, route => route.fulfill({
-    json: { id: experiment, name: title, read_only_import: false, run_ids: runIds, run_numbers: { [verified]: 1 } },
+    json: { id: experiment, name: title, read_only_import: false, run_ids: runIds,
+      run_numbers: { [verified]: 1, [discoveryOrigin]: 4 } },
   }));
   await page.route(`**/api/research/v2/experiments/${experiment}/runs`, route => route.fulfill({
     json: runIds.map(id => ({
-      id, experiment_id: experiment, benchmark_v4: { state: "complete" },
-      agent_design: { id: id === incompatible ? "extractor-v2" : "extractor-v1",
-        name: id === incompatible ? "Evidence-Focused Extraction" : "Hackathon Baseline" },
+      id, experiment_id: experiment, lifecycle: "complete", benchmark_v4: { state: "complete" },
+      agent_design: id === discoveryOrigin ? { id: "parallel-discovery", name: "Parallel Discovery", version: 1 }
+        : { id: id === incompatible ? "extractor-v2" : "extractor-v1",
+          name: id === incompatible ? "Evidence-Focused Extraction" : "Hackathon Baseline" },
       plan: { task_id: "fixture-task", preview: { proposal: {
         execution_mode: "live", benchmark_v4_sha256: id === otherScope ? "d".repeat(64) : commitment,
         input_mode: "fresh", resolver: "none", model: "deepseek-flash", temperature: 0.25, timeout_seconds: 70,
@@ -121,7 +124,7 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
   await expect(design).toHaveValue("extractor-v1");
   await expect(design.getByRole("option")).toHaveText([
     "Hackathon Baseline", "Evidence-Focused Extraction", "Extraction + Name Resolution", "Parallel Discovery",
-    "Reasoned Reconciliation",
+    "Reasoned Reconciliation", "Hybrid Reconciliation",
   ]);
   await design.selectOption("extractor-v2");
   await expect(page.getByText("Single-pass extraction prioritising comprehensive documentary evidence.")).toBeVisible();
@@ -145,6 +148,22 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
   expect(discoveryPreview.postDataJSON()).toMatchObject({
     input_ids: inputs.map(item => item.sample_id), input_mode: "fresh", execution_mode: "live",
     agent_design_id: "parallel-discovery", retained_run_id: null,
+  });
+  await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");
+
+  await design.selectOption("hybrid-reconciliation");
+  await expect(page.getByText("Independent Graph and Evidence Workers followed by LLM-supported relationship selection and deterministic candidate accounting.")).toBeVisible();
+  const workerOrigin = page.getByRole("combobox", { name: "Verified Parallel Discovery origin" });
+  await expect(workerOrigin.getByRole("option")).toHaveText(["Run 4 · Parallel Discovery"]);
+  await expect(workerOrigin).toHaveValue(discoveryOrigin);
+  const [hybridPreview] = await Promise.all([
+    page.waitForRequest(request => new URL(request.url()).pathname === "/api/research/v2/preview"),
+    page.getByRole("button", { name: "Review run" }).click(),
+  ]);
+  expect(hybridPreview.postDataJSON()).toMatchObject({
+    input_ids: inputs.map(item => item.sample_id), input_mode: "saved", execution_mode: "live",
+    agent_design_id: "hybrid-reconciliation", retained_experiment_id: experiment, retained_run_id: discoveryOrigin,
+    temperature: null, timeout_seconds: 90,
   });
   await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");
 

@@ -6,7 +6,7 @@ import { authorizeReviewedRun, createWorkspace, freezeDraft, getCases, getRuns, 
 import { CasePicker } from "./CasePicker";
 import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
-import { benchmarkConfiguration, compatibleExtractionRuns, fixtureConfiguration, REASONED_RECONCILIATION } from "./run-configuration";
+import { benchmarkConfiguration, compatibleExtractionRuns, fixtureConfiguration, usesRetainedWorkers } from "./run-configuration";
 import { AgentDesignSelect } from "./AgentDesignSelect";
 
 const newExperiment = "new";
@@ -80,7 +80,7 @@ export function NewRunHome({
   const canUseBenchmark = !!benchmark && capabilities.live_enabled && designs.length > 0;
   const usingBenchmark = canUseBenchmark && inputOrigin !== "fixtures";
   const design = designId ? designs.find(item => item.id === designId) : designs[0];
-  const reconciliation = design?.id === REASONED_RECONCILIATION;
+  const reconciliation = usesRetainedWorkers(design);
   const needsCases = !usingBenchmark && (!benchmarkLoading || !capabilities.live_enabled || inputOrigin === "fixtures");
   const loadWorkspace = useCallback(
     (signal: AbortSignal) => experiment === newExperiment ? Promise.resolve(null) : getWorkspace(experiment, signal),

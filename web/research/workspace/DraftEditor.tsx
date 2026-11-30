@@ -15,7 +15,7 @@ import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
 import { CasePicker } from "./CasePicker";
 import { AgentDesignSelect } from "./AgentDesignSelect";
-import { benchmarkConfiguration, compatibleExtractionRuns, REASONED_RECONCILIATION } from "./run-configuration";
+import { benchmarkConfiguration, compatibleExtractionRuns, usesRetainedWorkers } from "./run-configuration";
 import { authorizeReviewedRun, freezeDraft, getRun, previewDraft, saveDraft } from "./api";
 import "../configuration/configuration.css";
 
@@ -60,7 +60,7 @@ export function DraftEditor({
   const design = designs.find(item => item.id === configuration.agent_design_id) ?? draft.agent_design ?? designs[0];
   const origins = compatibleExtractionRuns(extractorRuns, design, capabilities.live_task?.task_id, benchmark);
   const designAvailable = designs.some(item => item.id === design?.id);
-  const reconciliation = design?.id === REASONED_RECONCILIATION;
+  const reconciliation = usesRetainedWorkers(design);
   const originLabel = reconciliation ? "Verified Parallel Discovery origin" : "Verified extraction origin";
   const originMissing = reconciliation
     ? !origins.some(origin => origin.id === configuration.retained_run_id)
@@ -166,7 +166,7 @@ export function DraftEditor({
   function selectDesign(selected: AgentDesignLabel, runId?: string) {
     const matching = compatibleExtractionRuns(extractorRuns, selected, capabilities.live_task?.task_id, benchmark);
     const origin = matching.find(run => run.id === (runId ?? draft.copied_from_run)) ?? matching.at(-1);
-    const usesReconciliation = selected.id === REASONED_RECONCILIATION;
+    const usesReconciliation = usesRetainedWorkers(selected);
     const settings = usesReconciliation ? undefined : origin?.plan.preview.proposal;
     update({
       agent_design_id: selected.id,
