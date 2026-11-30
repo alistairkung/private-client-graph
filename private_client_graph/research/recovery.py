@@ -81,7 +81,7 @@ def recover_observation(condition: RecoveryCondition, settings: ModelSettings, o
 def _review_flag(flag: RecoveryFlag, frozen: RecoveryFlagCommitment, condition: RecoveryCondition,
                  settings: ModelSettings, observe: AttemptReader, record_search: SearchRecorder | None
                  ) -> FlagResult | None:
-    request = planning_request(flag, settings)
+    request = planning_request(flag, settings, version=condition.planning_version)
     if frozen.flag_id != flag.flag_id or frozen.planning_request_sha256 != request_digest(request):
         raise ValueError('Recovery planning packet differs from its frozen request')
     planned = _read_attempt(frozen.planning_attempt_id, request, observe)

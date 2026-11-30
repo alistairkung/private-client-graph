@@ -24,7 +24,7 @@ from private_client_graph.extraction.reflector import ReflectionPacket
 from private_client_graph.extraction.reflector_exact_edge import reflection_prompt_for_version, reflection_schema_for_version
 from private_client_graph.extraction.evidence_recovery import (
     RecoveryPlanningPacket, RecoveryPlanningResponse, RecoveryReassessmentPacket, RecoveryReassessmentResponse,
-    recovery_planning_messages, recovery_reassessment_messages,
+    RecoveryPlanningVersion, recovery_planning_messages, recovery_reassessment_messages,
 )
 from private_client_graph.models.source import Source
 from private_client_graph.models import ExtractionResult
@@ -69,6 +69,7 @@ class ModelRequest(BaseModel):
     reflection: ReflectionPacket | None = Field(default=None, exclude_if=lambda value: value is None)
     reflection_version: int = Field(default=1, ge=1, le=3, exclude_if=lambda value: value == 1)
     recovery_planning: RecoveryPlanningPacket | None = Field(default=None, exclude_if=lambda value: value is None)
+    recovery_planning_version: RecoveryPlanningVersion = Field(default=1, exclude_if=lambda value: value == 1)
     recovery_reassessment: RecoveryReassessmentPacket | None = Field(default=None, exclude_if=lambda value: value is None)
     hybrid_reconciliation: bool = Field(default=False, exclude_if=lambda value: not value)
     # Preserve the on-disk request shape of existing v1 receipts.
@@ -79,6 +80,8 @@ class ModelRequest(BaseModel):
         if ((self.stage == 'recovery_planning') != (self.recovery_planning is not None)
                 or (self.stage == 'recovery_reassessment') != (self.recovery_reassessment is not None)):
             raise ValueError('Recovery requests require exactly their scoped stage packet')
+        if self.recovery_planning_version != 1 and self.recovery_planning is None:
+            raise ValueError('Only planning requests can specify a recovery planning version')
         if self.stage in RECOVERY_STAGES and (self.source or self.sources is not None):
             raise ValueError('Recovery requests use only their relationship-scoped packet')
         if (self.stage == 'reconciliation') != (self.reconciliation is not None):
@@ -127,7 +130,7 @@ _SAFE_RESPONSE_METADATA = {
 
 def request_messages(request: ModelRequest) -> list[tuple[str, str]]:
     if request.recovery_planning is not None:
-        return recovery_planning_messages(request.recovery_planning)
+        return recovery_planning_messages(request.recovery_planning, version=request.recovery_planning_version)
     if request.recovery_reassessment is not None:
         return recovery_reassessment_messages(request.recovery_reassessment)
     if request.stage == "extraction":

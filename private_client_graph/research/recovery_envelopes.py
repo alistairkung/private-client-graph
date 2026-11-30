@@ -12,7 +12,7 @@ from .recovery_inputs import RecoveryCondition, RecoveryOrigin, planning_request
 def require_recovery_envelopes(origin: RecoveryOrigin, settings: ModelSettings) -> None:
     for sample_id, condition in origin.conditions.items():
         for index, flag in enumerate(condition.flags):
-            planning_bound = json_request_envelope(planning_request(flag, settings))
+            planning_bound = json_request_envelope(planning_request(flag, settings, version=condition.planning_version))
             if max(planning_bound, reassessment_envelope(condition, index, settings)) > RECOVERY_INPUT_LIMIT:
                 raise ValueError(f'Recovery request envelope exceeds the frozen limit for {sample_id}')
 

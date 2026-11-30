@@ -5,7 +5,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from private_client_graph.extraction.evidence_recovery import RecoveryFlag, RecoveryPlanningPacket
+from private_client_graph.extraction.evidence_recovery import (
+    CURRENT_RECOVERY_PLANNING_VERSION, RecoveryFlag, RecoveryPlanningPacket, RecoveryPlanningVersion,
+)
 from private_client_graph.models import SourcedExtractionResult
 from private_client_graph.models.canonical_state import CanonicalState
 from private_client_graph.models.source import Source
@@ -64,6 +66,7 @@ class RecoveryCondition:
     candidates: SourcedExtractionResult | None
     flags: tuple[RecoveryFlag, ...]
     inherited_error: str | None = None
+    planning_version: RecoveryPlanningVersion = CURRENT_RECOVERY_PLANNING_VERSION
 
 
 @dataclass(frozen=True)
@@ -76,9 +79,10 @@ def ordered_source_digest(sources: list[Source]) -> str:
     return value_digest([source.model_dump(mode='json') for source in sources])
 
 
-def planning_request(flag: RecoveryFlag, settings: ModelSettings) -> ModelRequest:
+def planning_request(flag: RecoveryFlag, settings: ModelSettings, *,
+                     version: RecoveryPlanningVersion = CURRENT_RECOVERY_PLANNING_VERSION) -> ModelRequest:
     return ModelRequest(stage='recovery_planning', source='', settings=settings,
-                        recovery_planning=RecoveryPlanningPacket(flag=flag))
+                        recovery_planning=RecoveryPlanningPacket(flag=flag), recovery_planning_version=version)
 
 
 def request_digest(request: ModelRequest) -> str:

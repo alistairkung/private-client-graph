@@ -53,6 +53,12 @@ Bind each flag to the origin Run, Observation, Reflector decision ID, and exact 
 
 Use strict, versioned schemas with a single response per request. Reject extra fields, missing required fields, blank text, unknown IDs, duplicates where prohibited, and values outside the frozen limits. Record structural and documentary outcomes separately. Each reasoning stage receives only the flagged relationship, its Reflector rationale and verified citations, all original Evidence attached to that relationship, and any documented cutoff information present in this material. Keep the three quotation origins visible. The reassessor also receives the plan and search record described below. Of the recovery stages, only the scanner receives the complete ordered Source list. Other relationships, bulk worker outputs, panel selection notes, and evaluation materials stay outside both reasoning requests.
 
+The current planning prompt shows populated search and skip examples with `decision` as the sole
+top-level key. DeepSeek Chat Completions receives its JSON-mode setting in the transport envelope.
+Strict local validation rejects a response that includes that setting in the answer. The planner
+judges whether the missing fact is specific and bears on the exact relationship. Code checks shape,
+length, hints and flag identity.
+
 | Stage | Contract |
 | --- | --- |
 | Planning input | Flag ID and the relationship-scoped record. Use Source attribution for original Evidence and Reflector citations. A documented cutoff may be expressed in a quotation. Preserve that qualification and leave an absent cutoff unspecified. |
@@ -142,7 +148,11 @@ uv run python -m private_client_graph.research.recovery_pilot \
   --pricing PEAK_PRICING_JSON --output PRIVATE_PILOT_JSON
 ```
 
-Use `--verify PRIVATE_PILOT_JSON` in place of `--output` to reproduce the commitment. Keep the approval packet and filled worksheets in private evaluation custody.
+Run the revised freezer from the clean implementation revision. It binds the packet to that
+revision, the existing task identity, and the rule for deriving reassessment requests from valid
+plans and deterministic search records. Use `--verify PRIVATE_PILOT_JSON` in place of `--output`
+to reproduce the commitment. Verification of the original pilot uses its version 1 planning prompt.
+Keep the approval packet and filled worksheets in private evaluation custody.
 
 ### Budget and execution gates
 
@@ -156,7 +166,16 @@ For v1 start with separate per-request ceilings of 32,768 input and 2,048 output
 
 ## Research Workbench scope
 
-Register one separately runnable local Workbench Agent Design, with proposed ID `parallel-discovery-reflector-evidence-recovery` and version `1`. Offer verified Exact-Edge origins in the selected Experiment. Each treatment Run requires its own Run authorization under the applicable shared task cap. Retained parent authorization confers no new spending authority. Show the retained origin, original flag count, conditional planning and reassessment ceilings, token and spend caps, and any separately authorized evidence assessment in the Run review. Admit the new design only through the existing preview, approval, stop and continue workflow. Provider-free execution uses fixtures or retained receipts and consumes no live authority.
+Register one separately runnable local Workbench Agent Design with ID
+`parallel-discovery-reflector-evidence-recovery`. New Runs use version 2 of the planning prompt.
+The original seven-call pilot remains replayable with its version 1 prompt and original receipt
+outcomes. Both versions share the strict response schema. Offer verified Exact-Edge origins in
+the selected Experiment. Each treatment Run requires its own Run authorization under the
+applicable shared task cap. Retained parent authorization confers no new spending authority.
+Show the retained origin, original flag count, conditional planning and reassessment ceilings,
+token and spend caps, and any separately authorized evidence assessment in the Run review.
+Use the existing preview, approval, stop and continue workflow. Provider-free execution uses
+fixtures or retained receipts and consumes no live authority.
 
 Extend the existing [retained stage output projection](../../private_client_graph/workbench/reflection_inspection.py) with a recovery audit and links to the retained Reflector and Parallel Discovery origins. Show the exact targets, missing facts, hints, Source spans, limitations, response and validation details, publication outcomes, and provenance of applied or withheld additions. Include per-stage usage. Distinguish a valid unresolved result, technical failure and fallback. Add the explicit Reflector-to-recovery pairing to the existing matched comparison, with graph and evaluation summaries still derived in Python. Use the established artifact-backed Workbench boundary and typed contracts. Frontend work follows the separately approved Workbench design under [ADR 0010](../adr/0010-keep-research-artifacts-authoritative.md). No practitioner integration or new evaluation UI is needed for the independent review worksheet.
 

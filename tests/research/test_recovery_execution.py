@@ -1,22 +1,26 @@
 """Exercise the recovery executor independently of benchmark and provider access."""
 
+import hashlib
 import json
 
 import httpx
 import pytest
 from pydantic import ValidationError
 
-from private_client_graph.extraction.evidence_recovery import RecoveryFlag
+from private_client_graph.extraction.evidence_recovery import RecoveryFlag, RecoveryPlanningResponse
 from private_client_graph.extraction.reflector import VerifiedReflectionDecision
 from private_client_graph.extraction.recovery_search import recovery_source_hashes
 from private_client_graph.graph import build_canonical_state
 from private_client_graph.models import SourcedExtractionResult, SourcedRelationshipCandidate
 from private_client_graph.models.source import Source
+from private_client_graph.research.agent_designs import EVIDENCE_RECOVERY, get_agent_design
 from private_client_graph.research.digests import value_digest
-from private_client_graph.research.provider import ModelSettings, RECOVERY_OUTPUT_LIMIT, invoke_deepseek
+from private_client_graph.research.provider import (
+    ModelRequest, ModelSettings, RECOVERY_OUTPUT_LIMIT, invoke_deepseek, request_messages,
+)
 from private_client_graph.research.recovery import recover_observation
 from private_client_graph.research.recovery_inputs import (
-    RecoveryCondition, RecoveryConditionCommitment, ordered_source_digest,
+    RecoveryCondition, RecoveryConditionCommitment, ordered_source_digest, planning_request, request_digest,
 )
 from private_client_graph.research.recovery_origin import _flags
 
@@ -116,3 +120,99 @@ def test_empty_search_uses_one_conditional_reassessment_and_no_retry(monkeypatch
     assert scanner_inputs[0][1] == condition.sources
     assert result.audit.flags[0].decision.decision.reason == 'no_passages'
     assert result.state == condition.state
+
+
+@pytest.mark.parametrize(('example_index', 'status'), [(0, 'search'), (1, 'skip')])
+def test_planning_wire_prompt_demonstrates_both_strict_response_variants(example_index, status):
+    request = planning_request(_condition().flags[0], ModelSettings())
+    assert request.recovery_planning is not None
+
+    def respond(http_request):
+        body = json.loads(http_request.content)
+        assert body['response_format'] == {'type': 'json_object'}
+        system, user = body['messages']
+        assert 'only top-level key is "decision"' in system['content']
+        assert '"type": "json_object"' in system['content']
+        assert all(limit in system['content'] for limit in ('1,000', '12 characters', '160 characters', '500 characters'))
+        frozen_hash = dict(get_agent_design(EVIDENCE_RECOVERY).prompt_hashes)['recovery_planning']
+        assert hashlib.sha256(system['content'].encode()).hexdigest() == frozen_hash
+        assert set(json.loads(user['content'])) == {'version', 'flag'}
+        examples = [json.loads(line) for line in system['content'].splitlines() if line.startswith('{')]
+        assert len(examples) == 2
+        assert [RecoveryPlanningResponse.model_validate(example).decision.status for example in examples] == [
+            'search', 'skip']
+        answer = examples[example_index]
+        answer['decision']['flag_id'] = request.recovery_planning.flag.flag_id
+        return httpx.Response(200, json={'id': 'planning-example', 'model': 'deepseek-flash', 'choices': [
+            {'index': 0, 'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': json.dumps(answer)}}]})
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        response = invoke_deepseek(request, api_key='offline-only', http_client=client)
+    assert response.error_type is None
+    assert response.payload['decision']['status'] == status
+
+
+@pytest.mark.parametrize('defect', [
+    'transport_metadata', 'missing_wrapper', 'missing_flag', 'wrong_flag', 'missing_hints',
+    'malformed_hint', 'blank_fact', 'invalid_skip_reason', 'ambiguous_action', 'duplicate_key',
+])
+def test_malformed_planning_wire_responses_never_unlock_search(defect):
+    condition = _condition()
+    flag = condition.flags[0]
+    decision = {'flag_id': flag.flag_id, 'status': 'search',
+                'missing_fact': 'Did Tess take office at Dale Trust before the checkpoint?',
+                'hints': [{'id': 'h1', 'kind': 'phrase', 'text': 'appointment'}]}
+    payload = {'decision': decision}
+    if defect == 'transport_metadata':
+        payload['type'] = 'json_object'
+    elif defect == 'missing_wrapper':
+        payload = decision
+    elif defect == 'missing_flag':
+        del decision['flag_id']
+    elif defect == 'wrong_flag':
+        decision['flag_id'] = 'flag-for-another-relationship'
+    elif defect == 'missing_hints':
+        del decision['hints']
+    elif defect == 'malformed_hint':
+        decision['hints'] = [{'id': 'h1', 'kind': 'sentence', 'text': 'appointment'}]
+    elif defect == 'blank_fact':
+        decision['missing_fact'] = ' \t'
+    elif defect == 'invalid_skip_reason':
+        payload['decision'] = dict(flag_id=flag.flag_id, status='skip', reason='unsupported',
+                                   explanation='Only a vague concern was recorded.')
+    elif defect == 'ambiguous_action':
+        decision['reason'] = 'no_specific_fact'
+    content = json.dumps(payload)
+    if defect == 'duplicate_key':
+        content = content.replace('"status": "search"', '"status": "search", "status": "skip"')
+
+    def respond(_):
+        return httpx.Response(200, json={'id': 'invalid-plan', 'model': 'deepseek-flash', 'choices': [
+            {'index': 0, 'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': content}}]})
+
+    calls = []
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        def observe(identity, request):
+            calls.append(request.stage)
+            response = invoke_deepseek(request, api_key='offline-only', http_client=client)
+            return _receipt(identity, request, 'completed', response=response.model_dump(mode='json'))
+
+        result = recover_observation(condition, ModelSettings(), observe, parent_run_id='parent',
+            discovery_run_id='upstream', record_search=lambda *_: pytest.fail('Invalid planning dispatched search'))
+    assert calls == ['recovery_planning']
+    assert result.audit.flags[0].planning.status == 'invalid'
+    assert result.audit.remaining_flag_ids == [flag.flag_id]
+    assert result.state == condition.state
+
+
+def test_retained_v1_request_uses_its_original_message_and_serialization():
+    flag = _condition().flags[0]
+    current = planning_request(flag, ModelSettings())
+    old = planning_request(flag, ModelSettings(), version=1)
+    retained = old.model_dump(mode='json')
+    assert 'recovery_planning_version' not in retained
+    replayed = ModelRequest.model_validate(retained)
+    assert request_digest(replayed) == request_digest(old)
+    assert request_digest(replayed) != request_digest(current)
+    assert request_messages(replayed)[1:] == request_messages(current)[1:]
+    assert 'Illustrative search answer' not in request_messages(replayed)[0][1]

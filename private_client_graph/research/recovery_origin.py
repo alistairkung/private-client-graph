@@ -5,7 +5,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from benchmark_v3.evaluation_protocol import UnavailablePrediction
-from private_client_graph.extraction.evidence_recovery import RecoveryFlag, RecoveryQuotation
+from private_client_graph.extraction.evidence_recovery import (
+    CURRENT_RECOVERY_PLANNING_VERSION, RecoveryFlag, RecoveryPlanningVersion, RecoveryQuotation,
+)
 from private_client_graph.extraction.final_supported_relationships import relationship_key
 from private_client_graph.extraction.reflector import VerifiedReflectionDecision
 from private_client_graph.models.canonical_state import CanonicalState
@@ -25,7 +27,8 @@ if TYPE_CHECKING:
     from .benchmark_v4 import BenchmarkWorkload
 
 
-def load_recovery_origin(root: Path, experiment_id: str, run_id: str, workload: 'BenchmarkWorkload') -> RecoveryOrigin:
+def load_recovery_origin(root: Path, experiment_id: str, run_id: str, workload: 'BenchmarkWorkload', *,
+                         planning_version: RecoveryPlanningVersion = CURRENT_RECOVERY_PLANNING_VERSION) -> RecoveryOrigin:
     from .benchmark_v4_run import evaluate_retained_run, graph_stage_complete
 
     if not re.fullmatch(r'[a-f0-9]{32}', run_id):
@@ -60,7 +63,8 @@ def load_recovery_origin(root: Path, experiment_id: str, run_id: str, workload: 
         state = result.state
         if state is not None and (state.sources != sources or reflection.status != 'completed'):
             raise ValueError('Published Reflector state differs from the frozen Sources or decisions')
-        flags, flag_commitments = _flags(run_id, slot.sample_id, state, reflection.decisions or [], plan.settings)
+        flags, flag_commitments = _flags(run_id, slot.sample_id, state, reflection.decisions or [], plan.settings,
+                                       planning_version=planning_version)
         candidates = result.sourced_extraction if state is not None else None
         attempt = by_attempt.get(slot.reflection_attempt_id) if slot.reflection_attempt_id else None
         commitment = RecoveryConditionCommitment(
@@ -75,7 +79,8 @@ def load_recovery_origin(root: Path, experiment_id: str, run_id: str, workload: 
             inherited_status=inherited_status, flags=flag_commitments,
         )
         commitments[template.sample_id] = commitment
-        conditions[slot.sample_id] = RecoveryCondition(commitment, sources, state, candidates, flags, result.error_type)
+        conditions[slot.sample_id] = RecoveryCondition(commitment, sources, state, candidates, flags, result.error_type,
+                                                       planning_version=planning_version)
     lineage = RetainedRecoveryLineage(
         experiment_id=experiment_id, run_id=run_id, plan_digest=plan_digest(bundle),
         discovery_run_id=verified.origin.lineage.run_id,
@@ -87,14 +92,19 @@ def load_recovery_origin(root: Path, experiment_id: str, run_id: str, workload: 
 def verify_recovery_origin(bundle: Bundle, workload: 'BenchmarkWorkload') -> RecoveryOrigin:
     assert isinstance(bundle.plan, RunPlan) and bundle.plan.retained_recovery_lineage is not None
     frozen = bundle.plan.retained_recovery_lineage
-    origin = load_recovery_origin(bundle.path.parent, frozen.experiment_id, frozen.run_id, workload)
+    version: RecoveryPlanningVersion = (
+        1 if bundle.plan.benchmark_design().label.version == 1 else CURRENT_RECOVERY_PLANNING_VERSION)
+    origin = load_recovery_origin(bundle.path.parent, frozen.experiment_id, frozen.run_id, workload,
+                                  planning_version=version)
     if origin.lineage != frozen:
         raise ValueError('Retained Reflector and Source lineage differs from the authorized recovery origin')
     return origin
 
 
 def _flags(run_id: str, sample_id: str, state: CanonicalState | None, decisions: list[VerifiedReflectionDecision],
-           settings: ModelSettings) -> tuple[tuple[RecoveryFlag, ...], tuple[RecoveryFlagCommitment, ...]]:
+           settings: ModelSettings, *,
+           planning_version: RecoveryPlanningVersion = CURRENT_RECOVERY_PLANNING_VERSION
+           ) -> tuple[tuple[RecoveryFlag, ...], tuple[RecoveryFlagCommitment, ...]]:
     if state is None:
         return (), ()
     entities = {entity.id: entity.name for entity in state.entities}
@@ -123,6 +133,6 @@ def _flags(run_id: str, sample_id: str, state: CanonicalState | None, decisions:
             flag_id=flag.flag_id, relationship_id=row.relationship_id,
             planning_attempt_id=f'{sample_id}-{row.relationship_id}-recovery-planning',
             reassessment_attempt_id=f'{sample_id}-{row.relationship_id}-recovery-reassessment',
-            planning_request_sha256=request_digest(planning_request(flag, settings)),
+            planning_request_sha256=request_digest(planning_request(flag, settings, version=planning_version)),
         ))
     return tuple(flags), tuple(commitments)

@@ -2,13 +2,21 @@
 
 import argparse
 import json
+import re
+import subprocess
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+from private_client_graph.extraction.evidence_recovery import (
+    CURRENT_RECOVERY_PLANNING_VERSION, RecoveryPlanningVersion,
+)
+
 from .agent_designs import EVIDENCE_RECOVERY, get_agent_design, recovery_schema_digest
 from .artifacts import benchmark_v4_scoring_digest, write_json_once
 from .benchmark_v4 import load_workload
+from .fixtures import ROOT
+from .live_accounting import read_task, task_state
 from .plan import Pricing
 from .provider import RECOVERY_INPUT_LIMIT, RECOVERY_OUTPUT_LIMIT, json_request_envelope
 from .recovery_envelopes import reassessment_envelope
@@ -24,15 +32,17 @@ PANEL = {
 }
 
 
-def freeze_pilot(root: Path, custody: Path, pricing: Pricing) -> dict[str, Any]:
+def freeze_pilot(root: Path, custody: Path, pricing: Pricing, *,
+                 planning_version: RecoveryPlanningVersion = CURRENT_RECOVERY_PLANNING_VERSION,
+                 implementation_revision: str | None = None) -> dict[str, Any]:
     workload = load_workload(custody)
-    design = get_agent_design(EVIDENCE_RECOVERY)
+    design = get_agent_design(EVIDENCE_RECOVERY, version=planning_version)
     if (pricing.model != design.model or pricing.currency != 'USD'
             or pricing.input_per_million < .30 or pricing.output_per_million < 1.20):
         raise ValueError('Pilot pricing must use verified undiscounted DeepSeek Flash peak rates')
     runs = []
     for run_id, panel in PANEL.items():
-        origin = load_recovery_origin(root, EXPERIMENT, run_id, workload)
+        origin = load_recovery_origin(root, EXPERIMENT, run_id, workload, planning_version=planning_version)
         actual = tuple((sample, flag.relationship_id) for sample, condition in origin.lineage.conditions.items()
                        for flag in condition.flags)
         if actual != panel:
@@ -42,7 +52,7 @@ def freeze_pilot(root: Path, custody: Path, pricing: Pricing) -> dict[str, Any]:
             condition = origin.conditions[f'{sample}_fresh_01']
             index = next(i for i, flag in enumerate(condition.commitment.flags) if flag.relationship_id == relationship)
             flag, frozen = condition.flags[index], condition.commitment.flags[index]
-            planning = planning_request(flag, design.default_settings())
+            planning = planning_request(flag, design.default_settings(), version=planning_version)
             if request_digest(planning) != frozen.planning_request_sha256:
                 raise ValueError('Planning packet does not match its origin commitment')
             planning_bound = json_request_envelope(planning)
@@ -64,7 +74,25 @@ def freeze_pilot(root: Path, custody: Path, pricing: Pricing) -> dict[str, Any]:
         settings=design.default_settings().model_dump(mode='json'), execution=recovery_execution_commitment(),
         maximum_new_attempts=ceiling, discovery_attempts=0, reflection_attempts=0, judge_attempts=0, retries=0,
         pricing=pricing.model_dump(mode='json'), maximum_usd=str(maximum))
+    if planning_version == CURRENT_RECOVERY_PLANNING_VERSION:
+        if implementation_revision is None or not re.fullmatch(r'[a-f0-9]{40}', implementation_revision):
+            raise ValueError('Revised pilot requires a verified implementation revision')
+        payload.update(version=2, implementation_revision=implementation_revision,
+            transport='DeepSeek Chat Completions', task_id=read_task(root)['task_id'],
+            approval={'original_approvals_per_run': 1,
+                      'maximum_new_attempts_by_arm': [2 * len(flags) for flags in PANEL.values()],
+                      'match_frozen_plan_digest': True, 'match_current_task_usage_and_cap': True,
+                      'continuation': 'Resume with the original approval and remaining slots. Never retry a reserved attempt.'},
+            conditional_reassessment={'trigger': 'valid_search_plan_and_completed_scan_including_zero_matches',
+                                      'inputs': ['original_flag', 'validated_plan', 'deterministic_search_record'],
+                                      'request_digest': 'request_digest(ModelRequest) at reservation'})
     return {**payload, 'pilot_commitment_sha256': value_digest(payload)}
+
+
+def _clean_revision() -> str:
+    if subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT, text=True).strip():
+        raise ValueError('Revised pilot requires a clean implementation checkout')
+    return subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
 
 
 def main() -> None:
@@ -75,10 +103,17 @@ def main() -> None:
     target.add_argument('--output', type=Path)
     target.add_argument('--verify', type=Path)
     args = parser.parse_args()
-    packet = freeze_pilot(args.root, args.custody, Pricing.model_validate_json(args.pricing.read_bytes()))
+    retained = json.loads(args.verify.read_text()) if args.verify else None
+    historical = retained is not None and retained.get('version') == 1
+    packet = freeze_pilot(args.root, args.custody, Pricing.model_validate_json(args.pricing.read_bytes()),
+        planning_version=1 if historical else CURRENT_RECOVERY_PLANNING_VERSION,
+        implementation_revision=None if historical else _clean_revision())
     if args.output:
+        ledger = task_state(Path(read_task(args.root)['ledger']))
+        if ledger['cap'] - ledger['used'] < packet['maximum_new_attempts']:
+            raise ValueError('The existing task ledger cannot cover the complete pilot')
         write_json_once(args.output, packet)
-    elif json.loads(args.verify.read_text()) != packet:
+    elif retained != packet:
         raise ValueError('Retained pilot packet differs from current replay')
     print(json.dumps({key: packet[key] for key in ('pilot_commitment_sha256', 'maximum_new_attempts', 'maximum_usd')}))
 

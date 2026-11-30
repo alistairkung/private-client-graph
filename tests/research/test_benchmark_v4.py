@@ -5,6 +5,7 @@ import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -26,7 +27,7 @@ from private_client_graph.research.evidence_quality import report_evidence_quali
 from private_client_graph.research.exploratory_reference import ConsensusReference
 from private_client_graph.research.inputs import ResearchInput
 from private_client_graph.research.parallel_discovery_replay import worker_request
-from private_client_graph.research.provider import ModelRequest, ModelResponse, TokenUsage, request_messages
+from private_client_graph.research.provider import ModelRequest, ModelResponse, TokenUsage, invoke_deepseek, request_messages
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.runner import execute
 from private_client_graph.workbench import benchmark_v4 as workbench
@@ -1425,7 +1426,6 @@ def _check_recovery_workflow(root, experiment_id, reflector, reflected_bundle, w
 
     from private_client_graph.research.agent_designs import EVIDENCE_RECOVERY
     from private_client_graph.research.artifacts import checksum, write_json_once
-    from private_client_graph.research.provider import request_messages
     from private_client_graph.research.recovery_origin import load_recovery_origin
     from private_client_graph.workbench.approval import authorize
     from private_client_graph.workbench.execution_contracts import LiveApproval
@@ -1457,6 +1457,11 @@ def _check_recovery_workflow(root, experiment_id, reflector, reflected_bundle, w
     assert run.preview.total_call_maximum == 4
     assert run.preview.evidence_call_maximum == 0
     bundle, _ = open_executable(root, run.id)
+    assert bundle.plan.benchmark_design().label.version == 2
+    for field, tampered in (('prompts', {'recovery_planning': 'Changed prompt'}),
+                            ('response_schema_sha256', 'f' * 64)):
+        with pytest.raises(ValueError, match='frozen prompts, schema or execution'):
+            Bundle(bundle.path, {**bundle.manifest, 'provenance': {**bundle.manifest['provenance'], field: tampered}})
     budget = live_budget(root)
     authorize(bundle, run, LiveApproval(request_id='approve-recovery', plan_digest=run.digest,
         approved=True, task_id=run.task_id, expected_task_usage=budget.used, expected_task_cap=budget.cap,
@@ -1464,17 +1469,23 @@ def _check_recovery_workflow(root, experiment_id, reflector, reflected_bundle, w
     bundle.authorization_id = 'approve-recovery'
     calls = []
 
-    def recover(request):
-        calls.append(request.stage)
-        packet = json.loads(request_messages(request)[1][1])
-        assert set(packet) == ({'version', 'flag'} if request.stage == 'recovery_planning'
+    def respond(http_request):
+        body = json.loads(http_request.content)
+        assert body['response_format'] == {'type': 'json_object'}
+        system, user = body['messages']
+        assert 'private-evaluation-marker' not in user['content']
+        packet = json.loads(user['content'])
+        planning = 'search' not in packet
+        calls.append('recovery_planning' if planning else 'recovery_reassessment')
+        assert set(packet) == ({'version', 'flag'} if planning
                                else {'version', 'flag', 'plan', 'search'})
         flag = packet['flag']
         claim = flag['relationship']['source_name']
         assert claim in ('Tess', 'Uncertain Trustee')
         expected_sources = {FIRST['source_id'], SECOND['source_id']} if claim == 'Tess' else {FIRST['source_id']}
         assert {item['source_id'] for item in flag['existing_evidence']} == expected_sources
-        if request.stage == 'recovery_planning':
+        if planning:
+            assert 'only top-level key is "decision"' in system['content']
             decision = {'flag_id': flag['flag_id'], 'status': 'search',
                 'missing_fact': f'Did {claim} hold office by the cutoff?',
                 'hints': [{'id': 'h1', 'kind': 'phrase', 'text': 'office'}]}
@@ -1487,7 +1498,14 @@ def _check_recovery_workflow(root, experiment_id, reflector, reflected_bundle, w
             decision = {'flag_id': flag['flag_id'], 'status': 'confirm',
                 'rationale': 'The verified passage bears on the flagged trusteeship.',
                 'passage_ids': [packet['search']['passages'][0]['id']], 'attachments': []}
-        return ModelResponse(payload={'decision': decision}, usage=TokenUsage(input_tokens=20, output_tokens=10))
+        return httpx.Response(200, json={'id': 'recovery-fixture', 'model': 'deepseek-flash',
+            'choices': [{'index': 0, 'finish_reason': 'stop', 'message': {
+                'role': 'assistant', 'content': json.dumps({'decision': decision})}}],
+            'usage': {'prompt_tokens': 20, 'completion_tokens': 10, 'total_tokens': 30}})
+
+    def recover(request):
+        with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+            return invoke_deepseek(request, api_key='offline-only', http_client=client)
 
     stopped = execute(bundle, live=True, provider=recover, max_new_attempts=1)
     assert stopped['new_attempts'] == 1
@@ -1513,7 +1531,69 @@ def _check_recovery_workflow(root, experiment_id, reflector, reflected_bundle, w
     assert detail.pipeline_usage.recovery_planning.attempts == detail.pipeline_usage.recovery_reassessment.attempts == 2
     paired = compare_benchmark_v4_runs(control, detail).benchmark_v4.recovery
     assert paired.baseline_run_id == reflector.id
+    _check_recovery_pilot_freeze(root, reflector.id, verified_origin.lineage, workload, bundle)
     path = next((bundle.path / 'recovery-search').glob('*.json'))
     path.write_text('{}')
     with pytest.raises(ValueError, match='Retained recovery search differs'):
         evaluate_retained_run(bundle, workload, attempts=bundle.attempts())
+
+
+def _check_recovery_pilot_freeze(root, reflector_id, lineage, workload, bundle):
+    from private_client_graph.research import recovery_pilot
+    from private_client_graph.research.artifacts import write_json_once
+    from private_client_graph.research.fixtures import ROOT
+    from private_client_graph.research.live_accounting import task_state
+
+    panel = tuple((sample, flag.relationship_id)
+                  for sample, condition in lineage.conditions.items() for flag in condition.flags)
+    pricing = bundle.plan.pricing
+    price_path = root / 'test-peak-rates.json'
+    write_json_once(price_path, pricing.model_dump(mode='json'))
+    historical_path = root / 'test-original-pilot.json'
+    revised_path = root / 'test-revised-pilot.json'
+    revision = 'b' * 40
+    before = task_state(bundle.task_ledger)
+    args = ['recovery_pilot', '--root', str(root), '--custody', str(root), '--pricing', str(price_path)]
+
+    def git(command, *, cwd, text):
+        assert cwd == ROOT and text
+        if command == ['git', 'status', '--porcelain']:
+            return dirty
+        assert command == ['git', 'rev-parse', 'HEAD']
+        return revision + '\n'
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.chdir(root)
+        patch.setattr(recovery_pilot, 'EXPERIMENT', lineage.experiment_id)
+        patch.setattr(recovery_pilot, 'PANEL', {reflector_id: panel})
+        patch.setattr(recovery_pilot, 'load_workload', lambda _: workload)
+        patch.setattr(recovery_pilot.subprocess, 'check_output', git)
+        dirty = ' M changed.py\n'
+        patch.setattr('sys.argv', [*args, '--output', str(revised_path)])
+        with pytest.raises(ValueError, match='clean implementation checkout'):
+            recovery_pilot.main()
+        dirty = ''
+        with patch.context() as exhausted:
+            exhausted.setattr(recovery_pilot, 'task_state', lambda _: {**before, 'used': before['cap']})
+            with pytest.raises(ValueError, match='cannot cover the complete pilot'):
+                recovery_pilot.main()
+        assert not revised_path.exists()
+
+        recovery_pilot.main()
+        revised = json.loads(revised_path.read_text())
+        assert revised['implementation_revision'] == revision
+        assert revised['task_id'] == before['task_id'] and revised['authorization'] == 'none'
+        assert revised['maximum_new_attempts'] == 4 and revised['maximum_usd'] == '0.049152'
+        patch.setattr('sys.argv', [*args, '--verify', str(revised_path)])
+        recovery_pilot.main()
+        revision = 'c' * 40
+        with pytest.raises(ValueError, match='differs from current replay'):
+            recovery_pilot.main()
+
+        historical = recovery_pilot.freeze_pilot(root, root, pricing, planning_version=1)
+        assert historical['version'] == 1 and 'implementation_revision' not in historical
+        write_json_once(historical_path, historical)
+        patch.setattr('sys.argv', [*args, '--verify', str(historical_path)])
+        dirty = ' M unrelated.py\n'
+        recovery_pilot.main()
+    assert task_state(bundle.task_ledger) == before
