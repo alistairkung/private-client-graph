@@ -133,7 +133,7 @@ def _selected_inputs(configuration: RunConfiguration, root: Path, settings: Mode
                 from private_client_graph.research.reflection_replay import require_reflection_envelopes
                 origin = load_benchmark_v4_discovery_origin(root, configuration.retained_experiment_id,
                     configuration.retained_run_id, workload, task_id,
-                    reflection=design.label.id == PARALLEL_DISCOVERY_REFLECTOR)
+                    reflection_version=design.label.version if design.label.id == PARALLEL_DISCOVERY_REFLECTOR else None)
                 if isinstance(origin, ReflectionOrigin):
                     require_reflection_envelopes(origin.packets.values(), settings, version=design.label.version)
                 else:

@@ -196,7 +196,7 @@ class Bundle:
 
     @classmethod
     def create(cls, path: Path, plan: ExperimentPlan, *, task_ledger: Path | None = None) -> "Bundle":
-        from .agent_designs import PARALLEL_DISCOVERY_REFLECTOR, get_agent_design
+        from .agent_designs import executable_reflector_contract
         from .provider import reconciliation_prompt
 
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256 and plan.agent_design is None:
@@ -208,8 +208,8 @@ class Bundle:
                           if isinstance(plan, RunPlan) and plan.is_reconciliation else None)
         reflection = None
         if isinstance(plan, RunPlan) and plan.is_reflection:
-            if plan.agent_design != get_agent_design(PARALLEL_DISCOVERY_REFLECTOR).commit():
-                raise ValueError('New Reflector Runs require the current contract')
+            if not executable_reflector_contract(plan.agent_design):
+                raise ValueError('New Reflector Runs require the current contract or explicit no-echo version')
             reflection = _require_reflector_contract(plan)
         path.mkdir(parents=True, exist_ok=False)
         manifest: dict[str, Any] = {'schema_version': plan.plan_version if isinstance(plan, FiniteExperimentPlan) else 1, 'experiment_id': uuid4().hex,

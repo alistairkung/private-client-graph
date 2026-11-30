@@ -32,7 +32,9 @@ citations. It uses existing graph construction. Unknown or duplicate IDs,
 missing rationale, missing or invalid removal citations and graph construction
 errors still prevent publication. The Workbench displays the software-resolved
 `VerifiedReflectionDecision.relationship`. This experiment adds no selectable
-Agent Design and leaves the current Workbench contract and v1/v2 replay intact.
+Agent Design. The Workbench defaults to version 2, and v1/v2 replay keeps the
+original commitments. A full No-Echo research Run explicitly freezes version 3
+on the existing Reflector Agent Design.
 
 ## Replay and pilot design
 
@@ -77,3 +79,12 @@ authorization. Replay restores three graph publications on the retained
 responses, including two that would also lose a supported relationship. This
 is a reason to measure documentary decisions and delivery separately in the
 fresh pilot.
+
+## Full matched comparison
+
+The full comparison uses fresh v2 and v3 calls for both retained Parallel
+Discovery parents. Each of the four Runs includes all 35 planned Conditions.
+The 34 qualified Conditions per Run remain the primary scoring denominator.
+Arm order alternates across the two parents. The separate pilot can remain
+frozen and unused. Freeze a new, separately approved spending ceiling for the
+four unified Runs, including their existing evidence assessment stage.

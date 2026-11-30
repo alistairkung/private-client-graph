@@ -78,8 +78,10 @@ def test_current_reflector_binds_the_piloted_exact_edge_prompt_and_keeps_the_v1_
     assert historical.label.version == 1
     with pytest.raises(ValueError, match='Agent Design is unavailable'):
         get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, version=1, selectable_only=True)
+    experimental = get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, version=3)
+    assert experimental.label.id == current.label.id and experimental.label.version == 3
     with pytest.raises(ValueError, match='Agent Design is unavailable'):
-        get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, version=3)
+        get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, version=3, selectable_only=True)
     v1 = reflection_request(packet, current.default_settings())
     v2 = reflection_request(packet, current.default_settings(), version=2)
     assert 'reflection_version' not in v1.model_dump()

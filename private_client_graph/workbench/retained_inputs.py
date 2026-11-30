@@ -2,7 +2,7 @@
 import json
 from pathlib import Path
 
-from private_client_graph.research.agent_designs import AgentDesign, PARALLEL_DISCOVERY_REFLECTOR, get_agent_design
+from private_client_graph.research.agent_designs import AgentDesign
 from private_client_graph.models import ExtractionResult
 from private_client_graph.research.artifacts import Bundle, checksum
 from private_client_graph.research.case_metadata import CaseMetadata
@@ -37,15 +37,14 @@ def load_benchmark_v4_lineage(root: Path, experiment: str, run: str, workload: B
 
 
 def load_benchmark_v4_discovery_origin(root: Path, experiment: str, run: str, workload: BenchmarkWorkload,
-                                       task_id: str, *, reflection: bool = False
+                                       task_id: str, *, reflection_version: int | None = None
                                        ) -> DiscoveryOrigin | ReflectionOrigin:
     if run not in read_experiment(root, experiment).run_ids:
         raise ValueError('Parallel Discovery origin must belong to this Experiment')
     _verify_execution_binding(root / run)
-    if reflection:
-        version = get_agent_design(PARALLEL_DISCOVERY_REFLECTOR).label.version
+    if reflection_version is not None:
         origin: DiscoveryOrigin | ReflectionOrigin = load_reflection_origin(root, experiment, run, workload, task_id,
-                                                                            version=version)
+                                                                            version=reflection_version)
     else:
         origin = load_discovery_origin(root, experiment, run, workload, task_id)
     membership = read_record(experiment_path(root, experiment) / 'runs' / f'{run}.json')

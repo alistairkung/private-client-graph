@@ -246,24 +246,27 @@ it("selects a Benchmark v4 Agent Design and offers only compatible origins for t
 });
 
 it.each([
-  ["reasoned-reconciliation", "Reasoned Reconciliation"],
-  ["hybrid-reconciliation", "Hybrid Reconciliation"],
-  ["parallel-discovery-reflector", "Parallel Discovery + Reflector"],
-])("starts a %s draft from an eligible Parallel Discovery parent", async (designId, designName) => {
+  ["reasoned-reconciliation", "Reasoned Reconciliation", undefined],
+  ["hybrid-reconciliation", "Hybrid Reconciliation", undefined],
+  ["parallel-discovery-reflector", "Parallel Discovery + Reflector", undefined],
+  ["parallel-discovery-reflector", "Parallel Discovery + Reflector", 3],
+] as const)("starts a %s draft from an eligible Parallel Discovery parent (%s, version %s)", async (designId, designName, version) => {
   const baseline = { id: "extractor-v1", version: 1, name: "Hackathon Baseline",
     description: "Original single-pass relationship extraction.", reuse_extraction_from: null };
   const discovery = { id: "parallel-discovery", version: 1, name: "Parallel Discovery",
     description: "Independent discovery followed by deterministic merging.", reuse_extraction_from: null };
   const isReflector = designId === "parallel-discovery-reflector";
-  const childDesign = { id: designId, version: 1, name: designName,
+  const childDesign = { id: designId, version: isReflector ? 2 : 1, name: designName,
     description: isReflector ? "Reviews relationships in the published graph." : "Reconciles retained Graph and Evidence Worker outputs.",
     reuse_extraction_from: discovery.id };
   const live: Capabilities = { ...capabilities, agent_designs: [baseline, discovery, childDesign], live_enabled: true,
     live_task: { task_id: "task", label: "Test task", used: 70, cap: 200, remaining: 130 } };
   const configuration: RunDraft["configuration"] = {
-    ...draft.configuration, benchmark_v4_sha256: "a".repeat(64), agent_design_id: baseline.id,
+    ...draft.configuration, benchmark_v4_sha256: "a".repeat(64), agent_design_id: version ? childDesign.id : baseline.id,
     input_ids: Array.from({ length: 35 }, (_, index) => `input_${index}`),
     input_mode: "fresh", execution_mode: "live", invocation_cap: 35,
+    ...(version ? { agent_design_version: version, retained_run_id: "first-parent", retained_experiment_id: "experiment",
+      input_mode: "saved" as const } : {}),
   };
   const origin = (id: string, layout: { design?: typeof discovery; lifecycle?: string; task?: string } = {}) => ({
     id, lifecycle: layout.lifecycle ?? "complete", agent_design: layout.design ?? discovery,
@@ -271,9 +274,11 @@ it.each([
   }) as RunDetail;
   const runs = [origin("parallel"), origin("baseline", { design: baseline }),
     origin("other-task", { task: "other" }), origin("not-complete", { lifecycle: "stopped" })];
+  if (version) runs.push(origin("first-parent"));
+  const reviewedDesign = { ...childDesign, version: version ?? childDesign.version };
   vi.mocked(api.previewDraft).mockImplementation(async proposal => ({
     proposal,
-    agent_design: childDesign,
+    agent_design: reviewedDesign,
     extraction_call_maximum: 0,
     resolution_call_maximum: 0,
     ...(isReflector ? { reflection_call_maximum: 30, eligible_reflection_inputs: 30 }
@@ -283,22 +288,26 @@ it.each([
     maximum_cost_usd: 12,
     planned_observations: 35,
   }) as Preview);
-  render(<DraftEditor id="experiment" draft={{ ...draft, configuration }} cases={[]}
+  render(<DraftEditor id="experiment" draft={{ ...draft, configuration, agent_design: version ? reviewedDesign : undefined }} cases={[]}
     capabilities={live} extractorRuns={runs} runIds={runs.map(run => run.id)}
     saved={() => {}} saving={() => {}} frozen={() => {}} />);
 
-  fireEvent.change(screen.getByRole("combobox", { name: "Agent Design" }), {
-    target: { value: childDesign.id },
-  });
+  if (!version) {
+    fireEvent.change(screen.getByRole("combobox", { name: "Agent Design" }), { target: { value: childDesign.id } });
+  }
 
   const picker = screen.getByRole("combobox", { name: "Verified Parallel Discovery origin" });
+  if (version) {
+    expect(picker).toHaveValue("first-parent");
+    fireEvent.change(picker, { target: { value: "parallel" } });
+  }
   expect(picker).toHaveValue("parallel");
   expect(picker).toHaveTextContent("Run 1 · Parallel Discovery");
-  expect(picker.querySelectorAll("option")).toHaveLength(1);
+  expect(picker.querySelectorAll("option")).toHaveLength(version ? 2 : 1);
   await waitFor(() => expect(api.saveDraft).toHaveBeenCalledWith("experiment",
     expect.objectContaining({ configuration: expect.objectContaining({
       agent_design_id: childDesign.id, input_mode: "saved", retained_run_id: "parallel",
-      retained_experiment_id: "experiment", resolver: "none", invocation_cap: 35,
+      retained_experiment_id: "experiment", resolver: "none", invocation_cap: 35, agent_design_version: version,
     }) })));
   await waitFor(() => expect(screen.getByRole("button", { name: "Review run" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Review run" }));
@@ -308,4 +317,5 @@ it.each([
   expect(screen.getByText("parallel", { selector: "code" })).toBeVisible();
   expect(screen.getByText(`0 extraction · 30 ${isReflector ? "Reflector" : "reconciliation"} · 71 evidence judge`)).toBeVisible();
   expect(screen.getByText("30 / 35")).toBeVisible();
+  if (version) expect(screen.getByText(/No-Echo v3/)).toBeVisible();
 });

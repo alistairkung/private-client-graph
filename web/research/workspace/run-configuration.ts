@@ -21,6 +21,7 @@ export function compatibleExtractionRuns(
 export function fixtureConfiguration(caseIds: string[]): RunConfiguration {
   return {
     input_ids: caseIds,
+    agent_design_version: undefined,
     benchmark_v4_sha256: null,
     retained_experiment_id: null,
     retained_run_id: null,

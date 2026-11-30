@@ -187,14 +187,29 @@ _DESIGNS[PARALLEL_DISCOVERY_REFLECTOR] = replace(_REFLECTOR_V1,
     implementation='parallel-discovery-reflector-v2', selectable=True,
     prompt_hashes=(*_PARALLEL_PROMPTS, ('reflection', '275885ef34df1f3cef47b6907237a6092967037164852a1ce994ccaea5d6a116')),
     response_schema_sha256='7bf4638f7c7dde9ff2d8685323e7a8b65572179cfcd8e4c9575c51a52e1c7526')
+_REFLECTOR_NO_ECHO = replace(_DESIGNS[PARALLEL_DISCOVERY_REFLECTOR],
+    label=_REFLECTOR_V1.label.model_copy(update={'version': 3,
+        'description': 'Experimental Exact-Edge documentary review with relationship identity resolved from the parent ID.'}),
+    implementation='parallel-discovery-reflector-no-echo-v3', selectable=False,
+    prompt_hashes=(*_PARALLEL_PROMPTS, ('reflection', '4659843d760d066977e4f3111e35b51d9224442ef6f9a09701723b4eb52c7216')),
+    response_schema_sha256=_REFLECTOR_SCHEMA_HASH)
 
 
 def get_agent_design(identity: str, *, selectable_only: bool = False, version: int | None = None) -> AgentDesign:
-    design = _REFLECTOR_V1 if (identity, version) == (PARALLEL_DISCOVERY_REFLECTOR, 1) else _DESIGNS.get(identity)
+    design = _DESIGNS.get(identity)
+    if identity == PARALLEL_DISCOVERY_REFLECTOR:
+        if version == 1:
+            design = _REFLECTOR_V1
+        elif version == 3:
+            design = _REFLECTOR_NO_ECHO
     if (design is None or (version is not None and version != design.label.version)
             or (selectable_only and not design.selectable)):
         raise ValueError(f'Agent Design is unavailable: {identity}')
     return design
+
+
+def executable_reflector_contract(commitment: AgentDesignCommitment | None) -> bool:
+    return commitment in (_DESIGNS[PARALLEL_DISCOVERY_REFLECTOR].commit(), _REFLECTOR_NO_ECHO.commit())
 
 
 def agent_design_catalogue() -> list[AgentDesignLabel]:

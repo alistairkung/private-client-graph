@@ -74,10 +74,10 @@ def freeze_no_echo_pilot(root: Path, custody: Path, task_root: Path, pricing: Pr
                 or origin.lineage.run_id != entry['parent_run_id']
                 or origin.lineage.plan_digest != entry['parent_plan_sha256']):
             raise ValueError('Full Exact-Edge Run or parent commitment differs')
-        attempts, reasons = retained_run_attempts(bundle)
+        retained_attempts, reasons = retained_run_attempts(bundle)
         if reasons:
             raise ValueError('Historical Exact-Edge receipts could not be verified')
-        parent_origins[entry['order']] = (entry, origin, plan.settings, {row['attempt_id']: row for row in attempts})
+        parent_origins[entry['order']] = (entry, origin, plan.settings, {row['attempt_id']: row for row in retained_attempts})
 
     design = get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, version=2)
     settings = design.default_settings()

@@ -45,7 +45,7 @@ export function ReviewSummary({
         {configuration.benchmark_v4_sha256 && <>
           {preview.agent_design && <>
             <dt>Agent Design</dt>
-            <dd>{preview.agent_design.name}</dd>
+            <dd>{preview.agent_design.name}{reflection && preview.agent_design.version === 3 ? " · No-Echo v3" : ""}</dd>
           </>}
           {(reflection || reconciliation) && configuration.retained_run_id && <>
             <dt>Verified parent Run</dt>
