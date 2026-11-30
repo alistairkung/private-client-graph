@@ -36,7 +36,7 @@ Workbench shows the decisions, citations, and the exact parent Run link in
 retained stage outputs. The evaluation uses the existing Benchmark v4 scope and
 scorer.
 
-Evidence Recovery uses **Verified Exact-Edge Reflector origin**. Preview shows
+Evidence Recovery uses **Verified Exact-Edge v2 origin**. Preview shows
 both per-flag attempt ceilings and exact-only evaluation. Independently
 validated changes can publish alongside unresolved flags. Recovery audit shows
 the original flag, search spans, verdict, and applied or withheld changes.
