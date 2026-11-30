@@ -104,7 +104,11 @@ def save_draft(root: Path, identity: str, command: DraftUpdate, *, copied_from: 
     current = read_experiment(root, identity).draft
     if command.expected_revision != current.revision:
         raise ValueError('Draft revision changed; review the current draft')
-    updated = RunDraft(revision=current.revision + 1, configuration=command.configuration,
+    configuration = command.configuration
+    if copied_from and configuration.agent_design_version is not None:
+        # Preserve the source configuration in the copy command for historical idempotency.
+        configuration = configuration.model_copy(update={'agent_design_version': None})
+    updated = RunDraft(revision=current.revision + 1, configuration=configuration,
                        copied_from_run=copied_from)
     write_record(path / 'drafts' / f'{updated.revision:08d}.json',
                     {**payload, 'draft': updated.model_dump(mode='json')})

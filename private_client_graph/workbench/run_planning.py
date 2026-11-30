@@ -27,6 +27,8 @@ def preview_run(configuration: RunConfiguration, root: Path) -> Preview:
 
 def _planned_run(configuration: RunConfiguration, root: Path) -> tuple[Preview, RunPlan]:
     configuration = RunConfiguration.model_validate(configuration.model_dump(mode='python'))
+    if configuration.agent_design_version is not None:
+        raise ValueError('New Reflector Runs require the current contract')
     budget = require_live(root) if configuration.execution_mode == 'live' else None
     settings = ModelSettings(model=configuration.model, temperature=configuration.temperature,
                              timeout_seconds=configuration.timeout_seconds)
@@ -133,7 +135,7 @@ def _selected_inputs(configuration: RunConfiguration, root: Path, settings: Mode
                 from private_client_graph.research.reflection_replay import require_reflection_envelopes
                 origin = load_benchmark_v4_discovery_origin(root, configuration.retained_experiment_id,
                     configuration.retained_run_id, workload, task_id,
-                    reflection=design.label.id == PARALLEL_DISCOVERY_REFLECTOR)
+                    reflection_version=design.label.version if design.label.id == PARALLEL_DISCOVERY_REFLECTOR else None)
                 if isinstance(origin, ReflectionOrigin):
                     require_reflection_envelopes(origin.packets.values(), settings, version=design.label.version)
                 else:

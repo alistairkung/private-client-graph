@@ -884,6 +884,7 @@ export type Proposal = {
   input_ids: Array<string>;
   benchmark_v4_sha256?: string | null;
   agent_design_id?: string | null;
+  agent_design_version?: 3 | null;
   retained_experiment_id: string | null;
   retained_run_id: string | null;
   extractor_version?: "v1" | "v2";
@@ -1180,6 +1181,7 @@ export type RunConfiguration = {
   input_ids: Array<string>;
   benchmark_v4_sha256?: string | null;
   agent_design_id?: string | null;
+  agent_design_version?: 3 | null;
   retained_experiment_id: string | null;
   retained_run_id: string | null;
   extractor_version?: "v1" | "v2";

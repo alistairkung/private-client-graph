@@ -5,7 +5,7 @@ import importlib.metadata
 from pathlib import Path
 from uuid import uuid4
 
-from private_client_graph.research.agent_designs import AgentDesignLabel
+from private_client_graph.research.agent_designs import AgentDesignLabel, executable_reflector_contract
 from private_client_graph.research.artifacts import Bundle, checksum, write_json_once
 from private_client_graph.research.fixtures import ROOT, load_inputs
 from private_client_graph.research.plan import FiniteExperimentPlan
@@ -150,6 +150,9 @@ def open_executable(root: Path, identity: str) -> tuple[Bundle, FrozenPlan]:
     bundle = Bundle.open(path)
     if not isinstance(bundle.plan, FiniteExperimentPlan):
         raise ValueError('Historical imports do not confer execution authority')
+    if (isinstance(bundle.plan, RunPlan) and bundle.plan.is_reflection
+            and not executable_reflector_contract(bundle.plan.agent_design)):
+        raise ValueError('Live Reflector execution requires the current contract')
     if isinstance(bundle.plan, RunPlan) and bundle.plan.experiment_id:
         from .workspaces import run_is_archived
         if run_is_archived(root, bundle.plan.experiment_id, identity):

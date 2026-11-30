@@ -98,6 +98,7 @@ _HYBRID_RECONCILIATION_SCORING_DIGEST = '941b23a395aa92a6b7a8d481cdbb7d8e5dc203a
 _RELIABILITY_SPRINT_SCORING_DIGEST = '0ee436fa563507fac0153a35429801fb6727781275692aecf10aa3da6d555614'
 _REFLECTOR_SCORING_DIGEST = '0de0d63d09b80bdb0df912572dd766a1cd6d872e4bd005bdbf0ef3cd822c15b4'
 _EXACT_EDGE_REFLECTOR_SCORING_DIGEST = '07751cef80e4d7fd18657fc3cbfd7e638a59c9ea6b20ef0dec6b8bee2646cf15'
+_NO_ECHO_PILOT_SCORING_DIGEST = '4c09e011a370c7a31910725494cf78bb5e094febfffc88815ef0d3fdf7f5f1b2'
 
 
 def benchmark_v4_scoring_identity(digest: str) -> str:
@@ -105,7 +106,8 @@ def benchmark_v4_scoring_identity(digest: str) -> str:
     if digest in (_V2_PROMPT_COMPATIBLE_SCORING_DIGEST, _AGENT_DESIGN_SCORING_DIGEST,
                   _UNIFIED_RUN_SCORING_DIGEST, _PARALLEL_DISCOVERY_SCORING_DIGEST,
                   _REASONED_RECONCILIATION_SCORING_DIGEST, _HYBRID_RECONCILIATION_SCORING_DIGEST,
-                  _RELIABILITY_SPRINT_SCORING_DIGEST, _REFLECTOR_SCORING_DIGEST, _EXACT_EDGE_REFLECTOR_SCORING_DIGEST):
+                  _RELIABILITY_SPRINT_SCORING_DIGEST, _REFLECTOR_SCORING_DIGEST, _EXACT_EDGE_REFLECTOR_SCORING_DIGEST,
+                  _NO_ECHO_PILOT_SCORING_DIGEST):
         return _LEGACY_V4_SCORING_DIGEST
     return digest
 
@@ -194,7 +196,7 @@ class Bundle:
 
     @classmethod
     def create(cls, path: Path, plan: ExperimentPlan, *, task_ledger: Path | None = None) -> "Bundle":
-        from .agent_designs import PARALLEL_DISCOVERY_REFLECTOR, get_agent_design
+        from .agent_designs import executable_reflector_contract
         from .provider import reconciliation_prompt
 
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256 and plan.agent_design is None:
@@ -206,7 +208,7 @@ class Bundle:
                           if isinstance(plan, RunPlan) and plan.is_reconciliation else None)
         reflection = None
         if isinstance(plan, RunPlan) and plan.is_reflection:
-            if plan.agent_design != get_agent_design(PARALLEL_DISCOVERY_REFLECTOR).commit():
+            if not executable_reflector_contract(plan.agent_design):
                 raise ValueError('New Reflector Runs require the current contract')
             reflection = _require_reflector_contract(plan)
         path.mkdir(parents=True, exist_ok=False)

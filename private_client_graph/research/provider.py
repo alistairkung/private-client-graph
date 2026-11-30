@@ -59,7 +59,7 @@ class ModelRequest(BaseModel):
     settings: ModelSettings
     reconciliation: ReconciliationPacket | None = Field(default=None, exclude_if=lambda value: value is None)
     reflection: ReflectionPacket | None = Field(default=None, exclude_if=lambda value: value is None)
-    reflection_version: int = Field(default=1, ge=1, le=2, exclude_if=lambda value: value == 1)
+    reflection_version: int = Field(default=1, ge=1, le=3, exclude_if=lambda value: value == 1)
     hybrid_reconciliation: bool = Field(default=False, exclude_if=lambda value: not value)
     # Preserve the on-disk request shape of existing v1 receipts.
     extractor_version: ExtractorVersion = Field(default='v1', exclude_if=lambda value: value == 'v1')

@@ -4,7 +4,8 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from private_client_graph.extraction import ExtractorVersion
 from private_client_graph.research.agent_designs import (
-    PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT, AgentDesignLabel, agent_design_catalogue,
+    PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT, PARALLEL_DISCOVERY_REFLECTOR,
+    AgentDesignLabel, agent_design_catalogue,
 )
 
 
@@ -14,6 +15,9 @@ class Proposal(BaseModel):
     benchmark_v4_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$',
         exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     agent_design_id: str | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    # Historical v3 previews and draft revisions include this field in their frozen records.
+    agent_design_version: Literal[3] | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     retained_experiment_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
     retained_run_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
@@ -32,6 +36,8 @@ class Proposal(BaseModel):
 
     @model_validator(mode='after')
     def require_v4_for_versioned_design(self) -> 'Proposal':
+        if self.agent_design_version is not None and self.agent_design_id != PARALLEL_DISCOVERY_REFLECTOR:
+            raise ValueError('Experimental version selection requires the Reflector Agent Design')
         if (self.agent_design_id or self.extractor_version == 'v2') and not self.benchmark_v4_sha256:
             raise ValueError('Versioned Agent Designs require Benchmark v4')
         if self.invocation_cap > 38 and self.agent_design_id != PARALLEL_DISCOVERY:

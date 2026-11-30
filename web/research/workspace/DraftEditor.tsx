@@ -53,7 +53,7 @@ export function DraftEditor({
   dialog?: { id: string; open: boolean; close: () => void; copyError: string };
 }) {
   const [configuration, setConfiguration] = useState<RunConfiguration>(
-    draft.configuration,
+    { ...draft.configuration, agent_design_version: undefined },
   );
   const isBenchmark = !!configuration.benchmark_v4_sha256;
   const designs = capabilities.agent_designs ?? [];
@@ -88,7 +88,7 @@ export function DraftEditor({
     persisted.current = copiedDraft;
     revision.current = copiedDraft.revision;
     freezeId.current = crypto.randomUUID();
-    setConfiguration(copiedDraft.configuration);
+    setConfiguration({ ...copiedDraft.configuration, agent_design_version: undefined });
     setPreview(null);
     setReview(null);
     setCasesOpen(false);

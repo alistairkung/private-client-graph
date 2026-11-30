@@ -18,7 +18,8 @@ class RunConfiguration(Proposal):
     def select_agent_design(cls, data: Any) -> Any:
         if not isinstance(data, dict) or not isinstance(data.get('agent_design_id'), str):
             return data
-        design = get_agent_design(data['agent_design_id'], selectable_only=True)
+        version = data.get('agent_design_version')
+        design = get_agent_design(data['agent_design_id'], version=version, selectable_only=version is None)
         settings = design.default_settings()
         return {'temperature': settings.temperature, 'timeout_seconds': settings.timeout_seconds,
                 **data, 'extractor_version': design.extractor_version, 'resolver': design.resolver,
@@ -27,7 +28,8 @@ class RunConfiguration(Proposal):
 
     def benchmark_design(self) -> AgentDesign:
         if self.agent_design_id is not None:
-            return get_agent_design(self.agent_design_id, selectable_only=True)
+            return get_agent_design(self.agent_design_id, version=self.agent_design_version,
+                                    selectable_only=self.agent_design_version is None)
         return legacy_agent_design(self.extractor_version, self.resolver)
 
     @model_validator(mode='after')
