@@ -51,6 +51,13 @@ it("distinguishes explicit Reflector pruning, delivery losses, and unresolved fl
       introduced_incorrect_relationships: [], preserved_correct_relationships: [], gained_correct_relationships: [],
       lost_correct_relationships: [["Dana", "trustee_of", "Birch Trust"]], correct_relationship_evidence: [],
       verified_attachments: { preserved: 0, added: 0, omitted: 2, reassigned: 0 },
+    }, {
+      family: "A", condition: "A1", reference_scope: "qualified", reconciliation_status: "awaiting_publication",
+      parent_outcome: "scored", parent_failure_detail: null, child_outcome: "not_attempted", child_failure_detail: null,
+      graph_recovered: false, graph_lost: false, corrected_incorrect_relationships: [],
+      removed_incorrect_relationships: [], introduced_incorrect_relationships: [], preserved_correct_relationships: [],
+      gained_correct_relationships: [], lost_correct_relationships: [], correct_relationship_evidence: [],
+      verified_attachments: { preserved: 0, added: 0, omitted: 0, reassigned: 0 },
     }],
   }} />);
 
@@ -67,4 +74,7 @@ it("distinguishes explicit Reflector pruning, delivery losses, and unresolved fl
   expect(summary.getByRole("list", { name: "False positives removed" })).toHaveTextContent("Alex · trustee of · Birch Trust");
   expect(summary.getByRole("list", { name: "True positives incorrectly pruned" })).toHaveTextContent("Dana · trustee of · Birch Trust");
   expect(summary.getByRole("list", { name: "Unresolved flags" })).toHaveTextContent("Rhea · beneficiary of · Birch Trust · Correct in benchmark");
+  fireEvent.click(summary.getByText("A · A1 · awaiting publication"));
+  expect(summary.getByText("Child graph · Pending publication")).toBeVisible();
+  expect(summary.queryByText("Child graph · not attempted")).not.toBeInTheDocument();
 });

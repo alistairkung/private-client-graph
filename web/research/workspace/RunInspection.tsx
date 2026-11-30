@@ -540,6 +540,8 @@ const flagOutcomes = {
 
 function ReflectorConditionOutcome({ condition }: { condition: ConditionComparison }) {
   const flags = condition.unresolved_reflection_relationships ?? [];
+  const childGraph = condition.reconciliation_status === "awaiting_publication"
+    ? "Pending publication" : graphOutcome(condition.child_outcome);
   return <details>
     <summary>{condition.family} · {condition.condition}
       {condition.reference_scope === "consensus" && " · Consensus"}
@@ -547,7 +549,7 @@ function ReflectorConditionOutcome({ condition }: { condition: ConditionComparis
     </summary>
     <p>Parent graph · {graphOutcome(condition.parent_outcome)}</p>
     {condition.parent_failure_detail && <p>{condition.parent_failure_detail}</p>}
-    <p>Child graph · {graphOutcome(condition.child_outcome)}</p>
+    <p>Child graph · {childGraph}</p>
     {condition.child_failure_detail && <p>{condition.child_failure_detail}</p>}
     <PrunedRelationships label="False positives removed" edges={condition.removed_incorrect_relationships} />
     <PrunedRelationships label="True positives incorrectly pruned" edges={condition.pruned_correct_relationships ?? []} />
