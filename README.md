@@ -100,8 +100,7 @@ flowchart LR
     V --> M["Precision, recall, F1 and provenance diagnostics"]
 ```
 
-The Shared Analysis Pipeline has a fixed **Extract → Resolve → Construct Graph**
-topology. Research can select no resolution or generative alias resolution;
+The original Shared Analysis Pipeline uses an **Extract → Resolve → Construct Graph** topology. Research now also supports independent Parallel Discovery workers and retained-stage Reasoned and Hybrid Reconciliation; a post-merge Reflector is implemented in PR #250. The original extractor can select no resolution or generative alias resolution;
 application analysis uses the approved no-resolution configuration. The LLM
 interprets language. Code validates references and exact quotations, constructs
 entities and relationships, assigns IDs, canonicalises output, and scores results.
@@ -159,6 +158,10 @@ uv run python -m private_client_graph.evaluate runs/case_01/<run>.json
 ```
 
 ## Evaluation
+
+For Benchmark v4, use the [five-metric evaluation methodology](docs/evaluation-methodology.md), [Agent Design architecture catalogue](docs/agent_architectures/README.md) and [Research Run workflow](docs/workflows/agent-designs.md). These separate graph correctness from formal proof recovery and model-judged semantic evidence. Incomplete or incompatible semantic-judge assessments cannot support formal evidence-score deltas; the judge itself has not received independent human validation.
+
+The following legacy metrics describe the simpler exact-only scoring path, not the complete Benchmark v4 evaluation.
 
 Relationship scoring compares semantic edges rather than generated IDs.
 `spouse_of` and `sibling_of` are symmetric; other relationships retain direction.

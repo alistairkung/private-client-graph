@@ -2,16 +2,18 @@
 
 An **Agent Design** defines how PCG processes Sources into a final canonical
 graph. A **Run** executes one design. An **Experiment** groups Runs for
-comparison. See the [Agent Design architectures](../agent_architectures/README.md).
+comparison. See the [Agent Design architectures](../agent_architectures/README.md) and [evaluation methodology](../evaluation-methodology.md).
 
 | Agent Design | Execution | Extraction origin |
 | --- | --- | --- |
-| Hackathon Baseline | Original single-pass extraction and graph construction | Fresh, full-context Sources |
-| Evidence-Focused Extraction | Evidence-focused single-pass extraction and graph construction | Fresh, full-context Sources |
-| Extraction + Name Resolution | Original extraction followed by one entity-name resolution pass and graph construction | A compatible, completed Hackathon Baseline Run in the same Experiment and task |
-| Parallel Discovery | Independent Graph and Evidence Workers followed by deterministic merging | Fresh, full-context Sources |
+| [Hackathon Baseline](../agent_architectures/hackathon-baseline.md) | Original single-pass extraction and graph construction | Fresh, full-context Sources |
+| [Evidence-Focused Extraction](../agent_architectures/evidence-focused-extraction.md) | Evidence-focused single-pass extraction and graph construction | Fresh, full-context Sources |
+| [Extraction + Name Resolution](../agent_architectures/extraction-name-resolution.md) | Original extraction followed by one entity-name resolution pass and graph construction | A compatible, completed Hackathon Baseline Run in the same Experiment and task |
+| [Parallel Discovery](../agent_architectures/parallel-discovery.md) | Independent Graph and Evidence Workers followed by deterministic merging | Fresh, full-context Sources |
 | [Reasoned Reconciliation](../agent_architectures/reasoned-reconciliation.md) | One adjudication pass over verified worker outputs | A compatible, completed Parallel Discovery Run in the same Experiment and task |
 | [Hybrid Reconciliation](../agent_architectures/hybrid-reconciliation.md) | One pass to select supported relationships, followed by deterministic candidate accounting | A compatible, completed Parallel Discovery Run in the same Experiment and task |
+
+The [Parallel Discovery + Reflector](../agent_architectures/parallel-discovery-reflector.md) is implemented in [PR #250](https://github.com/alistairkung/private-client-graph/pull/250), not yet merged into `main`. It reviews only successfully published Parallel Discovery graphs, applies verified sparse removals, preserves unresolved edges with flags and does not fall back after a failed review.
 
 In **New run** or an Experiment's **Next run**, choose **PCG Benchmark v4**,
 then select an **Agent Design**. The resolver design has a separate
@@ -54,5 +56,4 @@ the registry.
 
 Old Benchmark v4 bundles are labelled from their frozen extractor and resolver
 fields. The earlier v2 paired resolver variant remains attributable and
-readable through that mapping. The selector offers the six designs above. Existing frozen execution plans retain their original code and
-environment checks.
+readable through that mapping. The selector on `main` offers the six designs above. Existing frozen execution plans retain their original code and environment checks.

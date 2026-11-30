@@ -105,7 +105,7 @@ Inspect the frozen reference graph and Sources before running an experiment.
 
 ## Select an Agent Design
 
-Choose **PCG Benchmark v4** as the input origin, then choose an **Agent Design**.
+Choose **PCG Benchmark v4** as the input origin, then choose an **Agent Design**. The [comprehensive evaluation methodology](../evaluation-methodology.md) describes the qualified and combined scopes and five headline metrics.
 The Workbench shows the design's description, its reviewed execution plan and
 the design responsible for each retained Run. See [Agent Designs](agent-designs.md)
 for the catalog and [Extractor v2](extractor-v2.md) for its evaluation plan.
@@ -122,9 +122,9 @@ the [execution workflow](persistent-research-workspaces.md).
 
 1. Create or select an Experiment. Choose **PCG Benchmark v4** and an
    **Agent Design**. **Review run** shows the complete budget, which includes
-   up to 35 agent calls and 71 evidence judge calls. The estimate uses
+   design-dependent agent attempts and up to 71 formal-target evidence judge calls when eligible. The estimate uses
    undiscounted input and output rates, the provider context limit for agent
-   inputs, and the frozen output and judge request limits. It excludes any
+   inputs, and the frozen output and judge request limits. Parallel Discovery may make two worker calls per Condition; retained-stage designs reuse sealed parent calls. It excludes any
    spend already incurred by a retained extraction origin.
 2. Choose **Authorize and Run**. One approval covers the frozen workload,
    models, call limits and task cap. The Workbench executes the Agent Design,

@@ -1,5 +1,7 @@
 # Ground-Truth-Aligned Evidence Evaluation
 
+The [evaluation-methodology guide](../evaluation-methodology.md) provides the full five-metric definitions, worked examples, publication semantics and interpretation limits.
+
 PCG Evaluation uses one frozen Benchmark v4 population to assess whether PCG
 found the expected relationships and recovered their approved supporting evidence.
 Graph F1 uses the existing scorer and all 34 qualified Conditions. The mixed
