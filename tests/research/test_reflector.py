@@ -78,6 +78,8 @@ def test_current_reflector_binds_the_piloted_exact_edge_prompt_and_keeps_the_v1_
     assert historical.label.version == 1
     with pytest.raises(ValueError, match='Agent Design is unavailable'):
         get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, version=1, selectable_only=True)
+    with pytest.raises(ValueError, match='Agent Design is unavailable'):
+        get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, version=3)
     v1 = reflection_request(packet, current.default_settings())
     v2 = reflection_request(packet, current.default_settings(), version=2)
     assert 'reflection_version' not in v1.model_dump()
@@ -116,6 +118,97 @@ def test_exact_edge_provider_uses_the_piloted_prompt_and_parser(parent, echo_pre
         assert response.payload == {'decisions': [decision]}
     else:
         assert response.payload is None and response.error_type == 'ValidationError'
+
+
+def test_no_echo_provider_sends_the_same_packet_and_parses_a_sparse_removal(parent):
+    _, _, packet, ids = parent
+    decision = _decision(ids['Ada', 'trustee_of'], 'remove', ('register', 'Delivery recorded before the cutoff.'))
+    requests = []
+
+    def respond(request):
+        requests.append(json.loads(request.content))
+        return httpx.Response(200, json={'id': 'offline-reflection', 'model': 'deepseek-flash', 'choices': [
+            {'index': 0, 'finish_reason': 'stop', 'message': {'role': 'assistant',
+                'content': json.dumps({'decisions': [decision]})}},
+        ]})
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        exact = invoke_deepseek(reflection_request(packet, ModelSettings(), version=2),
+                                api_key='offline-key', http_client=client)
+        sparse = invoke_deepseek(reflection_request(packet, ModelSettings(), version=3),
+                                 api_key='offline-key', http_client=client)
+
+    control, treatment = requests
+    old_system, old_user = control.pop('messages')
+    new_system, new_user = treatment.pop('messages')
+    assert old_user == new_user and control == treatment
+    assert old_system != new_system
+    decisive = 'State the decisive reason to exclude that exact relationship at the cutoff.'
+    assert decisive in old_system['content'] and decisive in new_system['content']
+    example_text = new_system['content'].split('```json\n')[1].split('\n```')[0]
+    assert set(json.loads(example_text)['decisions'][0]) == {'relationship_id', 'status', 'rationale', 'citations'}
+    assert exact.payload is None and exact.error_type == 'ValidationError'
+    assert sparse.payload == {'decisions': [decision]}
+
+
+@pytest.mark.parametrize(('problem', 'error'), [
+    ('none', None), ('empty', None), ('unknown', 'Unknown parent relationship'),
+    ('duplicate', 'Duplicate parent relationship'), ('rationale', 'decision schema'),
+    ('no_citations', 'requires a documentary citation'), ('wrong_source', 'verbatim quotation'),
+    ('wrong_quote', 'verbatim quotation'), ('unexpected_echo', 'decision schema'),
+    ('construction', 'Construction failed'),
+])
+def test_no_echo_publication_resolves_symmetric_ids_and_keeps_other_safeguards(parent, monkeypatch, problem, error):
+    state, merged, packet, ids = parent
+    original = ResearchResult(sample_id='case', case_id='case', cohort='fresh',
+                              state=state, graph=reconstruct_graph(state), sourced_extraction=merged)
+    origin = SimpleNamespace(lineage=SimpleNamespace(run_id='parent'), packets={'case': packet},
+                             parent_results={'case': original})
+    plan = SimpleNamespace(settings=ModelSettings(), pricing=None,
+                           benchmark_design=lambda: SimpleNamespace(label=SimpleNamespace(version=3)))
+    slot = ObservationSlot(observation_id='case-noop', sample_id='case', case_id='case',
+                           configuration='noop', repetition=0, reflection_attempt_id='case-reflection')
+    sibling = next(edge for edge in packet.relationships if edge.type == 'sibling_of')
+    decision = _decision(sibling.id, 'remove', ('annex', 'Ada and Bea are sisters.'))
+    flag = _decision(ids['Cy', 'beneficiary_of'], 'unresolved')
+    decisions = [decision, flag]
+    if problem == 'empty':
+        decisions = []
+    elif problem == 'unknown':
+        decision['relationship_id'] = 'unknown'
+    elif problem == 'duplicate':
+        flag['relationship_id'] = sibling.id
+    elif problem == 'rationale':
+        del decision['rationale']
+    elif problem == 'no_citations':
+        decision['citations'] = []
+    elif problem == 'wrong_source':
+        decision['citations'][0]['source_id'] = 'instrument'
+    elif problem == 'wrong_quote':
+        decision['citations'][0]['quotation'] = 'Ada and Bea are SISTERS.'
+    elif problem == 'unexpected_echo':
+        decision['edge'] = {'source_name': 'Ada', 'relationship_type': 'sibling_of', 'target_name': 'Bea'}
+    elif problem == 'construction':
+        def fail(*args, **kwargs):
+            raise ValueError('Construction failed')
+        monkeypatch.setattr('private_client_graph.extraction.reflector.build_canonical_state', fail)
+
+    request = reflection_request(packet, plan.settings, version=3)
+    result = build_reflection_result(plan, origin, slot, {'attempt_id': slot.reflection_attempt_id,
+        'request': request.model_dump(mode='json'), 'status': 'completed', 'response': {'payload': {'decisions': decisions}}})
+    if error:
+        assert error in result.reflection.failure_detail
+        assert result.graph is result.state is result.sourced_extraction is None
+    elif problem == 'empty':
+        assert result.reflection.status == 'completed' and result.state == state
+    else:
+        assert result.reflection.status == 'completed'
+        assert result.reflection.decisions[0].relationship.model_dump() == {
+            'source_name': 'Ada', 'relationship_type': 'sibling_of', 'target_name': 'Bea'}
+        assert result.reflection.decisions[1].status == 'unresolved'
+        assert result.state == build_canonical_state(
+            [row for row in merged.relationships if row.relationship_type != 'sibling_of'], sources=state.sources)
+    assert original.state == state
 
 
 @pytest.mark.parametrize(('citations', 'origin'), [

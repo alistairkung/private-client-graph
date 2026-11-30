@@ -11,6 +11,9 @@ selectable designs and the shared approval sequence.
 | Hybrid Reconciliation | [Retained workers and final supported relationships](hybrid-reconciliation.md) |
 | Parallel Discovery + Reflector | [One-pass documentary pruning and the Exact-Edge iteration](parallel-discovery-reflector.md) |
 
+The Reflector’s [no-echo ablation](reflector-no-echo-ablation.md) is a separate
+paired pilot within the same Agent Design.
+
 ```mermaid
 flowchart TD
     S[Frozen ordered Sources] --> W[Independent Graph and Evidence Workers]
