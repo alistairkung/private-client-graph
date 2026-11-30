@@ -209,7 +209,7 @@ class Bundle:
         reflection = None
         if isinstance(plan, RunPlan) and plan.is_reflection:
             if not executable_reflector_contract(plan.agent_design):
-                raise ValueError('New Reflector Runs require the current contract or explicit no-echo version')
+                raise ValueError('New Reflector Runs require the current contract')
             reflection = _require_reflector_contract(plan)
         path.mkdir(parents=True, exist_ok=False)
         manifest: dict[str, Any] = {'schema_version': plan.plan_version if isinstance(plan, FiniteExperimentPlan) else 1, 'experiment_id': uuid4().hex,

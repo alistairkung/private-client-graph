@@ -209,7 +209,7 @@ def get_agent_design(identity: str, *, selectable_only: bool = False, version: i
 
 
 def executable_reflector_contract(commitment: AgentDesignCommitment | None) -> bool:
-    return commitment in (_DESIGNS[PARALLEL_DISCOVERY_REFLECTOR].commit(), _REFLECTOR_NO_ECHO.commit())
+    return commitment == _DESIGNS[PARALLEL_DISCOVERY_REFLECTOR].commit()
 
 
 def agent_design_catalogue() -> list[AgentDesignLabel]:

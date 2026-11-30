@@ -250,7 +250,7 @@ it.each([
   ["hybrid-reconciliation", "Hybrid Reconciliation", undefined],
   ["parallel-discovery-reflector", "Parallel Discovery + Reflector", undefined],
   ["parallel-discovery-reflector", "Parallel Discovery + Reflector", 3],
-] as const)("starts a %s draft from an eligible Parallel Discovery parent (%s, version %s)", async (designId, designName, version) => {
+] as const)("starts a %s draft from an eligible Parallel Discovery parent (%s, previous version %s)", async (designId, designName, version) => {
   const baseline = { id: "extractor-v1", version: 1, name: "Hackathon Baseline",
     description: "Original single-pass relationship extraction.", reuse_extraction_from: null };
   const discovery = { id: "parallel-discovery", version: 1, name: "Parallel Discovery",
@@ -278,7 +278,7 @@ it.each([
   const reviewedDesign = { ...childDesign, version: version ?? childDesign.version };
   vi.mocked(api.previewDraft).mockImplementation(async proposal => ({
     proposal,
-    agent_design: reviewedDesign,
+    agent_design: childDesign,
     extraction_call_maximum: 0,
     resolution_call_maximum: 0,
     ...(isReflector ? { reflection_call_maximum: 30, eligible_reflection_inputs: 30 }
@@ -307,7 +307,7 @@ it.each([
   await waitFor(() => expect(api.saveDraft).toHaveBeenCalledWith("experiment",
     expect.objectContaining({ configuration: expect.objectContaining({
       agent_design_id: childDesign.id, input_mode: "saved", retained_run_id: "parallel",
-      retained_experiment_id: "experiment", resolver: "none", invocation_cap: 35, agent_design_version: version,
+      retained_experiment_id: "experiment", resolver: "none", invocation_cap: 35,
     }) })));
   await waitFor(() => expect(screen.getByRole("button", { name: "Review run" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Review run" }));
@@ -317,5 +317,7 @@ it.each([
   expect(screen.getByText("parallel", { selector: "code" })).toBeVisible();
   expect(screen.getByText(`0 extraction · 30 ${isReflector ? "Reflector" : "reconciliation"} · 71 evidence judge`)).toBeVisible();
   expect(screen.getByText("30 / 35")).toBeVisible();
-  if (version) expect(screen.getByText(/No-Echo v3/)).toBeVisible();
+  if (version) {
+    expect(vi.mocked(api.previewDraft).mock.calls.every(([proposal]) => proposal.agent_design_version === undefined)).toBe(true);
+  }
 });

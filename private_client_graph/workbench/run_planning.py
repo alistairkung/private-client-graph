@@ -27,6 +27,8 @@ def preview_run(configuration: RunConfiguration, root: Path) -> Preview:
 
 def _planned_run(configuration: RunConfiguration, root: Path) -> tuple[Preview, RunPlan]:
     configuration = RunConfiguration.model_validate(configuration.model_dump(mode='python'))
+    if configuration.agent_design_version is not None:
+        raise ValueError('New Reflector Runs require the current contract')
     budget = require_live(root) if configuration.execution_mode == 'live' else None
     settings = ModelSettings(model=configuration.model, temperature=configuration.temperature,
                              timeout_seconds=configuration.timeout_seconds)

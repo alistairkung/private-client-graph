@@ -31,10 +31,11 @@ parser, followed by the shared validator that resolves the ID and verifies
 citations. It uses existing graph construction. Unknown or duplicate IDs,
 missing rationale, missing or invalid removal citations and graph construction
 errors still prevent publication. The Workbench displays the software-resolved
-`VerifiedReflectionDecision.relationship`. This experiment adds no selectable
-Agent Design. The Workbench defaults to version 2, and v1/v2 replay keeps the
-original commitments. A full No-Echo research Run explicitly freezes version 3
-on the existing Reflector Agent Design.
+`VerifiedReflectionDecision.relationship`. The Workbench offers one Reflector
+entry and uses Exact-Edge v2 for all new Runs. Original Reflector v1 and
+No-Echo v3 are available for inspection and offline replay under their original
+commitments. Copying a historical Reflector Run carries its parent selection
+into a new Exact-Edge draft.
 
 ## Replay and pilot design
 
@@ -47,8 +48,9 @@ their exact Evidence. Evaluate any restored graphs with the frozen reference
 after construction. The original v1 and Exact-Edge Runs are verified under
 their own commitments.
 
-The planned pilot runs both arms fresh on five Conditions. The order of the two
-arms alternates by Condition. Three cases cover the missing-echo failures,
+The original pilot plan paired fresh calls from both arms on five Conditions.
+It was frozen and left unused when the full matched comparison proceeded.
+Three cases cover the missing-echo failures,
 one covers the missing-citation failure, and one covers complementary support
 outside the original Exact-Edge development fixtures. The panel was selected
 after inspecting Benchmark v4 and is a development diagnostic. Selection notes
@@ -62,11 +64,10 @@ and expected answers stay outside the model request.
 | T000 | 2 | Missing citation and supported roles established across a deed and schedule |
 | L000 | 1 | Complementary civil and marriage records, outside the original development fixtures |
 
-The freezer requires a dedicated task ledger with zero reservations and zero
-authorization. It verifies both archived parents and captures the ten fresh
-requests through the offline transport. The planned ceiling is five calls per
-arm, with no discovery, evidence judge or retry calls. Dispatch of the frozen
-requests requires separate approval through the existing task ledger.
+The pilot freezer used a dedicated task ledger with zero reservations and
+zero authorization. It verified both archived parents and captured ten
+requests through the offline transport. The planned ceiling was five calls
+per arm, with zero discovery, evidence judge or retry calls.
 
 ```sh
 uv run python -m private_client_graph.research.reflector_no_echo_pilot \
@@ -74,17 +75,33 @@ uv run python -m private_client_graph.research.reflector_no_echo_pilot \
   --pricing PEAK_PRICING_JSON --output RETAINED_ARCHIVE/reports/NEW_FROZEN_PLAN_JSON
 ```
 
-Use `--verify PLAN_JSON` in place of `--output` to check commitments before
-authorization. Replay restores three graph publications on the retained
-responses, including two that would also lose a supported relationship. This
-is a reason to measure documentary decisions and delivery separately in the
-fresh pilot.
+To verify the unused pilot plan byte for byte, use `--verify PLAN_JSON` from
+a clean checkout of `98b63c34` with the original absolute research artifact
+root. The counterfactual replay of the earlier Exact-Edge responses restores
+three graph publications, including two that would also lose a supported
+relationship. Current code can replay the archived Benchmark v4 Runs.
 
 ## Full matched comparison
 
-The full comparison uses fresh v2 and v3 calls for both retained Parallel
-Discovery parents. Each of the four Runs includes all 35 planned Conditions.
-The 34 qualified Conditions per Run remain the primary scoring denominator.
-Arm order alternates across the two parents. The separate pilot can remain
-frozen and unused. Freeze a new, separately approved spending ceiling for the
-four unified Runs, including their existing evidence assessment stage.
+The full comparison used fresh v2 and v3 calls for both retained Parallel
+Discovery parents, in alternating arm order. Each Run retained 35 Conditions,
+with 34 qualified Conditions for primary scoring. The four Runs used 104
+reflection calls and reused 135 sealed evidence judgments.
+
+| Arm | Parent 1 Run | Parent 2 Run | Mean Qualified Graph F1 | Schema-valid | Published | Explicit FP / TP removals |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| Exact-Edge v2 | `e484c44ac23f56c3afdf710f746508aa` | `34e041c824aa5e628dd6eab1390fa71f` | 77.63% | 49/52 | 49/52 | 54 / 3 |
+| No-Echo v3 | `6cb25d2c8592527394f2ed66e179d1f5` | `880aeb67a8a4584e8c1c74adbdd29457` | 76.11% | 52/52 | 49/52 | 42 / 2 |
+
+No-Echo eliminated missing-echo failures. Three citation failures left its
+publication rate unchanged, and its mean Qualified Graph F1 was 1.52
+percentage points lower. Exact-Edge remains the runnable contract. The
+comparison used the same Benchmark v4 Conditions that informed development.
+
+The original v1 campaign froze at `dc2ee379`. The No-Echo campaign froze at
+`7a9b5ab5`. Its approval packet is retained as
+`reports/reflector-no-echo-matched-benchmark-v4-frozen-7a9b5ab5.json` under the
+research artifact root. The campaign directory
+`no-echo-matched-full-campaign-7a9b5ab5` contains the matched report and receipt
+index. Offline replay reads each Run using its manifest's design version and
+reconstructs its graphs from sealed receipts.

@@ -16,6 +16,7 @@ class Proposal(BaseModel):
         exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     agent_design_id: str | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
+    # Historical v3 previews and draft revisions include this field in their frozen records.
     agent_design_version: Literal[3] | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     retained_experiment_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')

@@ -53,15 +53,11 @@ export function DraftEditor({
   dialog?: { id: string; open: boolean; close: () => void; copyError: string };
 }) {
   const [configuration, setConfiguration] = useState<RunConfiguration>(
-    draft.configuration,
+    { ...draft.configuration, agent_design_version: undefined },
   );
   const isBenchmark = !!configuration.benchmark_v4_sha256;
   const designs = capabilities.agent_designs ?? [];
-  const explicitDesign = configuration.agent_design_version
-    ? [copiedDraft?.agent_design, draft.agent_design].find(item =>
-        item?.id === configuration.agent_design_id && item?.version === configuration.agent_design_version)
-    : undefined;
-  const design = explicitDesign ?? designs.find(item => item.id === configuration.agent_design_id) ?? draft.agent_design ?? designs[0];
+  const design = designs.find(item => item.id === configuration.agent_design_id) ?? draft.agent_design ?? designs[0];
   const origins = compatibleExtractionRuns(extractorRuns, design, capabilities.live_task?.task_id, benchmark);
   const designAvailable = designs.some(item => item.id === design?.id);
   const reconciliation = usesRetainedWorkers(design);
@@ -92,7 +88,7 @@ export function DraftEditor({
     persisted.current = copiedDraft;
     revision.current = copiedDraft.revision;
     freezeId.current = crypto.randomUUID();
-    setConfiguration(copiedDraft.configuration);
+    setConfiguration({ ...copiedDraft.configuration, agent_design_version: undefined });
     setPreview(null);
     setReview(null);
     setCasesOpen(false);
@@ -174,7 +170,6 @@ export function DraftEditor({
     const settings = usesReconciliation ? undefined : origin?.plan.preview.proposal;
     update({
       agent_design_id: selected.id,
-      agent_design_version: runId === undefined ? undefined : configuration.agent_design_version,
       input_mode: selected.reuse_extraction_from ? "saved" : "fresh",
       invocation_cap: configuration.input_ids.length,
       retained_experiment_id: origin ? id : null,
@@ -194,7 +189,6 @@ export function DraftEditor({
         ...(isBenchmark ? {
           benchmark_v4_sha256: null,
           agent_design_id: undefined,
-          agent_design_version: undefined,
           extractor_version: undefined,
           input_mode: "saved",
           execution_mode: "replay",
@@ -225,7 +219,6 @@ export function DraftEditor({
       update({
         benchmark_v4_sha256: null,
         agent_design_id: undefined,
-        agent_design_version: undefined,
         extractor_version: undefined,
         retained_experiment_id: id,
         retained_run_id: runId,

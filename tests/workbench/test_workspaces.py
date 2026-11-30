@@ -44,6 +44,39 @@ def test_repeated_configuration_freezes_new_runs_without_mutating_draft(tmp_path
     assert not list((tmp_path / first.id / 'authorizations').glob('*'))
 
 
+def test_copying_archived_no_echo_uses_exact_edge_for_new_drafts(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from private_client_graph.workbench import run_inspection
+    from private_client_graph.workbench.run_planning import copy_run_draft
+    from private_client_graph.workbench.workspace_contracts import CopyRunDraft, RunConfiguration, RunDraft
+    from private_client_graph.workbench.workspaces import experiment_path, write_record
+
+    workspace = create_experiment(tmp_path, CreateExperiment(request_id='archived', name='Reflector archive'))
+    experiment = experiment_path(tmp_path, workspace.id)
+    run_id, parent_id = '3' * 32, '2' * 32
+    historical = RunConfiguration(benchmark_v4_sha256='a' * 64, agent_design_id='parallel-discovery-reflector',
+        agent_design_version=3, retained_run_id=parent_id, retained_experiment_id=workspace.id)
+    write_record(experiment / 'runs' / f'{run_id}.json', {
+        'experiment_id': workspace.id, 'run_id': run_id, 'created_at': workspace.created_at,
+    })
+    old = RunDraft(revision=1, configuration=historical, copied_from_run=run_id)
+    draft_path = experiment / 'drafts' / '00000001.json'
+    write_record(draft_path, {
+        'command': DraftUpdate(request_id='previous-copy', expected_revision=0, configuration=historical).model_dump(mode='json'),
+        'copied_from': run_id, 'draft': old.model_dump(mode='json'),
+    })
+    retained = SimpleNamespace(plan=SimpleNamespace(preview=SimpleNamespace(proposal=historical)))
+    monkeypatch.setattr(run_inspection, 'read_run', lambda *_: retained)
+    before = draft_path.read_bytes()
+    assert copy_run_draft(tmp_path, workspace.id, CopyRunDraft(
+        request_id='previous-copy', expected_revision=0, run_id=run_id)) == old
+    command = CopyRunDraft(request_id='new-copy', expected_revision=1, run_id=run_id)
+    new = copy_run_draft(tmp_path, workspace.id, command)
+    assert new.agent_design.version == 2 and new.configuration.retained_run_id == parent_id
+    assert copy_run_draft(tmp_path, workspace.id, command) == new
+    assert draft_path.read_bytes() == before and historical.agent_design_version == 3
+
+
 def test_draft_and_membership_corruption_fail_without_repair(tmp_path):
     import json
     from private_client_graph.workbench.workspaces import experiment_path

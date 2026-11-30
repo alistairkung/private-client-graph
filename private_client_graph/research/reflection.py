@@ -18,7 +18,7 @@ def execute_reflection(bundle: Bundle, *, provider: Provider, origin: Reflection
     if not isinstance(plan, RunPlan) or not plan.is_reflection or not isinstance(origin, ReflectionOrigin):
         raise ValueError('Reflection requires a frozen published-graph origin')
     if not executable_reflector_contract(plan.agent_design):
-        raise ValueError('Live Reflector execution requires the current contract or explicit no-echo version')
+        raise ValueError('Live Reflector execution requires the current contract')
     version = plan.benchmark_design().label.version
     return execute_retained_review(
         bundle, provider=provider, max_new_attempts=max_new_attempts, should_stop=should_stop,

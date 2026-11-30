@@ -1095,12 +1095,11 @@ def test_hybrid_registry_pins_the_refined_contract_and_has_its_own_entry_point()
     assert reasoned.response_schema_sha256 is None
 
 
-@pytest.mark.parametrize(('design_id', 'explicit_version'), [
-    ('reasoned-reconciliation', None), ('hybrid-reconciliation', None),
-    ('parallel-discovery-reflector', None), ('parallel-discovery-reflector', 3),
+@pytest.mark.parametrize('design_id', [
+    'reasoned-reconciliation', 'hybrid-reconciliation', 'parallel-discovery-reflector',
 ])
 def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tmp_path, monkeypatch, workload,
-                                                                           design_id, explicit_version):
+                                                                           design_id):
     from private_client_graph.research.live_accounting import initialize_task
     from private_client_graph.workbench.approval import authorize
     from private_client_graph.workbench.execution_contracts import LiveApproval
@@ -1154,15 +1153,23 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
     assert parent_calls == {'graph_worker': 35, 'evidence_worker': 35}
 
     child_configuration = RunConfiguration.model_validate({
-        **settings, 'agent_design_id': design_id, 'agent_design_version': explicit_version,
+        **settings, 'agent_design_id': design_id,
         'retained_run_id': parent.id, 'retained_experiment_id': workspace.id,
     })
+    if design_id == 'parallel-discovery-reflector':
+        from private_client_graph.workbench.run_planning import preview_run
+
+        archived_configuration = RunConfiguration.model_validate({
+            **child_configuration.model_dump(), 'agent_design_version': 3,
+        })
+        with pytest.raises(ValueError, match='New Reflector Runs require the current contract'):
+            preview_run(archived_configuration, tmp_path)
     draft = save_draft(tmp_path, workspace.id, DraftUpdate(request_id='child-draft',
         expected_revision=0, configuration=child_configuration))
     child = freeze_run(tmp_path, workspace.id, FreezeRun(request_id='child', expected_revision=draft.revision))
     if design_id == 'parallel-discovery-reflector':
         _check_reflection_workflow(tmp_path, workspace.id, parent_detail, child, approved(child, 'approve-child'),
-                                   workload, explicit_version or 2)
+                                   workload, 2)
         return
     assert child.preview.reconciliation_call_maximum == 34
     assert child.preview.extraction_call_maximum == child.preview.resolution_call_maximum == 0
@@ -1292,9 +1299,11 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
 
 def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workload, version):
     from copy import deepcopy
+    from private_client_graph.research import agent_designs
     from private_client_graph.research.benchmark_v4_discovery_origin import verify_discovery_origin, ReflectionOrigin
     from private_client_graph.research.reflection_replay import reflection_request
     from private_client_graph.research.provider import request_messages
+    from private_client_graph.workbench.planning import open_executable
 
     assert child.preview.reflection_call_maximum == child.preview.eligible_reflection_inputs == 33
     assert child.preview.agent_design.version == version
@@ -1304,10 +1313,19 @@ def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workl
     assert len(bundle.plan.planned_slots) == 35
     assert not any(slot.reflection_attempt_id for slot in bundle.plan.planned_slots[:2])
     from private_client_graph.research.agent_designs import PARALLEL_DISCOVERY_REFLECTOR, get_agent_design
-    old_design = get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, version=1)
-    with pytest.raises(ValueError, match='New Reflector Runs require the current contract'):
-        Bundle.create(root / 'unexpected-v1-run', bundle.plan.model_copy(update={'agent_design': old_design.commit()}))
-    assert not (root / 'unexpected-v1-run').exists()
+    for archived_version in (1, 3):
+        archived_design = get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, version=archived_version)
+        destination = root / (str(archived_version) * 32)
+        archived_plan = bundle.plan.model_copy(update={'agent_design': archived_design.commit()})
+        with pytest.raises(ValueError, match='New Reflector Runs require the current contract'):
+            Bundle.create(destination, archived_plan)
+        assert not destination.exists()
+        with pytest.MonkeyPatch.context() as previous:
+            previous.setattr(agent_designs, 'executable_reflector_contract', lambda _: True)
+            Bundle.create(destination, archived_plan)
+        assert Bundle.open(destination).plan.agent_design == archived_design.commit()
+        with pytest.raises(ValueError, match='Live Reflector execution requires the current contract'):
+            open_executable(root, destination.name)
     manifest = deepcopy(bundle.manifest)
     del manifest['provenance']['response_schema_sha256']
     with pytest.raises(ValueError, match='Reflection response schema'):
@@ -1342,9 +1360,6 @@ def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workl
                           'edge': {'source_name': names[edge.source], 'relationship_type': edge.type,
                                    'target_name': names[edge.target]},
                           'citations': [{'source_id': FIRST['source_id'], 'quotation': 'Invented quote'}]}]
-        if version == 3:
-            for decision in decisions:
-                decision.pop('edge', None)
         return ModelResponse(payload={'decisions': decisions}, raw_response={'content': 'fixture response'})
 
     execute(bundle, live=True, provider=reflect, max_new_attempts=2)
