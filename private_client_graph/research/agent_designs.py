@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import BaseModel, ConfigDict
 
 from private_client_graph.extraction import ExtractorVersion
+from private_client_graph.extraction.final_supported_relationships import final_supported_prompt_for_commitment
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES
 
 from .provider import ModelSettings
@@ -95,6 +96,17 @@ class AgentDesign:
             prompt_hashes=dict(self.prompt_hashes),
             reuse_extraction_from=self.label.reuse_extraction_from)
 
+    def matches_commitment(self, frozen: AgentDesignCommitment) -> bool:
+        current = self.commit()
+        if self.label.id == HYBRID_RECONCILIATION:
+            digest = frozen.prompt_hashes.get('reconciliation', '')
+            try:
+                final_supported_prompt_for_commitment(digest)
+            except ValueError:
+                return False
+            current = current.model_copy(update={'prompt_hashes': {**current.prompt_hashes, 'reconciliation': digest}})
+        return frozen == current
+
 
 _V1 = 'extractor-v1'
 _V2 = 'extractor-v2'
@@ -141,7 +153,7 @@ _DESIGNS = {
         reuse_extraction_from=PARALLEL_DISCOVERY),
         'v1', 'none', _hybrid_reconciliation, 'hybrid-reconciliation-v1',
         (*WORKER_ROLES, 'reconciliation', 'canonical_graph'),
-        (*_PARALLEL_PROMPTS, ('reconciliation', 'b911e681b8f109534079ca60eb25a65684f4aa4775105f2d025e4ce953b726bd')),
+        (*_PARALLEL_PROMPTS, ('reconciliation', 'e10f82531c897561c6c9fb335bc60ff53f7b85184d9233894ebd693a2448f14d')),
         execution_modes=('live',),
         response_schema_sha256='43bd6eaf6397184279bbd7d2635f7c5e1c4c02cc500ef02b778046a5ed846cef'),
     _V2_RESOLVER: AgentDesign(AgentDesignLabel(id=_V2_RESOLVER, version=1,

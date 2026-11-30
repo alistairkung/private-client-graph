@@ -92,13 +92,15 @@ _PARALLEL_DISCOVERY_SCORING_DIGEST = '416f96433f3530ab68d3c71fc3a46c26e91276d99d
 
 _REASONED_RECONCILIATION_SCORING_DIGEST = '74de3f62cfc1d56cc802e9c92ce022ec32b5f88472760d945e8baa7c73b49c83'
 _HYBRID_RECONCILIATION_SCORING_DIGEST = '941b23a395aa92a6b7a8d481cdbb7d8e5dc203aa9f544767de8f2a7cde0718f9'
+_RELIABILITY_SPRINT_SCORING_DIGEST = '0ee436fa563507fac0153a35429801fb6727781275692aecf10aa3da6d555614'
 
 
 def benchmark_v4_scoring_identity(digest: str) -> str:
     """Group reviewed compatible scoring revisions without changing frozen digests."""
     if digest in (_V2_PROMPT_COMPATIBLE_SCORING_DIGEST, _AGENT_DESIGN_SCORING_DIGEST,
                   _UNIFIED_RUN_SCORING_DIGEST, _PARALLEL_DISCOVERY_SCORING_DIGEST,
-                  _REASONED_RECONCILIATION_SCORING_DIGEST, _HYBRID_RECONCILIATION_SCORING_DIGEST):
+                  _REASONED_RECONCILIATION_SCORING_DIGEST, _HYBRID_RECONCILIATION_SCORING_DIGEST,
+                  _RELIABILITY_SPRINT_SCORING_DIGEST):
         return _LEGACY_V4_SCORING_DIGEST
     return digest
 
@@ -167,6 +169,9 @@ class Bundle:
 
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256 and plan.agent_design is None:
             plan = plan.model_copy(update={'agent_design': plan.benchmark_design().commit()})
+        if (isinstance(plan, RunPlan) and plan.is_hybrid_reconciliation
+                and plan.agent_design != plan.benchmark_design().commit()):
+            raise ValueError('New Hybrid Runs require the current prompt commitment')
         reconciliation = (reconciliation_prompt(hybrid=plan.is_hybrid_reconciliation)
                           if isinstance(plan, RunPlan) and plan.is_reconciliation else None)
         path.mkdir(parents=True, exist_ok=False)

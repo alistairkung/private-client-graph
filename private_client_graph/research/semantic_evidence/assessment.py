@@ -28,7 +28,8 @@ from private_client_graph.research.plan import Pricing
 from private_client_graph.research.provider import ModelResponse, ModelSettings, invoke_deepseek_json
 
 from .inputs import EXPECTED_MULTI_SOURCE, EXPECTED_TARGETS, VERSION, AssessmentInputs, Item, extract_inputs
-from .judging import Judgment, SYSTEM_PROMPT, judge_prompt_for_commitment, parse_judgment
+from .judging import Judgment, SYSTEM_PROMPT, judge_prompt_for_commitment, parse_judgment, uses_compact_packet
+from .packet_wire import compact_packet_json
 from .source_context import Contract
 
 MODEL = 'deepseek-v4-pro'
@@ -229,14 +230,14 @@ def _validate_plan(plan: Plan) -> None:
         raise ValueError('Exact request commitment mismatch')
 
 
-def _user_prompt(item: Item) -> str:
+def _user_prompt(system_prompt: str, item: Item) -> str:
     packet = item.packet
     assert packet is not None
-    return packet.model_dump_json()
+    return compact_packet_json(packet) if uses_compact_packet(system_prompt) else packet.model_dump_json()
 
 
 def _input_envelope(system_prompt: str, item: Item) -> int:
-    return len(system_prompt.encode()) + len(_user_prompt(item).encode()) + MESSAGE_FRAMING_ALLOWANCE
+    return len(system_prompt.encode()) + len(_user_prompt(system_prompt, item).encode()) + MESSAGE_FRAMING_ALLOWANCE
 
 
 def _request_digest(plan: Plan, item: Item) -> str:
@@ -244,7 +245,7 @@ def _request_digest(plan: Plan, item: Item) -> str:
         'base_url': plan.base_url,
         'settings': plan.settings.model_dump(mode='json'),
         'body': {'messages': [{'role': 'system', 'content': plan.system_prompt},
-                              {'role': 'user', 'content': _user_prompt(item)}],
+                              {'role': 'user', 'content': _user_prompt(plan.system_prompt, item)}],
                  'max_tokens': plan.max_output_tokens, 'response_format': {'type': 'json_object'}},
     }
     return checksum(json.dumps(request, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode())
@@ -482,7 +483,7 @@ def _invoke(plan: Plan, item: Item, api_key: str, http_client: httpx.Client | No
     started = monotonic()
     request_sha256 = plan.request_sha256[item.id]
     try:
-        response = invoke_deepseek_json(plan.system_prompt, _user_prompt(item), settings=plan.settings,
+        response = invoke_deepseek_json(plan.system_prompt, _user_prompt(plan.system_prompt, item), settings=plan.settings,
             max_output_tokens=plan.max_output_tokens, api_key=api_key, base_url=plan.base_url,
             http_client=http_client)
     except Exception as error:

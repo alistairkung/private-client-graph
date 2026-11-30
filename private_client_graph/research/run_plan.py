@@ -125,7 +125,7 @@ class RunPlan(FiniteExperimentPlan):
 
     def _validate_benchmark_v4_matrix(self) -> None:
         design = self.benchmark_design()
-        if self.agent_design is not None and self.agent_design != design.commit():
+        if self.agent_design is not None and not design.matches_commitment(self.agent_design):
             raise ValueError('Frozen Agent Design commitment does not match its registry entry')
         if (self.extractor_version, self.resolver, self.input_mode) != (
                 design.extractor_version, design.resolver, design.input_mode):

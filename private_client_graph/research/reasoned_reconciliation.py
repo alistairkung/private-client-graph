@@ -33,6 +33,8 @@ def execute_retained_reconciliation(bundle: Bundle, *, hybrid: bool, provider: P
     assert isinstance(plan, RunPlan) and isinstance(origin, DiscoveryOrigin)
     if not plan.is_reconciliation or plan.is_hybrid_reconciliation != hybrid:
         raise ValueError('Reconciliation entry point does not match the frozen Agent Design')
+    if hybrid and plan.agent_design != plan.benchmark_design().commit():
+        raise ValueError('Live Hybrid execution requires the current prompt commitment')
     custody = configured_custody()
     if custody is None:
         raise ValueError('Benchmark v4 private custody is unavailable')

@@ -15,13 +15,14 @@ def compare_reports(first: dict[str, Any], second: dict[str, Any]) -> dict[str, 
     left_targets, right_targets = _index(first), _index(second)
     if (_scope(first) != _scope(second) or left_targets.keys() != right_targets.keys()
             or any(_reference(row) != _reference(right_targets[identity]) for identity, row in left_targets.items())):
-        raise ValueError('Semantic Evidence comparison requires the same frozen target scope and judge contract')
+        raise ValueError('Semantic Evidence comparison requires the same frozen target scope')
     paired = [(row, right_targets[identity]) for identity, row in left_targets.items()]
-    comparable = first['state'] == second['state'] == 'complete'
+    shared_evaluator = first['evaluator'] if first['evaluator'] == second['evaluator'] else None
+    comparable = shared_evaluator is not None and first['state'] == second['state'] == 'complete'
     return {
         'methodology': first['methodology'],
         'scope_note': first['scope_note'],
-        'evaluator': first['evaluator'],
+        'evaluator': shared_evaluator,
         'formal_targets': len(paired),
         'comparable': comparable,
         'paired_valid_targets': sum(left['status'] == right['status'] == 'judged' for left, right in paired),
@@ -34,7 +35,7 @@ def compare_reports(first: dict[str, Any], second: dict[str, Any]) -> dict[str, 
 def _scope(data: dict[str, Any]) -> tuple:
     baseline = data['deterministic_baseline']
     return (baseline['benchmark_sha256'], baseline['qualified_reference_sha256'],
-            baseline['scorer_sha256'], baseline['report_version'], data['evaluator'])
+            baseline['scorer_sha256'], baseline['report_version'], data['evaluator']['observation_origin'])
 
 
 def _index(data: dict[str, Any]) -> dict:

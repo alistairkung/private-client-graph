@@ -333,6 +333,7 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   let evaluationReads = 0;
   let failEvaluationRefresh = false;
   let selectedState: SemanticEvidenceReport["state"] = "exact_only";
+  let matchingJudge = true;
   function selectedReport(): SemanticEvidenceReport {
     if (selectedState === "complete") return {
       ...assessment,
@@ -378,10 +379,10 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
     } });
   });
   await page.route("**/semantic-evidence/comparison?*", (route) => {
-    const comparable = selectedState === "complete";
+    const comparable = matchingJudge && selectedState === "complete";
     const semantic: SemanticComparison = {
       methodology: assessment.methodology, scope_note: assessment.scope_note, comparable,
-      evaluator: assessment.evaluator, formal_targets: 71, paired_valid_targets: 1,
+      evaluator: matchingJudge ? assessment.evaluator : null, formal_targets: 71, paired_valid_targets: 1,
       left: { ...assessment, run_id: treatment, evidence_adjusted_f1: exactAdjustment, target_summary: {
         ...assessment.target_summary, evidence_support: { count: 20, targets: 71, rate: 20 / 71 },
         proof_completion: { count: 11, targets: 71, rate: 11 / 71 }, newly_completed_proofs: 0,
@@ -670,6 +671,19 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   await page.getByText("F0 · Morgan Example · trustee of · North Example Trust", { exact: true }).press("Enter");
   await expect(page.getByText("M2 · unmatched → semantic")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
+
+  selectedState = "complete_with_failures";
+  await page.getByRole("button", { name: "Refresh comparison" }).click();
+  await expect(page.getByText(/Published evidence scores are descriptive/)).toBeVisible();
+  await expect(supportRow.getByRole("cell").nth(2)).toHaveText("Unavailable");
+  await expect(graphRow.getByRole("cell").last()).toHaveText("0.00 pp");
+  selectedState = "complete";
+  matchingJudge = false;
+  await page.getByRole("button", { name: "Refresh comparison" }).click();
+  await expect(page.getByText(/These Runs have different evidence-judge commitments/)).toBeVisible();
+  await expect(supportRow.getByRole("cell").nth(2)).toHaveText("Unavailable");
+  await expect(graphRow.getByRole("cell").last()).toHaveText("0.00 pp");
+  matchingJudge = true;
 
   const firstRunPoint = graphPlot.getByRole("button", { name: /^Run 1 · Extractor v1, Qualified Graph F1/ });
   const secondRunPoint = graphPlot.getByRole("button", { name: /^Run 2 · Extractor v2, Qualified Graph F1/ });

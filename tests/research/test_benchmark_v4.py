@@ -888,13 +888,20 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
             raise RuntimeError('Substituted provider failure')
         if judge_mode == 'interrupt' and len(judge_calls) == 1:
             raise KeyboardInterrupt
+        pairs = packet['pairs']
+        exact_pairs = packet['exact_context_pairs']
+        occurrences = packet['occurrences']
+        if 'context' in packet:
+            pairs = [dict(zip(('member_id', 'quotation_id'), row)) for row in pairs]
+            exact_pairs = [dict(zip(('member_id', 'quotation_id'), row)) for row in exact_pairs]
+            occurrences = {quote: [{'id': row[0]} for row in rows] for quote, rows in occurrences.items()}
         judgment = {
             'decisions': [{**pair, 'verdict': 'Equivalent', 'reason': 'The same claim.',
                 'material_differences': [], 'occurrences': [
                     {'id': occurrence['id'], 'basis': 'standalone', 'citations': []}
-                    for occurrence in packet['occurrences'][pair['quotation_id']]]}
-                for pair in packet['pairs']],
-            'exact_context_reviews': [{**pair, 'flags': []} for pair in packet['exact_context_pairs']],
+                    for occurrence in occurrences[pair['quotation_id']]]}
+                for pair in pairs],
+            'exact_context_reviews': [{**pair, 'flags': []} for pair in exact_pairs],
         }
         if judge_mode == 'legacy_limit':
             assert '1,000 characters' not in _system
@@ -1059,7 +1066,9 @@ def test_reconciliation_designs_are_retained_only_and_selectable(workload, desig
 
 
 def test_hybrid_registry_pins_the_refined_contract_and_has_its_own_entry_point():
-    from private_client_graph.extraction.final_supported_relationships import FinalSupportedResponse
+    from private_client_graph.extraction.final_supported_relationships import (
+        FINAL_SUPPORTED_PROMPT, FinalSupportedResponse, final_supported_prompt_for_commitment,
+    )
     from private_client_graph.research.agent_designs import get_agent_design
     from private_client_graph.research.retained_inputs import value_digest
 
@@ -1068,8 +1077,17 @@ def test_hybrid_registry_pins_the_refined_contract_and_has_its_own_entry_point()
     assert len({item.entry_point for item in (discovery, reasoned, hybrid)}) == 3
     assert hybrid.label.description == ('Independent Graph and Evidence Workers followed by '
         'LLM-supported relationship selection and deterministic candidate accounting.')
-    assert hybrid.commit().prompt_hashes['reconciliation'] == (
-        'b911e681b8f109534079ca60eb25a65684f4aa4775105f2d025e4ce953b726bd')
+    current = hybrid.commit()
+    assert final_supported_prompt_for_commitment(current.prompt_hashes['reconciliation']) == FINAL_SUPPORTED_PROMPT
+    original = 'b911e681b8f109534079ca60eb25a65684f4aa4775105f2d025e4ce953b726bd'
+    historic = current.model_copy(update={'prompt_hashes': {**current.prompt_hashes, 'reconciliation': original}})
+    assert hybrid.matches_commitment(historic)
+    assert not hybrid.matches_commitment(historic.model_copy(update={'implementation': 'unexpected'}))
+    assert not hybrid.matches_commitment(current.model_copy(update={
+        'prompt_hashes': {**current.prompt_hashes, 'reconciliation': 'f' * 64},
+    }))
+    assert 'Check the exact relationship of every unresolved anchor individually' in FINAL_SUPPORTED_PROMPT
+    assert 'pool its supporting references' in FINAL_SUPPORTED_PROMPT
     assert hybrid.response_schema_sha256 == value_digest(FinalSupportedResponse.model_json_schema())
     assert reasoned.response_schema_sha256 is None
 
@@ -1146,6 +1164,25 @@ def test_reconciliation_replays_parent_and_publishes_only_verified_decisions(tmp
         provenance['response_schema_sha256'] = '0' * 64
         with pytest.raises(ValueError, match='Hybrid response schema'):
             Bundle(child_bundle.path, manifest)
+
+        from private_client_graph.extraction.final_supported_relationships import final_supported_prompt_for_commitment
+        from private_client_graph.research.benchmark_v4_discovery_origin import verify_discovery_origin
+        from private_client_graph.research.reasoned_reconciliation import execute_retained_reconciliation
+
+        original = 'b911e681b8f109534079ca60eb25a65684f4aa4775105f2d025e4ce953b726bd'
+        provenance['response_schema_sha256'] = child_bundle.plan.benchmark_design().response_schema_sha256
+        provenance['prompt_hashes']['reconciliation'] = original
+        provenance['prompts']['reconciliation'] = final_supported_prompt_for_commitment(original)
+        manifest['plan']['agent_design']['prompt_hashes']['reconciliation'] = original
+        historic = Bundle(child_bundle.path, manifest)
+        with pytest.raises(ValueError, match='New Hybrid Runs require the current prompt'):
+            Bundle.create(tmp_path / 'unexpected', historic.plan)
+        assert not (tmp_path / 'unexpected').exists()
+        origin = verify_discovery_origin(child_bundle, workload)
+        with pytest.raises(ValueError, match='Live Hybrid execution requires the current prompt'):
+            execute_retained_reconciliation(historic, hybrid=True, origin=origin, provider=lambda _: pytest.fail(
+                'An archived prompt must never dispatch a call'), max_new_attempts=None, should_stop=lambda: False,
+                tracing=None)
 
     def reconcile(request):
         assert request.stage == 'reconciliation'

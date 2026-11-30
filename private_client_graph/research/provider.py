@@ -14,7 +14,9 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from private_client_graph.extraction import (ExtractorVersion, extraction_messages, build_relationship_extraction_chain,
     sourced_extraction_messages, build_sourced_relationship_extraction_chain)
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerOutput, WorkerRole, worker_messages
-from private_client_graph.extraction.final_supported_relationships import FINAL_SUPPORTED_PROMPT, FinalSupportedResponse
+from private_client_graph.extraction.final_supported_relationships import (
+    FINAL_SUPPORTED_PROMPT, FinalSupportedResponse, final_supported_prompt_for_commitment,
+)
 from private_client_graph.extraction.reasoned_reconciliation import (
     RECONCILIATION_PROMPT, ReconciliationPacket, ReconciliationResult, reconciliation_messages,
 )
@@ -112,7 +114,9 @@ def request_messages(request: ModelRequest) -> list[tuple[str, str]]:
     return resolution_messages(request.source, request.extraction)
 
 
-def reconciliation_prompt(*, hybrid: bool) -> str:
+def reconciliation_prompt(*, hybrid: bool, commitment: str | None = None) -> str:
+    if hybrid and commitment is not None:
+        return final_supported_prompt_for_commitment(commitment)
     return FINAL_SUPPORTED_PROMPT if hybrid else RECONCILIATION_PROMPT
 
 
