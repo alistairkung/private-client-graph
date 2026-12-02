@@ -1,0 +1,217 @@
+"""Versioned PCG case commissioning and documentary qualification contracts."""
+from datetime import date
+from decimal import Decimal
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from benchmark_v3.exploratory_consensus import Citation, Review
+from private_client_graph.evaluation import _edge
+from private_client_graph.models.evaluation_result import SemanticEdge
+from private_client_graph.models.source import Source
+from private_client_graph.models.types import RelationshipType
+
+
+Text = Annotated[str, Field(min_length=1)]
+Key = Annotated[str, Field(pattern=r'^[a-zA-Z0-9_-]{1,80}$')]
+Stage = Literal['design', 'author', 'review', 'adjudicate', 'search_plan', 'triage']
+
+
+class Contract(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True, allow_inf_nan=False)
+
+
+class Hypothesis(Contract):
+    question: Text
+    capability: Text
+    expected_observation: str = ''
+    disconfirming_observation: str = ''
+
+
+class CaseCriterion(Contract):
+    unit: Literal['sources', 'relationships', 'formal_targets', 'multi_source_targets']
+    minimum: int = Field(ge=0)
+    maximum: int | None = Field(default=None, ge=0)
+    predicate: RelationshipType | None = None
+
+    @model_validator(mode='after')
+    def valid_range(self):
+        if self.maximum is not None and self.maximum < self.minimum:
+            raise ValueError('A criterion maximum cannot be below its minimum')
+        if self.predicate and self.unit == 'sources':
+            raise ValueError('Source counts cannot use a relationship filter')
+        return self
+
+
+class ModelRoute(Contract):
+    model: Text = 'deepseek/deepseek-v4-flash'
+    provider: Text = 'deepinfra'
+    family: Text = 'deepseek'
+    temperature: float | None = Field(default=None, ge=0, le=2)
+    timeout_seconds: int = Field(default=90, gt=0)
+    input_limit: int = Field(default=32768, gt=0)
+    output_limit: int = Field(default=4096, gt=0)
+    input_usd_per_million: Decimal = Field(default=Decimal('1.5'), ge=0)
+    output_usd_per_million: Decimal = Field(default=Decimal('7.5'), ge=0)
+
+    @property
+    def reservation(self) -> Decimal:
+        return (self.input_limit * self.input_usd_per_million
+                + self.output_limit * self.output_usd_per_million) / 1_000_000
+
+
+class ReviewerSeat(Contract):
+    id: Key
+    route: ModelRoute = Field(default_factory=ModelRoute)
+
+
+class Qualification(Contract):
+    version: Literal['pcg-v5-qualification-v1'] = 'pcg-v5-qualification-v1'
+    seats: tuple[ReviewerSeat, ...] = Field(
+        default_factory=lambda: tuple(ReviewerSeat(id=f'r{i}') for i in range(1, 6)), min_length=1)
+    threshold: int = Field(default=3, gt=0)
+    designer: ModelRoute = Field(default_factory=ModelRoute)
+    author: ModelRoute = Field(default_factory=ModelRoute)
+    adjudicator: ModelRoute = Field(default_factory=ModelRoute)
+    search_followup: bool = False
+    max_sources: int = Field(default=6, ge=1, le=65)
+
+    @model_validator(mode='after')
+    def valid_panel(self):
+        if len({seat.id for seat in self.seats}) != len(self.seats):
+            raise ValueError('Reviewer seat IDs must be unique')
+        if not len(self.seats) // 2 < self.threshold <= len(self.seats):
+            raise ValueError('Threshold must be an attainable affirmative majority')
+        return self
+
+
+class Limits(Contract):
+    attempts: int = Field(default=40, gt=0)
+    max_usd: Decimal = Field(default=Decimal('4'), ge=0)
+    repairs: int = Field(default=1, ge=0, le=1)
+    parallelism: int = Field(default=5, gt=0, le=32)
+    seconds: int = Field(default=2700, gt=0)
+
+
+class CaseRequest(Contract):
+    hypothesis: Hypothesis | None = None
+    documentary_brief: str | None = None
+    preferences: tuple[Text, ...] = ()
+    criteria: tuple[CaseCriterion, ...] = ()
+    qualification: Qualification = Field(default_factory=Qualification)
+    limits: Limits = Field(default_factory=Limits)
+    visibility: Literal['development', 'untouched'] = 'development'
+
+
+class SourceBrief(Contract):
+    id: Key
+    participant: Text
+    date: date
+    purpose: Text
+    known_facts: tuple[Text, ...]
+    received: tuple[Key, ...] = ()
+
+
+class MatterPlan(Contract):
+    cutoff: date
+    setting: Text
+    contribution: Text
+    sources: tuple[SourceBrief, ...] = Field(min_length=1)
+
+    @model_validator(mode='after')
+    def dependencies_precede_use(self):
+        seen: dict[str, date] = {}
+        for brief in self.sources:
+            if (brief.id in seen or brief.date > self.cutoff or len(set(brief.received)) != len(brief.received)
+                    or any(key not in seen or seen[key] > brief.date for key in brief.received)):
+                raise ValueError('Source IDs and dated correspondence must be valid in dependency order')
+            seen[brief.id] = brief.date
+        return self
+
+
+class DocumentaryText(Contract):
+    title: Text
+    text: Text
+
+
+class Alternative(Contract):
+    members: tuple[Citation, ...] = Field(min_length=1)
+    contributions: tuple[Text, ...] = Field(min_length=1)
+
+
+class Ruling(Contract):
+    source: Text
+    predicate: RelationshipType
+    target: Text
+    decision: Literal['supported', 'not_established', 'unresolved']
+    reason: Text
+    support: tuple[Citation, ...] = ()
+    alternatives: tuple[Alternative, ...] = ()
+    single_source_check: Literal['found', 'complete_no_alternative', 'incomplete'] = 'incomplete'
+
+    @property
+    def edge(self) -> SemanticEdge:
+        return _edge(self.source, self.predicate, self.target)
+
+
+class Adjudication(Contract):
+    rulings: tuple[Ruling, ...]
+    inspected_sources: tuple[Key, ...]
+    limitations: tuple[Text, ...] = ()
+
+
+class Triage(Contract):
+    unresolved_disagreement: bool = False
+    defective_source: Key | None = None
+    defect: str | None = None
+    documentary_basis: tuple[Citation, ...] = ()
+    reason: Text
+
+
+class Vote(Contract):
+    edge: SemanticEdge
+    counts: dict[str, int]
+
+
+class FormalTarget(Contract):
+    edge: SemanticEdge
+    alternatives: tuple[Alternative, ...]
+    multi_source: Literal['qualified', 'single_source_alternative', 'check_incomplete']
+
+
+class Reference(Contract):
+    sources: tuple[Source, ...]
+    cutoff: date
+    votes: tuple[Vote, ...]
+    reviews: dict[str, Review]
+    adjudication: Adjudication
+    graph_edges: tuple[SemanticEdge, ...]
+    proofs: tuple[FormalTarget, ...]
+
+
+class Admission(Contract):
+    case_id: Key
+    revision: int
+    visibility: Literal['development', 'untouched']
+    setting: Text
+    contribution: Text
+    qualification: Qualification
+    reference: Reference
+
+
+class CriterionResult(Contract):
+    criterion: CaseCriterion
+    actual: int
+    met: bool
+
+
+class CaseResult(Contract):
+    case_id: Key
+    disposition: Literal['admitted', 'diagnostic_only', 'rejected', 'failed', 'limits_reached', 'cancelled']
+    reason: str
+    admission: Admission | None = None
+    criteria: tuple[CriterionResult, ...] = ()
+    attempts: int = 0
+    reserved_usd: Decimal = Decimal(0)
+    reported_usd: Decimal | None = None
+    receipt_digests: dict[str, str] = Field(default_factory=dict)
