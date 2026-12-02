@@ -1,4 +1,4 @@
-export type WorkbenchPage = "run" | "experiments" | "benchmark";
+export type WorkbenchPage = "run" | "experiments" | "benchmark" | "baseline";
 
 export function WorkbenchNavigation({ page, benchmark, saving }: {
   page: WorkbenchPage;
@@ -9,6 +9,7 @@ export function WorkbenchNavigation({ page, benchmark, saving }: {
     ["run", "#new-run=1", "New run"],
     ["experiments", "#experiments=1", "Experiments"],
     ...(benchmark ? [["benchmark", "#library=1", "Benchmark library"]] : []),
+    ["baseline", "#architecture-baseline=1", "Architecture baseline"],
   ];
   return <header className="workbench-masthead">
     <div className="workbench-masthead-inner">

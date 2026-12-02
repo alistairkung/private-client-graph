@@ -1,0 +1,25 @@
+.architecture-baseline-campaign { color: var(--muted); }
+.architecture-baseline-commitments { margin-block: 0.7rem 1rem; }
+.architecture-baseline-commitments summary { min-block-size: 44px; padding-block: 0.6rem; cursor: pointer; }
+.architecture-baseline-commitments dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 0.6rem 1rem; }
+.architecture-baseline-commitments dt { font-weight: 650; }
+.architecture-baseline-commitments dd { margin: 0; overflow-wrap: anywhere; }
+.architecture-baseline-table-scroll { overflow-x: auto; }
+.architecture-baseline-table { min-inline-size: 72rem; }
+.architecture-baseline-table :is(th, td) { vertical-align: top; white-space: normal; }
+.architecture-baseline-table td small,
+.architecture-baseline-table th small { display: block; color: var(--muted); font-size: 0.78rem; font-weight: 450; }
+.architecture-baseline-details { margin-block: 0.6rem; border-block: 1px solid var(--line, #c7d3c8); }
+.architecture-baseline-details > summary { min-block-size: 44px; padding-block: 0.7rem; cursor: pointer; }
+.architecture-baseline-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; padding-block: 0.5rem 1rem; }
+.architecture-baseline-detail-grid h2 { font-size: 1.05rem; }
+.architecture-baseline-paired { margin-block: 1.5rem; }
+.architecture-baseline-paired small { display: block; color: var(--muted); font-weight: 450; }
+.architecture-baseline-usage { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 0.6rem 1rem; }
+.architecture-baseline-usage dt { font-weight: 650; }
+.architecture-baseline-usage dd { margin: 0; overflow-wrap: anywhere; }
+.architecture-baseline-details summary:focus-visible { outline: 2px solid var(--ink, #20372b); outline-offset: 3px; }
+@container run-summary (width >= 960px) {
+  .architecture-baseline-detail-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .architecture-baseline-detail-grid > section:last-child { grid-column: 1 / -1; }
+}
