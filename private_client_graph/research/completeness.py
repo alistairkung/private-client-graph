@@ -264,14 +264,27 @@ def _apply_attempt(result: ResearchResult, audit: CompletenessAudit, plan: RunPl
         audit.proposed = response.additions
         if lineage.mode == 'search':
             require_searched_quotes(response, audit.searches)
-        enriched = enrich_evidence(result.state, result.sourced_extraction, packet, response)
-        graph = reconstruct_graph(enriched.state)
     except ValidationError:
         audit.failure_detail = 'Invalid structured provider response'
     except ValueError as error:
         audit.failure_detail = str(error)
     else:
+        _publish_additions(result, audit, packet, response)
+    return True
+
+
+def _publish_additions(result: ResearchResult, audit: CompletenessAudit, packet: CompletenessPacket,
+                       response: CompletenessResponse) -> None:
+    assert result.state is not None and result.sourced_extraction is not None
+    try:
+        enriched = enrich_evidence(result.state, result.sourced_extraction, packet, response)
+        graph = reconstruct_graph(enriched.state)
+    except ValueError as error:
+        audit.failure_detail = str(error)
+    except Exception as error:
+        # Construction is optional; retain the already verified parent on unexpected errors as well.
+        audit.failure_detail = f'Additive graph construction failed ({type(error).__name__})'
+    else:
         result.state, result.graph, result.sourced_extraction = enriched.state, graph, enriched.candidates
         audit.published_indices, audit.duplicate_indices = enriched.added, enriched.duplicates
         audit.status = 'completed'
-    return True

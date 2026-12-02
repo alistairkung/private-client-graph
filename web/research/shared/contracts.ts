@@ -148,6 +148,7 @@ export type BenchmarkV4Comparison = {
   right_usage: BenchmarkV4Operations | null;
   shared_extraction_run_id: string | null;
   reconciliation?: ReconciliationComparison | null;
+  completeness?: ReconciliationComparison | null;
   recovery?: ReconciliationComparison | null;
   reflection?: ReconciliationComparison | null;
   left_quality?: EvidenceQuality | null;
@@ -1013,6 +1014,8 @@ export type ReconciliationConditionComparison = {
   correct_relationship_evidence: Array<ReconciliationRelationshipEvidence>;
   verified_attachments: VerifiedAttachmentChanges;
   pruned_correct_relationships?: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]> | null;
+  newly_completed_proofs?: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]> | null;
+  regressed_proofs?: Array<[string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string]> | null;
   unresolved_reflection_relationships?: Array<ReflectionUnresolvedRelationship> | null;
 };
 

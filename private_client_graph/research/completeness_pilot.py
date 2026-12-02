@@ -25,6 +25,7 @@ class Panel(BaseModel):
 
 def freeze_packet(root: Path, panel: Panel, revision: str, *, full: bool) -> dict[str, Any]:
     from private_client_graph.workbench.benchmark_v4 import load_private_workload
+    from private_client_graph.workbench.planning import live_budget
     from private_client_graph.workbench.run_planning import _planned_run
     from private_client_graph.workbench.workspace_contracts import RunConfiguration
 
@@ -58,14 +59,21 @@ def freeze_packet(root: Path, panel: Panel, revision: str, *, full: bool) -> dic
             'configuration': preview.proposal.model_dump(mode='json'), 'inventory': inventory,
             'task_id': plan.task_id, 'proposed_task_cap': plan.task_call_cap, 'pricing': plan.pricing.model_dump(mode='json'),
             'maximum_new_attempts': plan.max_calls, 'maximum_usd': preview.maximum_cost_usd})
+    maximum_attempts = sum(arm['maximum_new_attempts'] for arm in arms)
+    budget = live_budget(root)
+    if budget.remaining < maximum_attempts:
+        raise ValueError('The existing task allowance must cover both matched arms')
+    if any(arm['task_id'] != budget.task_id or arm['proposed_task_cap'] != budget.cap for arm in arms):
+        raise ValueError('Both matched arms must use the same verified task ceiling')
     provenance = _completeness_provenance(plan)
     payload = {'version': 1, 'status': 'proposed_full_comparison' if full else 'frozen_feasibility_pilot',
         'authorization': 'none', 'implementation_revision': revision, 'experiment_id': panel.experiment_id,
+        'task_id': budget.task_id, 'task_call_cap': budget.cap,
         'benchmark_sha256': workload.roster.sha256, 'scoring_sha256': benchmark_v4_scoring_digest(),
         'design': plan.benchmark_design().commit().model_dump(mode='json'),
         'settings': plan.settings.model_dump(mode='json'), 'prompt_hashes': provenance['prompt_hashes'],
         'schema_sha256': provenance['response_schema_sha256'], 'execution': provenance['completeness_execution'],
-        'maximum_new_attempts': sum(arm['maximum_new_attempts'] for arm in arms),
+        'maximum_new_attempts': maximum_attempts,
         'maximum_usd': str(sum(Decimal(str(arm['maximum_usd'])) for arm in arms)),
         'discovery_attempts': 0, 'reflection_attempts': 0, 'judge_attempts': 0, 'retries': 0,
         'conditional_selection': {

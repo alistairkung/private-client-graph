@@ -228,6 +228,7 @@ def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
         ('hybrid-reconciliation', 'Hybrid Reconciliation'),
         ('parallel-discovery-reflector', 'Parallel Discovery + Reflector'),
         ('parallel-discovery-reflector-evidence-recovery', 'Parallel Discovery + Reflector + Evidence Recovery'),
+        ('parallel-discovery-reflector-evidence-completeness', 'Parallel Discovery + Reflector + Evidence Completeness'),
     ]
     assert all(row['description'] for row in catalogue)
     draft = workbench.default_benchmark_draft(tmp_path)
@@ -1706,6 +1707,12 @@ def _check_completeness_workflow(root, experiment_id, reflector, workload):
     detail = read_run(root, experiment_id, run.id)
     assert detail.benchmark_v4.qualified == control.benchmark_v4.qualified
     assert detail.pipeline_usage.completeness.attempts == 7
+    paired = compare_benchmark_v4_runs(control, detail).benchmark_v4.completeness
+    assert paired.parent_run_id == control.id and paired.child_run_id == detail.id
+    assert paired.verified_attachments.added == 1
+    assert paired.verified_attachments.omitted == paired.lost_graphs == 0
+    assert all(not condition.regressed_proofs for condition in paired.conditions)
+    assert compare_benchmark_v4_runs(detail, control).benchmark_v4.completeness == paired
     target = detail.observations[2].result
     audit = target.completeness
     assert audit.status == 'completed' and audit.selection_receipt_sha256
@@ -1725,3 +1732,21 @@ def _check_completeness_workflow(root, experiment_id, reflector, workload):
         assert result.state == control.observations[index].result.state
     assert detail.observations[0].result.graph is None
     assert detail.observations[0].result.completeness.status == 'inherited_unavailable'
+
+    from private_client_graph.research import completeness
+
+    slot = bundle.plan.planned_slots[2]
+    attempt = bundle.attempt(slot.completeness_attempt_id)
+    selection = bundle.attempt(slot.completeness_selection_attempt_id)
+
+    def invalid_construction(_):
+        raise RuntimeError('Substituted construction failure')
+
+    with pytest.MonkeyPatch.context() as failure:
+        failure.setattr(completeness, 'reconstruct_graph', invalid_construction)
+        fallback = completeness.build_completeness_result(bundle.plan, origin, slot, attempt, selection)
+    assert fallback.completeness.status == 'fallback'
+    assert fallback.completeness.failure_detail == 'Additive graph construction failed (RuntimeError)'
+    assert fallback.completeness.proposed == audit.proposed
+    assert fallback.state == control.observations[2].result.state
+    assert fallback.graph == control.observations[2].result.graph

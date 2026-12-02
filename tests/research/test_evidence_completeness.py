@@ -21,7 +21,7 @@ def parent():
         SourcedRelationshipCandidate(source_name='Ada', relationship_type='trustee_of', target_name='Fir Trust',
                                      source_id='s1', supporting_text='Ada was appointed trustee of Fir Trust.'),
         SourcedRelationshipCandidate(source_name='Jo', relationship_type='beneficiary_of', target_name='Fir Trust',
-                                     source_id='s2', supporting_text='Jo was a beneficiary. The register records Jo on 5 May.')])
+                                     source_id='s2', supporting_text='Jo was a beneficiary.')])
     decisions = [VerifiedReflectionDecision.model_validate({'relationship_id':'r003', 'status':'unresolved',
         'rationale':'Effective date is uncertain.', 'relationship':{
             'source_name':'Ada','target_name':'Fir Trust','relationship_type':'trustee_of'}})]
