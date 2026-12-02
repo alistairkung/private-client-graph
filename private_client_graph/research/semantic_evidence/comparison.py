@@ -82,5 +82,5 @@ def _outcome(row: dict) -> dict:
         'status': row['status'],
         'exact_outcome': row['deterministic']['exact_outcome'],
         'complete': any(route['complete'] for route in row['routes']),
-        'reused': 'reuse' in row,
+        'reused': 'reuse' in row or any('reuse' in outcome for outcome in row.get('assessments', ())),
     }

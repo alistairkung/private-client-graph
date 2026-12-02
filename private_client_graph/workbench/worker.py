@@ -51,7 +51,7 @@ def run(root: Path, identity: str, invocation: str, parent: int) -> None:
 
 
 def _evaluate_evidence(root: Path, bundle: Bundle, invocation: str, should_stop: Callable[[], bool]) -> tuple[str, str]:
-    from private_client_graph.research.semantic_evidence.assessment import execute_for_run, freeze
+    from private_client_graph.research.semantic_evidence.assessment import SUPPLEMENTARY_DIRECTORY, execute_for_run, freeze
     from private_client_graph.research.semantic_evidence.inputs import extract_inputs
     from private_client_graph.research.semantic_evidence.reporting import report
     from private_client_graph.research.semantic_evidence.store import entry
@@ -66,11 +66,12 @@ def _evaluate_evidence(root: Path, bundle: Bundle, invocation: str, should_stop:
     directory = entry(root, bundle.path.name)
     if not directory.exists():
         directory.parent.mkdir(mode=0o700, exist_ok=True)
-        donors = [
-            path.parent for path in directory.parent.glob('*/plan.json')
+        donors = sorted({
+            path.parent for pattern in ('*/plan.json', f'{SUPPLEMENTARY_DIRECTORY}/*/plan.json')
+            for path in directory.parent.glob(pattern)
             if path.parent != directory and not path.parent.is_symlink()
-        ]
-        freeze(directory, extract_inputs(bundle.path, load_private_workload()), task_root=root,
+        })
+        freeze(directory, extract_inputs(bundle.path, load_private_workload(), version=stage.scorer), task_root=root,
                task_call_ceiling=bundle.plan.task_call_cap, pricing=stage.pricing,
                max_usd=stage.judge_max_usd, run=bundle, donors=donors)
     if not execute_for_run(bundle, directory, api_key=os.getenv('DEEPSEEK_API_KEY', ''), should_stop=should_stop):

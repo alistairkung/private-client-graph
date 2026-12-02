@@ -26,7 +26,7 @@ const statuses = {
   judged: "Judged",
   no_eligible_comparison: "No eligible comparison",
   invalid_judgment: "Invalid judgment",
-  request_over_limit: "Judge input over the approved limit",
+  request_over_limit: "Judge request outside approved limits",
   deterministic_delivery_failure: "Delivery failure",
   unattempted: "Unattempted",
   awaiting_receipt: "Awaiting receipt",

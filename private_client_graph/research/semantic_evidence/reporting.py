@@ -8,13 +8,16 @@ from benchmark_v3.evaluation_protocol import GraphCounts
 from private_client_graph.research.artifacts import Bundle, checksum
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.benchmark_v4 import configured_custody, load_workload
+from private_client_graph.research.evidence_stage import EvidenceContract, PAIR_EVIDENCE_CONTRACT
 
 from .assessment import (
-    SETTINGS, SYSTEM_PROMPT, Plan, Receipt, ReservationSnapshot, exceeded_envelope, execution_active, frozen_rates,
-    open_plan, read_receipt, reservation_snapshot, upper_cost, validate_judge_response,
+    SETTINGS, SYSTEM_PROMPT, AssessmentRequest, Plan, Receipt, ReservationSnapshot, exceeded_envelope,
+    execution_active, frozen_rates, open_plan, read_receipt, reservation_snapshot, upper_cost, validate_judge_response,
 )
 from .inputs import VERSION, AssessmentInputs, Item, extract_inputs
-from .judging import Judgment, JudgePacket, Quotation, resolve_citation
+from .judging import Judgment, Quotation, resolve_citation
+from .pairs import Comparison
+from .source_context import QuotationOccurrence
 from .store import find
 
 METHODOLOGY = 'Ground-Truth-Aligned Evidence Evaluation'
@@ -24,17 +27,20 @@ SCOPE_NOTE = ('Approved members define the comparison. Bounded Source context ca
               'an attachment. Model-assessed equivalence has no independent verification.')
 
 
-def report_run(root: Path, run_id: str) -> dict[str, Any]:
-    directory = find(root, run_id)
+def report_run(root: Path, run_id: str, *, supplementary: bool = False) -> dict[str, Any]:
+    directory = find(root, run_id, supplementary=supplementary)
     if directory is not None:
         return report(directory)
+    if supplementary:
+        raise ValueError(f'No supplementary Semantic Evidence assessment for Run {run_id}')
     custody = configured_custody()
     if custody is None:
         raise ValueError('Evaluation requires the verified private Benchmark v4 custody')
     bundle = Bundle.open(root / run_id)
     inputs = extract_inputs(bundle.path, load_workload(custody))
     if isinstance(bundle.plan, RunPlan) and bundle.plan.evidence_stage:
-        return _baseline(inputs, 'pending', prompt_sha256=bundle.plan.evidence_stage.prompt_sha256)
+        stage = bundle.plan.evidence_stage
+        return _baseline(inputs, 'pending', prompt_sha256=stage.prompt_sha256, version=stage.scorer)
     return exact_report(inputs)
 
 
@@ -43,36 +49,44 @@ def exact_report(inputs: AssessmentInputs) -> dict[str, Any]:
     return _baseline(inputs, 'exact_only')
 
 
-def _baseline(inputs: AssessmentInputs, state: EvaluationState, *, prompt_sha256: str | None = None) -> dict[str, Any]:
+def _baseline(inputs: AssessmentInputs, state: EvaluationState, *, prompt_sha256: str | None = None,
+              version: EvidenceContract = VERSION) -> dict[str, Any]:
     targets = [_row(item, {'status': _initial_status(item)}) for item in inputs.targets]
-    return _report(inputs, targets, state=state, prompt_sha256=prompt_sha256)
+    return _report(inputs, targets, state=state, prompt_sha256=prompt_sha256, version=version)
 
 
 def report(directory: Path) -> dict[str, Any]:
     plan, digest, task = open_plan(directory)
     reservations = reservation_snapshot(plan, digest, task)
-    targets = [_row(item, _assessment_outcome(directory, plan, item, reservations))
-               for item in plan.inputs.targets]
+    if plan.version == PAIR_EVIDENCE_CONTRACT:
+        targets = _pair_targets(directory, plan, reservations)
+    else:
+        targets = [_row(item, _assessment_outcome(directory, plan, item, reservations))
+                   for item in plan.inputs.targets]
     return _report(plan.inputs, targets, state=_assessment_state(targets), digest=digest,
                    operations=_operations(plan, targets, reservations.ids),
-                   prompt_sha256=checksum(plan.system_prompt.encode()))
+                   prompt_sha256=checksum(plan.system_prompt.encode()), version=plan.version)
+
+
+_PENDING = ('interrupted', 'awaiting_receipt', 'unattempted')
+_FAILED = ('invalid_judgment', 'provider_failed', 'request_over_limit')
 
 
 def _assessment_state(targets: list[dict[str, Any]]) -> EvaluationState:
     statuses = {row['status'] for row in targets}
-    if statuses.intersection({'unattempted', 'awaiting_receipt', 'interrupted'}):
+    if statuses.intersection(_PENDING):
         return 'pending'
-    if statuses.intersection({'invalid_judgment', 'provider_failed', 'request_over_limit'}):
+    if statuses.intersection(_FAILED):
         return 'complete_with_failures'
     return 'complete'
 
 
 def _report(inputs: AssessmentInputs, targets: list[dict[str, Any]], *, state: EvaluationState,
             digest: str | None = None, operations: dict[str, Any] | None = None,
-            prompt_sha256: str | None = None) -> dict[str, Any]:
+            prompt_sha256: str | None = None, version: EvidenceContract = VERSION) -> dict[str, Any]:
     quality = inputs.evidence_quality
     qualified = quality.qualified_graph
-    exact_only = state in ('exact_only', 'pending')
+    exact_only = state == 'exact_only' or (state == 'pending' and version == VERSION)
     evidence = _target_summary(targets, exact_only=exact_only)
     recovered = sum(row['deterministic']['exact_outcome'] in ('complete', 'incomplete') for row in targets)
     adjusted = _evidence_adjusted_f1(
@@ -81,7 +95,7 @@ def _report(inputs: AssessmentInputs, targets: list[dict[str, Any]], *, state: E
         proofs_completed_by_equivalence=0 if exact_only else evidence['newly_completed_proofs'],
     ) if qualified else None
     return {
-        'assessment': VERSION,
+        'assessment': version,
         'methodology': METHODOLOGY,
         'state': state,
         'scope_note': SCOPE_NOTE,
@@ -89,7 +103,7 @@ def _report(inputs: AssessmentInputs, targets: list[dict[str, Any]], *, state: E
         'extractor_run': inputs.extractor_run,
         'run_id': inputs.extractor_run,
         'evaluator': {
-            'version': VERSION,
+            'version': version,
             'prompt_sha256': prompt_sha256 or checksum(SYSTEM_PROMPT.encode()),
             'model': SETTINGS.model,
             'settings': SETTINGS.model_dump(mode='json'),
@@ -209,6 +223,11 @@ def _assessment_outcome(directory: Path, plan: Plan, item: Item, reservations: R
         return {'status': initial}
     if plan.over_limit(item):
         return {'status': 'request_over_limit', 'error': 'The verified comparison exceeds the approved judge input limit.'}
+    return _request_outcome(directory, plan, item, reservations)
+
+
+def _request_outcome(directory: Path, plan: Plan, item: AssessmentRequest,
+                     reservations: ReservationSnapshot) -> dict[str, Any]:
     outcome: dict[str, Any] = {'request_sha256': plan.request_sha256[item.id]}
     reused = plan.reused.get(item.id)
     receipt = reused.receipt if reused else read_receipt(directory, plan, item, reservations)
@@ -230,16 +249,54 @@ def _assessment_outcome(directory: Path, plan: Plan, item: Item, reservations: R
         content = receipt.response.raw_response.get('content')
         return {**outcome, 'status': 'invalid_judgment', 'error': str(error),
                 'invalid_response': content if isinstance(content, str) else None}
-    packet = item.packet
-    assert packet is not None
-    return {**outcome, 'status': 'judged',
-            'decisions': [decision.model_dump(mode='json') for decision in judgment.decisions],
-            **_context_diagnostics(packet, judgment)}
+    if isinstance(item, Comparison):
+        judgment = item.target_judgment(judgment)
+        occurrences = {item.pair.quotation_id: item.target.occurrences[item.pair.quotation_id]}
+    else:
+        packet = item.packet
+        assert packet is not None
+        occurrences = packet.occurrences
+    details = {**outcome, 'status': 'judged',
+               'decisions': [decision.model_dump(mode='json') for decision in judgment.decisions]}
+    if isinstance(item, Item):
+        details['context_occurrences'] = _occurrence_rows(occurrences)
+    return {**details, **_context_diagnostics(occurrences, judgment)}
 
 
-def _context_diagnostics(packet: JudgePacket, judgment: Judgment) -> dict[str, Any]:
-    occurrences = {occurrence.id: occurrence
-                   for group in packet.occurrences.values() for occurrence in group}
+def _pair_targets(directory: Path, plan: Plan, reservations: ReservationSnapshot) -> list[dict[str, Any]]:
+    admitted = {item.id for item in plan.payable} | plan.reused.keys()
+    by_target: dict[str, list[dict[str, Any]]] = {}
+    for item in plan.eligible:
+        assert isinstance(item, Comparison)
+        if item.id in admitted:
+            outcome = _request_outcome(directory, plan, item, reservations)
+        else:
+            limit = 'input envelope' if plan.over_limit(item) else 'Workbench call ceiling'
+            outcome = {'status': 'request_over_limit', 'error': f'The comparison exceeds the approved {limit}.'}
+        by_target.setdefault(item.target.id, []).append({
+            'id': item.id, **item.pair.model_dump(), 'exact_context': item.exact_context, **outcome,
+        })
+    return [_row(item, _pair_outcome(item, by_target.get(item.id, []))) for item in plan.inputs.targets]
+
+
+def _pair_outcome(item: Item, outcomes: list[dict[str, Any]]) -> dict[str, Any]:
+    if not outcomes:
+        return {'status': _initial_status(item)}
+    statuses = {outcome['status'] for outcome in outcomes}
+    status = next((candidate for candidate in (*_PENDING, *_FAILED) if candidate in statuses), 'judged')
+    keys = ('decisions', 'context_findings', 'exact_context_reviews')
+    diagnostics = {key: [entry for outcome in outcomes for entry in outcome.pop(key, [])] for key in keys}
+    return {'status': status, 'assessments': outcomes, **diagnostics,
+            'error': next((outcome['error'] for outcome in outcomes if 'error' in outcome), None),
+            'context_occurrences': _occurrence_rows(item.occurrences)}
+
+
+def _occurrence_rows(groups: dict[str, tuple[QuotationOccurrence, ...]]) -> dict[str, list[dict[str, Any]]]:
+    return {identity: [entry.model_dump(mode='json') for entry in entries] for identity, entries in groups.items()}
+
+
+def _context_diagnostics(groups: dict[str, tuple[QuotationOccurrence, ...]], judgment: Judgment) -> dict[str, Any]:
+    occurrences = {occurrence.id: occurrence for group in groups.values() for occurrence in group}
     findings = [
         {'member_id': decision.member_id, 'quotation_id': decision.quotation_id,
          'occurrence_id': result.id, 'span': resolve_citation(occurrences[result.id], citation).model_dump()}
@@ -252,9 +309,7 @@ def _context_diagnostics(packet: JudgePacket, judgment: Judgment) -> dict[str, A
                    for flag in review.flags]}
         for review in judgment.exact_context_reviews
     ]
-    return {'context_occurrences': {identity: [entry.model_dump(mode='json') for entry in entries]
-                                    for identity, entries in packet.occurrences.items()},
-            'context_findings': findings, 'exact_context_reviews': exact_reviews}
+    return {'context_findings': findings, 'exact_context_reviews': exact_reviews}
 
 
 def _provider_details(plan: Plan, receipt: Receipt) -> dict[str, Any]:
@@ -273,7 +328,8 @@ def _provider_details(plan: Plan, receipt: Receipt) -> dict[str, Any]:
 
 
 def _operations(plan: Plan, rows: list[dict[str, Any]], reservations: frozenset[str]) -> dict[str, Any]:
-    providers = [row['provider'] for row in rows if 'provider' in row]
+    outcomes = [outcome for row in rows for outcome in row.get('assessments', [row])]
+    providers = [outcome['provider'] for outcome in outcomes if 'provider' in outcome]
     costs = [provider['estimated_peak_usd'] for provider in providers if provider['estimated_peak_usd'] is not None]
     latencies = [provider['latency_seconds'] for provider in providers]
     return {

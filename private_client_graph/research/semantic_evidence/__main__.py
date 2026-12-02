@@ -19,6 +19,7 @@ def main() -> None:
     plan.add_argument('artifact_root', type=Path)
     plan.add_argument('run_id')
     plan.add_argument('--reuse-from', action='append', default=[], metavar='RUN_ID')
+    plan.add_argument('--historical-plan-sha256', help='Import the sealed v1 inputs and preserve their judge prompt')
     plan.add_argument('--peak-rates', nargs=2, type=Decimal, metavar=('INPUT', 'OUTPUT'), required=True)
     plan.add_argument('--usd-ceiling', type=Decimal, default=MAX_USD)
     plan.add_argument('--task-call-ceiling', type=int, required=True)
@@ -32,10 +33,12 @@ def main() -> None:
     read = commands.add_parser('report', help='Regenerate a PCG Evaluation report offline')
     read.add_argument('directory', type=Path)
     read.add_argument('--run-id', help='Read a Benchmark v4 Run using the given artifact root')
+    read.add_argument('--supplementary', action='store_true', help='Read the supplementary pair assessment by Run ID')
     comparison = commands.add_parser('compare', help='Compare two Workbench Run assessments offline')
     comparison.add_argument('artifact_root', type=Path)
     comparison.add_argument('left')
     comparison.add_argument('right')
+    comparison.add_argument('--supplementary', action='store_true', help='Read both supplementary pair assessments')
     args = parser.parse_args()
 
     if args.command == 'plan':
@@ -48,21 +51,28 @@ def main() -> None:
                 verified_rates=(input_rate, output_rate), api_key=os.getenv('DEEPSEEK_API_KEY', ''))
     else:
         if args.command == 'compare':
-            result = compare_reports(report_run(args.artifact_root, args.left), report_run(args.artifact_root, args.right))
+            result = compare_reports(*(report_run(args.artifact_root, run_id, supplementary=args.supplementary)
+                                       for run_id in (args.left, args.right)))
+        elif args.run_id:
+            result = report_run(args.directory, args.run_id, supplementary=args.supplementary)
         else:
-            result = report_run(args.directory, args.run_id) if args.run_id else report(args.directory)
+            if args.supplementary:
+                parser.error('--supplementary requires --run-id when reporting by artifact root')
+            result = report(args.directory)
         print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
 
 
 def _plan(args: argparse.Namespace) -> None:
     root = args.artifact_root.resolve()
-    directory = entry(root, args.run_id)
+    directory = entry(root, args.run_id, supplementary=True)
     input_rate, output_rate = args.peak_rates
     pricing = PRICING.model_copy(update={'input_per_million': float(input_rate),
         'output_per_million': float(output_rate), 'retrieved_at': datetime.now(timezone.utc).date().isoformat()})
-    donors = [require(root, run_id) for run_id in args.reuse_from]
+    donors = [require(root, run_id, supplementary=True) for run_id in args.reuse_from]
+    directory.parent.mkdir(mode=0o700, exist_ok=True)
     digest = prepare(root / args.run_id, directory, task_root=task_root(root), task_call_ceiling=args.task_call_ceiling,
-                     donors=donors, pricing=pricing, max_usd=args.usd_ceiling)
+                     donors=donors, pricing=pricing, max_usd=args.usd_ceiling,
+                     historical_plan_sha256=args.historical_plan_sha256)
     plan, _, _ = open_plan(directory)
     print(json.dumps({'directory': str(directory), 'plan_sha256': digest, 'maximum_paid_attempts': plan.max_calls,
         'reused_judgments': len(plan.reused), 'usd_ceiling': str(plan.max_usd),

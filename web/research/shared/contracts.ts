@@ -1407,6 +1407,19 @@ export type SemanticOutcome = {
   reused: boolean;
 };
 
+export type SemanticPairAssessment = {
+  member_id: string;
+  quotation_id: string;
+  id: string;
+  exact_context: boolean;
+  status: "judged" | "invalid_judgment" | "request_over_limit" | "deterministic_delivery_failure" | "no_eligible_comparison" | "unattempted" | "awaiting_receipt" | "interrupted" | "provider_failed";
+  request_sha256: string | null;
+  error: string | null;
+  invalid_response: string | null;
+  provider: SemanticProvider | null;
+  reuse: SemanticReuse | null;
+};
+
 export type SemanticProvider = {
   latency_seconds: number;
   estimated_peak_usd: number | null;
@@ -1475,6 +1488,7 @@ export type SemanticTarget = {
   routes: Array<SemanticRoute>;
   candidate_pairs: Array<CandidatePair>;
   decisions: Array<PairDecision>;
+  assessments?: Array<SemanticPairAssessment> | null;
   context_occurrences?: Record<string, Array<QuotationOccurrence>>;
   context_findings?: Array<SemanticContextFinding>;
   exact_context_reviews?: Array<SemanticExactContextReview>;

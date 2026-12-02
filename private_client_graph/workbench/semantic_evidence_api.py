@@ -104,6 +104,17 @@ class SemanticExactContextReview(CandidatePair):
     flags: list[SemanticExactContextFlag]
 
 
+class SemanticPairAssessment(CandidatePair):
+    id: str
+    exact_context: bool
+    status: SemanticStatus
+    request_sha256: str | None = None
+    error: str | None = None
+    invalid_response: str | None = None
+    provider: SemanticProvider | None = None
+    reuse: SemanticReuse | None = None
+
+
 class SemanticTarget(BaseModel):
     id: str
     condition: str
@@ -117,6 +128,8 @@ class SemanticTarget(BaseModel):
     routes: list[SemanticRoute]
     candidate_pairs: list[CandidatePair]
     decisions: list[PairDecision]
+    assessments: list[SemanticPairAssessment] | None = Field(
+        default=None, json_schema_extra={'x-typescript-optional': True})
     context_occurrences: dict[str, list[QuotationOccurrence]] = Field(
         default_factory=dict, json_schema_extra={'x-typescript-optional': True})
     context_findings: list[SemanticContextFinding] = Field(
@@ -204,9 +217,10 @@ class SemanticComparison(BaseModel):
 _AssessmentProjection = TypeVar('_AssessmentProjection', bound=SemanticRunSummary)
 
 
-def _read_assessment(root: Path, run_id: str, projection: type[_AssessmentProjection]) -> _AssessmentProjection:
+def _read_assessment(root: Path, run_id: str, projection: type[_AssessmentProjection], *,
+                     supplementary: bool) -> _AssessmentProjection:
     try:
-        return projection.model_validate(report_run(root, run_id))
+        return projection.model_validate(report_run(root, run_id, supplementary=supplementary))
     except (ValueError, OSError, KeyError):
         raise HTTPException(409, 'The retained PCG Evaluation could not be verified.') from None
 
@@ -214,18 +228,19 @@ def _read_assessment(root: Path, run_id: str, projection: type[_AssessmentProjec
 def mount_semantic_evidence(app: FastAPI, root: Path, prefix: str) -> None:
     """Mount only behind the Benchmark v4 owner middleware."""
     @app.get(f'{prefix}/semantic-evidence/runs/{{run_id}}', response_model=SemanticEvidenceReport)
-    def assessment(run_id: str) -> SemanticEvidenceReport:
-        return _read_assessment(root, run_id, SemanticEvidenceReport)
+    def assessment(run_id: str, supplementary: bool = False) -> SemanticEvidenceReport:
+        return _read_assessment(root, run_id, SemanticEvidenceReport, supplementary=supplementary)
 
     @app.get(f'{prefix}/semantic-evidence/runs/{{run_id}}/summary', response_model=SemanticRunSummary)
-    def assessment_summary(run_id: str) -> SemanticRunSummary:
-        return _read_assessment(root, run_id, SemanticRunSummary)
+    def assessment_summary(run_id: str, supplementary: bool = False) -> SemanticRunSummary:
+        return _read_assessment(root, run_id, SemanticRunSummary, supplementary=supplementary)
 
     @app.get(f'{prefix}/semantic-evidence/comparison', response_model=SemanticComparison)
-    def comparison(left: str, right: str) -> SemanticComparison:
+    def comparison(left: str, right: str, supplementary: bool = False) -> SemanticComparison:
         if left == right:
             raise HTTPException(422, 'Select two distinct Benchmark v4 Runs.')
         try:
-            return SemanticComparison.model_validate(compare_reports(report_run(root, left), report_run(root, right)))
+            return SemanticComparison.model_validate(compare_reports(
+                report_run(root, left, supplementary=supplementary), report_run(root, right, supplementary=supplementary)))
         except (ValueError, OSError, KeyError):
             raise HTTPException(409, 'PCG Evaluation comparison requires verified Runs with the same frozen target and scoring scope.') from None

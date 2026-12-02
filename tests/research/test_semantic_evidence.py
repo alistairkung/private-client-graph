@@ -11,6 +11,7 @@ from benchmark_v3.evaluation_protocol import GraphCounts
 from private_client_graph.models.source import Source
 from private_client_graph.research.artifacts import checksum
 from private_client_graph.research.evidence_quality import EvidenceQuality, ProofMatch, ProofRouteMatch
+from private_client_graph.research.evidence_stage import LEGACY_EVIDENCE_CONTRACT, PAIR_EVIDENCE_CONTRACT
 from private_client_graph.research.provider import ModelResponse
 from private_client_graph.research.semantic_evidence.assessment import execute, freeze as freeze_plan, open_plan
 from private_client_graph.research.live_accounting import initialize_task
@@ -47,13 +48,15 @@ def inputs():
                             evidence_quality=quality, targets=tuple(targets))
 
 
-def freeze(directory, inputs, *, donors=(), task_root=None, task_call_ceiling=69):
+def freeze(directory, inputs, *, donors=(), task_root=None, task_call_ceiling=69,
+           version=LEGACY_EVIDENCE_CONTRACT):
     if task_root is None:
         task_root = directory.parent / f'{directory.name}-task'
         task_root.mkdir(exist_ok=True)
         if not (task_root / 'live-task.json').exists():
             initialize_task(task_root, 'Test semantic accounting')
-    return freeze_plan(directory, inputs, donors=donors, task_root=task_root, task_call_ceiling=task_call_ceiling)
+    return freeze_plan(directory, inputs, donors=donors, task_root=task_root, task_call_ceiling=task_call_ceiling,
+                       version=version)
 
 
 def _target(index: int, outcome: ExactOutcome) -> Item:
@@ -78,6 +81,7 @@ def _target(index: int, outcome: ExactOutcome) -> Item:
             actual += (Quotation(id='Q2', source='S3', text='The relationship appears in the original entry.'),)
     return Item(id=f'{index:064x}', edge=edge, family='fixture', condition='fixture',
         source_ids={q.source: f'private source ID {q.source}' for q in members},
+        source_commitments={q.source: checksum(f'fixture:{index}:{q.source}'.encode()) for q in members},
         members=members, quotations=actual, alternatives=routes,
         occurrences={quote.id: quotation_occurrences(quote.text, quote.id, quote.text) for quote in actual},
         baseline=Baseline(exact_outcome=outcome, best_exact_pair_coverage=0.5 if exact and multi_source else float(exact),
@@ -674,7 +678,7 @@ def test_private_workbench_semantic_evidence_is_read_only_on_loopback(tmp_path, 
     monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(tmp_path))
     monkeypatch.setenv('PCG_RESEARCH_ARTIFACTS', str(tmp_path))
     monkeypatch.setattr(reporting, 'find',
-        lambda root, identity: assessment if identity == inputs.extractor_run else None)
+        lambda root, identity, *, supplementary=False: assessment if identity == inputs.extractor_run else None)
     app = create_app()
     path = f'/api/research/v2/semantic-evidence/runs/{inputs.extractor_run}'
     with TestClient(app, client=('127.0.0.1', 1234)) as client:
@@ -1118,10 +1122,208 @@ def _context_case(condition, edge, routes, attachments, sources):
                        tuple(ProofRouteMatch(route, frozenset()) for route in routes))
     return _retained_item('scorer fixture', condition, attachments,
                           [Source(id=source_id, title='Fixture Source', text=text)
-                           for source_id, text in sources.items()], proof, has_graph=True)
+                           for source_id, text in sources.items()], proof, has_graph=True, include_commitments=True)
 
 
 def _context_match(decision, span_id, cited):
     occurrence, = decision['occurrences']
     occurrence.update(basis='context_assisted', citations=[{'span_id': span_id, 'text': cited}])
     decision['verdict'] = 'Equivalent'
+
+
+def test_additive_evidence_reuses_inherited_pair_despite_earlier_sort_order(tmp_path, inputs):
+    target = inputs.targets[12]
+    approved = target.members[0].text
+    inherited = target.quotations[0].text
+    added = 'A newly attached quotation.'
+    original_source = f'{approved}\n\n{inherited}\n\n{added}'
+    source_id = 'original Source'
+    control = _context_case(target.condition, target.edge, (((source_id, approved), ('second', 'Second.')),),
+                            {(source_id, inherited)}, {source_id: original_source, 'second': 'Second.'})
+    treatment = _context_case(target.condition, target.edge, (((source_id, approved), ('second', 'Second.')),),
+                              {(source_id, inherited), (source_id, added)},
+                              {source_id: original_source, 'second': 'Second.'})
+    control = control.model_copy(update={'id': target.id})
+    treatment = treatment.model_copy(update={'id': target.id})
+
+    def isolated(item, run_id):
+        targets = tuple(item if row.id == target.id else row for row in inputs.targets)
+        return inputs.model_copy(update={'extractor_run': run_id, 'targets': targets})
+
+    first, second = tmp_path / 'control', tmp_path / 'treatment'
+    seen = []
+
+    def provider(request):
+        packet = json.loads(json.loads(request.content)['messages'][1]['content'])
+        if packet['relationship'][0] == target.edge[0]:
+            seen.append([quote['text'] for quote in _expanded_mock_packet(packet)['quotations']])
+        return _response(packet)
+
+    with httpx.Client(transport=httpx.MockTransport(provider)) as client:
+        _run(first, freeze(first, isolated(control, 'b' * 32), version=PAIR_EVIDENCE_CONTRACT), client)
+        assert seen == [[inherited]]
+        seen.clear()
+        digest = freeze(second, isolated(treatment, 'a' * 32), donors=(first,), version=PAIR_EVIDENCE_CONTRACT)
+        pending = report(second)
+        row = next(row for row in pending['targets'] if row['id'] == target.id)
+        assert pending['state'] == 'pending'
+        assert row['semantic_members'] == [treatment.members[0].id]
+        assert [entry['status'] for entry in row['assessments']].count('unattempted') == 1
+        assert pending['target_summary']['proof_completion'] == report(first)['target_summary']['proof_completion']
+        _run(second, digest, client)
+    assert seen == [[added]]
+    row = next(row for row in report(second)['targets'] if row['id'] == target.id)
+    assert row['semantic_members'] == [treatment.members[0].id]
+    assert len(row['decisions']) == 2
+    paired = compare(first, second)
+    transition = next(row for row in paired['transitions'] if row['id'] == target.id)
+    assert paired['comparable'] and transition['changed_members'] == []
+
+
+@pytest.mark.parametrize('changed', ['source_identity', 'source_commitment', 'context', 'prompt', 'contract', 'reference'])
+def test_pair_reuse_requires_compatible_material_inputs(tmp_path, inputs, monkeypatch, changed):
+    from private_client_graph.research.semantic_evidence import assessment
+    from private_client_graph.research.semantic_evidence.judging import judge_prompt_for_commitment
+
+    first, second = tmp_path / 'first', tmp_path / 'second'
+    version = LEGACY_EVIDENCE_CONTRACT if changed == 'contract' else PAIR_EVIDENCE_CONTRACT
+    digest = freeze(first, inputs, version=version)
+    with httpx.Client(transport=httpx.MockTransport(lambda request: _response(
+            json.loads(json.loads(request.content)['messages'][1]['content'])))) as client:
+        _run(first, digest, client)
+
+    target = inputs.targets[12]
+    updates = {}
+    if changed == 'source_identity':
+        updates = {'source_ids': {**target.source_ids, 'S1': 'Different Source'}}
+    elif changed == 'source_commitment':
+        updates = {'source_commitments': {**target.source_commitments, 'S1': 'f' * 64}}
+    elif changed == 'context':
+        quotation = target.quotations[0]
+        updates = {'occurrences': {quotation.id: quotation_occurrences(
+            'Additional context.\n\n' + quotation.text, quotation.id, quotation.text)}}
+    elif changed == 'prompt':
+        previous = judge_prompt_for_commitment('cc36c5937a6a77dfe17d7b28e4f05771998e25f69bd4733e407e72959c1a5f1b')
+        monkeypatch.setattr(assessment, 'SYSTEM_PROMPT', previous)
+    quality = inputs.evidence_quality
+    if changed == 'reference':
+        quality = quality.model_copy(update={'qualified_reference_sha256': 'f' * 64})
+    revised = inputs.model_copy(update={
+        'extractor_run': 'c' * 32, 'evidence_quality': quality,
+        'targets': (*inputs.targets[:12], target.model_copy(update=updates), *inputs.targets[13:]),
+    })
+    freeze(second, revised, donors=(first,), version=PAIR_EVIDENCE_CONTRACT)
+    evaluation = report(second)
+    row = next(row for row in evaluation['targets'] if row['id'] == target.id)
+    assert row['status'] == 'unattempted' and row['semantic_members'] == []
+    assert 'reuse' not in row['assessments'][0]
+    if changed in ('source_identity', 'source_commitment', 'context'):
+        assert evaluation['operations']['planned_attempts'] == 1
+    else:
+        assert not evaluation['operations']['reused_judgments']
+
+
+def test_pair_key_commits_judge_model_and_settings(tmp_path, inputs):
+    directory = tmp_path / 'plan'
+    freeze(directory, inputs, version=PAIR_EVIDENCE_CONTRACT)
+    plan, _, _ = open_plan(directory)
+    for changes in ({'model': 'different-judge'}, {'temperature': 1}, {'timeout_seconds': 120}):
+        alternative = type(plan).model_validate({
+            **plan.model_dump(mode='python'), 'settings': plan.settings.model_copy(update=changes),
+        })
+        assert {item.id for item in alternative.eligible}.isdisjoint(item.id for item in plan.eligible)
+
+
+def test_singleton_partition_preserves_exact_credit_and_valid_siblings(tmp_path, inputs):
+    target = inputs.targets[11]
+    approved = target.members[1].text
+    exact = target.members[0].text
+    warning = 'This entry was subsequently disputed.'
+    valid = 'This register identifies Child 11.'
+    invalid = 'This line does not identify any child.'
+    oversized = 'é' * 6_000
+    source = f'{approved}\n\n{valid}\n\n{invalid}\n\n{valid}\n\n{oversized}'
+    partial_proof = ProofMatch(target.edge, True, True, (ProofRouteMatch(
+        (('note', exact), ('register', approved)), frozenset({('note', exact)})),))
+    item = _retained_item(target.family, target.condition, {
+        ('note', exact), ('register', valid), ('register', invalid), ('register', oversized),
+    }, [Source(id='note', title='Note', text=f'{exact}\n\n{warning}'),
+        Source(id='register', title='Register', text=source)],
+        partial_proof, has_graph=True, include_commitments=True).model_copy(update={'id': target.id})
+    revised = inputs.model_copy(update={'targets': (*inputs.targets[:11], item, *inputs.targets[12:])})
+    directory, reversed_directory = tmp_path / 'pairs', tmp_path / 'permuted'
+    digest = freeze(directory, revised, version=PAIR_EVIDENCE_CONTRACT)
+    freeze(reversed_directory, revised.model_copy(update={
+        'extractor_run': 'c' * 32, 'targets': tuple(reversed(revised.targets)),
+    }), version=PAIR_EVIDENCE_CONTRACT)
+    assert list(open_plan(directory)[0].request_sha256.items()) == list(
+        open_plan(reversed_directory)[0].request_sha256.items())
+    cases_dispatched = []
+
+    def provider(request):
+        packet = json.loads(json.loads(request.content)['messages'][1]['content'])
+        body = _response(packet).json()
+        if packet['relationship'][0] != target.edge[0]:
+            return httpx.Response(200, json=body)
+        expanded = _expanded_mock_packet(packet)
+        quote, = expanded['quotations']
+        cases_dispatched.append(quote['text'])
+        assert len(expanded['pairs']) + len(expanded['exact_context_pairs']) == 1
+        judgment = _judgment(packet)
+        if quote['text'] == valid:
+            occurrences = expanded['occurrences']['Q1']
+            assert occurrences == [occurrence.model_dump(mode='json')
+                                   for occurrence in quotation_occurrences(source, 'Q1', valid)]
+        elif quote['text'] == invalid:
+            judgment['decisions'][0]['occurrences'][0].update(
+                basis='context_assisted', citations=[{'span_id': 'Q1.1.before', 'text': 'fabricated citation'}])
+        elif quote['text'] == exact:
+            judgment['exact_context_reviews'][0]['flags'] = [{
+                'occurrence_id': 'Q1.1', 'reason': 'The Source records a subsequent dispute.',
+                'citation': {'span_id': 'Q1.1.after', 'text': warning},
+            }]
+        body['choices'][0]['message']['content'] = json.dumps(judgment)
+        return httpx.Response(200, json=body)
+
+    with httpx.Client(transport=httpx.MockTransport(provider)) as client:
+        _run(directory, digest, client)
+
+    evaluation = report(directory)
+    assert evaluation['state'] == 'complete_with_failures'
+    assert set(cases_dispatched) == {exact, valid, invalid}
+    row = next(row for row in evaluation['targets'] if row['id'] == target.id)
+    assert row['routes'] == [{'members': ['M1', 'M2'], 'matched_members': ['M1', 'M2'], 'complete': True}]
+    flag, = row['exact_context_reviews'][0]['flags']
+    assert flag['span']['text'] == warning
+    assert {outcome['status'] for outcome in row['assessments']} == {
+        'judged', 'invalid_judgment', 'request_over_limit',
+    }
+    assert evaluation['operations']['completed_attempts'] == evaluation['operations']['reserved_attempts']
+    assert not compare(directory, reversed_directory)['comparable']
+
+    slot = next(outcome for outcome in row['assessments'] if outcome['status'] == 'judged'
+                and not outcome['exact_context'])
+    retained = directory / 'receipts' / f"{slot['id']}.json"
+    retained.write_text(retained.read_text() + '\n')
+    with pytest.raises(ValueError, match='sealed completion'):
+        report(directory)
+
+
+def test_pair_scoring_never_combines_partial_alternatives(tmp_path, inputs):
+    directory = tmp_path / 'alternatives'
+    digest = freeze(directory, inputs, version=PAIR_EVIDENCE_CONTRACT)
+
+    def provider(request):
+        packet = json.loads(json.loads(request.content)['messages'][1]['content'])
+        member = _expanded_mock_packet(packet)['members'][0]['text']
+        return _response(packet, verdict='Equivalent' if member in (
+            inputs.targets[13].members[0].text, inputs.targets[13].members[3].text,
+        ) else 'Uncertain')
+
+    with httpx.Client(transport=httpx.MockTransport(provider)) as client:
+        _run(directory, digest, client)
+    row = next(row for row in report(directory)['targets'] if row['id'] == inputs.targets[13].id)
+    assert row['semantic_members'] == ['M1', 'M4']
+    assert [(route['matched_members'], route['complete']) for route in row['routes']] == [
+        (['M1'], False), (['M4'], False),
+    ]
