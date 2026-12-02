@@ -9,7 +9,9 @@ from benchmark_v3.evaluation_protocol import GraphCounts
 from private_client_graph.research.artifacts import Bundle, checksum
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.benchmark_v4 import configured_custody, load_workload
-from private_client_graph.research.evidence_stage import EvidenceContract, PAIR_EVIDENCE_CONTRACT, RELIABILITY_POLICY
+from private_client_graph.research.evidence_stage import (
+    EvidenceContract, EvidenceStage, PAIR_EVIDENCE_CONTRACT, RELIABILITY_POLICY, ReliabilityPolicy,
+)
 
 from .assessment import (
     SETTINGS, SYSTEM_PROMPT, AssessmentRequest, Plan, Receipt, ReservationSnapshot, ReusedJudgment, exceeded_envelope,
@@ -42,11 +44,7 @@ def report_run(root: Path, run_id: str, *, supplementary: bool = False, legacy_p
     bundle = Bundle.open(root / run_id)
     inputs = extract_inputs(bundle.path, load_workload(custody))
     if isinstance(bundle.plan, RunPlan) and bundle.plan.evidence_stage:
-        stage = bundle.plan.evidence_stage
-        data = _baseline(inputs, 'pending', prompt_sha256=stage.prompt_sha256, version=stage.scorer)
-        if stage.reliability_policy:
-            data['reliability_policy'] = stage.reliability_policy
-        return data
+        return _pending_baseline(inputs, bundle.plan.evidence_stage)
     return exact_report(inputs)
 
 
@@ -59,6 +57,15 @@ def _baseline(inputs: AssessmentInputs, state: EvaluationState, *, prompt_sha256
               version: EvidenceContract = VERSION) -> dict[str, Any]:
     targets = [_row(item, {'status': _initial_status(item)}) for item in inputs.targets]
     return _report(inputs, targets, state=state, prompt_sha256=prompt_sha256, version=version)
+
+
+def _pending_baseline(inputs: AssessmentInputs, stage: EvidenceStage) -> dict[str, Any]:
+    data = _baseline(inputs, 'pending', prompt_sha256=stage.prompt_sha256, version=stage.scorer)
+    if stage.reliability_policy:
+        for row in data['targets']:
+            row['possible_semantic_members'] = sorted({pair['member_id'] for pair in row['candidate_pairs']})
+        _add_reliability_metrics(data, inputs, stage.reliability_policy)
+    return data
 
 
 def report(directory: Path) -> dict[str, Any]:
@@ -96,7 +103,7 @@ def _assessment_report(plan: Plan, targets: list[dict[str, Any]], reservations: 
                    digest=digest, operations=_operations(plan, targets, reservations),
                    prompt_sha256=checksum(plan.system_prompt.encode()), version=plan.version)
     if plan.reliability_policy:
-        _add_reliability_metrics(data, plan, campaign_stop)
+        _add_reliability_metrics(data, plan.inputs, plan.reliability_policy, campaign_stop=campaign_stop)
     return data
 
 
@@ -120,14 +127,18 @@ def _assessment_state(targets: list[dict[str, Any]], *, reliability: bool = Fals
     return 'complete'
 
 
-def _add_reliability_metrics(data: dict[str, Any], plan: Plan, campaign_stop: str | None) -> None:
+def _add_reliability_metrics(data: dict[str, Any], inputs: AssessmentInputs, policy: ReliabilityPolicy, *,
+                             campaign_stop: str | None = None) -> None:
     targets = data['targets']
-    data['reliability_policy'] = plan.reliability_policy
+    data['reliability_policy'] = policy
     data['campaign_stop'] = campaign_stop
     data['warnings'] = [_warning(row, outcome) for row in targets for outcome in row.get('assessments', ())
                         if 'error' in outcome or 'recovery' in outcome or outcome['status'] == 'interrupted']
+    for row in targets:
+        if 'possible_semantic_members' not in row:
+            row['possible_semantic_members'] = _unresolved_members(row)
     upper_targets = [_with_possible_credit(row) for row in targets]
-    upper = _report(plan.inputs, upper_targets, state='complete', version=plan.version)
+    upper = _report(inputs, upper_targets, state='complete', version=data['assessment'])
     original, possible = _headline_scores(data), _headline_scores(upper)
     data['score_bounds'] = {
         key: {'lower': lower, 'upper': possible[key], 'determinate': lower == possible[key]}
@@ -155,14 +166,16 @@ def _warning(row: dict[str, Any], outcome: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _with_possible_credit(row: dict[str, Any]) -> dict[str, Any]:
-    members = set(row['exact_matches']) | set(row['semantic_members'])
+def _unresolved_members(row: dict[str, Any]) -> list[str]:
     possible = {outcome['member_id'] for outcome in row.get('assessments', ())
                 if not outcome['exact_context'] and outcome['status'] in (*_PENDING, *_FAILED)}
-    row['possible_semantic_members'] = sorted(possible - members)
+    return sorted(possible.difference(row['exact_matches'], row['semantic_members']))
+
+
+def _with_possible_credit(row: dict[str, Any]) -> dict[str, Any]:
     if not row['possible_semantic_members']:
         return row
-    members.update(possible)
+    members = set(row['exact_matches']) | set(row['semantic_members']) | set(row['possible_semantic_members'])
     return {**row, 'routes': [
         {**route, 'matched_members': [member for member in route['members'] if member in members],
          'complete': members.issuperset(route['members'])} for route in row['routes']

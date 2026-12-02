@@ -961,6 +961,26 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
         finally:
             os.close(fd)
 
+    if judge_mode == 'equivalent':
+        evaluate_evidence = worker._evaluate_evidence
+
+        def check_pending_bounds(root, bundle, invocation, should_stop):
+            if not (root / 'semantic-evidence' / bundle.path.name / 'plan.json').exists():
+                from private_client_graph.research.semantic_evidence.__main__ import main
+
+                pending = report_run(root, bundle.path.name)
+                assert pending['state'] == 'pending'
+                assert pending['warnings'] == []
+                assert pending['score_bounds']['proof_completion'] == {
+                    'lower': 69 / 71, 'upper': 1.0, 'determinate': False}
+                with monkeypatch.context() as scoped:
+                    scoped.setattr('sys.argv', ['semantic-evidence', 'report', str(root), '--run-id', bundle.path.name])
+                    main()
+                assert json.loads(capsys.readouterr().out)['score_bounds'] == pending['score_bounds']
+            return evaluate_evidence(root, bundle, invocation, should_stop)
+
+        monkeypatch.setattr(worker, '_evaluate_evidence', check_pending_bounds)
+
     first = create_and_approve('first')
     if judge_mode == 'interrupt':
         with pytest.raises(KeyboardInterrupt):

@@ -101,6 +101,16 @@ def test_exact_context_recovery_rejects_an_unrelated_surplus_decision():
     assert recovered.judgment is None
 
 
+def test_exact_context_recovery_requires_the_approved_strict_failure():
+    packet = _packet(exact=True)
+    decision = {**_valid_partial(packet), 'verdict': 'Unrecognized'}
+    response = _response({'decisions': [decision], 'exact_context_reviews': [_valid_exact_review(packet)]})
+    recovered = recover_judgment(packet, response, request_sha256=REQUEST_HASH,
+        receipt_sha256=RECEIPT_HASH, source_plan_sha256=PLAN_HASH, source_run='retained-run')
+    assert recovered.status == 'unresolved'
+    assert recovered.strict_validation_error == 'Invalid equivalence judgment schema'
+
+
 def test_exact_context_recovery_preserves_invalid_citation_failure():
     packet = _packet(exact=True)
     review = _valid_exact_review(packet)

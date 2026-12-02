@@ -54,7 +54,8 @@ def recover_judgment(packet: JudgePacket, response: ModelResponse, *, request_sh
         payload = _response_payload(response)
     except ValueError:
         return original
-    if _is_exact_context_surplus(packet, payload):
+    if (original.strict_validation_error == 'Every requested Source-matched pair must be assessed exactly once'
+            and _is_exact_context_surplus(packet, payload)):
         return _recover_exact_context(original, packet, response, payload, system_prompt)
     if original.strict_validation_error == 'Each material difference must be concise and nonblank':
         return _recover_explanation(original, packet, response, system_prompt)
