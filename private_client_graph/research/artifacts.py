@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import TYPE_CHECKING, Any, Iterator
 from uuid import uuid4
 
 from .fixtures import ROOT
@@ -20,6 +20,9 @@ from .run_plan import RunPlan
 from private_client_graph.resolution import RESOLUTION_PROMPT
 from private_client_graph.extraction import EXTRACTION_PROMPT, ExtractorVersion, sourced_extraction_prompt
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, worker_prompt
+
+if TYPE_CHECKING:
+    from .agent_designs import AgentDesign
 
 
 class BudgetExceeded(ValueError):
@@ -187,7 +190,7 @@ def _verify_recovery_commitment(plan: RunPlan, provenance: dict[str, Any]) -> No
         raise ValueError('Recovery implementation differs from its frozen prompts, schema or execution commitment')
 
 
-def _completeness_provenance(plan: RunPlan) -> dict[str, Any]:
+def _completeness_provenance(design: 'AgentDesign') -> dict[str, Any]:
     from private_client_graph.extraction.evidence_completeness import (
         COMPLETENESS_PROMPT, COMPLETENESS_SEARCH_PROMPT, completeness_selection_prompt,
         COMPLETENESS_INPUT_LIMIT, COMPLETENESS_OUTPUT_LIMIT, CompletenessResponse, CompletenessSearchResponse,
@@ -196,7 +199,6 @@ def _completeness_provenance(plan: RunPlan) -> dict[str, Any]:
     from .provider import REFLECTOR_BASE_URL
     from .retained_inputs import value_digest
 
-    design = plan.benchmark_design()
     prompts = {'completeness': COMPLETENESS_PROMPT, 'completeness_search': COMPLETENESS_SEARCH_PROMPT,
                'completeness_selection': completeness_selection_prompt(completeness_selector_version(design.label.version))}
     hashes = {stage: checksum(prompt.encode()) for stage, prompt in prompts.items()}
@@ -205,7 +207,7 @@ def _completeness_provenance(plan: RunPlan) -> dict[str, Any]:
     if hashes != dict(design.prompt_hashes) or schema != design.response_schema_sha256:
         raise ValueError('Completeness prompts or schemas differ from their versioned design')
     return {'prompts': prompts, 'prompt_hashes': hashes, 'response_schema_sha256': schema,
-            'completeness_execution': {'version': 2 if design.label.version == 3 else 1,
+            'completeness_execution': {'version': 2 if design.label.version >= 3 else 1,
                 'input_tokens': COMPLETENESS_INPUT_LIMIT,
                 'output_tokens': COMPLETENESS_OUTPUT_LIMIT, 'retries': 0, 'base_url': REFLECTOR_BASE_URL,
                 'thinking': 'disabled', 'response_format': 'json_object',
@@ -243,7 +245,7 @@ class Bundle:
                 _verify_recovery_commitment(self.plan, manifest['provenance'])
             if self.plan.is_completeness and any(
                     manifest['provenance'].get(key) != value
-                    for key, value in _completeness_provenance(self.plan).items()):
+                    for key, value in _completeness_provenance(self.plan.benchmark_design()).items()):
                 raise ValueError('Completeness implementation differs from the frozen commitment')
         self.task_ledger = Path(manifest['task_ledger'])
         self.authorization_id: str | None = None
@@ -283,7 +285,7 @@ class Bundle:
             if plan.is_evidence_recovery:
                 manifest['provenance'].update(_recovery_provenance(plan))
             if plan.is_completeness:
-                manifest['provenance'].update(_completeness_provenance(plan))
+                manifest['provenance'].update(_completeness_provenance(plan.benchmark_design()))
         write_json_once(path / 'manifest.json', manifest)
         write_json_once(path / 'manifest-checksum.json', checksum((path / 'manifest.json').read_bytes()))
         return cls(path, manifest)

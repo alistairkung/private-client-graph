@@ -17,17 +17,21 @@ from private_client_graph.research.agent_designs import EVIDENCE_COMPLETENESS, c
 from private_client_graph.research.provider import ModelRequest, invoke_deepseek, request_messages
 
 
-def test_publication_version_preserves_the_two_frozen_selector_contracts():
+def test_documentary_selector_preserves_the_frozen_selector_contracts():
     current = get_agent_design(EVIDENCE_COMPLETENESS)
-    assert current.label.version == 3
+    assert current.label.version == 4
     original = get_agent_design(EVIDENCE_COMPLETENESS, version=1)
     revised = get_agent_design(EVIDENCE_COMPLETENESS, version=2)
+    control = get_agent_design(EVIDENCE_COMPLETENESS, version=3)
     changes = {stage for stage, digest in revised.prompt_hashes
                if digest != dict(original.prompt_hashes)[stage]}
     assert changes == {'completeness_selection'}
     assert original.response_schema_sha256 == revised.response_schema_sha256 == current.response_schema_sha256
-    assert current.prompt_hashes == revised.prompt_hashes
-    assert current.default_settings() == revised.default_settings()
+    assert control.prompt_hashes == revised.prompt_hashes
+    assert current.default_settings() == control.default_settings()
+    assert {stage for stage, digest in current.prompt_hashes if digest != dict(control.prompt_hashes)[stage]} == {
+        'completeness_selection',
+    }
 
     packet = CompletenessSelection(
         plan={'graph': CompletenessPacket(sources=[], entities=[], relationships=[], evidence=[], unresolved=[]),
@@ -40,11 +44,16 @@ def test_publication_version_preserves_the_two_frozen_selector_contracts():
         'completeness_selection_version': completeness_selector_version(current.label.version)})
     assert 'completeness_selection_version' not in historical.model_dump(mode='json')
     assert request_messages(historical)[1] == request_messages(revised_request)[1]
-    assert request_messages(revised_request) == request_messages(current_request)
+    assert request_messages(revised_request)[1] == request_messages(current_request)[1]
     old_prompt = request_messages(historical)[0][1]
     new_prompt = request_messages(revised_request)[0][1]
     assert sha256(old_prompt.encode()).hexdigest() == '0f06258d6988065be5cf2c350cdfc4c10e4af18879dadf41bc7580ce034cccfe'
-    assert sha256(new_prompt.encode()).hexdigest() == dict(current.prompt_hashes)['completeness_selection']
+    assert sha256(new_prompt.encode()).hexdigest() == 'a78d99c4ba6d6f25ddb1e6af62d38f51bd396dbb89b621711cc443f4168275b2'
+    treatment_prompt = request_messages(current_request)[0][1]
+    assert 'gap in documentary justification' in treatment_prompt
+    assert 'independent firsthand corroboration' in ' '.join(treatment_prompt.split())
+    for section in ('Relevance:', 'Contextual integrity:', 'Abstention example:'):
+        assert treatment_prompt.split(section)[1].split('\n\n')[0] == new_prompt.split(section)[1].split('\n\n')[0]
 
 
 

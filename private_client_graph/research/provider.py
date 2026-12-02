@@ -76,7 +76,7 @@ class ModelRequest(BaseModel):
     reflection: ReflectionPacket | None = Field(default=None, exclude_if=lambda value: value is None)
     completeness_search: CompletenessSearchPacket | None = Field(default=None, exclude_if=lambda value: value is None)
     completeness_selection: CompletenessSelection | None = Field(default=None, exclude_if=lambda value: value is None)
-    completeness_selection_version: int = Field(default=1, ge=1, le=2, exclude_if=lambda value: value == 1)
+    completeness_selection_version: int = Field(default=1, ge=1, le=3, exclude_if=lambda value: value == 1)
     completeness: CompletenessPacket | None = Field(default=None, exclude_if=lambda value: value is None)
     reflection_version: int = Field(default=1, ge=1, le=3, exclude_if=lambda value: value == 1)
     recovery_planning: RecoveryPlanningPacket | None = Field(default=None, exclude_if=lambda value: value is None)

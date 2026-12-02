@@ -65,7 +65,7 @@ def freeze_packet(root: Path, panel: Panel, revision: str, *, full: bool) -> dic
         raise ValueError('The existing task allowance must cover both matched arms')
     if any(arm['task_id'] != budget.task_id or arm['proposed_task_cap'] != budget.cap for arm in arms):
         raise ValueError('Both matched arms must use the same verified task ceiling')
-    provenance = _completeness_provenance(plan)
+    provenance = _completeness_provenance(plan.benchmark_design())
     payload = {'version': 1, 'status': 'proposed_full_comparison' if full else 'frozen_feasibility_pilot',
         'authorization': 'none', 'implementation_revision': revision, 'experiment_id': panel.experiment_id,
         'task_id': budget.task_id, 'task_call_cap': budget.cap,

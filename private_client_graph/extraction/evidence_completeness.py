@@ -231,12 +231,35 @@ _COMPLETENESS_SELECTION_PROMPT_V2 = _COMPLETENESS_SELECTION_PROMPT_V1.replace(
     'Return one JSON object', _SELECTION_REVIEW + 'Return one JSON object', 1,
 )
 
+_COMPLETENESS_SELECTION_PROMPT_V3 = _COMPLETENESS_SELECTION_PROMPT_V2.replace(
+    'Mere mentions, duplicate quotations and repeated facts add no value.',
+    'Mere mentions, duplicate quotations and repeated assertions alone add no value.',
+).replace(
+    '''Novelty: Read the existing Evidence for this relationship as a whole. In explanation, name the
+specific material fact or qualification missing from those attachments taken together. Omit
+contained excerpts, combined spans and wording variants that repeat facts already conveyed.
+Another Source is useful only if it contributes materially distinct support or authority.''',
+    '''Novelty: Read the existing Evidence for this relationship as a whole. In explanation, name the
+specific material fact or gap in documentary justification the quotation supplies. An already
+stated fact can gain materially distinct support through governing authority, authentication or
+provenance of a cited record, identity or speaker attribution, an operative condition, independent
+firsthand corroboration, or an applicable limitation. Omit excerpts, combined spans and wording
+variants that merely repeat an assertion or its existing support.''',
+).replace(
+    'Return an empty additions array whenever no retrieved passage supplies genuinely new material\n'
+    'information that can be quoted with its necessary qualifications.',
+    'Return an empty additions array if no retrieved passage supplies a new material fact or fills a\n'
+    'gap in documentary justification while retaining its necessary qualifications.',
+).replace('explanation (material fact,', 'explanation (material contribution,')
+
 
 def completeness_selection_prompt(version: int) -> str:
     if version == 1:
         return _COMPLETENESS_SELECTION_PROMPT_V1
     if version == 2:
         return _COMPLETENESS_SELECTION_PROMPT_V2
+    if version == 3:
+        return _COMPLETENESS_SELECTION_PROMPT_V3
     raise ValueError('Unknown Evidence Completeness selector version')
 
 
