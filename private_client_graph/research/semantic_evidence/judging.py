@@ -217,6 +217,14 @@ def make_packet(edge: SemanticEdge, members: tuple[Quotation, ...],
                        exact_context_pairs=exact_context_pairs)
 
 
+class PairCoverageError(ValueError):
+    """A response omitted or added a semantic member–quotation pair."""
+
+
+class MaterialDifferenceLengthError(ValueError):
+    """An explanation exceeded the strict presentation limit."""
+
+
 def parse_judgment(packet: JudgePacket, response: ModelResponse, *,
                    system_prompt: str = SYSTEM_PROMPT,
                    allow_long_material_differences: bool = False) -> Judgment:
@@ -240,15 +248,16 @@ def parse_judgment(packet: JudgePacket, response: ModelResponse, *,
     expected = {(pair.member_id, pair.quotation_id) for pair in packet.pairs}
     found = {(decision.member_id, decision.quotation_id) for decision in judgment.decisions}
     if found != expected or len(found) != len(judgment.decisions):
-        raise ValueError('Every requested Source-matched pair must be assessed exactly once')
+        raise PairCoverageError('Every requested Source-matched pair must be assessed exactly once')
     for decision in judgment.decisions:
         if decision.verdict == 'Equivalent' and decision.material_differences:
             raise ValueError('Equivalent cannot have material differences')
         if decision.verdict == 'Partially Equivalent' and not decision.material_differences:
             raise ValueError('Partially Equivalent requires a material difference')
-        if any(not difference.strip() or (len(difference) > 300 and not allow_long_material_differences)
-               for difference in decision.material_differences):
+        if any(not difference.strip() for difference in decision.material_differences):
             raise ValueError('Each material difference must be concise and nonblank')
+        if not allow_long_material_differences and any(len(text) > 300 for text in decision.material_differences):
+            raise MaterialDifferenceLengthError('Each material difference must be concise and nonblank')
         _validate_occurrences(decision, packet.occurrences[decision.quotation_id])
     return judgment.model_copy(update={'exact_context_reviews': _exact_reviews(packet, diagnostics)})
 

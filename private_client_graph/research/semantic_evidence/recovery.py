@@ -6,7 +6,10 @@ from typing import Any, Literal
 from private_client_graph.research.artifacts import checksum
 from private_client_graph.research.provider import ModelResponse
 
-from .judging import ExactContextReview, JudgePacket, Judgment, SYSTEM_PROMPT, _validate_exact_reviews, parse_judgment
+from .judging import (
+    ExactContextReview, JudgePacket, Judgment, MaterialDifferenceLengthError, PairCoverageError,
+    SYSTEM_PROMPT, _validate_exact_reviews, parse_judgment,
+)
 from .source_context import Contract
 
 RecoveryRule = Literal['exact-context-surplus-decision-v1', 'material-difference-presentation-length-v1']
@@ -48,16 +51,16 @@ def recover_judgment(packet: JudgePacket, response: ModelResponse, *, request_sh
             raise ValueError('The requested exact context review is missing or invalid')
         return original.model_copy(update={'status': 'strictly_valid', 'judgment': judgment})
     except ValueError as error:
+        strict_failure = error
         original = original.model_copy(update={'strict_validation_error': str(error)})
 
     try:
         payload = _response_payload(response)
     except ValueError:
         return original
-    if (original.strict_validation_error == 'Every requested Source-matched pair must be assessed exactly once'
-            and _is_exact_context_surplus(packet, payload)):
+    if isinstance(strict_failure, PairCoverageError) and _is_exact_context_surplus(packet, payload):
         return _recover_exact_context(original, packet, response, payload, system_prompt)
-    if original.strict_validation_error == 'Each material difference must be concise and nonblank':
+    if isinstance(strict_failure, MaterialDifferenceLengthError):
         return _recover_explanation(original, packet, response, system_prompt)
     return original
 
