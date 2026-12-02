@@ -35,7 +35,7 @@ def execute_retained_review(bundle: Bundle, *, provider: Provider, max_new_attem
                 _checkpoint(should_stop)
                 if bundle.has_result(slot.observation_id):
                     continue
-                attempt_id = slot.reflection_attempt_id or slot.reconciliation_attempt_id
+                attempt_id = slot.reflection_attempt_id or slot.reconciliation_attempt_id or slot.completeness_attempt_id
                 if attempt_id is not None:
                     _observe(bundle, attempt_id, request_for(slot.sample_id), provider,
                              initial_count, max_new_attempts, should_stop)

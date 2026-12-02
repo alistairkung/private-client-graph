@@ -60,3 +60,27 @@ class RetainedDiscoveryLineage(BaseModel):
     @property
     def eligible_count(self) -> int:
         return sum(item.packet_digest is not None for item in self.conditions.values())
+
+
+class RetainedCompletenessCondition(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+
+    source_digest: str
+    parent_graph_digest: str | None
+    parent_result_digest: str
+    request_digest: str | None
+
+
+class RetainedCompletenessLineage(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+
+    experiment_id: str
+    run_id: str
+    plan_digest: str
+    discovery_run_id: str
+    selected_inputs: tuple[str, ...] | None
+    conditions: dict[str, RetainedCompletenessCondition]
+
+    @property
+    def eligible_count(self) -> int:
+        return sum(item.request_digest is not None for item in self.conditions.values())

@@ -69,6 +69,12 @@ def _evidence_recovery(*args, **kwargs):
     return execute_recovery(*args, **kwargs)
 
 
+def _completeness(*args, **kwargs):
+    from .completeness import execute_completeness
+    return execute_completeness(*args, **kwargs)
+
+
+EVIDENCE_COMPLETENESS = 'parallel-discovery-reflector-evidence-completeness'
 REASONED_RECONCILIATION = 'reasoned-reconciliation'
 HYBRID_RECONCILIATION = 'hybrid-reconciliation'
 PARALLEL_DISCOVERY = 'parallel-discovery'
@@ -246,6 +252,15 @@ _DESIGNS[EVIDENCE_RECOVERY] = replace(_RECOVERY_V2,
     prompt_hashes=(_RECOVERY_V2.prompt_hashes[0],
                    ('recovery_reassessment', '85a9eb1ca4c539f30735a0c7daf7eba3a0fa8a0338b4f12f9baee14712436b78')),
     selectable=True)
+
+
+_DESIGNS[EVIDENCE_COMPLETENESS] = AgentDesign(
+    AgentDesignLabel(id=EVIDENCE_COMPLETENESS, version=1, name='Parallel Discovery + Reflector + Evidence Completeness',
+        description='Adds material Evidence to retained Exact-Edge Reflector relationships.',
+        reuse_extraction_from=PARALLEL_DISCOVERY_REFLECTOR),
+    'v1', 'none', _completeness, 'reflector-evidence-completeness-v1', ('completeness', 'canonical_graph'),
+    (('completeness', '539ac8078d6fb8718c58de6f80bd377a038820b4eb768eef8ee988237665e16b'),),
+    execution_modes=('live',), response_schema_sha256='4e40ff660aa0505241deae4ff367bdc558662a0f1dbb3edbbf4ff30f1ca71980')
 
 
 def get_agent_design(identity: str, *, selectable_only: bool = False, version: int | None = None) -> AgentDesign:
