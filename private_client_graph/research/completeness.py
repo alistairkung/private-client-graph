@@ -122,7 +122,8 @@ def execute_completeness(bundle: Bundle, *, provider: 'Provider', origin: object
             return None
         packet = origin.packets[slot.sample_id]
         try:
-            request = _selection_request(packet, plan.settings, _parse_response(attempt))
+            request = _selection_request(
+                packet, plan.settings, _parse_response(attempt), version=plan.benchmark_design().label.version)
         except ValueError:
             return None  # The same failure is retained by the atomic result builder.
         return (slot.completeness_selection_attempt_id, request) if request else None
@@ -183,7 +184,8 @@ def _parse_response(attempt: Mapping[str, Any]) -> ModelResponse:
 
 
 def _selection_request(packet: CompletenessPacket, settings: ModelSettings,
-                       model: ModelResponse, audit: CompletenessAudit | None = None) -> ModelRequest | None:
+                       model: ModelResponse, audit: CompletenessAudit | None = None, *,
+                       version: int) -> ModelRequest | None:
     planned = CompletenessSearchResponse.model_validate(model.payload)
     if audit is not None:
         audit.search_plan = planned.searches
@@ -193,6 +195,7 @@ def _selection_request(packet: CompletenessPacket, settings: ModelSettings,
     if not any(record.passages for record in searches):
         return None
     request = ModelRequest(stage='completeness_selection', source='', settings=settings,
+        completeness_selection_version=version,
         completeness_selection=CompletenessSelection(
             plan=completeness_search_packet(packet), queries=planned.searches, searches=searches))
     if json_request_envelope(request) > COMPLETENESS_INPUT_LIMIT:
@@ -237,7 +240,8 @@ def _apply_attempt(result: ResearchResult, audit: CompletenessAudit, plan: RunPl
         _record_usage(result, audit, plan, attempt)
         model = _parse_response(attempt)
         if lineage.mode == 'search':
-            follow_up = _selection_request(packet, plan.settings, model, audit)
+            follow_up = _selection_request(
+                packet, plan.settings, model, audit, version=plan.benchmark_design().label.version)
     except ValidationError:
         audit.failure_detail = 'Invalid structured provider response'
     except ValueError as error:

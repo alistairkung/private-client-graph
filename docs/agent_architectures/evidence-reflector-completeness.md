@@ -29,3 +29,48 @@ For the full run, select every available nonempty parent Condition. Retain all 3
 Freeze the selected parent commitments, model configuration, request digests, conditional derivation, worst-case cost and approval state offline before dispatch. At the verified DeepSeek Flash peak rates of US$0.30 per million uncached input tokens and US$1.20 per million output tokens, each bounded attempt reserves an estimated US$0.0270336. Six eligible pilot Conditions allow up to 12 attempts at US$0.3244032. The available matched roster has 49 eligible Conditions out of 70, including U8 where available. With Shared Source search this yields up to 98 attempts at a planning estimate of US$2.6492928. Both ceilings assume every conditional attempt is used and all input is uncached.
 
 For each published proposal, give an independent reviewer the exact retained relationship, pre-treatment Evidence, attributed quotation, and complete frozen Sources. Hide the model's explanation and benchmark reference while the reviewer records whether the quotation adds a material fact, repeats existing support, is unrelated, or is misleading through omitted qualifications. Record the Source offsets and a short rationale. Then reveal the model explanation and compare it with the fixed review. Compute approved proof-route completion separately with the existing evaluator. Keep reviews outside application and model inputs. Review all published additions in both phases. For rejected proposals, audit the causes and sample the retained raw responses during feasibility. The feasibility pilot and full matched comparison have separate approval gates.
+
+## Selector-only refinement
+
+The first feasibility pilot published 30 exact additions. The blinded review
+classified eight as materially complementary, 18 as redundant, three as
+irrelevant and one as misleading. The version 2 Shared Source search selector
+requires the explanation to identify what the existing attachments collectively
+leave out. It also requires the quotation itself to preserve context needed for
+an accurate standalone reading. The worked examples cover abstention and a
+qualified addition. The version 1 prompt remains available for historical replay.
+
+### Matched feasibility comparison
+
+Reuse the five sealed selector inputs from the original pilot in retained order.
+The original selection receipts supply the control. The revised selector uses the
+same user messages, settings and response schema, with the revised system message.
+The condition with an empty search plan has no selector input. Use zero planner,
+search, upstream or evidence-judge executions and zero retries. Provider-free
+verification may replay the existing scanner to verify the sealed passages.
+The benchmark scorer is outside the selection experiment.
+
+Compare each response against its original Exact-Edge parent through the existing
+quotation and additive-publishing checks. Retain response, receipt, publication
+outcome, suppression and failures in the experiment artifacts. Review every
+published attachment from both variants in a mixed order. Hide variant labels
+and model explanations until the reviewer fixes the verdicts. Use the same four
+documentary categories, full frozen Sources, exact relationship and original
+Evidence as the feasibility pilot. Count both raw proposals and published
+attachments. Match useful additions across variants by relationship and the
+material fact or qualification they supply, allowing equivalent exact excerpts
+and avoiding multiple counts of the same fact.
+
+Progression requires all of the following:
+
+- All five responses pass the existing schema and publication checks. Preserve
+  every original relationship, Evidence attachment and flag.
+- Zero misleading published additions across the five selector inputs.
+- Retain at least seven of the eight useful baseline relationship and fact or
+  qualification pairs. Newly recovered facts are reported separately.
+- At most nine redundant and one irrelevant published additions. Materially useful
+  additions must account for at least half of published additions.
+
+The comparison is a development diagnostic on the retained inputs. Execution
+requires explicit approval of its frozen packet. A full Benchmark v4 Run
+requires a passing comparison and separate authorization.

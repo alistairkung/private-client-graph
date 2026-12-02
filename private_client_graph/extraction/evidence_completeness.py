@@ -179,7 +179,7 @@ Illustrative output:
 Return {{"searches":[]}} if no specific material gap merits searching.'''
 
 
-COMPLETENESS_SELECTION_PROMPT = COMPLETENESS_PROMPT.replace(
+_COMPLETENESS_SELECTION_PROMPT_V1 = COMPLETENESS_PROMPT.replace(
     'Read the complete ordered Sources.', 'Read the bounded, exact Source passages returned for each searched relationship.'
 ).replace(
     'Compare existing attachments with the full documentary record.',
@@ -187,6 +187,51 @@ COMPLETENESS_SELECTION_PROMPT = COMPLETENESS_PROMPT.replace(
     'Each quotation must occur verbatim in a passage returned for that relationship and Source. '
     'Refer to surrounding text to preserve material qualifications. A search hit is not proof.'
 )
+
+
+_SELECTION_REVIEW = """Before returning each addition, apply all of these checks.
+
+Relevance: The quotation must support or qualify a material component of the exact represented
+relationship. Preserve its identity, direction and documentary scope. A search query can point to
+a passage, but it does not redefine the relationship or require a stronger proposition.
+
+Novelty: Read the existing Evidence for this relationship as a whole. In explanation, name the
+specific material fact or qualification missing from those attachments taken together. Omit
+contained excerpts, combined spans and wording variants that repeat facts already conveyed.
+Another Source is useful only if it contributes materially distinct support or authority.
+
+Contextual integrity: Read the proposed verbatim quotation as it will appear independently in the
+graph. Include any date, cutoff, condition, negation or scope limitation needed for an accurate
+reading. Compare earlier statements with later passages. Keep the necessary qualification in the
+quotation itself; the explanation cannot supply it. Omit the proposal if it cannot be quoted
+with enough context in one returned passage.
+
+Abstention example: An existing attachment gives the signed appointment and a second gives its
+1 May effective date. A returned passage joins those sentences; another repeats just the date.
+The attachments already convey both facts. Return:
+{"additions":[]}
+
+Qualified addition example: Existing Evidence names the appointee without an effective date.
+A returned report distinguishes pending and effective office. The status statement needs its
+date and scope when quoted. Use the actual relationship, Source and text in a real answer.
+{"additions":[{"relationship_id":"r001","source_id":"s2","quotation":"As at 2 May, the appointment remained pending. It took effect on 5 May for the East Office only.","explanation":"The existing appointment record omits the effective date and its limitation to the East Office."}]}
+
+Return an empty additions array whenever no retrieved passage supplies genuinely new material
+information that can be quoted with its necessary qualifications.
+
+"""
+
+_COMPLETENESS_SELECTION_PROMPT_V2 = _COMPLETENESS_SELECTION_PROMPT_V1.replace(
+    'Return one JSON object', _SELECTION_REVIEW + 'Return one JSON object', 1,
+)
+
+
+def completeness_selection_prompt(version: int) -> str:
+    if version == 1:
+        return _COMPLETENESS_SELECTION_PROMPT_V1
+    if version == 2:
+        return _COMPLETENESS_SELECTION_PROMPT_V2
+    raise ValueError('Unknown Evidence Completeness selector version')
 
 
 def completeness_search_packet(packet: CompletenessPacket) -> CompletenessSearchPacket:

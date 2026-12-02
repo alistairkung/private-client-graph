@@ -189,18 +189,18 @@ def _verify_recovery_commitment(plan: RunPlan, provenance: dict[str, Any]) -> No
 
 def _completeness_provenance(plan: RunPlan) -> dict[str, Any]:
     from private_client_graph.extraction.evidence_completeness import (
-        COMPLETENESS_PROMPT, COMPLETENESS_SEARCH_PROMPT, COMPLETENESS_SELECTION_PROMPT,
+        COMPLETENESS_PROMPT, COMPLETENESS_SEARCH_PROMPT, completeness_selection_prompt,
         COMPLETENESS_INPUT_LIMIT, COMPLETENESS_OUTPUT_LIMIT, CompletenessResponse, CompletenessSearchResponse,
     )
     from .provider import REFLECTOR_BASE_URL
     from .retained_inputs import value_digest
 
+    design = plan.benchmark_design()
     prompts = {'completeness': COMPLETENESS_PROMPT, 'completeness_search': COMPLETENESS_SEARCH_PROMPT,
-               'completeness_selection': COMPLETENESS_SELECTION_PROMPT}
+               'completeness_selection': completeness_selection_prompt(design.label.version)}
     hashes = {stage: checksum(prompt.encode()) for stage, prompt in prompts.items()}
     schema = value_digest({'search': CompletenessSearchResponse.model_json_schema(),
                            'additions': CompletenessResponse.model_json_schema()})
-    design = plan.benchmark_design()
     if hashes != dict(design.prompt_hashes) or schema != design.response_schema_sha256:
         raise ValueError('Completeness prompts or schemas differ from their versioned design')
     return {'prompts': prompts, 'prompt_hashes': hashes, 'response_schema_sha256': schema,

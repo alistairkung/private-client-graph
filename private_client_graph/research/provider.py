@@ -21,7 +21,7 @@ from private_client_graph.extraction.reasoned_reconciliation import (
     RECONCILIATION_PROMPT, ReconciliationPacket, ReconciliationResult, reconciliation_messages,
 )
 from private_client_graph.extraction.evidence_completeness import (
-    COMPLETENESS_OUTPUT_LIMIT, COMPLETENESS_PROMPT, COMPLETENESS_SEARCH_PROMPT, COMPLETENESS_SELECTION_PROMPT,
+    COMPLETENESS_OUTPUT_LIMIT, COMPLETENESS_PROMPT, COMPLETENESS_SEARCH_PROMPT, completeness_selection_prompt,
     CompletenessPacket, CompletenessResponse, CompletenessSearchPacket, CompletenessSearchResponse, CompletenessSelection,
 )
 from private_client_graph.extraction.reflector import ReflectionPacket
@@ -76,6 +76,7 @@ class ModelRequest(BaseModel):
     reflection: ReflectionPacket | None = Field(default=None, exclude_if=lambda value: value is None)
     completeness_search: CompletenessSearchPacket | None = Field(default=None, exclude_if=lambda value: value is None)
     completeness_selection: CompletenessSelection | None = Field(default=None, exclude_if=lambda value: value is None)
+    completeness_selection_version: int = Field(default=1, ge=1, le=2, exclude_if=lambda value: value == 1)
     completeness: CompletenessPacket | None = Field(default=None, exclude_if=lambda value: value is None)
     reflection_version: int = Field(default=1, ge=1, le=3, exclude_if=lambda value: value == 1)
     recovery_planning: RecoveryPlanningPacket | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -101,6 +102,8 @@ class ModelRequest(BaseModel):
                    'completeness_selection': self.completeness_selection}
         if any((self.stage == stage) != (packet is not None) for stage, packet in packets.items()):
             raise ValueError('Completeness stages require their exact packet')
+        if self.completeness_selection_version != 1 and self.completeness_selection is None:
+            raise ValueError('Only completeness selection requests can specify a selector version')
         if self.stage in packets and (self.source or self.sources is not None or self.extraction is not None):
             raise ValueError('Completeness input must come from its stage packet')
         if (self.stage == 'reconciliation') != (self.reconciliation is not None):
@@ -162,7 +165,8 @@ def request_messages(request: ModelRequest) -> list[tuple[str, str]]:
     if request.completeness_search is not None:
         return [('system', COMPLETENESS_SEARCH_PROMPT), ('human', request.completeness_search.model_dump_json())]
     if request.completeness_selection is not None:
-        return [('system', COMPLETENESS_SELECTION_PROMPT), ('human', request.completeness_selection.model_dump_json())]
+        return [('system', completeness_selection_prompt(request.completeness_selection_version)),
+                ('human', request.completeness_selection.model_dump_json())]
     if request.completeness is not None:
         return [('system', COMPLETENESS_PROMPT), ('human', request.completeness.model_dump_json())]
     if request.reflection is not None:
