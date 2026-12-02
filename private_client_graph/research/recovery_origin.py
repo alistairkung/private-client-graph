@@ -12,6 +12,7 @@ from private_client_graph.extraction.final_supported_relationships import relati
 from private_client_graph.extraction.reflector import VerifiedReflectionDecision
 from private_client_graph.models.canonical_state import CanonicalState
 
+from .agent_designs import CURRENT_RECOVERY_DESIGN_VERSION, recovery_stage_versions
 from .artifacts import Bundle, checksum
 from .benchmark_v4_discovery_origin import ReflectionOrigin
 from .live_accounting import plan_digest, retained_run_attempts
@@ -28,7 +29,7 @@ if TYPE_CHECKING:
 
 
 def load_recovery_origin(root: Path, experiment_id: str, run_id: str, workload: 'BenchmarkWorkload', *,
-                         planning_version: RecoveryPlanningVersion = CURRENT_RECOVERY_PLANNING_VERSION) -> RecoveryOrigin:
+                         design_version: int = CURRENT_RECOVERY_DESIGN_VERSION) -> RecoveryOrigin:
     from .benchmark_v4_run import evaluate_retained_run, graph_stage_complete
 
     if not re.fullmatch(r'[a-f0-9]{32}', run_id):
@@ -50,6 +51,7 @@ def load_recovery_origin(root: Path, experiment_id: str, run_id: str, workload: 
             or len(verified.results) != len(plan.planned_slots)):
         raise ValueError('Recovery requires verified, complete Reflector graph outcomes')
 
+    planning_version, reassessment_version = recovery_stage_versions(design_version)
     commitments, conditions = {}, {}
     by_attempt = {attempt['attempt_id']: attempt for attempt in attempts}
     for item, template, slot in zip(workload.roster.inputs, plan.inputs, plan.planned_slots, strict=True):
@@ -80,7 +82,8 @@ def load_recovery_origin(root: Path, experiment_id: str, run_id: str, workload: 
         )
         commitments[template.sample_id] = commitment
         conditions[slot.sample_id] = RecoveryCondition(commitment, sources, state, candidates, flags, result.error_type,
-                                                       planning_version=planning_version)
+                                                       planning_version=planning_version,
+                                                       reassessment_version=reassessment_version)
     lineage = RetainedRecoveryLineage(
         experiment_id=experiment_id, run_id=run_id, plan_digest=plan_digest(bundle),
         discovery_run_id=verified.origin.lineage.run_id,
@@ -92,10 +95,8 @@ def load_recovery_origin(root: Path, experiment_id: str, run_id: str, workload: 
 def verify_recovery_origin(bundle: Bundle, workload: 'BenchmarkWorkload') -> RecoveryOrigin:
     assert isinstance(bundle.plan, RunPlan) and bundle.plan.retained_recovery_lineage is not None
     frozen = bundle.plan.retained_recovery_lineage
-    version: RecoveryPlanningVersion = (
-        1 if bundle.plan.benchmark_design().label.version == 1 else CURRENT_RECOVERY_PLANNING_VERSION)
     origin = load_recovery_origin(bundle.path.parent, frozen.experiment_id, frozen.run_id, workload,
-                                  planning_version=version)
+                                  design_version=bundle.plan.benchmark_design().label.version)
     if origin.lineage != frozen:
         raise ValueError('Retained Reflector and Source lineage differs from the authorized recovery origin')
     return origin

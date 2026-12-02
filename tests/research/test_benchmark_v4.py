@@ -1457,8 +1457,8 @@ def _check_recovery_workflow(root, experiment_id, reflector, reflected_bundle, w
     assert run.preview.total_call_maximum == 4
     assert run.preview.evidence_call_maximum == 0
     bundle, _ = open_executable(root, run.id)
-    assert bundle.plan.benchmark_design().label.version == 2
-    for field, tampered in (('prompts', {'recovery_planning': 'Changed prompt'}),
+    assert bundle.plan.benchmark_design().label.version == 3
+    for field, tampered in (('prompts', {'recovery_reassessment': 'Changed prompt'}),
                             ('response_schema_sha256', 'f' * 64)):
         with pytest.raises(ValueError, match='frozen prompts, schema or execution'):
             Bundle(bundle.path, {**bundle.manifest, 'provenance': {**bundle.manifest['provenance'], field: tampered}})
@@ -1490,6 +1490,7 @@ def _check_recovery_workflow(root, experiment_id, reflector, reflected_bundle, w
                 'missing_fact': f'Did {claim} hold office by the cutoff?',
                 'hints': [{'id': 'h1', 'kind': 'phrase', 'text': 'office'}]}
         else:
+            assert 'sole top-level key is "decision"' in system['content']
             assert packet['search']['passages']
             assert 'source_hashes' not in packet['search']
             assert 'hits' not in packet['search']['passages'][0]
@@ -1581,6 +1582,7 @@ def _check_recovery_pilot_freeze(root, reflector_id, lineage, workload, bundle):
 
         recovery_pilot.main()
         revised = json.loads(revised_path.read_text())
+        assert revised['version'] == 3
         assert revised['implementation_revision'] == revision
         assert revised['task_id'] == before['task_id'] and revised['authorization'] == 'none'
         assert revised['maximum_new_attempts'] == 4 and revised['maximum_usd'] == '0.049152'
@@ -1590,10 +1592,19 @@ def _check_recovery_pilot_freeze(root, reflector_id, lineage, workload, bundle):
         with pytest.raises(ValueError, match='differs from current replay'):
             recovery_pilot.main()
 
-        historical = recovery_pilot.freeze_pilot(root, root, pricing, planning_version=1)
+        historical = recovery_pilot.freeze_pilot(root, root, pricing, design_version=1)
         assert historical['version'] == 1 and 'implementation_revision' not in historical
         write_json_once(historical_path, historical)
         patch.setattr('sys.argv', [*args, '--verify', str(historical_path)])
         dirty = ' M unrelated.py\n'
+        recovery_pilot.main()
+        planning_repair = recovery_pilot.freeze_pilot(root, root, pricing, design_version=2,
+                                                      implementation_revision='d' * 40)
+        assert planning_repair['version'] == 2
+        assert planning_repair['runs'][0]['recovery_lineage_digest'] == revised['runs'][0]['recovery_lineage_digest']
+        assert planning_repair['design']['prompt_hashes']['recovery_planning'] == revised['design']['prompt_hashes']['recovery_planning']
+        earlier_path = root / 'test-planning-repair-pilot.json'
+        write_json_once(earlier_path, planning_repair)
+        patch.setattr('sys.argv', [*args, '--verify', str(earlier_path)])
         recovery_pilot.main()
     assert task_state(bundle.task_ledger) == before

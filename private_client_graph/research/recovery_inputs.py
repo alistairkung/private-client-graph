@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict
 
 from private_client_graph.extraction.evidence_recovery import (
     CURRENT_RECOVERY_PLANNING_VERSION, RecoveryFlag, RecoveryPlanningPacket, RecoveryPlanningVersion,
+    RecoveryReassessmentPacket, RecoveryReassessmentVersion,
 )
 from private_client_graph.models import SourcedExtractionResult
 from private_client_graph.models.canonical_state import CanonicalState
@@ -67,6 +68,7 @@ class RecoveryCondition:
     flags: tuple[RecoveryFlag, ...]
     inherited_error: str | None = None
     planning_version: RecoveryPlanningVersion = CURRENT_RECOVERY_PLANNING_VERSION
+    reassessment_version: RecoveryReassessmentVersion = 2
 
 
 @dataclass(frozen=True)
@@ -83,6 +85,12 @@ def planning_request(flag: RecoveryFlag, settings: ModelSettings, *,
                      version: RecoveryPlanningVersion = CURRENT_RECOVERY_PLANNING_VERSION) -> ModelRequest:
     return ModelRequest(stage='recovery_planning', source='', settings=settings,
                         recovery_planning=RecoveryPlanningPacket(flag=flag), recovery_planning_version=version)
+
+
+def reassessment_request(packet: RecoveryReassessmentPacket, settings: ModelSettings, *,
+                         version: RecoveryReassessmentVersion) -> ModelRequest:
+    return ModelRequest(stage='recovery_reassessment', source='', settings=settings, recovery_reassessment=packet,
+                        recovery_reassessment_version=version)
 
 
 def request_digest(request: ModelRequest) -> str:

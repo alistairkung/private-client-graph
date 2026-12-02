@@ -1,6 +1,6 @@
 """Versioned Benchmark v4 execution strategies and their stage commitments."""
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -11,7 +11,7 @@ from private_client_graph.extraction.parallel_discovery import WORKER_ROLES
 from .provider import ModelSettings, RECOVERY_STAGES, recovery_response_schema
 
 from private_client_graph.extraction.evidence_recovery import (
-    CURRENT_RECOVERY_PLANNING_VERSION, RECOVERY_REASSESSMENT_PROMPT, recovery_planning_prompt,
+    RecoveryPlanningVersion, RecoveryReassessmentVersion, recovery_planning_prompt, recovery_reassessment_prompt,
 )
 
 if TYPE_CHECKING:
@@ -204,9 +204,19 @@ _REFLECTOR_NO_ECHO = replace(_DESIGNS[PARALLEL_DISCOVERY_REFLECTOR],
     prompt_hashes=(*_PARALLEL_PROMPTS, ('reflection', '4659843d760d066977e4f3111e35b51d9224442ef6f9a09701723b4eb52c7216')),
     response_schema_sha256=_REFLECTOR_SCHEMA_HASH)
 
+CURRENT_RECOVERY_DESIGN_VERSION: Final = 3
+
+
+def recovery_stage_versions(design_version: int) -> tuple[RecoveryPlanningVersion, RecoveryReassessmentVersion]:
+    if design_version not in (1, 2, 3):
+        raise ValueError('Unknown Evidence Recovery design version')
+    return (1 if design_version == 1 else 2, 2 if design_version == 3 else 1)
+
+
 def recovery_prompts(version: int) -> dict[str, str]:
-    return {'recovery_planning': recovery_planning_prompt(version),
-            'recovery_reassessment': RECOVERY_REASSESSMENT_PROMPT}
+    planning, reassessment = recovery_stage_versions(version)
+    return {'recovery_planning': recovery_planning_prompt(planning),
+            'recovery_reassessment': recovery_reassessment_prompt(reassessment)}
 
 
 def recovery_schema_digest() -> str:
@@ -225,11 +235,17 @@ _RECOVERY_V1 = AgentDesign(
      ('recovery_reassessment', '989018c99eb4a76c57ce504c921760e5dd2c60adae1e4177b0d178df2a0a0aa1')),
     response_schema_sha256='c9bf9042bc5764c5cab32acaf98d7bfdd0f43d746dbf9a49ff2aa402b39fc15d', selectable=False,
 )
-_DESIGNS[EVIDENCE_RECOVERY] = replace(_RECOVERY_V1,
-    label=_RECOVERY_V1.label.model_copy(update={'version': CURRENT_RECOVERY_PLANNING_VERSION}),
+_RECOVERY_V2 = replace(_RECOVERY_V1,
+    label=_RECOVERY_V1.label.model_copy(update={'version': 2}),
     implementation='parallel-discovery-reflector-evidence-recovery-v2',
     prompt_hashes=(('recovery_planning', 'f88e36f735345f775592f968bc8e675c49623cee0a50aa51febe2e8aed3914b3'),
-                   _RECOVERY_V1.prompt_hashes[1]), selectable=True)
+                   _RECOVERY_V1.prompt_hashes[1]))
+_DESIGNS[EVIDENCE_RECOVERY] = replace(_RECOVERY_V2,
+    label=_RECOVERY_V2.label.model_copy(update={'version': CURRENT_RECOVERY_DESIGN_VERSION}),
+    implementation='parallel-discovery-reflector-evidence-recovery-v3',
+    prompt_hashes=(_RECOVERY_V2.prompt_hashes[0],
+                   ('recovery_reassessment', '85a9eb1ca4c539f30735a0c7daf7eba3a0fa8a0338b4f12f9baee14712436b78')),
+    selectable=True)
 
 
 def get_agent_design(identity: str, *, selectable_only: bool = False, version: int | None = None) -> AgentDesign:
@@ -239,8 +255,11 @@ def get_agent_design(identity: str, *, selectable_only: bool = False, version: i
             design = _REFLECTOR_V1
         elif version == 3:
             design = _REFLECTOR_NO_ECHO
-    elif identity == EVIDENCE_RECOVERY and version == 1:
-        design = _RECOVERY_V1
+    elif identity == EVIDENCE_RECOVERY:
+        if version == 1:
+            design = _RECOVERY_V1
+        elif version == 2:
+            design = _RECOVERY_V2
     if (design is None or (version is not None and version != design.label.version)
             or (selectable_only and not design.selectable)):
         raise ValueError(f'Agent Design is unavailable: {identity}')

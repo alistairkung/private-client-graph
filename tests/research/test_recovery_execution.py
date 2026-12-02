@@ -2,33 +2,39 @@
 
 import hashlib
 import json
+from dataclasses import replace
 
 import httpx
 import pytest
 from pydantic import ValidationError
 
-from private_client_graph.extraction.evidence_recovery import RecoveryFlag, RecoveryPlanningResponse
+from private_client_graph.extraction.evidence_recovery import (
+    RecoveryFlag, RecoveryPlanningResponse, RecoveryReassessmentPacket, RecoveryReassessmentResponse, RecoverySearchPlan,
+)
 from private_client_graph.extraction.reflector import VerifiedReflectionDecision
-from private_client_graph.extraction.recovery_search import recovery_source_hashes
+from private_client_graph.extraction.recovery_search import recovery_source_hashes, scan_recovery_sources
 from private_client_graph.graph import build_canonical_state
 from private_client_graph.models import SourcedExtractionResult, SourcedRelationshipCandidate
 from private_client_graph.models.source import Source
 from private_client_graph.research.agent_designs import EVIDENCE_RECOVERY, get_agent_design
 from private_client_graph.research.digests import value_digest
 from private_client_graph.research.provider import (
-    ModelRequest, ModelSettings, RECOVERY_OUTPUT_LIMIT, invoke_deepseek, request_messages,
+    ModelRequest, ModelSettings, RECOVERY_OUTPUT_LIMIT, invoke_deepseek, json_request_envelope, request_messages,
 )
 from private_client_graph.research.recovery import recover_observation
 from private_client_graph.research.recovery_inputs import (
-    RecoveryCondition, RecoveryConditionCommitment, ordered_source_digest, planning_request, request_digest,
+    RecoveryCondition, RecoveryConditionCommitment, ordered_source_digest, planning_request, reassessment_request,
+    request_digest,
 )
+from private_client_graph.research.recovery_envelopes import reassessment_envelope
 from private_client_graph.research.recovery_origin import _flags
 
 
 def _condition(rationale='The register does not establish the operative date.'):
     quote = 'Tess is appointed trustee of Dale Trust.'
     sources = [Source(id='terms', title='Deed', text=quote),
-               Source(id='register', title='Register', text='The appointment takes effect on delivery.')]
+               Source(id='register', title='Register',
+                      text='The appointment takes effect on delivery. Delivery occurred on 18 September.')]
     relationship = dict(source_name='Tess', relationship_type='trustee_of', target_name='Dale Trust')
     candidates = SourcedExtractionResult(relationships=[SourcedRelationshipCandidate.model_validate({
         **relationship, 'source_id': 'terms', 'supporting_text': quote})])
@@ -216,3 +222,133 @@ def test_retained_v1_request_uses_its_original_message_and_serialization():
     assert request_digest(replayed) != request_digest(current)
     assert request_messages(replayed)[1:] == request_messages(current)[1:]
     assert 'Illustrative search answer' not in request_messages(replayed)[0][1]
+
+
+def _reassess_through_wire(condition, reassess):
+    flag_id = condition.flags[0].flag_id
+
+    def respond(http_request):
+        body = json.loads(http_request.content)
+        system, user = body['messages']
+        packet = json.loads(user['content'])
+        assert body['response_format'] == {'type': 'json_object'} and 'tools' not in body
+        if 'search' not in packet:
+            answer = {'decision': {'flag_id': flag_id, 'status': 'search',
+                'missing_fact': 'When did delivery occur?', 'hints': [
+                    {'id': 'h1', 'kind': 'phrase', 'text': 'delivery'}]}}
+        else:
+            answer = reassess(system['content'], packet)
+
+        return httpx.Response(200, json={'id': 'reassessment-example', 'model': 'deepseek-flash', 'choices': [
+            {'index': 0, 'finish_reason': 'stop', 'message': {'role': 'assistant', 'content': json.dumps(answer)}}]})
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        def observe(identity, request):
+            response = invoke_deepseek(request, api_key='offline-only', http_client=client)
+            return _receipt(identity, request, 'completed', response=response.model_dump(mode='json'))
+
+        return recover_observation(condition, ModelSettings(), observe, parent_run_id='parent', discovery_run_id='upstream')
+
+
+@pytest.mark.parametrize(('index', 'status'), [(0, 'confirm'), (1, 'remove'), (2, 'unresolved')])
+def test_frozen_reassessment_wire_prompt_demonstrates_all_production_variants(index, status):
+    condition = _condition()
+    quoted = 'Delivery occurred on 18 September.'
+
+    def reassess(system, packet):
+        assert 'sole top-level key' in system and '"type": "json_object"' in system
+        assert hashlib.sha256(system.encode()).hexdigest() == dict(
+            get_agent_design(EVIDENCE_RECOVERY).prompt_hashes)['recovery_reassessment']
+        examples = [line for line in system.splitlines() if line.startswith('{')]
+        assert [RecoveryReassessmentResponse.model_validate_json(example).decision.status
+                for example in examples] == ['confirm', 'remove', 'unresolved']
+        assert all(RecoveryReassessmentResponse.model_validate_json(line).model_dump_json() == line for line in examples)
+        assert quoted in packet['search']['passages'][0]['text']
+        answer = json.loads(examples[index])
+        decision = answer['decision']
+        decision['flag_id'] = packet['flag']['flag_id']
+        passage = packet['search']['passages'][0]['id']
+        decision['passage_ids'] = [passage]
+        if status == 'confirm':
+            decision['attachments'] = [{'passage_id': passage, 'quotation': quoted,
+                                        'explanation': 'The register records when delivery occurred.'}]
+        return answer
+
+    result = _reassess_through_wire(condition, reassess)
+    audit = result.audit.flags[0]
+    assert audit.reassessment.status == 'completed'
+    assert audit.decision.decision.status == status
+    if status == 'confirm':
+        attachment, = audit.added_attachments
+        assert result.audit.status == 'fully_recovered'
+        assert result.audit.remaining_flag_ids == []
+        assert result.candidates.relationships[0] == condition.candidates.relationships[0]
+        assert (attachment.source_id, attachment.quotation) == ('register', quoted)
+        assert condition.sources[1].text[attachment.start:attachment.end] == quoted
+        assert any(e.source_id == 'register' and e.supporting_text == quoted for e in result.state.evidence)
+    elif status == 'remove':
+        assert result.state.relationships == []
+    else:
+        assert result.state == condition.state
+
+
+@pytest.mark.parametrize('defect', [
+    'missing_wrapper', 'string_decision', 'unexpected_type', 'missing_reason', 'missing_attachments',
+    'invalid_status', 'unknown_passage', 'invented_quotation',
+])
+def test_invalid_reassessment_preserves_the_original_flag_relationship_and_evidence(defect):
+    condition = _condition()
+
+    def reassess(_, packet):
+        passage = packet['search']['passages'][0]['id']
+        decision = {'flag_id': packet['flag']['flag_id'], 'status': 'confirm',
+            'rationale': 'Delivery was recorded.', 'passage_ids': [passage], 'attachments': []}
+        if defect == 'missing_wrapper':
+            return decision
+        if defect == 'string_decision':
+            return {'decision': 'confirm', **decision}
+        if defect == 'unexpected_type':
+            return {'decision': decision, 'type': 'json_object'}
+        if defect == 'missing_reason':
+            decision['status'] = 'unresolved'
+            del decision['attachments']
+        if defect == 'missing_attachments':
+            del decision['attachments']
+        if defect == 'invalid_status':
+            decision['status'] = 'confirmed'
+        if defect == 'unknown_passage':
+            decision['passage_ids'] = ['unreturned']
+        if defect == 'invented_quotation':
+            decision['attachments'] = [{'passage_id': passage, 'quotation': 'Text absent from the Source',
+                                        'explanation': 'This looks relevant.'}]
+        return {'decision': decision}
+
+    result = _reassess_through_wire(condition, reassess)
+    assert result.audit.flags[0].reassessment.status == 'invalid'
+    assert result.audit.status == 'unchanged'
+    assert result.audit.remaining_flag_ids == [condition.flags[0].flag_id]
+    assert result.state == condition.state
+    assert result.candidates == condition.candidates
+
+
+@pytest.mark.parametrize(('kind', 'hit'), [
+    ('phrase', 'Kİſ'), ('document_reference', 'REF-AB123'), ('phrase', '\x01'), ('phrase', 'no such hit'),
+])
+def test_reassessment_preflight_bounds_serialized_requests_with_matches_or_none(kind, hit):
+    texts = ['x' * 400 + ' KiS REF-A?123 \x01 ' + 'é' * 200 for _ in range(5)]
+    sources = [Source(id=f'id-{n}', title='Source', text=text) for n, text in enumerate(texts)]
+    condition = _condition()
+    condition = replace(condition, sources=sources, commitment=condition.commitment.model_copy(
+        update={'source_hashes': recovery_source_hashes(sources)}))
+    flag = condition.flags[0]
+    hints = [{'id': 'h' + chr(n) + '\x01' * 10, 'kind': 'phrase', 'text': '\x02' * 159 + 'Q'} for n in range(1, 8)]
+    plan = RecoverySearchPlan.model_validate({'flag_id': flag.flag_id, 'status': 'search',
+        'missing_fact': '\x03' * 999 + 'Q', 'hints': [{'id': 'hit', 'kind': kind, 'text': hit}, *hints]})
+    search = scan_recovery_sources(plan, sources)
+    assert bool(search.passages) == (hit != 'no such hit')
+    packet = RecoveryReassessmentPacket(flag=flag, plan=plan, search=search)
+    assert json_request_envelope(reassessment_request(packet, ModelSettings(), version=2)) <= reassessment_envelope(
+        condition, 0, ModelSettings())
+    legacy = reassessment_request(packet, ModelSettings(), version=1)
+    assert 'recovery_reassessment_version' not in legacy.model_dump(mode='json')
+    assert request_digest(ModelRequest.model_validate(legacy.model_dump(mode='json'))) == request_digest(legacy)

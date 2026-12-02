@@ -59,6 +59,10 @@ Strict local validation rejects a response that includes that setting in the ans
 judges whether the missing fact is specific and bears on the exact relationship. Code checks shape,
 length, hints and flag identity.
 
+The reassessment prompt shows one complete JSON example for each of `confirm`, `remove` and
+`unresolved`. Each answer places every field inside the required `decision` object. Strict parsing,
+passage and quotation verification, and documentary decision requirements apply to all versions.
+
 | Stage | Contract |
 | --- | --- |
 | Planning input | Flag ID and the relationship-scoped record. Use Source attribution for original Evidence and Reflector citations. A documented cutoff may be expressed in a quotation. Preserve that qualification and leave an absent cutoff unspecified. |
@@ -150,8 +154,10 @@ uv run python -m private_client_graph.research.recovery_pilot \
 
 Run the revised freezer from the clean implementation revision. It binds the packet to that
 revision, the existing task identity, and the rule for deriving reassessment requests from valid
-plans and deterministic search records. Use `--verify PRIVATE_PILOT_JSON` in place of `--output`
-to reproduce the commitment. Verification of the original pilot uses its version 1 planning prompt.
+plans and deterministic search records. The new preflight bound accounts for the existing cap of
+three passages per Source and for the Source span needed by a matching hint. The input and output
+dispatch caps stay at 32,768 and 2,048 tokens. Use `--verify PRIVATE_PILOT_JSON` in place of
+`--output` to reproduce each packet with its frozen prompts and envelope calculation.
 Keep the approval packet and filled worksheets in private evaluation custody.
 
 ### Budget and execution gates
@@ -167,9 +173,10 @@ For v1 start with separate per-request ceilings of 32,768 input and 2,048 output
 ## Research Workbench scope
 
 Register one separately runnable local Workbench Agent Design with ID
-`parallel-discovery-reflector-evidence-recovery`. New Runs use version 2 of the planning prompt.
-The original seven-call pilot remains replayable with its version 1 prompt and original receipt
-outcomes. Both versions share the strict response schema. Offer verified Exact-Edge origins in
+`parallel-discovery-reflector-evidence-recovery`. Design version 3 uses the same planning prompt as
+design version 2 and adds the explicit reassessment examples. The two completed pilots remain
+replayable with their original prompts and receipt outcomes. All versions share the strict response
+schemas. Offer verified Exact-Edge origins in
 the selected Experiment. Each treatment Run requires its own Run authorization under the
 applicable shared task cap. Retained parent authorization confers no new spending authority.
 Show the retained origin, original flag count, conditional planning and reassessment ceilings,

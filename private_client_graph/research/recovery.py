@@ -22,7 +22,7 @@ from private_client_graph.extraction.recovery_search import (
 from .provider import RECOVERY_INPUT_LIMIT, RECOVERY_OUTPUT_LIMIT, ModelRequest, ModelResponse, ModelSettings, json_request_envelope
 from .recovery_audit import RecoveryAttemptAudit, RecoveryAudit, RecoveryFlagAudit
 from .recovery_inputs import (
-    RecoveryCondition, RecoveryFlagCommitment, ordered_source_digest, planning_request, request_digest,
+    RecoveryCondition, RecoveryFlagCommitment, ordered_source_digest, planning_request, reassessment_request, request_digest,
 )
 from .digests import value_digest
 
@@ -118,7 +118,7 @@ def _review_flag(flag: RecoveryFlag, frozen: RecoveryFlagCommitment, condition: 
 def _review_reassessment(audit: RecoveryFlagAudit, packet: RecoveryReassessmentPacket, frozen: RecoveryFlagCommitment,
                          condition: RecoveryCondition, settings: ModelSettings, observe: AttemptReader
                          ) -> FlagResult | None:
-    request = ModelRequest(stage='recovery_reassessment', source='', settings=settings, recovery_reassessment=packet)
+    request = reassessment_request(packet, settings, version=condition.reassessment_version)
     observed = _read_attempt(frozen.reassessment_attempt_id, request, observe)
     if observed is None:
         return None
