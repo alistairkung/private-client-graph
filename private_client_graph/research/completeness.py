@@ -1,9 +1,8 @@
 """Freeze scoped completeness requests and replay atomic enrichment outcomes."""
-import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import ValidationError
 
@@ -11,15 +10,18 @@ from benchmark_v3.evaluation_protocol import UnavailablePrediction
 from private_client_graph.canonical_state import reconstruct_graph
 from private_client_graph.extraction.evidence_completeness import (
     COMPLETENESS_INPUT_LIMIT, COMPLETENESS_OUTPUT_LIMIT, CompletenessPacket, CompletenessResponse,
-    build_completeness_packet, enrich_evidence,
+    CompletenessSearchResponse, CompletenessSelection,
+    build_completeness_packet, completeness_search_packet, build_completeness_selection,
+    enrich_evidence, require_searched_quotes,
 )
 
 from .artifacts import Bundle
 from .benchmark_v4_discovery_origin import ReflectionOrigin
-from .live_accounting import plan_digest, retained_run_attempts
+from .live_accounting import plan_digest
+from .retained_reflector import load_published_reflector
 from .metrics import estimate_cost
 from .plan import Pricing
-from .provider import ModelRequest, ModelResponse, ModelSettings, request_messages
+from .provider import ModelRequest, ModelResponse, ModelSettings, TokenUsage, json_request_envelope, request_messages
 from .retained_inputs import RetainedCompletenessCondition, RetainedCompletenessLineage, input_digests, value_digest
 from .results import CompletenessAudit, ResearchResult
 from .run_plan import ObservationSlot, RunPlan
@@ -42,27 +44,11 @@ class CompletenessOrigin:
 
 
 def load_completeness_origin(root: Path, experiment: str, run: str, workload: 'BenchmarkWorkload',
-                             settings: ModelSettings, selected: tuple[str, ...] | None = None) -> CompletenessOrigin:
-    from .benchmark_v4_run import evaluate_retained_run, graph_stage_complete
-
-    if not re.fullmatch(r'[a-f0-9]{32}', run):
-        raise ValueError('Invalid retained Reflector Run identity')
-    directory = root / run
-    if directory.is_symlink() or any(item.is_symlink() for item in directory.rglob('*')):
-        raise ValueError('A retained Reflector Run cannot contain symlinks')
-    bundle = Bundle.open(directory)
-    plan = bundle.plan
-    if (not isinstance(plan, RunPlan) or not plan.is_reflection or plan.benchmark_design().label.version != 2
-            or plan.experiment_id != experiment or plan.run_id != run or plan.execution_mode != 'live'
-            or not graph_stage_complete(bundle)):
-        raise ValueError('Completeness requires a published Exact-Edge v2 Reflector Run in this Experiment')
-    attempts, problems = retained_run_attempts(bundle)
-    if problems:
-        raise ValueError('Reflector receipt authority could not be verified')
-    verified = evaluate_retained_run(bundle, workload, attempts=attempts)
-    if (not isinstance(verified.origin, ReflectionOrigin) or verified.evaluation.summary.state != 'complete'
-            or len(verified.results) != len(plan.planned_slots)):
-        raise ValueError('Completeness requires all frozen Reflector outcomes')
+                             settings: ModelSettings, selected: tuple[str, ...] | None = None,
+                             mode: Literal['search', 'full_context'] = 'search') -> CompletenessOrigin:
+    bundle, plan, attempts, verified = load_published_reflector(root, experiment, run, workload)
+    assert isinstance(verified.origin, ReflectionOrigin)
+    receipts = {attempt['attempt_id']: value_digest(attempt) for attempt in attempts}
 
     parents, packets, unavailable, commitments = {}, {}, {}, {}
     for item, template, slot in zip(workload.roster.inputs, plan.inputs, plan.planned_slots, strict=True):
@@ -80,18 +66,22 @@ def load_completeness_origin(root: Path, experiment: str, run: str, workload: 'B
             graph_digest = value_digest(result.state.model_dump(mode='json'))
             if result.state.relationships and (selected is None or template.sample_id in selected):
                 packet = build_completeness_packet(result.state, result.reflection.decisions or [])
-                request = completeness_request(packet, settings)
-                if completeness_envelope(request) > COMPLETENESS_INPUT_LIMIT:
+                request = completeness_request(packet, settings, mode)
+                if json_request_envelope(request) > COMPLETENESS_INPUT_LIMIT:
                     raise ValueError(f'Completeness input exceeds its frozen envelope for {template.sample_id}')
                 packets[slot.sample_id] = packet
                 request_digest = completeness_request_digest(request)
         commitments[template.sample_id] = RetainedCompletenessCondition(
             source_digest=input_digests(template)['source_digest'], parent_graph_digest=graph_digest,
-            parent_result_digest=value_digest(result.model_dump(mode='json')), request_digest=request_digest)
+            parent_result_digest=value_digest(result.model_dump(mode='json')),
+            parent_receipt_digest=receipts.get(slot.reflection_attempt_id) if slot.reflection_attempt_id else None,
+            request_digest=request_digest)
     if selected is not None and selected != tuple(key for key, value in commitments.items() if value.request_digest):
         raise ValueError('Completeness panel must select distinct eligible Conditions in roster order')
     lineage = RetainedCompletenessLineage(experiment_id=experiment, run_id=run, plan_digest=plan_digest(bundle),
-        discovery_run_id=verified.origin.lineage.run_id, selected_inputs=selected, conditions=commitments)
+        discovery_run_id=verified.origin.lineage.run_id,
+        discovery_lineage_digest=value_digest(verified.origin.lineage.model_dump(mode='json')),
+        mode=mode, selected_inputs=selected, conditions=commitments)
     return CompletenessOrigin(lineage, parents, packets, unavailable, verified.origin, attempts, plan.pricing)
 
 
@@ -100,22 +90,22 @@ def verify_completeness_origin(bundle: Bundle, workload: 'BenchmarkWorkload') ->
     assert isinstance(plan, RunPlan) and plan.retained_completeness_lineage is not None
     frozen = plan.retained_completeness_lineage
     origin = load_completeness_origin(bundle.path.parent, frozen.experiment_id, frozen.run_id, workload,
-                                      plan.settings, frozen.selected_inputs)
+                                      plan.settings, frozen.selected_inputs, frozen.mode)
     if origin.lineage != frozen:
         raise ValueError('Retained Reflector graph, Sources or requests differ from the frozen lineage')
     return origin
 
 
-def completeness_request(packet: CompletenessPacket, settings: ModelSettings) -> ModelRequest:
+def completeness_request(packet: CompletenessPacket, settings: ModelSettings,
+                         mode: Literal['search', 'full_context']) -> ModelRequest:
+    if mode == 'search':
+        return ModelRequest(stage='completeness_search', source='', settings=settings,
+                            completeness_search=completeness_search_packet(packet))
     return ModelRequest(stage='completeness', source='', settings=settings, completeness=packet)
 
 
 def completeness_request_digest(request: ModelRequest) -> str:
     return value_digest({'request': request.model_dump(mode='json'), 'messages': request_messages(request)})
-
-
-def completeness_envelope(request: ModelRequest) -> int:
-    return sum(len(content.encode()) for _, content in request_messages(request)) + 512
 
 
 def execute_completeness(bundle: Bundle, *, provider: 'Provider', origin: object,
@@ -127,19 +117,35 @@ def execute_completeness(bundle: Bundle, *, provider: 'Provider', origin: object
     if (not isinstance(plan, RunPlan) or not plan.is_completeness or not isinstance(origin, CompletenessOrigin)
             or plan.retained_completeness_lineage != origin.lineage):
         raise ValueError('Completeness requires a verified frozen Reflector origin')
+    def conditional(slot: ObservationSlot, attempt: dict) -> tuple[str, ModelRequest] | None:
+        if slot.completeness_selection_attempt_id is None:
+            return None
+        packet = origin.packets[slot.sample_id]
+        try:
+            request = _selection_request(packet, plan.settings, _parse_response(attempt))
+        except ValueError:
+            return None  # The same failure is retained by the atomic result builder.
+        return (slot.completeness_selection_attempt_id, request) if request else None
+
     return execute_retained_review(bundle, provider=provider, max_new_attempts=max_new_attempts,
         should_stop=should_stop, validate_packets=lambda: None,
-        request_for=lambda sample_id: completeness_request(origin.packets[sample_id], plan.settings),
-        build_result=lambda slot, attempt: build_completeness_result(plan, origin, slot, attempt))
+        request_for=lambda sample_id: completeness_request(origin.packets[sample_id], plan.settings, origin.lineage.mode),
+        build_result=lambda slot, attempt: build_completeness_result(plan, origin, slot, attempt,
+            bundle.attempt(slot.completeness_selection_attempt_id) if slot.completeness_selection_attempt_id else None),
+        conditional_request=conditional)
 
 
 def build_completeness_result(plan: RunPlan, origin: CompletenessOrigin, slot: ObservationSlot,
-                              attempt: Mapping[str, Any] | None) -> ResearchResult | None:
+                              attempt: Mapping[str, Any] | None,
+                              selection: Mapping[str, Any] | None = None) -> ResearchResult | None:
     packet, parent = origin.packets.get(slot.sample_id), origin.parents[slot.sample_id]
     attempt_id = slot.completeness_attempt_id
-    if (packet is None) != (attempt_id is None) or (attempt_id is None and attempt is not None):
+    if ((packet is None) != (attempt_id is None) or (attempt_id is None and attempt is not None)
+            or (slot.completeness_selection_attempt_id is None and selection is not None)):
         raise ValueError('Completeness attempt does not match eligibility')
     if packet is not None and attempt is None:
+        if selection is not None:
+            raise ValueError('Completeness selection has no planning receipt')
         return None
     decisions = parent.reflection.decisions if parent.reflection else None
     audit = CompletenessAudit(parent_run_id=origin.lineage.run_id, status='not_selected', attempt_id=attempt_id,
@@ -153,50 +159,119 @@ def build_completeness_result(plan: RunPlan, origin: CompletenessOrigin, slot: O
     elif not parent.state.relationships:
         audit.status = 'empty_graph'
     elif packet is not None and attempt is not None:
-        _apply_attempt(result, audit, plan, packet, attempt)
+        if not _apply_attempt(result, audit, plan, origin.lineage, slot, packet, attempt, selection):
+            return None
     return result
 
 
-def _apply_attempt(result: ResearchResult, audit: CompletenessAudit, plan: RunPlan,
-                   packet: CompletenessPacket, attempt: Mapping[str, Any]) -> None:
-    assert result.state is not None and result.sourced_extraction is not None
-    request = completeness_request(packet, plan.settings)
-    assert plan.retained_completeness_lineage is not None
-    frozen = plan.retained_completeness_lineage.conditions[result.sample_id.removesuffix('_fresh_01')]
-    audit.request_sha256 = completeness_request_digest(request)
-    if (audit.request_sha256 != frozen.request_digest or attempt.get('attempt_id') != audit.attempt_id
-            or attempt.get('request') != request.model_dump(mode='json')):
+def _check_receipt(attempt: Mapping[str, Any], identity: str | None, request: ModelRequest) -> str:
+    if attempt.get('attempt_id') != identity or attempt.get('request') != request.model_dump(mode='json'):
         raise ValueError('Retained completeness receipt differs from the frozen request')
-    audit.eligible_relationship_ids = [item.id for item in packet.relationships]
-    audit.receipt_sha256 = value_digest(dict(attempt))
-    audit.status = 'fallback'
-    result.provider_seconds = attempt.get('provider_seconds')
+    return value_digest(dict(attempt))
+
+
+def _parse_response(attempt: Mapping[str, Any]) -> ModelResponse:
     if attempt['status'] in ('uncertain', 'provider_error'):
-        audit.failure_detail = attempt.get('error_type') or attempt['status']
-        return
+        raise ValueError(attempt.get('error_type') or attempt['status'])
     if attempt['status'] != 'completed':
         raise ValueError('Unknown completeness receipt status')
+    model = ModelResponse.model_validate(attempt['response'])
+    if ((model.usage.input_tokens or 0) > COMPLETENESS_INPUT_LIMIT
+            or (model.usage.output_tokens or 0) > COMPLETENESS_OUTPUT_LIMIT):
+        raise ValueError('Provider usage exceeded the frozen completeness envelope')
+    return model
+
+
+def _selection_request(packet: CompletenessPacket, settings: ModelSettings,
+                       model: ModelResponse, audit: CompletenessAudit | None = None) -> ModelRequest | None:
+    planned = CompletenessSearchResponse.model_validate(model.payload)
+    if audit is not None:
+        audit.search_plan = planned.searches
+    searches = build_completeness_selection(planned, packet.sources, {edge.id for edge in packet.relationships})
+    if audit is not None:
+        audit.searches = searches
+    if not any(record.passages for record in searches):
+        return None
+    request = ModelRequest(stage='completeness_selection', source='', settings=settings,
+        completeness_selection=CompletenessSelection(
+            plan=completeness_search_packet(packet), queries=planned.searches, searches=searches))
+    if json_request_envelope(request) > COMPLETENESS_INPUT_LIMIT:
+        raise ValueError('Selection exceeds the frozen input envelope')
+    return request
+
+
+def _record_usage(result: ResearchResult, audit: CompletenessAudit, plan: RunPlan,
+                  attempt: Mapping[str, Any]) -> None:
+    seconds = attempt.get('provider_seconds')
+    if seconds is not None:
+        result.provider_seconds = (result.provider_seconds or 0) + seconds
+    if attempt['status'] != 'completed':
+        return
+    model = ModelResponse.model_validate(attempt['response'])
+    audit.returned_model = model.returned_model
+    current = result.usage.model_dump() if result.usage else {}
+    result.usage = TokenUsage.model_validate({
+        field: ((current.get(field) or 0) + usage if usage is not None else current.get(field))
+        for field, usage in model.usage.model_dump().items()
+    })
+    cost = estimate_cost(model.usage, plan.pricing)
+    if cost is not None:
+        result.incremental_cost = (result.incremental_cost or 0) + cost
+
+
+def _apply_attempt(result: ResearchResult, audit: CompletenessAudit, plan: RunPlan,
+                   lineage: RetainedCompletenessLineage, slot: ObservationSlot, packet: CompletenessPacket,
+                   attempt: Mapping[str, Any], selection: Mapping[str, Any] | None) -> bool:
+    assert result.state is not None and result.sourced_extraction is not None
+    request = completeness_request(packet, plan.settings, lineage.mode)
+    frozen = lineage.conditions[slot.sample_id.removesuffix('_fresh_01')]
+    audit.request_sha256 = completeness_request_digest(request)
+    if audit.request_sha256 != frozen.request_digest:
+        raise ValueError('Retained completeness request differs from the frozen lineage')
+    audit.receipt_sha256 = _check_receipt(attempt, audit.attempt_id, request)
+    audit.eligible_relationship_ids = [item.id for item in packet.relationships]
+    audit.status = 'fallback'
+
+    follow_up = None
     try:
-        model = ModelResponse.model_validate(attempt['response'])
-        result.usage, result.incremental_cost = model.usage, estimate_cost(model.usage, plan.pricing)
-        audit.returned_model = model.returned_model
-        if ((model.usage.input_tokens or 0) > COMPLETENESS_INPUT_LIMIT
-                or (model.usage.output_tokens or 0) > COMPLETENESS_OUTPUT_LIMIT):
-            raise ValueError('Provider usage exceeded the frozen completeness envelope')
+        _record_usage(result, audit, plan, attempt)
+        model = _parse_response(attempt)
+        if lineage.mode == 'search':
+            follow_up = _selection_request(packet, plan.settings, model, audit)
+    except ValidationError:
+        audit.failure_detail = 'Invalid structured provider response'
+    except ValueError as error:
+        audit.failure_detail = str(error)
+
+    if selection is not None:
+        if follow_up is None:
+            raise ValueError('Unexpected completeness selection receipt')
+        audit.selection_request_sha256 = completeness_request_digest(follow_up)
+        audit.selection_receipt_sha256 = _check_receipt(selection, slot.completeness_selection_attempt_id, follow_up)
+    elif follow_up is not None:
+        return False
+    if audit.failure_detail is not None:
+        return True
+    if selection is None and lineage.mode == 'search':
+        audit.status = 'completed'
+        return True
+
+    try:
+        if selection is not None:
+            _record_usage(result, audit, plan, selection)
+            model = _parse_response(selection)
         response = CompletenessResponse.model_validate(model.payload)
         audit.proposed = response.additions
-    except ValidationError:
-        audit.failure_detail = 'Invalid completeness response'
-        return
-    except ValueError as error:
-        audit.failure_detail = str(error)
-        return
-    try:
+        if lineage.mode == 'search':
+            require_searched_quotes(response, audit.searches)
         enriched = enrich_evidence(result.state, result.sourced_extraction, packet, response)
         graph = reconstruct_graph(enriched.state)
+    except ValidationError:
+        audit.failure_detail = 'Invalid structured provider response'
     except ValueError as error:
         audit.failure_detail = str(error)
-        return
-    result.graph, result.state, result.sourced_extraction = graph, enriched.state, enriched.candidates
-    audit.published_indices, audit.duplicate_indices = enriched.added, enriched.duplicates
-    audit.status = 'completed'
+    else:
+        result.state, result.graph, result.sourced_extraction = enriched.state, graph, enriched.candidates
+        audit.published_indices, audit.duplicate_indices = enriched.added, enriched.duplicates
+        audit.status = 'completed'
+    return True

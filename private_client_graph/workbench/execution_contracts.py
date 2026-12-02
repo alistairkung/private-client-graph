@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from private_client_graph.extraction import ExtractorVersion
 from private_client_graph.research.agent_designs import (
-    PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT, PARALLEL_DISCOVERY_REFLECTOR,
+    EVIDENCE_COMPLETENESS, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT, PARALLEL_DISCOVERY_REFLECTOR,
     AgentDesignLabel, agent_design_catalogue,
 )
 
@@ -19,6 +19,10 @@ class Proposal(BaseModel):
     # Historical v3 previews and draft revisions include this field in their frozen records.
     agent_design_version: Literal[3] | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
+    completeness_mode: Literal['search', 'full_context'] | None = Field(default=None,
+        exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    completeness_input_ids: list[str] | None = Field(default=None, min_length=1, max_length=35,
+        exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     retained_experiment_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
     retained_run_id: str | None = Field(default=None, pattern=r'^[a-f0-9]{32}$')
     extractor_version: ExtractorVersion = Field(default='v1', exclude_if=lambda value: value == 'v1',
@@ -40,7 +44,10 @@ class Proposal(BaseModel):
             raise ValueError('Experimental version selection requires the Reflector Agent Design')
         if (self.agent_design_id or self.extractor_version == 'v2') and not self.benchmark_v4_sha256:
             raise ValueError('Versioned Agent Designs require Benchmark v4')
-        if self.invocation_cap > 38 and self.agent_design_id != PARALLEL_DISCOVERY:
+        if ((self.completeness_mode is not None or self.completeness_input_ids is not None)
+                and self.agent_design_id != EVIDENCE_COMPLETENESS):
+            raise ValueError('Completeness settings require the Evidence Completeness Agent Design')
+        if self.invocation_cap > 38 and self.agent_design_id not in (PARALLEL_DISCOVERY, EVIDENCE_COMPLETENESS):
             raise ValueError('Invocation cap exceeds the existing limit of 38')
         return self
 
@@ -91,6 +98,8 @@ class Preview(BaseModel):
     eligible_reflection_inputs: int | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     eligible_resolution_inputs: int | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    completeness_call_maximum: int | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     recovery_flag_count: int | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})

@@ -162,6 +162,7 @@ export type BenchmarkV4Operations = {
   evidence_assessment?: BenchmarkStageUsage | null;
   reconciliation?: BenchmarkStageUsage | null;
   reflection?: BenchmarkStageUsage | null;
+  completeness?: BenchmarkStageUsage | null;
   recovery_planning?: BenchmarkStageUsage | null;
   recovery_reassessment?: BenchmarkStageUsage | null;
   discovery?: BenchmarkStageUsage | null;
@@ -287,6 +288,32 @@ export type Comparison = {
   exclusions: Array<Exclusion>;
   matched_inputs: number;
   scored_pairs: number;
+};
+
+export type CompletenessAddition = {
+  relationship_id: string;
+  source_id: string;
+  quotation: string;
+  explanation: string;
+};
+
+export type CompletenessAudit = {
+  parent_run_id: string;
+  status: "inherited_unavailable" | "empty_graph" | "not_selected" | "completed" | "fallback";
+  eligible_relationship_ids: Array<string>;
+  unresolved: Array<VerifiedReflectionDecision>;
+  attempt_id: string | null;
+  receipt_sha256: string | null;
+  request_sha256: string | null;
+  returned_model: string | null;
+  failure_detail: string | null;
+  search_plan: Array<RecoverySearchPlan>;
+  searches: Array<RecoverySearchRecord>;
+  selection_receipt_sha256: string | null;
+  selection_request_sha256: string | null;
+  proposed: Array<CompletenessAddition>;
+  published_indices: Array<number>;
+  duplicate_indices: Array<number>;
 };
 
 export type ConditionCommitment = {
@@ -836,6 +863,7 @@ export type Preview = {
   reflection_call_maximum?: number | null;
   eligible_reflection_inputs?: number | null;
   eligible_resolution_inputs?: number | null;
+  completeness_call_maximum?: number | null;
   recovery_flag_count?: number | null;
   recovery_planning_call_maximum?: number | null;
   recovery_reassessment_call_maximum?: number | null;
@@ -891,6 +919,8 @@ export type Proposal = {
   benchmark_v4_sha256?: string | null;
   agent_design_id?: string | null;
   agent_design_version?: 3 | null;
+  completeness_mode?: "search" | "full_context" | null;
+  completeness_input_ids?: Array<string> | null;
   retained_experiment_id: string | null;
   retained_run_id: string | null;
   extractor_version?: "v1" | "v2";
@@ -1301,6 +1331,7 @@ export type ResearchResult = {
   downstream_seconds: number | null;
   parallel_discovery?: ParallelDiscoveryAudit | null;
   reconciliation?: ReconciliationAudit | null;
+  completeness?: CompletenessAudit | null;
   reflection?: ReflectionAudit | null;
   recovery?: RecoveryAudit | null;
 };
@@ -1346,6 +1377,8 @@ export type RunConfiguration = {
   benchmark_v4_sha256?: string | null;
   agent_design_id?: string | null;
   agent_design_version?: 3 | null;
+  completeness_mode?: "search" | "full_context" | null;
+  completeness_input_ids?: Array<string> | null;
   retained_experiment_id: string | null;
   retained_run_id: string | null;
   extractor_version?: "v1" | "v2";

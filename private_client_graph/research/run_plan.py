@@ -28,6 +28,7 @@ class ObservationSlot(BaseModel):
     extraction_attempt_id: str | None = None
     worker_attempt_ids: dict[WorkerRole, str] | None = Field(default=None, exclude_if=lambda value: value is None)
     reconciliation_attempt_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    completeness_selection_attempt_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     completeness_attempt_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     reflection_attempt_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -120,7 +121,7 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Replay requires saved extractions and no resolution')
         if self.resolver == 'none' and self.repetitions != 1:
             raise ValueError('No resolution has one deterministic observation per input')
-        if self.invocation_cap > 38 and not (self.is_parallel_discovery or self.is_evidence_recovery):
+        if self.invocation_cap > 38 and not (self.is_parallel_discovery or self.is_evidence_recovery or self.is_completeness):
             raise ValueError('Invocation cap exceeds the existing limit of 38')
         if self.invocation_cap > self.maximum_attempts or (self.maximum_attempts and not self.invocation_cap):
             raise ValueError('Invocation bound must fit the frozen matrix')
@@ -260,7 +261,7 @@ class RunPlan(FiniteExperimentPlan):
     @property
     def maximum_attempts(self) -> int:
         if self.retained_completeness_lineage is not None:
-            return self.retained_completeness_lineage.eligible_count
+            return self.retained_completeness_lineage.maximum_attempts
         if self.retained_recovery_lineage is not None:
             return self.retained_recovery_lineage.flag_count * 2
         if self.retained_discovery_lineage is not None:
@@ -299,5 +300,8 @@ class RunPlan(FiniteExperimentPlan):
                         reconciliation_attempt_id=(f'{sample_id}-reconciliation'
                             if self.is_reconciliation and eligible else None),
                         reflection_attempt_id=(f'{sample_id}-reflection' if self.is_reflection and eligible else None),
-                        completeness_attempt_id=(f'{sample_id}-completeness' if completeness else None)))
+                        completeness_attempt_id=(f'{sample_id}-completeness' if completeness else None),
+                        completeness_selection_attempt_id=(f'{sample_id}-completeness-selection'
+                            if completeness and self.retained_completeness_lineage is not None
+                            and self.retained_completeness_lineage.mode == 'search' else None)))
         return slots

@@ -16,12 +16,12 @@ from private_client_graph.models.source import Source
 @pytest.fixture
 def parent():
     sources = [Source(id='s1', title='Record', text='Ada was appointed trustee of Fir Trust. Ada accepted on 4 May.'),
-               Source(id='s2', title='Register', text='The appointment was entered on 5 May. Jo was a beneficiary.')]
+               Source(id='s2', title='Register', text='The appointment was entered on 5 May. Jo was a beneficiary. The register records Jo on 5 May.')]
     candidates = SourcedExtractionResult(relationships=[
         SourcedRelationshipCandidate(source_name='Ada', relationship_type='trustee_of', target_name='Fir Trust',
                                      source_id='s1', supporting_text='Ada was appointed trustee of Fir Trust.'),
         SourcedRelationshipCandidate(source_name='Jo', relationship_type='beneficiary_of', target_name='Fir Trust',
-                                     source_id='s2', supporting_text='Jo was a beneficiary.')])
+                                     source_id='s2', supporting_text='Jo was a beneficiary. The register records Jo on 5 May.')])
     decisions = [VerifiedReflectionDecision.model_validate({'relationship_id':'r003', 'status':'unresolved',
         'rationale':'Effective date is uncertain.', 'relationship':{
             'source_name':'Ada','target_name':'Fir Trust','relationship_type':'trustee_of'}})]
@@ -78,3 +78,49 @@ def test_prompt_examples_match_response_contract_and_empty_publishes_parent(pare
     state, candidates, decisions = parent
     result = enrich_evidence(state, candidates, build_completeness_packet(state, decisions), examples[-1])
     assert result.state == state and result.candidates == candidates
+
+
+def test_shared_search_provides_only_attributed_returned_spans():
+    from private_client_graph.extraction.evidence_completeness import (
+        CompletenessAddition, CompletenessSearchResponse, build_completeness_selection, require_searched_quotes,
+    )
+
+    quote = 'The appointment took effect.'
+    source = Source(id='s2', title='Second Source', text=quote + ' ' + 'padding ' * 150 + 'Omitted.')
+    plan = CompletenessSearchResponse.model_validate({'searches': [{
+        'flag_id': 'r001', 'status': 'search', 'missing_fact': 'When the appointment took effect',
+        'hints': [{'id': 'h1', 'kind': 'phrase', 'text': 'took effect'}],
+    }]})
+    record = build_completeness_selection(plan, [source], {'r001'})
+    valid = CompletenessResponse(additions=[CompletenessAddition(
+        relationship_id='r001', source_id='s2', quotation=quote, explanation='Operative event')])
+    require_searched_quotes(valid, record)
+    invalid = CompletenessResponse(additions=[valid.additions[0].model_copy(update={'quotation': 'Omitted.'})])
+    with pytest.raises(ValueError, match='returned passage'):
+        require_searched_quotes(invalid, record)
+
+
+
+def test_enriches_multiple_relationships_including_unflagged(parent):
+    state, candidates, decisions = parent
+    packet = build_completeness_packet(state, decisions)
+    raw = additions(packet)
+    raw[2]['quotation'] = 'The register records Jo on 5 May.'
+    result = enrich_evidence(state, candidates, packet, CompletenessResponse.model_validate({'additions': raw}))
+    assert result.added == [0, 1, 2]
+    assert [row.relationship_type for row in result.candidates.relationships[-3:]] == [
+        'trustee_of', 'trustee_of', 'beneficiary_of',
+    ]
+
+
+def test_full_context_uses_the_complete_ordered_sources(parent):
+    from private_client_graph.research.completeness import completeness_request
+    from private_client_graph.research.provider import ModelSettings, request_messages
+
+    state, _, decisions = parent
+    packet = build_completeness_packet(state, decisions)
+    request = completeness_request(packet, ModelSettings(), 'full_context')
+    assert request.stage == 'completeness'
+    assert json.loads(request_messages(request)[1][1])['sources'] == [
+        source.model_dump(mode='json') for source in state.sources
+    ]

@@ -258,9 +258,11 @@ _DESIGNS[EVIDENCE_COMPLETENESS] = AgentDesign(
     AgentDesignLabel(id=EVIDENCE_COMPLETENESS, version=1, name='Parallel Discovery + Reflector + Evidence Completeness',
         description='Adds material Evidence to retained Exact-Edge Reflector relationships.',
         reuse_extraction_from=PARALLEL_DISCOVERY_REFLECTOR),
-    'v1', 'none', _completeness, 'reflector-evidence-completeness-v1', ('completeness', 'canonical_graph'),
-    (('completeness', '539ac8078d6fb8718c58de6f80bd377a038820b4eb768eef8ee988237665e16b'),),
-    execution_modes=('live',), response_schema_sha256='4e40ff660aa0505241deae4ff367bdc558662a0f1dbb3edbbf4ff30f1ca71980')
+    'v1', 'none', _completeness, 'reflector-evidence-completeness-v1', ('completeness_search', 'completeness_selection', 'completeness', 'canonical_graph'),
+    (('completeness', '539ac8078d6fb8718c58de6f80bd377a038820b4eb768eef8ee988237665e16b'),
+     ('completeness_search', 'b97222706fe927562ccef99f9eacb29956d78d82ef8605cd5cf9dc093f1c3014'),
+     ('completeness_selection', '0f06258d6988065be5cf2c350cdfc4c10e4af18879dadf41bc7580ce034cccfe')),
+    execution_modes=('live',), response_schema_sha256='a6cd7df82a2bc7ad9242cfd9e2c2800cf8f8e3e49730d2decc38ea8999c15433')
 
 
 def get_agent_design(identity: str, *, selectable_only: bool = False, version: int | None = None) -> AgentDesign:

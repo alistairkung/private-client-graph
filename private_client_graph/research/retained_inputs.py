@@ -68,6 +68,7 @@ class RetainedCompletenessCondition(BaseModel):
     source_digest: str
     parent_graph_digest: str | None
     parent_result_digest: str
+    parent_receipt_digest: str | None
     request_digest: str | None
 
 
@@ -78,9 +79,15 @@ class RetainedCompletenessLineage(BaseModel):
     run_id: str
     plan_digest: str
     discovery_run_id: str
+    discovery_lineage_digest: str
+    mode: Literal['search', 'full_context']
     selected_inputs: tuple[str, ...] | None
     conditions: dict[str, RetainedCompletenessCondition]
 
     @property
     def eligible_count(self) -> int:
         return sum(item.request_digest is not None for item in self.conditions.values())
+
+    @property
+    def maximum_attempts(self) -> int:
+        return self.eligible_count * (2 if self.mode == 'search' else 1)

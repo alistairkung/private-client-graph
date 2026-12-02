@@ -1,6 +1,5 @@
 """Benchmark-side verification and projection of an Exact-Edge recovery origin."""
 
-import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -15,7 +14,8 @@ from private_client_graph.models.canonical_state import CanonicalState
 from .agent_designs import CURRENT_RECOVERY_DESIGN_VERSION, recovery_stage_versions
 from .artifacts import Bundle, checksum
 from .benchmark_v4_discovery_origin import ReflectionOrigin
-from .live_accounting import plan_digest, retained_run_attempts
+from .live_accounting import plan_digest
+from .retained_reflector import load_published_reflector
 from .provider import ModelSettings
 from .recovery_inputs import (
     RecoveryCondition, RecoveryConditionCommitment, RecoveryFlagCommitment, RecoveryOrigin, RetainedRecoveryLineage,
@@ -30,26 +30,8 @@ if TYPE_CHECKING:
 
 def load_recovery_origin(root: Path, experiment_id: str, run_id: str, workload: 'BenchmarkWorkload', *,
                          design_version: int = CURRENT_RECOVERY_DESIGN_VERSION) -> RecoveryOrigin:
-    from .benchmark_v4_run import evaluate_retained_run, graph_stage_complete
-
-    if not re.fullmatch(r'[a-f0-9]{32}', run_id):
-        raise ValueError('Invalid retained Reflector Run identity')
-    path = root / run_id
-    if path.is_symlink() or any(item.is_symlink() for item in path.rglob('*')):
-        raise ValueError('Retained Reflector Run cannot contain symlinks')
-    bundle = Bundle.open(path)
-    plan = bundle.plan
-    if (not isinstance(plan, RunPlan) or not plan.is_reflection or plan.benchmark_design().label.version != 2
-            or plan.experiment_id != experiment_id or plan.run_id != run_id or plan.execution_mode != 'live'
-            or not graph_stage_complete(bundle)):
-        raise ValueError('Recovery requires a published Exact-Edge Reflector Run in this Experiment')
-    attempts, reasons = retained_run_attempts(bundle)
-    if reasons:
-        raise ValueError('Reflector origin is missing authoritative receipts')
-    verified = evaluate_retained_run(bundle, workload, attempts=attempts)
-    if (not isinstance(verified.origin, ReflectionOrigin) or verified.evaluation.summary.state != 'complete'
-            or len(verified.results) != len(plan.planned_slots)):
-        raise ValueError('Recovery requires verified, complete Reflector graph outcomes')
+    bundle, plan, attempts, verified = load_published_reflector(root, experiment_id, run_id, workload)
+    assert isinstance(verified.origin, ReflectionOrigin)
 
     planning_version, reassessment_version = recovery_stage_versions(design_version)
     commitments, conditions = {}, {}

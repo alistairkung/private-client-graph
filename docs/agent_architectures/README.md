@@ -13,6 +13,7 @@ selectable designs and the shared approval sequence.
 | Reasoned Reconciliation | [Retained workers and one-pass adjudication](reasoned-reconciliation.md) |
 | Hybrid Reconciliation | [Retained workers and final supported relationships](hybrid-reconciliation.md) |
 | Parallel Discovery + Reflector | [One-pass documentary pruning and the Exact-Edge iteration](parallel-discovery-reflector.md) |
+| Parallel Discovery + Reflector + Evidence Completeness | [Additive Evidence with shared Source search](evidence-reflector-completeness.md) |
 | Parallel Discovery + Reflector + Evidence Recovery | [Targeted investigation of unresolved flags](reflector-led-evidence-recovery.md) |
 
 The Reflector’s [no-echo ablation](reflector-no-echo-ablation.md) is a separate
@@ -34,6 +35,9 @@ flowchart TD
     O --> E
     O --> I[Plan, scan frozen Sources, reassess flagged relationships]
     I --> E
+    O --> C[Completeness planning, shared search and Evidence selection]
+    C --> A[Atomic additive Evidence publication]
+    A --> E
 ```
 
 Both reconciliation designs can use the same sealed worker outputs from a

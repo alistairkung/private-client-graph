@@ -90,6 +90,7 @@ export function PipelineUsage({ usage, complete }: { usage: BenchmarkV4Operation
     ...(usage.reconciliation ? [{ label: "Reconciliation (included in this Run)", value: usage.reconciliation }] : []),
     ...(usage.reflection ? [{ label: recovery ? "Inherited Reflector" : "Reflector (included in this Run)", value: usage.reflection }] : []),
     ...(usage.recovery_planning ? [{ label: "Recovery planning (included in this Run)", value: usage.recovery_planning }] : []),
+    ...(usage.completeness ? [{ label: "Evidence Completeness (included in this Run)", value: usage.completeness }] : []),
     ...(usage.recovery_reassessment ? [{ label: "Recovery reassessment (included in this Run)", value: usage.recovery_reassessment }] : []),
     ...(usage.evidence_assessment ? [{ label: "Evidence judge (included in this Run)", value: usage.evidence_assessment }] : []),
     ...(usage.inherited_extraction ? [{

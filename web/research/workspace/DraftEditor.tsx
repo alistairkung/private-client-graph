@@ -15,7 +15,7 @@ import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
 import { CasePicker } from "./CasePicker";
 import { AgentDesignSelect } from "./AgentDesignSelect";
-import { benchmarkConfiguration, compatibleExtractionRuns, retainedOriginLabel, usesRecoveryOrigin, usesRetainedWorkers } from "./run-configuration";
+import { benchmarkConfiguration, compatibleExtractionRuns, retainedOriginLabel, usesCompleteness, usesReflectorOrigin, usesRetainedWorkers } from "./run-configuration";
 import { authorizeReviewedRun, freezeDraft, getRun, previewDraft, saveDraft } from "./api";
 import "../configuration/configuration.css";
 
@@ -61,7 +61,8 @@ export function DraftEditor({
   const origins = compatibleExtractionRuns(extractorRuns, design, capabilities.live_task?.task_id, benchmark);
   const designAvailable = designs.some(item => item.id === design?.id);
   const reconciliation = usesRetainedWorkers(design);
-  const recovery = usesRecoveryOrigin(design);
+  const recovery = usesReflectorOrigin(design);
+  const completeness = usesCompleteness(design);
   const originLabel = retainedOriginLabel(design);
   const originMissing = (reconciliation || recovery)
     ? !origins.some(origin => origin.id === configuration.retained_run_id)
@@ -168,9 +169,11 @@ export function DraftEditor({
     const matching = compatibleExtractionRuns(extractorRuns, selected, capabilities.live_task?.task_id, benchmark);
     const origin = matching.find(run => run.id === (runId ?? draft.copied_from_run)) ?? matching.at(-1);
     const usesReconciliation = usesRetainedWorkers(selected);
-    const settings = usesReconciliation ? undefined : origin?.plan.preview.proposal;
+    const settings = usesReconciliation || usesReflectorOrigin(selected) ? undefined : origin?.plan.preview.proposal;
     update({
       agent_design_id: selected.id,
+      completeness_mode: usesCompleteness(selected) ? configuration.completeness_mode ?? "search" : undefined,
+      completeness_input_ids: selected.id === configuration.agent_design_id ? configuration.completeness_input_ids : undefined,
       input_mode: selected.reuse_extraction_from ? "saved" : "fresh",
       invocation_cap: configuration.input_ids.length,
       retained_experiment_id: origin ? id : null,
@@ -190,6 +193,8 @@ export function DraftEditor({
         ...(isBenchmark ? {
           benchmark_v4_sha256: null,
           agent_design_id: undefined,
+          completeness_mode: undefined,
+          completeness_input_ids: undefined,
           extractor_version: undefined,
           input_mode: "saved",
           execution_mode: "replay",
@@ -285,7 +290,9 @@ export function DraftEditor({
   const freezeButton = <button type="button" disabled={busy} onClick={() => void freeze()}>
     {working ? unified ? "Starting…" : "Freezing…" : unified ? "Authorize and Run" : "Freeze Run"}
   </button>;
-  const freezeNote = recovery
+  const freezeNote = completeness
+    ? "One approval covers all Evidence Completeness attempts. Exact-only evaluation."
+    : recovery
     ? "One approval covers recovery planning and conditional reassessment. No new evidence judge calls."
     : unified
     ? "One approval covers the Agent Design and the evidence assessment."
@@ -327,6 +334,14 @@ export function DraftEditor({
               </select>
             </label>
           ) : <p>Use a compatible completed {recovery ? "Exact-Edge v2" : reconciliation ? "Parallel Discovery" : "extraction"} Run in this Experiment.</p>)}
+          {completeness && <label>
+            Evidence context
+            <select value={configuration.completeness_mode ?? "search"} disabled={busy}
+              onChange={event => update({ completeness_mode: event.target.value === "full_context" ? "full_context" : "search" })}>
+              <option value="search">Shared Source search</option>
+              <option value="full_context">Full frozen Sources</option>
+            </select>
+          </label>}
         </>
       ) : configuration.retained_run_id ? (
         <p>

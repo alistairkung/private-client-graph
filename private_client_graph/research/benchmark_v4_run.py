@@ -24,6 +24,7 @@ from .benchmark_v4_scoring import MixedEvaluation, Prediction, evaluate_benchmar
 from .live_accounting import verify_retained_attempt
 from .provider import ModelRequest, reconciliation_prompt, resolution_model_request
 from .recovery_inputs import RecoveryOrigin
+from .completeness import CompletenessOrigin, build_completeness_result, verify_completeness_origin
 from .results import ResearchResult
 from .run_plan import ObservationSlot, RunPlan
 
@@ -33,7 +34,7 @@ class VerifiedV4Run:
     evaluation: MixedEvaluation
     results: dict[str, ResearchResult]
     predictions: dict[str, Prediction]
-    origin: ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | RecoveryOrigin | None
+    origin: ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | RecoveryOrigin | CompletenessOrigin | None
 
 
 def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
@@ -47,7 +48,7 @@ def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
         raise ValueError('Benchmark v4 scorer differs from the frozen Run')
     if provenance.get('extractor_version', 'v1') != plan.extractor_version:
         raise ValueError('Benchmark v4 extractor version differs from the frozen Run')
-    if plan.is_evidence_recovery:
+    if plan.is_evidence_recovery or plan.is_completeness:
         return plan
     prompts = provenance['prompt_hashes']
     if plan.is_parallel_discovery or plan.retained_discovery_lineage is not None:
@@ -90,8 +91,10 @@ def graph_stage_complete(bundle: Bundle) -> bool:
 def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
                           attempts: Sequence[dict]) -> VerifiedV4Run:
     plan = require_frozen_plan(bundle, workload)
-    origin: ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | RecoveryOrigin | None
-    if plan.is_evidence_recovery:
+    origin: ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | RecoveryOrigin | CompletenessOrigin | None
+    if plan.is_completeness:
+        origin = verify_completeness_origin(bundle, workload)
+    elif plan.is_evidence_recovery:
         from .recovery_origin import verify_recovery_origin
         origin = verify_recovery_origin(bundle, workload)
     else:
@@ -114,7 +117,9 @@ def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
                     slot.case_id, slot.configuration, slot.repetition):
                 raise ValueError('Retained Benchmark v4 result differs from its frozen observation slot')
             results[item.id] = result
-        if isinstance(origin, RecoveryOrigin):
+        if isinstance(origin, CompletenessOrigin):
+            prediction = _retained_completeness(bundle, plan, origin, slot, result, retained, verified_invocations)
+        elif isinstance(origin, RecoveryOrigin):
             prediction = _retained_recovery(bundle, plan, origin, slot, result, retained, verified_invocations)
         elif isinstance(origin, ReflectionOrigin):
             attempt = (_take_attempt(bundle, retained, slot.reflection_attempt_id, verified_invocations)
@@ -151,7 +156,7 @@ def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
     mixed = evaluate_benchmark_v4(workload, predictions,
         observation_origin='live' if plan.execution_mode == 'live' else 'offline_fixture',
         complete=current['state'] == 'complete' or (
-            (plan.evidence_stage is not None or plan.is_evidence_recovery) and graph_stage_complete(bundle)))
+            plan.unified_benchmark_execution and graph_stage_complete(bundle)))
     mixed.summary.scoring_sha256 = benchmark_v4_scoring_identity(
         bundle.manifest['provenance']['benchmark_v4_scoring_sha256'])
     for item, template in zip(workload.roster.inputs, plan.inputs, strict=True):
@@ -175,6 +180,22 @@ def _take_attempt(bundle: Bundle, retained: dict[str, dict], attempt_id: str,
     if attempt is not None and bundle.plan.kind == 'live_experiment':
         verify_retained_attempt(bundle, attempt_id, attempt, verified_invocations)
     return attempt
+
+
+def _retained_completeness(bundle: Bundle, plan: RunPlan, origin: CompletenessOrigin, slot: ObservationSlot,
+                           result: ResearchResult | None, retained: dict[str, dict],
+                           verified_invocations: set[str]) -> Prediction | None:
+    attempt = (_take_attempt(bundle, retained, slot.completeness_attempt_id, verified_invocations)
+               if slot.completeness_attempt_id else None)
+    selection = (_take_attempt(bundle, retained, slot.completeness_selection_attempt_id, verified_invocations)
+                 if slot.completeness_selection_attempt_id else None)
+    expected = build_completeness_result(plan, origin, slot, attempt, selection)
+    timing = {'graph_seconds', 'downstream_seconds'}
+    if result is not None and (expected is None or expected.model_dump(exclude=timing) != result.model_dump(exclude=timing)):
+        raise ValueError('Retained completeness result differs from its sealed attempts')
+    if result is None:
+        return None
+    return origin.unavailable.get(slot.sample_id) or result.sourced_extraction
 
 
 def _retained_recovery(bundle: Bundle, plan: RunPlan, origin: RecoveryOrigin, slot: ObservationSlot,

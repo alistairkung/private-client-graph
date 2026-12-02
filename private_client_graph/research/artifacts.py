@@ -101,6 +101,8 @@ _EXACT_EDGE_REFLECTOR_SCORING_DIGEST = '07751cef80e4d7fd18657fc3cbfd7e638a59c9ea
 _NO_ECHO_PILOT_SCORING_DIGEST = '4c09e011a370c7a31910725494cf78bb5e094febfffc88815ef0d3fdf7f5f1b2'
 _RECOVERY_SCORING_DIGEST = 'fbadf9743e15a732badef55ee0cb5f543c4b33ea68bbac79927babf6db4c93ce'
 
+_COMPLETENESS_SCORING_DIGEST = '5bc0a790951d382eacec75800809c6a2b6df23eac9f9c6c907753fa2a028ec0e'
+
 
 def benchmark_v4_scoring_identity(digest: str) -> str:
     """Group reviewed compatible scoring revisions without changing frozen digests."""
@@ -108,7 +110,7 @@ def benchmark_v4_scoring_identity(digest: str) -> str:
                   _UNIFIED_RUN_SCORING_DIGEST, _PARALLEL_DISCOVERY_SCORING_DIGEST,
                   _REASONED_RECONCILIATION_SCORING_DIGEST, _HYBRID_RECONCILIATION_SCORING_DIGEST,
                   _RELIABILITY_SPRINT_SCORING_DIGEST, _REFLECTOR_SCORING_DIGEST, _EXACT_EDGE_REFLECTOR_SCORING_DIGEST,
-                  _NO_ECHO_PILOT_SCORING_DIGEST, _RECOVERY_SCORING_DIGEST):
+                  _NO_ECHO_PILOT_SCORING_DIGEST, _RECOVERY_SCORING_DIGEST,                  _COMPLETENESS_SCORING_DIGEST):
         return _LEGACY_V4_SCORING_DIGEST
     return digest
 
@@ -185,6 +187,29 @@ def _verify_recovery_commitment(plan: RunPlan, provenance: dict[str, Any]) -> No
         raise ValueError('Recovery implementation differs from its frozen prompts, schema or execution commitment')
 
 
+def _completeness_provenance(plan: RunPlan) -> dict[str, Any]:
+    from private_client_graph.extraction.evidence_completeness import (
+        COMPLETENESS_PROMPT, COMPLETENESS_SEARCH_PROMPT, COMPLETENESS_SELECTION_PROMPT,
+        COMPLETENESS_INPUT_LIMIT, COMPLETENESS_OUTPUT_LIMIT, CompletenessResponse, CompletenessSearchResponse,
+    )
+    from .provider import REFLECTOR_BASE_URL
+    from .retained_inputs import value_digest
+
+    prompts = {'completeness': COMPLETENESS_PROMPT, 'completeness_search': COMPLETENESS_SEARCH_PROMPT,
+               'completeness_selection': COMPLETENESS_SELECTION_PROMPT}
+    hashes = {stage: checksum(prompt.encode()) for stage, prompt in prompts.items()}
+    schema = value_digest({'search': CompletenessSearchResponse.model_json_schema(),
+                           'additions': CompletenessResponse.model_json_schema()})
+    design = plan.benchmark_design()
+    if hashes != dict(design.prompt_hashes) or schema != design.response_schema_sha256:
+        raise ValueError('Completeness prompts or schemas differ from their versioned design')
+    return {'prompts': prompts, 'prompt_hashes': hashes, 'response_schema_sha256': schema,
+            'completeness_execution': {'version': 1, 'input_tokens': COMPLETENESS_INPUT_LIMIT,
+                'output_tokens': COMPLETENESS_OUTPUT_LIMIT, 'retries': 0, 'base_url': REFLECTOR_BASE_URL,
+                'thinking': 'disabled', 'response_format': 'json_object',
+                'scanner_sha256': checksum((ROOT / 'private_client_graph/extraction/recovery_search.py').read_bytes())}}
+
+
 class Bundle:
     """One experiment's immutable manifest and persistent attempt ledger."""
     def __init__(self, path: Path, manifest: dict[str, Any]):
@@ -214,6 +239,10 @@ class Bundle:
                     raise ValueError('Reflection response schema differs from the frozen Agent Design commitment')
             if self.plan.is_evidence_recovery:
                 _verify_recovery_commitment(self.plan, manifest['provenance'])
+            if self.plan.is_completeness and any(
+                    manifest['provenance'].get(key) != value
+                    for key, value in _completeness_provenance(self.plan).items()):
+                raise ValueError('Completeness implementation differs from the frozen commitment')
         self.task_ledger = Path(manifest['task_ledger'])
         self.authorization_id: str | None = None
 
@@ -251,6 +280,8 @@ class Bundle:
                 manifest['provenance']['response_schema_sha256'] = plan.benchmark_design().response_schema_sha256
             if plan.is_evidence_recovery:
                 manifest['provenance'].update(_recovery_provenance(plan))
+            if plan.is_completeness:
+                manifest['provenance'].update(_completeness_provenance(plan))
         write_json_once(path / 'manifest.json', manifest)
         write_json_once(path / 'manifest-checksum.json', checksum((path / 'manifest.json').read_bytes()))
         return cls(path, manifest)
