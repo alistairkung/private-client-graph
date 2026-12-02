@@ -82,13 +82,14 @@ export function BenchmarkEvidence({ summary }: { summary: Summary }) {
 
 export function PipelineUsage({ usage, complete }: { usage: BenchmarkV4Operations; complete: boolean }) {
   const recovery = Boolean(usage.recovery_planning || usage.recovery_reassessment);
+  const inheritedReflector = recovery || Boolean(usage.completeness);
   const showCachedTokens = Boolean(usage.reflection || recovery);
   const rows = [
     { label: usage.evidence_assessment || usage.reconciliation || usage.reflection || recovery ? "This Run"
       : usage.origin_run_id ? "Incremental resolver" : "Extraction", value: usage.incremental },
     ...(usage.discovery ? [{ label: "Parallel discovery (included in this Run)", value: usage.discovery }] : []),
     ...(usage.reconciliation ? [{ label: "Reconciliation (included in this Run)", value: usage.reconciliation }] : []),
-    ...(usage.reflection ? [{ label: recovery ? "Inherited Reflector" : "Reflector (included in this Run)", value: usage.reflection }] : []),
+    ...(usage.reflection ? [{ label: inheritedReflector ? "Inherited Reflector" : "Reflector (included in this Run)", value: usage.reflection }] : []),
     ...(usage.recovery_planning ? [{ label: "Recovery planning (included in this Run)", value: usage.recovery_planning }] : []),
     ...(usage.completeness ? [{ label: "Evidence Completeness (included in this Run)", value: usage.completeness }] : []),
     ...(usage.recovery_reassessment ? [{ label: "Recovery reassessment (included in this Run)", value: usage.recovery_reassessment }] : []),
