@@ -14,6 +14,8 @@ from private_client_graph.models.types import RelationshipType
 
 Text = Annotated[str, Field(min_length=1)]
 Key = Annotated[str, Field(pattern=r'^[a-zA-Z0-9_-]{1,80}$')]
+Disposition = Literal['admitted', 'diagnostic_only', 'rejected', 'failed', 'limits_reached', 'cancelled']
+MultiSource = Literal['qualified', 'single_source_alternative', 'check_incomplete']
 Stage = Literal['design', 'author', 'review', 'adjudicate', 'search_plan', 'triage']
 
 
@@ -190,7 +192,7 @@ class Vote(Contract):
 class FormalTarget(Contract):
     edge: SemanticEdge
     alternatives: tuple[Alternative, ...]
-    multi_source: Literal['qualified', 'single_source_alternative', 'check_incomplete']
+    multi_source: MultiSource
 
 
 class Reference(Contract):
@@ -219,12 +221,19 @@ class CriterionResult(Contract):
     met: bool
 
 
+class PanelDiagnostics(Contract):
+    revision: int
+    seats: dict[str, Literal['valid', 'failed', 'malformed', 'uncertain', 'not_dispatched']]
+    votes: tuple[Vote, ...]
+
+
 class CaseResult(Contract):
     case_id: Key
-    disposition: Literal['admitted', 'diagnostic_only', 'rejected', 'failed', 'limits_reached', 'cancelled']
+    disposition: Disposition
     reason: str
     admission: Admission | None = None
     criteria: tuple[CriterionResult, ...] = ()
+    panels: tuple[PanelDiagnostics, ...] = ()
     attempts: int = 0
     reserved_usd: Decimal = Decimal(0)
     reported_usd: Decimal | None = None

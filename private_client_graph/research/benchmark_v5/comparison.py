@@ -1,6 +1,6 @@
 """Provider-free, precommitted comparisons of native v5 Runs."""
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field, TypeAdapter
 
@@ -23,29 +23,30 @@ class ComparisonPlan(Contract):
         return value_digest(self.model_dump(mode='json'))
 
 
-def freeze_comparison(root: Path, plan: ComparisonPlan) -> str:
+def freeze_comparison(root: Path, plan: ComparisonPlan, *, owner_reference: str | None = None) -> str:
     root = private_root(root)
-    _verify_controls(root, plan)
+    _verify_controls(root, plan, owner_reference=owner_reference)
     with locked(root / '.v5-comparison.lock'):
         put_record(root / 'v5-comparisons' / f'{plan.digest}.json', plan.model_dump(mode='json'))
     return plan.digest
 
 
-def verify_comparison_candidate(root: Path, identity: str, candidate: EvaluationPlan) -> ComparisonPlan:
+def verify_comparison_candidate(root: Path, identity: str, candidate: EvaluationPlan, *,
+                                owner_reference: str | None = None) -> ComparisonPlan:
     path = private_root(root) / 'v5-comparisons' / f'{TypeAdapter(Key).validate_python(identity)}.json'
     plan = ComparisonPlan.model_validate(read_record(path))
     if plan.digest != identity or candidate != plan.candidate:
         raise ValueError('Run does not match the precommitted comparison')
-    _verify_controls(root, plan)
+    _verify_controls(root, plan, owner_reference=owner_reference)
     return plan
 
 
-def compare_runs(root: Path, incumbent: str, candidate: str) -> dict:
+def compare_runs(root: Path, incumbent: str, candidate: str, *, owner_reference: str | None = None) -> dict:
     if incumbent == candidate:
         raise ValueError('Select distinct native Runs')
-    first = verify_evaluation(root, incumbent)
-    second = verify_evaluation(root, candidate)
-    result = {'left': first.model_dump(mode='json'), 'right': second.model_dump(mode='json'),
+    first = verify_evaluation(root, incumbent, owner_reference=owner_reference)
+    second = verify_evaluation(root, candidate, owner_reference=owner_reference)
+    result: dict[str, Any] = {'left': first.model_dump(mode='json'), 'right': second.model_dump(mode='json'),
               'classification': 'incompatible', 'deltas': {}, 'withheld': [], 'matched_cases': 0}
     if first.snapshot != second.snapshot:
         result['withheld'].append('Benchmark snapshots differ')
@@ -54,7 +55,8 @@ def compare_runs(root: Path, incumbent: str, candidate: str) -> dict:
     result['matched_cases'] = len(first.cases)
     binding = read_record(private_root(root) / candidate / 'v5-comparison.json')['comparison']
     if binding:
-        plan = verify_comparison_candidate(root, binding, _binding(root, candidate))
+        plan = verify_comparison_candidate(root, binding, _binding(root, candidate),
+                                           owner_reference=owner_reference)
         if plan.incumbent == incumbent:
             result['classification'] = plan.comparison_kind
         else:
@@ -78,7 +80,9 @@ def _binding(root, identity):
         private_root(root) / TypeAdapter(Key).validate_python(identity) / 'v5-binding.json'))
 
 
-def _verify_controls(root, plan):
+def _verify_controls(root, plan, *, owner_reference=None):
+    from .snapshot import inspect_snapshot
+    inspect_snapshot(root, plan.candidate.request.snapshot, owner_reference=owner_reference)
     incumbent, candidate = _binding(root, plan.incumbent), plan.candidate
     if (incumbent.request.snapshot != candidate.request.snapshot
             or incumbent.run.execution_mode != candidate.run.execution_mode):

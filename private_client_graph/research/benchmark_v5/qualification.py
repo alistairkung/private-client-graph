@@ -6,7 +6,7 @@ from private_client_graph.graph import ENDPOINT_TYPES
 from private_client_graph.models.evaluation_result import SemanticEdge
 from private_client_graph.models.source import Source
 
-from .contracts import Adjudication, CaseCriterion, CriterionResult, FormalTarget, Reference, Vote
+from .contracts import Adjudication, CaseCriterion, CriterionResult, FormalTarget, MultiSource, Reference, Vote
 
 
 def exact(citation: Citation, sources: dict[str, str]) -> bool:
@@ -90,7 +90,7 @@ def qualify(sources: tuple[Source, ...], cutoff, reviews: dict[str, Review],
             single_source |= len({member.source_id for member in route.members}) == 1
         if (ruling.single_source_check == 'found') != single_source:
             raise ValueError('A found single-Source proof must appear as an approved alternative')
-        multi = ('single_source_alternative' if single_source else
+        multi: MultiSource = ('single_source_alternative' if single_source else
                  'qualified' if ruling.single_source_check == 'complete_no_alternative'
                  and inspected == texts.keys() else 'check_incomplete')
         proofs.append(FormalTarget(edge=edge, alternatives=ruling.alternatives, multi_source=multi))

@@ -17,10 +17,13 @@ from .contracts import CaseCriterion, CaseRequest, Qualification, preferred_qual
 from .comparison import ComparisonPlan, compare_runs, freeze_comparison
 from .evaluation import (
     EvaluationRequest, cancel_evaluation, continue_evaluation, discover_designs, evaluation_result,
-    evaluation_status, preflight_evaluation, run_authorized_evaluation, submit_evaluation, verify_evaluation,
+    evaluation_status, preflight_evaluation, run_authorized_evaluation, submit_evaluation,
 )
+from .evaluation_interface import V4Plan, preflight_benchmark, submit_v4, verify_benchmark_evaluation
 from .providers import OpenRouter, ProviderResponse
-from .snapshot import SnapshotSelection, inspect_snapshot, pin_portfolio, publish_snapshot, verify_snapshot
+from .snapshot import (
+    SnapshotSelection, discover_snapshots, inspect_snapshot, pin_portfolio, publish_snapshot, release_snapshot, verify_snapshot,
+)
 from .storage import LiveAuthority, private_root
 
 
@@ -41,7 +44,10 @@ def main(argv=None):
     subs = parser.add_subparsers(dest='action', required=True)
     subs.add_parser('discover')
     subs.add_parser('designs')
-    subs.add_parser('pin-portfolio')
+    snapshots = subs.add_parser('snapshots')
+    snapshots.add_argument('--owner-reference')
+    portfolio = subs.add_parser('pin-portfolio')
+    portfolio.add_argument('--owner-reference')
     for action in ('preflight', 'submit', 'interactive', 'continue', '_worker'):
         command = subs.add_parser(action)
         command.add_argument('--kind', choices=('case', 'batch'), default='case')
@@ -57,14 +63,17 @@ def main(argv=None):
         if action in ('continue', '_worker'):
             command.add_argument('identity')
         if action != 'preflight':
+            command.add_argument('--owner-reference')
             command.add_argument('--recorded', type=Path)
             command.add_argument('--wait', action='store_true')
     for action in ('status', 'result', 'cancel', 'verify'):
         command = subs.add_parser(action)
         command.add_argument('identity')
         command.add_argument('--kind', choices=('case', 'batch', 'snapshot', 'evaluation'), default='case')
+        command.add_argument('--owner-reference')
     command = subs.add_parser('publish')
     command.add_argument('selection', type=Path)
+    command.add_argument('--owner-reference')
     for action in ('evaluation-preflight', 'evaluation-submit'):
         command = subs.add_parser(action)
         command.add_argument('request', type=Path)
@@ -80,11 +89,17 @@ def main(argv=None):
     command.add_argument('--recorded', type=Path)
     command = subs.add_parser('comparison-plan')
     command.add_argument('request', type=Path)
+    command.add_argument('--owner-reference')
     command = subs.add_parser('compare')
     command.add_argument('incumbent')
     command.add_argument('candidate')
+    command.add_argument('--owner-reference')
     command = subs.add_parser('inspect')
     command.add_argument('identity')
+    command.add_argument('--owner-reference')
+    command = subs.add_parser('release')
+    command.add_argument('identity')
+    command.add_argument('--owner-reference', required=True)
     args = parser.parse_args(argv)
     try:
         answer = _dispatch(args)
@@ -102,20 +117,28 @@ def _dispatch(args):
                                   'heterogeneous': preferred_qualification().model_dump(mode='json')}}
     if args.action == 'designs':
         return discover_designs()
+    if args.action == 'snapshots':
+        return [{'digest': snapshot.digest, 'selection': snapshot.selection.model_dump(mode='json'),
+                 'cases': len(snapshot.roster)}
+                for snapshot in discover_snapshots(root, owner_reference=args.owner_reference)]
     if args.action == 'pin-portfolio':
-        portfolio = pin_portfolio(root)
+        portfolio = pin_portfolio(root, owner_reference=args.owner_reference)
         return {'digest': portfolio.digest, **portfolio.model_dump(mode='json')}
     if args.action == 'publish':
-        snapshot = publish_snapshot(root, SnapshotSelection.model_validate(_yaml(args.selection)))
+        snapshot = publish_snapshot(root, SnapshotSelection.model_validate(_yaml(args.selection)),
+                                    owner_reference=args.owner_reference)
         return {'digest': snapshot.digest, **snapshot.model_dump(mode='json')}
     if args.action in ('evaluation-preflight', 'evaluation-submit', 'evaluation-continue'):
         return _evaluation(args)
     if args.action == 'comparison-plan':
-        return {'comparison_digest': freeze_comparison(root, ComparisonPlan.model_validate(_yaml(args.request)))}
+        plan = ComparisonPlan.model_validate(_yaml(args.request))
+        return {'comparison_digest': freeze_comparison(root, plan, owner_reference=args.owner_reference)}
     if args.action == 'compare':
-        return compare_runs(root, args.incumbent, args.candidate)
+        return compare_runs(root, args.incumbent, args.candidate, owner_reference=args.owner_reference)
     if args.action == 'inspect':
-        return inspect_snapshot(root, args.identity)
+        return inspect_snapshot(root, args.identity, owner_reference=args.owner_reference)
+    if args.action == 'release':
+        return release_snapshot(root, args.identity, owner_reference=args.owner_reference)
     if args.action in ('status', 'result', 'cancel', 'verify'):
         return _retained(args)
     if args.action in ('continue', '_worker'):
@@ -142,6 +165,8 @@ def _dispatch(args):
     authority = _authority(args, plan.digest)
     submit = submit_batch if batch else submit_case
     identity = submit(root, plan, request_key=args.request_key or uuid4().hex, authority=authority)
+    if authority and (request['template'].get('visibility') if batch else request.get('visibility')) == 'untouched':
+        args.owner_reference = authority.approval_reference
     return _launch(args, identity)
 
 
@@ -155,10 +180,20 @@ def _evaluation(args):
                                        owner_reference=args.owner_reference)
         return run_authorized_evaluation(args.root, args.identity, os.environ.get('DEEPSEEK_API_KEY', ''),
                                          owner_reference=args.owner_reference)
-    plan = preflight_evaluation(args.root, EvaluationRequest.model_validate(_yaml(args.request)),
-                                owner_reference=args.owner_reference)
+    data = _yaml(args.request)
+    if isinstance(data, dict) and 'benchmark' in data:
+        from pydantic import TypeAdapter
+        from .evaluation_interface import BenchmarkRequest
+        plan = preflight_benchmark(args.root, TypeAdapter(BenchmarkRequest).validate_python(data),
+                                   owner_reference=args.owner_reference)
+    else:
+        plan = preflight_evaluation(args.root, EvaluationRequest.model_validate(data),
+                                    owner_reference=args.owner_reference)
     if args.action == 'evaluation-preflight':
         return {'digest': plan.digest, **plan.model_dump(mode='json')}
+    if isinstance(plan, V4Plan):
+        native = submit_v4(args.root, plan, request_key=args.request_key or uuid4().hex)
+        return {'run_id': native.id, 'native_plan_digest': native.digest}
     if plan.request.execution_mode == 'live':
         if (args.approve_digest != plan.digest or not args.approval_reference
                 or args.task_cap != plan.request.task_cap):
@@ -186,13 +221,15 @@ def _launch(args, identity, *, in_worker=False):
     root = private_root(args.root)
     run = continue_batch if args.kind == 'batch' else continue_case
     if in_worker or args.wait:
-        return run(root, identity, _provider(args.recorded))
+        return run(root, identity, _provider(args.recorded), owner_reference=args.owner_reference)
     directory = root / 'v5-worker-logs'
     directory.mkdir(mode=0o700, exist_ok=True)
     command = [sys.executable, '-m', __package__, '--root', str(root),
                '_worker', '--kind', args.kind, identity]
     if args.recorded:
         command += ['--recorded', str(args.recorded.resolve())]
+    if args.owner_reference:
+        command += ['--owner-reference', args.owner_reference]
     from pydantic import TypeAdapter
     from .contracts import Key
     identity = TypeAdapter(Key).validate_python(identity)
@@ -207,12 +244,12 @@ def _retained(args):
         'batch': {'status': batch_status, 'result': batch_result, 'cancel': cancel_batch, 'verify': verify_batch},
         'snapshot': {'verify': verify_snapshot},
         'evaluation': {'status': evaluation_status, 'result': evaluation_result,
-                       'cancel': cancel_evaluation, 'verify': verify_evaluation},
+                       'cancel': cancel_evaluation, 'verify': verify_benchmark_evaluation},
     }
     operation = operations[args.kind].get(args.action)
     if not operation:
         raise ValueError('Operation is unavailable for this artifact')
-    return operation(args.root, args.identity)
+    return operation(args.root, args.identity, owner_reference=args.owner_reference)
 
 
 def _provider(path):

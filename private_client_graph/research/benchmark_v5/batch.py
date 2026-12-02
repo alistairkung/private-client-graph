@@ -84,16 +84,18 @@ def submit_batch(root: Path, plan: BatchPlan, *, request_key: str,
     return identity
 
 
-def continue_batch(root: Path, identity: str, provider: CaseProvider) -> BatchResult:
+def continue_batch(root: Path, identity: str, provider: CaseProvider, *,
+                   owner_reference: str | None = None) -> BatchResult:
     directory = _directory(root, identity)
     with locked(directory / '.batch.lock'):
         plan, authority = _load(directory)
+        _require_visibility(plan, authority, owner_reference)
         if isinstance(provider, OpenRouter) and authority is None:
             raise ValueError('Live batch requires exact authorization')
         path = directory / 'result.json'
         if path.exists():
             return BatchResult.model_validate(read_record(path))
-        outcomes = []
+        outcomes: list[CaseResult] = []
         for index in range(plan.request.max_cases):
             child = directory / f'child-{index:04}.json'
             if child.exists():
@@ -108,7 +110,8 @@ def continue_batch(root: Path, identity: str, provider: CaseProvider) -> BatchRe
                     case_id = submit_case(root, case_plan, request_key=f'{identity}-{index}',
                                           authority=child_authority)
                     put_record(child, {'case_id': case_id, 'plan_digest': case_plan.digest})
-            outcomes.append(continue_case(root, case_id, provider))
+            outcomes.append(continue_case(root, case_id, provider,
+                                          owner_reference=authority.approval_reference if authority else None))
         if (directory / 'cancel.json').exists():
             state = 'cancelled'
         else:
@@ -118,37 +121,46 @@ def continue_batch(root: Path, identity: str, provider: CaseProvider) -> BatchRe
         return result
 
 
-def batch_status(root: Path, identity: str) -> dict:
+def batch_status(root: Path, identity: str, *, owner_reference: str | None = None) -> dict:
     directory = _directory(root, identity)
+    plan, authority = _load(directory)
+    _require_visibility(plan, authority, owner_reference)
     if (directory / 'result.json').exists():
         return read_record(directory / 'result.json')
-    plan, _ = _load(directory)
-    children = [case_status(root, read_record(path)['case_id']) for path in sorted(directory.glob('child-*.json'))]
+    children = [case_status(root, read_record(path)['case_id'], owner_reference=owner_reference)
+                for path in sorted(directory.glob('child-*.json'))]
     completed = [CaseResult.model_validate({key: value for key, value in item.items() if key != 'state'})
                  for item in children if item['state'] == 'terminal']
     view = _result(identity, 'cancelled' if (directory / 'cancel.json').exists() else 'limits_reached', plan, completed)
     return {**view.model_dump(mode='json'), 'state': 'pending', 'children': children}
 
 
-def batch_result(root: Path, identity: str) -> BatchResult:
-    return BatchResult.model_validate(read_record(_directory(root, identity) / 'result.json'))
-
-
-def cancel_batch(root: Path, identity: str) -> None:
+def batch_result(root: Path, identity: str, *, owner_reference: str | None = None) -> BatchResult:
     directory = _directory(root, identity)
-    _load(directory)
+    plan, authority = _load(directory)
+    _require_visibility(plan, authority, owner_reference)
+    return BatchResult.model_validate(read_record(directory / 'result.json'))
+
+
+def cancel_batch(root: Path, identity: str, *, owner_reference: str | None = None) -> None:
+    directory = _directory(root, identity)
+    plan, authority = _load(directory)
+    _require_visibility(plan, authority, owner_reference)
     with locked(directory / '.dispatch.lock'):
+        if (directory / 'result.json').exists():
+            return
         put_record(directory / 'cancel.json', {'batch_id': identity})
         for path in directory.glob('child-*.json'):
             child = read_record(path)['case_id']
-            if case_status(root, child)['state'] != 'terminal':
-                cancel_case(root, child)
+            if case_status(root, child, owner_reference=owner_reference)['state'] != 'terminal':
+                cancel_case(root, child, owner_reference=owner_reference)
 
 
-def verify_batch(root: Path, identity: str) -> BatchResult:
+def verify_batch(root: Path, identity: str, *, owner_reference: str | None = None) -> BatchResult:
     directory = _directory(root, identity)
-    plan, _ = _load(directory)
-    outcomes = []
+    plan, authority = _load(directory)
+    _require_visibility(plan, authority, owner_reference)
+    outcomes: list[CaseResult] = []
     for index, path in enumerate(sorted(directory.glob('child-*.json'))):
         child = read_record(path)
         expected_id = value_digest(['pcg-v5-case', f'{identity}-{index}'])[:32]
@@ -156,15 +168,22 @@ def verify_batch(root: Path, identity: str) -> BatchResult:
                 or child['plan_digest'] != preflight_case(_child_request(plan, outcomes)).digest
                 or _met(_goals(plan, outcomes))):
             raise ValueError('Batch child lineage differs from deterministic scheduling')
-        outcomes.append(verify_case(root, child['case_id']))
+        outcomes.append(verify_case(root, child['case_id'],
+                                    owner_reference=authority.approval_reference if authority else None))
     if len(outcomes) > plan.request.max_cases:
         raise ValueError('Batch exceeds its case allowance')
     state = ('cancelled' if (directory / 'cancel.json').exists()
              else 'complete' if _met(_goals(plan, outcomes)) else 'limits_reached')
     result = _result(identity, state, plan, outcomes)
-    if result != batch_result(root, identity):
+    if result != batch_result(root, identity, owner_reference=owner_reference):
         raise ValueError('Batch result differs from provider-free replay')
     return result
+
+
+def _require_visibility(plan, authority, owner_reference: str | None) -> None:
+    if plan.request.template.visibility == 'untouched' and (
+            authority is None or not owner_reference or owner_reference != authority.approval_reference):
+        raise ValueError('Untouched batch requires its retained owner authorization')
 
 
 def _directory(root: Path, identity: str) -> Path:

@@ -5,6 +5,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import fcntl
 from pydantic import TypeAdapter
@@ -81,6 +82,42 @@ class Journal:
         if attempts + count > self.limits.attempts or reserved + amount > self.limits.max_usd:
             raise BudgetExceeded('Insufficient authorization to complete the planned qualification')
 
+    def commit_qualification_path(self, count: int) -> None:
+        record_path = self.directory / 'readiness.json'
+        if record_path.exists():
+            record = read_record(record_path)
+            if record['calls'] != count:
+                raise ValueError('Qualification path differs from its retained capacity check')
+            if record['failure']:
+                raise BudgetExceeded(record['failure'])
+        if self.replay or not isinstance(self.provider, OpenRouter):
+            return
+        root = self.directory.parent.parent
+        binding = read_record(self.directory / 'submission.json')
+        authority = binding['authority']
+        ledger = Path(read_task(root)['ledger'])
+        identity = f'v5-{self.directory.name}'
+        with task_lock(ledger):
+            task = task_state(ledger)
+            reservations = [read_record(path) for path in (ledger / 'reservations').glob('*.json')]
+            outstanding = 0
+            for path in (ledger / 'v5-readiness').glob('*.json'):
+                entry = read_record(path)
+                if entry['case_id'] == self.directory.name:
+                    continue
+                other = root / 'v5-cases' / TypeAdapter(Key).validate_python(entry['case_id'])
+                if (other / 'result.json').exists():
+                    continue
+                used = sum(row['authorization'] == f'v5-{entry["case_id"]}' for row in reservations)
+                outstanding += max(0, entry['calls'] - used)
+            failure = ('Shared task allowance cannot cover this case and in-flight qualification'
+                       if task['used'] + outstanding + count > authority['task_cap'] else None)
+            put_record(record_path, {'calls': count, 'failure': failure})
+            if failure:
+                raise BudgetExceeded(failure)
+            put_record(ledger / 'v5-readiness' / f'{identity}.json',
+                       {'case_id': self.directory.name, 'calls': count})
+
     def attempt(self, slot: str, packet: Packet) -> ProviderResponse:
         directory = self.directory / 'attempts'
         start_path = directory / f'{slot}.start.json'
@@ -126,6 +163,7 @@ class Journal:
                 raise
             write_json_once(start_path, start)
         started = time.perf_counter()
+        record: dict[str, Any]
         try:
             assert self.provider is not None
             response = self.provider(packet)
@@ -203,7 +241,7 @@ class Journal:
             outcome = path.with_name(path.name.replace('.start.json', '.result.json'))
             response = (read_record(outcome).get('response') or {}) if outcome.is_file() else {}
             prices.append(response.get('usd'))
-        return len(starts), reserved, (sum(map(Decimal, prices), Decimal(0)) if all(p is not None for p in prices)
+        return len(starts), reserved, (sum((Decimal(price) for price in prices if price is not None), Decimal(0)) if all(p is not None for p in prices)
                                       else None)
 
     def digests(self) -> dict[str, str]:

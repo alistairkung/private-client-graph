@@ -95,3 +95,73 @@ def test_authorized_native_run_verifies_semantic_receipts_without_dispatch_on_re
     assert result.proof_completion == 1.0
     assert result.operations['attempts'] == 2
     assert verify_evaluation(tmp_path, run) == result
+
+
+def test_precommitted_comparison_requires_matching_candidate_plan(tmp_path):
+    from private_client_graph.research.benchmark_v5.comparison import ComparisonPlan, compare_runs, freeze_comparison
+    from private_client_graph.research.benchmark_v5.evaluation import (
+        EvaluationRequest, continue_evaluation, preflight_evaluation, submit_evaluation,
+    )
+    from private_client_graph.research.provider import ModelResponse
+
+    tmp_path.chmod(0o700)
+    case = submit_case(tmp_path, preflight_case(request()), request_key='case')
+    continue_case(tmp_path, case, DocumentaryProvider())
+    snapshot = publish_snapshot(tmp_path, SnapshotSelection(case_ids=[case], rationale='Matched experimental scope'))
+    baseline = preflight_evaluation(tmp_path, EvaluationRequest(snapshot=snapshot.digest))
+    treatment = preflight_evaluation(tmp_path, EvaluationRequest(snapshot=snapshot.digest, design='extractor-v2',
+                                                                 design_version=2))
+    incumbent = submit_evaluation(tmp_path, baseline, request_key='baseline')
+    continue_evaluation(tmp_path, incumbent, lambda _: ModelResponse(payload={'relationships': []}))
+    commitment = freeze_comparison(tmp_path, ComparisonPlan(incumbent=incumbent, candidate=treatment,
+        intended_treatment='Use Evidence-Focused Extraction', comparison_kind='controlled_intervention',
+        permitted_differences=['design']))
+    with pytest.raises(ValueError, match='precommitted'):
+        submit_evaluation(tmp_path, baseline, request_key='wrong', comparison=commitment)
+    candidate = submit_evaluation(tmp_path, treatment, request_key='treatment', comparison=commitment)
+    continue_evaluation(tmp_path, candidate, lambda _: ModelResponse(payload={'relationships': []}))
+    result = compare_runs(tmp_path, incumbent, candidate)
+    assert result['classification'] == 'controlled_intervention'
+    assert result['deltas']['graph_f1'] == 0
+    with pytest.raises(ValueError, match='no longer matches'):
+        submit_evaluation(tmp_path, treatment, request_key='treatment')
+
+
+def test_untouched_population_is_invisible_until_owner_release(tmp_path):
+    from private_client_graph.research.benchmark_v5.case import admitted_cases, case_result
+    from private_client_graph.research.benchmark_v5.providers import OpenRouter
+    from private_client_graph.research.benchmark_v5.snapshot import inspect_snapshot, release_snapshot
+    from private_client_graph.research.benchmark_v5.storage import LiveAuthority
+    from private_client_graph.research.live_accounting import initialize_task
+
+    class RecordedAuthorizedProvider(OpenRouter):
+        def __init__(self):
+            pass
+
+        def __call__(self, packet):
+            return DocumentaryProvider()(packet)
+
+    tmp_path.chmod(0o700)
+    initialize_task(tmp_path, 'private fixture')
+    plan = preflight_case(request(visibility='untouched'))
+    owner = 'owner-reference-fixture'
+    authority = LiveAuthority(plan_digest=plan.digest, task_cap=25, approval_reference=owner)
+    case_id = submit_case(tmp_path, plan, request_key='untouched', authority=authority)
+    with pytest.raises(ValueError, match='owner authorization'):
+        continue_case(tmp_path, case_id, RecordedAuthorizedProvider())
+    case = continue_case(tmp_path, case_id, RecordedAuthorizedProvider(), owner_reference=owner)
+    assert case.disposition == 'admitted'
+    assert not admitted_cases(tmp_path)
+    with pytest.raises(ValueError, match='owner authorization'):
+        case_result(tmp_path, case_id)
+    snapshot = publish_snapshot(tmp_path, SnapshotSelection(case_ids=[case_id], rationale='Owner frozen', purpose='untouched'),
+                                owner_reference=owner)
+    with pytest.raises(ValueError, match='owner authorization'):
+        inspect_snapshot(tmp_path, snapshot.digest)
+    with pytest.raises(ValueError, match='owner authorization'):
+        inspect_snapshot(tmp_path, snapshot.digest, owner_reference='incorrect')
+    with pytest.raises(ValueError, match='owner authorization'):
+        release_snapshot(tmp_path, snapshot.digest, owner_reference='incorrect')
+    release_snapshot(tmp_path, snapshot.digest, owner_reference=owner)
+    assert [row.case_id for row in admitted_cases(tmp_path)] == [case_id]
+    assert verify_snapshot(tmp_path, snapshot.digest) == snapshot

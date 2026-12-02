@@ -81,15 +81,20 @@ def test_incomplete_panel_is_an_operational_failure(tmp_path):
     tmp_path.chmod(0o700)
 
     def provider(packet):
-        if packet.stage == 'review':
+        if packet.stage == 'review' and packet.route.family == 'blocked':
             raise TimeoutError
         return DocumentaryProvider()(packet)
 
-    identity = submit_case(tmp_path, preflight_case(request()), request_key='incomplete')
+    from private_client_graph.research.benchmark_v5.contracts import ModelRoute, Qualification, ReviewerSeat
+    profile = Qualification(seats=(ReviewerSeat(id='blocked', route=ModelRoute(family='blocked')),
+                                   *(ReviewerSeat(id=f'valid{i}') for i in range(4))))
+    identity = submit_case(tmp_path, preflight_case(request(qualification=profile)), request_key='incomplete')
     result = continue_case(tmp_path, identity, provider)
     assert result.disposition == 'failed'
     assert result.admission is None
     assert result.reason == 'TimeoutError'
+    assert result.panels[0].seats['blocked'] == 'failed'
+    assert result.panels[0].votes[0].counts == {'support': 4, 'reject': 0, 'uncertain': 0, 'omitted': 0}
     assert verify_case(tmp_path, identity) == result
 
 

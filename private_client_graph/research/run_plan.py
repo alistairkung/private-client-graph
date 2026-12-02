@@ -141,6 +141,8 @@ class RunPlan(FiniteExperimentPlan):
                 or self.extractor_version != design.extractor_version
                 or self.settings.model != design.model or self.execution_mode not in design.execution_modes):
             raise ValueError('Benchmark v5 Run differs from its registered Agent Design')
+        if self.is_parallel_discovery and self.settings != design.default_settings():
+            raise ValueError('Parallel Discovery requires the registered settings')
         if any(template.sources is None or template.truth.relationships or template.truth.entities
                for template in self.inputs):
             raise ValueError('Benchmark v5 candidate inputs must be Source-only')

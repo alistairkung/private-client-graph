@@ -3,7 +3,7 @@ from collections.abc import Callable
 from decimal import Decimal
 from fractions import Fraction
 from functools import partial
-from time import perf_counter
+from time import perf_counter, time
 from pathlib import Path
 from typing import Any, Literal, TypedDict
 
@@ -20,11 +20,13 @@ from private_client_graph.research.evidence_stage import (
     JUDGE_MODEL, JUDGE_OUTPUT_LIMIT, JUDGE_PRICING, _maximum,
 )
 from private_client_graph.research.inputs import ResearchInput
+from private_client_graph.research.metrics import estimate_cost
+from private_client_graph.research.parallel_discovery_replay import build_parallel_result, worker_request
 from private_client_graph.research.live_accounting import (
     plan_digest as native_digest, read_run_authorization, read_task, recover_reservations, task_lock, task_state,
 )
 from private_client_graph.research.provider import (
-    ModelRequest, ModelResponse, ModelSettings, invoke_deepseek, invoke_deepseek_json,
+    ModelRequest, ModelResponse, ModelSettings, TokenUsage, invoke_deepseek, invoke_deepseek_json,
 )
 from private_client_graph.research.results import ResearchResult
 from private_client_graph.research.retained_inputs import value_digest
@@ -49,6 +51,7 @@ class EvaluationRequest(Contract):
     execution_mode: Literal['recorded', 'live'] = 'recorded'
     max_usd: Decimal = Field(default=Decimal(0), ge=0)
     task_cap: int = Field(default=0, ge=0)
+    seconds: int = Field(default=3600, gt=0)
 
 
 class EvaluationPlan(Contract):
@@ -78,6 +81,7 @@ class EvaluationResult(Contract):
     annotation_denominator: int
     incomplete_recovered: int
     evidence_state: str
+    reference_methodology: Literal['consensus_adjudication'] = 'consensus_adjudication'
     cases: tuple[dict[str, Any], ...]
     operations: dict[str, Any]
 
@@ -103,9 +107,10 @@ def preflight_evaluation(root: Path, request: EvaluationRequest, *, owner_refere
     inputs = [_candidate_input(case) for case in load_cases(root, snapshot)]
     live = request.execution_mode == 'live'
     judge_calls = snapshot.weight.numerator
-    maximum = (len(inputs) * _maximum(AGENT_PEAK_PRICING, AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT)
+    graph_calls = len(inputs) * design.workers_per_extraction
+    maximum = (graph_calls * _maximum(AGENT_PEAK_PRICING, AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT)
                + judge_calls * _maximum(JUDGE_PRICING, JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT))
-    if live and (request.max_usd < maximum or request.task_cap < len(inputs) + judge_calls):
+    if live and (request.max_usd < maximum or request.task_cap < graph_calls + judge_calls):
         raise ValueError('Approved cost and call limits must cover the complete candidate and Evidence plan')
     if not live and (request.max_usd or request.task_cap):
         raise ValueError('Recorded execution does not require spending limits')
@@ -114,7 +119,7 @@ def preflight_evaluation(root: Path, request: EvaluationRequest, *, owner_refere
                   input_mode='fresh', execution_mode=request.execution_mode, fresh_extractions=1, repetitions=1,
                   kind='live_experiment' if live else 'demonstration',
                   task_id=read_task(root)['task_id'] if live else '91', task_call_cap=request.task_cap,
-                  max_calls=len(inputs) + judge_calls, invocation_cap=len(inputs), v5_evidence_calls=judge_calls)
+                  max_calls=graph_calls + judge_calls, invocation_cap=graph_calls, v5_evidence_calls=judge_calls)
     return EvaluationPlan(request=request, run=run, maximum_usd=maximum,
                           judge_prompt_digest=checksum(SYSTEM_PROMPT.encode()))
 
@@ -133,7 +138,7 @@ def submit_evaluation(root: Path, plan: EvaluationPlan, *, request_key: str,
         raise ValueError('Recorded execution cannot receive paid authorization')
     if comparison:
         from .comparison import verify_comparison_candidate
-        verify_comparison_candidate(root, comparison, plan)
+        verify_comparison_candidate(root, comparison, plan, owner_reference=owner_reference)
     identity = value_digest(['pcg-v5-run', TypeAdapter(Key).validate_python(request_key)])[:32]
     with locked(root / '.v5-run.lock'):
         directory = root / identity
@@ -166,11 +171,19 @@ def continue_evaluation(root: Path, identity: str, provider: Provider, judge: Ju
         if live:
             bundle.authorization_id = 'v5-authorized'
             recover_reservations(bundle)
+        start_path = bundle.path / 'v5-start.json'
+        if not start_path.exists():
+            put_record(start_path, {'started': time()})
+        deadline = read_record(start_path)['started'] + plan.request.seconds
+
+        def stop():
+            return time() >= deadline or (bundle.path / 'v5-cancel.json').exists()
+
         graph = StateGraph(EvaluationState)
         graph.add_node('native', lambda _: {'native': execute(
-            bundle, provider=provider, live=live, should_stop=lambda: (bundle.path / 'v5-cancel.json').exists())})
+            bundle, provider=provider, live=live, should_stop=stop)})
         graph.add_node('verify', lambda _: {'report': _report(
-            root, identity, bundle, snapshot, judge=judge).model_dump(mode='json')})
+            root, identity, bundle, snapshot, judge=judge, should_stop=stop).model_dump(mode='json')})
         graph.add_edge(START, 'native')
         graph.add_edge('native', 'verify')
         graph.add_edge('verify', END)
@@ -265,7 +278,7 @@ def run_authorized_evaluation(root: Path, identity: str, api_key: str, *,
 
 
 def _supported(design):
-    return design.input_mode == 'fresh' and design.resolver == 'none' and design.stages == ('extraction', 'canonical_graph')
+    return design.input_mode == 'fresh' and design.resolver == 'none'
 
 
 def _candidate_input(case: Admission) -> ResearchInput:
@@ -275,22 +288,26 @@ def _candidate_input(case: Admission) -> ResearchInput:
                          extraction=ExtractionResult(relationships=[]))
 
 
-def _report(root, identity, bundle, snapshot: Snapshot, *, judge=None) -> EvaluationResult:
+def _report(root, identity, bundle, snapshot: Snapshot, *, judge=None, should_stop=lambda: False) -> EvaluationResult:
     results = {row['sample_id']: ResearchResult.model_validate(row) for row in bundle.results()}
     cases = []
     support = completed = incomplete = 0
     joint = []
     exact_only = False
     judge_failures = 0
-    for case, slot in zip(load_cases(root, snapshot), bundle.plan.planned_slots, strict=True):
+    for case, slot, template in zip(load_cases(root, snapshot), bundle.plan.planned_slots, bundle.plan.inputs, strict=True):
         result = results.get(slot.sample_id)
-        attempts = bundle.attempt(slot.extraction_attempt_id)
-        state = _verify_candidate(case, result, attempts, bundle.plan)
+        if slot.worker_attempt_ids:
+            state, failure = _verify_workers(bundle, template, slot, result)
+        else:
+            attempt = bundle.attempt(slot.extraction_attempt_id)
+            state = _verify_candidate(case, result, attempt, bundle.plan)
+            failure = (attempt or {}).get('status') if state is None else None
         actual = _attached_evidence(state) if state is not None else {}
         expected = set(case.reference.graph_edges)
         proof_rows = []
         for target in case.reference.proofs:
-            coverage, status, missing = _proof(bundle, case, target, actual.get(target.edge, set()), judge)
+            coverage, status, missing = _proof(bundle, case, target, actual.get(target.edge, set()), judge, should_stop)
             support += coverage > 0
             completed += coverage == 1
             incomplete += target.edge in actual and coverage < 1
@@ -303,7 +320,9 @@ def _report(root, identity, bundle, snapshot: Snapshot, *, judge=None) -> Evalua
         cases.append({'case_id': case.case_id, 'tp': len(expected & actual.keys()),
                       'fp': sorted(actual.keys() - expected), 'fn': sorted(expected - actual.keys()),
                       'outcome': 'scored' if state is not None else (result.status if result else 'unattempted'),
-                      'operational_failure': (attempts or {}).get('status') if state is None else None,
+                      'operational_failure': failure,
+                      'reviewer_families': [seat.route.family for seat in case.qualification.seats],
+                      'adjudicator_family': case.qualification.adjudicator.family,
                       'proofs': proof_rows})
     tp = sum(row['tp'] for row in cases)
     fp = sum(len(row['fp']) for row in cases)
@@ -321,13 +340,16 @@ def _report(root, identity, bundle, snapshot: Snapshot, *, judge=None) -> Evalua
             if (reservation['authorization'] != authority['authorization']
                     or reservation['request'] != row['request'] or reservation['attempt_id'] != attempt_id):
                 raise ValueError('Retained native attempt differs from the authorized reservation')
-    operations = {'attempts': len(attempts), 'judge_failures': judge_failures,
-                  'candidate_receipts': [{'id': row['attempt_id'], 'status': row['status'],
-                                          'usage': row.get('response', {}).get('usage'),
-                                          'latency': row.get('provider_seconds')} for row in attempts]}
-    state = ('cancelled' if (bundle.path / 'v5-cancel.json').exists() else
+    accounting = [_account_attempt(row) for row in attempts]
+    operations = {
+        'attempts': len(attempts), 'judge_failures': judge_failures, 'receipts': accounting,
+        'estimated_usd': (sum(row['estimated_usd'] for row in accounting)
+                          if all(row['estimated_usd'] is not None for row in accounting) else None),
+        'provider_seconds': sum(row['latency_seconds'] or 0 for row in accounting),
+    }
+    run_state: Literal['complete', 'cancelled', 'partial'] = ('cancelled' if (bundle.path / 'v5-cancel.json').exists() else
              'partial' if any(row['outcome'] == 'unattempted' for row in cases) else 'complete')
-    return EvaluationResult(run_id=identity, snapshot=snapshot.digest, state=state,
+    return EvaluationResult(run_id=identity, snapshot=snapshot.digest, state=run_state,
         graph_f1=2 * tp / denominator if denominator else 0.0,
         evidence_adjusted_f1=(float(2 * tp / (denominator + alpha * incomplete)) if size and denominator else None),
         evidence_support=support / size if size else None, proof_completion=completed / size if size else None,
@@ -336,6 +358,32 @@ def _report(root, identity, bundle, snapshot: Snapshot, *, judge=None) -> Evalua
         annotation_denominator=snapshot.weight.denominator, incomplete_recovered=incomplete,
         evidence_state='complete_with_warnings' if judge_failures else 'exact_only' if exact_only else 'complete',
         cases=tuple(cases), operations=operations)
+
+
+def _account_attempt(row):
+    evidence = row['request'].get('stage') == 'v5_evidence_equivalence'
+    response = row.get('response') or {}
+    usage = TokenUsage.model_validate(response['usage']) if response.get('usage') else None
+    pricing = JUDGE_PRICING if evidence else AGENT_PEAK_PRICING
+    return {'id': row['attempt_id'], 'status': row['status'],
+            'stage': row['request'].get('stage'), 'model': response.get('returned_model'),
+            'usage': usage.model_dump(mode='json') if usage else None,
+            'latency_seconds': row.get('provider_seconds'),
+            'estimated_usd': estimate_cost(usage, pricing) if usage else None}
+
+
+def _verify_workers(bundle, template, slot, result):
+    attempts = {role: receipt for role, identity in slot.worker_attempt_ids.items()
+                if (receipt := bundle.attempt(identity)) is not None}
+    for role, receipt in attempts.items():
+        if receipt['request'] != worker_request(role, template, bundle.plan.settings).model_dump(mode='json'):
+            raise ValueError('Discovery worker request differs from the frozen Sources')
+    if result is None:
+        return None, None
+    expected = build_parallel_result(template, slot, attempts, pricing=bundle.plan.pricing)
+    if result.state != expected.state or result.sourced_extraction != expected.sourced_extraction:
+        raise ValueError('Published Discovery graph differs from the native worker receipts')
+    return expected.state, expected.status if expected.state is None else None
 
 
 def _verify_candidate(case, result, attempt, plan):
@@ -356,7 +404,7 @@ def _verify_candidate(case, result, attempt, plan):
     return expected
 
 
-def _proof(bundle, case, target, actual, judge):
+def _proof(bundle, case, target, actual, judge, should_stop):
     required = {(member.source_id, member.quote) for route in target.alternatives for member in route.members}
     members = tuple(Quotation(id=f'M{i}', source=source, text=quote)
                     for i, (source, quote) in enumerate(sorted(required)))
@@ -373,7 +421,7 @@ def _proof(bundle, case, target, actual, judge):
         request = {'stage': 'v5_evidence_equivalence', 'packet': packet.model_dump(mode='json'),
                    'prompt_digest': checksum(SYSTEM_PROMPT.encode())}
         receipt = bundle.attempt(attempt_id)
-        if receipt is None and judge and not (bundle.path / 'v5-cancel.json').exists():
+        if receipt is None and judge and not should_stop():
             if bundle.reserve(attempt_id, request):
                 started = perf_counter()
                 try:

@@ -154,4 +154,4 @@ A first scoring test can commit four expected relationships, three formal target
 
 ## Approval gate
 
-Request approval of this specification and the public test seams before implementation. Record the complete-panel MVP default as an implementation decision subject to that approval. Approve any live pilot separately after deterministic validation and a fresh preflight of its exact commitments and ceilings.
+The case-first specification and public test seams are approved. Retain the complete-panel MVP rule. Approve any live pilot separately after deterministic validation and a fresh preflight of its exact commitments and ceilings.

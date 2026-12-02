@@ -1415,3 +1415,23 @@ def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workl
     first.write_text(json.dumps(saved))
     with pytest.raises(ValueError, match='Retained reflection result differs'):
         evaluate_retained_run(bundle, workload, attempts=bundle.attempts())
+
+
+def test_common_benchmark_tool_routes_v4_to_native_preflight(tmp_path, monkeypatch, workload):
+    from private_client_graph.research.benchmark_v5.evaluation_interface import V4Request, preflight_benchmark, submit_v4
+
+    tmp_path.chmod(0o700)
+    monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(tmp_path))
+    monkeypatch.setattr(workbench, 'load_workload', lambda _: workload)
+    monkeypatch.setattr('private_client_graph.workbench.run_planning.require_live',
+                        lambda _: TaskBudget(task_id='fake-task', label='Fixture', used=0, cap=106, remaining=106))
+    request = V4Request(configuration=workbench.default_benchmark_draft(tmp_path).configuration)
+    plan = preflight_benchmark(tmp_path, request)
+    assert plan.native.benchmark_v4_sha256 == workload.roster.sha256
+    assert plan.preview.total_call_maximum == 106
+    native = submit_v4(tmp_path, plan, request_key='v4-tool')
+    assert native.preview.proposal.benchmark_v4_sha256 == workload.roster.sha256
+    assert native.preview.total_call_maximum == plan.preview.total_call_maximum
+    bundle = Bundle.open(tmp_path / native.id)
+    assert bundle.plan.inputs == list(workload.inputs)
+    assert bundle.attempt_count == 0

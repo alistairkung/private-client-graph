@@ -2,6 +2,7 @@
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from decimal import Decimal
 import re
 from typing import Any, TypedDict, TypeVar
 
@@ -92,7 +93,8 @@ def _design(request: CaseRequest, journal: Journal, state: State) -> State:
                   profile.adjudicator, profile.adjudicator]
         if profile.search_followup:
             routes.append(profile.adjudicator)
-        journal.require_capacity(len(routes), sum(route.reservation for route in routes))
+        journal.require_capacity(len(routes), sum((route.reservation for route in routes), Decimal(0)))
+        journal.commit_qualification_path(len(routes))
     inputs = {'hypothesis': request.hypothesis.model_dump() if request.hypothesis else None,
               'documentary_brief': request.documentary_brief, 'preferences': request.preferences,
               'criteria': [criterion.model_dump() for criterion in request.criteria],

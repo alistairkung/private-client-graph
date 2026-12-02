@@ -4,6 +4,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import Literal
 
+from benchmark_v3.exploratory_consensus import Review
 from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import TypeAdapter
 
@@ -11,9 +12,10 @@ from private_client_graph.research.artifacts import BudgetExceeded, checksum
 from private_client_graph.research.live_accounting import read_task, task_lock
 from private_client_graph.research.retained_inputs import value_digest
 
-from .contracts import Admission, CaseRequest, CaseResult, Contract, Key, MatterPlan, Reference
+from .contracts import (Admission, CaseRequest, CaseResult, Contract, Disposition, Key, MatterPlan,
+                        PanelDiagnostics, Qualification, Reference)
 from .providers import CaseProvider, OpenRouter
-from .qualification import criteria_results
+from .qualification import criteria_results, votes
 from .storage import (AttemptFailure, Cancelled, Journal, LiveAuthority, case_dir, locked,
                       private_root, put_record, read_record)
 from .workflow import PROMPTS, case_graph
@@ -66,20 +68,22 @@ def submit_case(root: Path, plan: CasePlan, *, request_key: str,
             ledger = Path(task['ledger'])
             with task_lock(ledger):
                 put_record(ledger / 'authorizations' / f'v5-{identity}.json',
-                           {**record['authority'], 'task_id': task['task_id'], 'kind': 'v5-case'})
+                           {**authority.model_dump(mode='json'), 'task_id': task['task_id'], 'kind': 'v5-case'})
         if not (directory / 'inventory.json').exists():
             put_record(directory / 'inventory.json', {'matters': [
                 {'setting': row.setting, 'contribution': row.contribution}
-                for row in admitted_cases(root) if row.visibility == 'development'
+                for row in admitted_cases(root)
             ]})
     return identity
 
 
-def continue_case(root: Path, identity: str, provider: CaseProvider) -> CaseResult:
+def continue_case(root: Path, identity: str, provider: CaseProvider, *,
+                  owner_reference: str | None = None) -> CaseResult:
     directory, plan = _load_case(root, identity)
+    _require_case_visibility(directory, plan, owner_reference)
     with locked(directory / '.case.lock'):
         if (directory / 'result.json').exists():
-            return case_result(root, identity)
+            return case_result(root, identity, owner_reference=owner_reference)
         if isinstance(provider, OpenRouter) and not read_record(directory / 'submission.json')['authority']:
             raise ValueError('Authorized live execution is required before dispatch')
         journal = Journal(directory, plan.request.limits, provider)
@@ -90,9 +94,9 @@ def continue_case(root: Path, identity: str, provider: CaseProvider) -> CaseResu
         return outcome
 
 
-def verify_case(root: Path, identity: str) -> CaseResult:
+def verify_case(root: Path, identity: str, *, owner_reference: str | None = None) -> CaseResult:
     directory, plan = _load_case(root, identity)
-    result = case_result(root, identity)
+    result = case_result(root, identity, owner_reference=owner_reference)
     journal = Journal(directory, plan.request.limits, None, replay=True)
     journal.reconcile_live()
     if journal.digests() != result.receipt_digests:
@@ -103,14 +107,17 @@ def verify_case(root: Path, identity: str) -> CaseResult:
     return replay
 
 
-def case_result(root: Path, identity: str) -> CaseResult:
-    return CaseResult.model_validate_json((case_dir(root, identity) / 'result.json').read_bytes())
-
-
-def case_status(root: Path, identity: str) -> dict:
+def case_result(root: Path, identity: str, *, owner_reference: str | None = None) -> CaseResult:
     directory, plan = _load_case(root, identity)
+    _require_case_visibility(directory, plan, owner_reference)
+    return CaseResult.model_validate_json((directory / 'result.json').read_bytes())
+
+
+def case_status(root: Path, identity: str, *, owner_reference: str | None = None) -> dict:
+    directory, plan = _load_case(root, identity)
+    _require_case_visibility(directory, plan, owner_reference)
     if (directory / 'result.json').exists():
-        return {'state': 'terminal', **case_result(root, identity).model_dump(mode='json')}
+        return {'state': 'terminal', **case_result(root, identity, owner_reference=owner_reference).model_dump(mode='json')}
     attempts, reserved, reported = Journal(directory, plan.request.limits, None).usage()
     phase = 'cancelling' if (directory / 'cancel.json').exists() else 'interrupted' if attempts else 'pending'
     with (directory / '.case.lock').open('a') as stream:
@@ -124,16 +131,34 @@ def case_status(root: Path, identity: str) -> dict:
             'criteria': [row.model_dump() for row in plan.request.criteria]}
 
 
-def cancel_case(root: Path, identity: str) -> None:
-    directory, _ = _load_case(root, identity)
+def cancel_case(root: Path, identity: str, *, owner_reference: str | None = None) -> None:
+    directory, plan = _load_case(root, identity)
+    _require_case_visibility(directory, plan, owner_reference)
     with locked(directory / '.dispatch.lock'):
         if not (directory / 'result.json').exists():
             put_record(directory / 'cancel.json', {'case_id': identity})
 
 
 def admitted_cases(root: Path) -> tuple[Admission, ...]:
+    return tuple(row for row in _all_admissions(root)
+                 if row.visibility == 'development' or _case_released(private_root(root), row.case_id))
+
+
+def _all_admissions(root: Path) -> tuple[Admission, ...]:
     directory = private_root(root) / 'v5-admissions'
     return tuple(Admission.model_validate_json(path.read_bytes()) for path in sorted(directory.glob('*.json')))
+
+
+def _require_case_visibility(directory: Path, plan: CasePlan, owner_reference: str | None) -> None:
+    if plan.request.visibility == 'development' or _case_released(directory.parent.parent, directory.name):
+        return
+    authority = read_record(directory / 'submission.json').get('authority') or {}
+    if not owner_reference or owner_reference != authority.get('approval_reference'):
+        raise ValueError('Untouched case requires its retained owner authorization')
+
+
+def _case_released(root: Path, identity: str) -> bool:
+    return any(identity in read_record(path)['cases'] for path in (root / 'v5-releases').glob('*.json'))
 
 
 def _load_case(root: Path, identity: str) -> tuple[Path, CasePlan]:
@@ -151,6 +176,7 @@ def _execute(root, identity, plan, journal, saver=None) -> CaseResult:
     saved = graph.get_state(config) if saver else None
     payload = ({'inventory': read_record(journal.directory / 'inventory.json')['matters']}
                if not saved or not saved.values else None)
+    disposition: Disposition
     try:
         state = graph.invoke(payload, config=config) if not saved or saved.next or payload else saved.values
         if state['diagnostic']:
@@ -166,11 +192,40 @@ def _execute(root, identity, plan, journal, saver=None) -> CaseResult:
     attempts, reserved, reported = journal.usage()
     return CaseResult(case_id=identity, disposition=disposition, reason=reason, admission=admission,
                       criteria=criteria_results(plan.request.criteria, admission.reference if admission else None),
+                      panels=_panels(journal, plan.request.qualification),
                       attempts=attempts, reserved_usd=reserved, reported_usd=reported,
                       receipt_digests=journal.digests())
 
 
-def _admit(root, identity, plan, journal, state):
+def _panels(journal: Journal, profile: Qualification) -> tuple[PanelDiagnostics, ...]:
+    panels = []
+    directory = journal.directory / 'attempts'
+    for frozen in sorted(journal.directory.glob('sources-*.json')):
+        revision = int(frozen.stem.removeprefix('sources-'))
+        statuses = {}
+        valid = {}
+        for seat in profile.seats:
+            slot = f'r{revision}-review-{seat.id}'
+            receipt = directory / f'{slot}.result.json'
+            if not receipt.exists():
+                statuses[seat.id] = 'uncertain' if journal.has_attempt(slot) else 'not_dispatched'
+                continue
+            retained = read_record(receipt)
+            if retained['failure']:
+                statuses[seat.id] = 'failed'
+                continue
+            try:
+                valid[seat.id] = Review.model_validate(retained['response']['output'])
+            except ValueError:
+                statuses[seat.id] = 'malformed'
+            else:
+                statuses[seat.id] = 'valid'
+        panels.append(PanelDiagnostics.model_validate({'revision': revision, 'seats': statuses,
+                                                      'votes': votes(valid)}))
+    return tuple(panels)
+
+
+def _admit(root, identity, plan, journal, state) -> tuple[Disposition, str, Admission | None]:
     reference = Reference.model_validate(state['reference'])
     matter = MatterPlan.model_validate(state['matter'])
     admission = Admission(case_id=identity, revision=state['revision'], qualification=plan.request.qualification,
@@ -187,7 +242,7 @@ def _admit(root, identity, plan, journal, state):
             return 'rejected', 'duplicate frozen documentary history', None
         raise ValueError('Retained admission or exclusion differs')
     with locked(root / '.v5-admission.lock'):
-        duplicate = next((row for row in admitted_cases(root) if row.case_id != identity and
+        duplicate = next((row for row in _all_admissions(root) if row.case_id != identity and
                           _documentary_identity(row) == _documentary_identity(admission)), None)
         if duplicate:
             put_record(journal.directory / 'exclusion.json', {'duplicate_of': duplicate.case_id})

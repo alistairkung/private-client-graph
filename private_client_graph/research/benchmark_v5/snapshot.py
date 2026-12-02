@@ -6,7 +6,7 @@ from pydantic import Field, TypeAdapter, model_validator
 
 from private_client_graph.research.retained_inputs import value_digest
 
-from .case import admitted_cases, verify_case
+from .case import _all_admissions, _case_released, admitted_cases, case_result, verify_case
 from .contracts import Admission, CaseCriterion, Contract, Key, Text
 from .qualification import criteria_results
 from .storage import locked, private_root, put_record, read_record
@@ -54,9 +54,10 @@ class Snapshot(Contract):
 
 def pin_portfolio(root: Path, *, owner_reference: str | None = None) -> Portfolio:
     root = private_root(root)
-    visibility = 'untouched' if owner_reference else 'development'
+    visibility: Literal['development', 'untouched'] = 'untouched' if owner_reference else 'development'
     with locked(root / '.v5-admission.lock'):
-        rows = [item for item in admitted_cases(root) if item.visibility == visibility]
+        rows = (list(_owned_untouched(root, owner_reference))
+                if owner_reference else list(admitted_cases(root)))
         portfolio = Portfolio(visibility=visibility, admissions=tuple(_entry(item) for item in rows))
     _store(root / 'v5-portfolios' / f'{portfolio.digest}.json', portfolio)
     return portfolio
@@ -66,7 +67,9 @@ def publish_snapshot(root: Path, selection: SnapshotSelection, *, owner_referenc
     root = private_root(root)
     if selection.purpose == 'untouched' and not owner_reference:
         raise ValueError('Untouched publication requires owner authorization')
-    snapshot = _resolve(root, selection, verify_case)
+    snapshot = _resolve(root, selection, owner_reference=owner_reference)
+    if selection.purpose == 'untouched':
+        _store_owner(root, snapshot.digest, owner_reference)
     _store(root / 'v5-snapshots' / f'{snapshot.digest}.json', snapshot)
     return snapshot
 
@@ -77,25 +80,57 @@ def inspect_snapshot(root: Path, digest: str, *, owner_reference: str | None = N
     snapshot = Snapshot.model_validate(read_record(path))
     if snapshot.digest != digest:
         raise ValueError('Snapshot commitment differs')
-    if snapshot.selection.purpose == 'untouched' and not owner_reference:
-        raise ValueError('Untouched snapshot requires owner authorization')
+    if (snapshot.selection.purpose == 'untouched'
+            and not (path.parent.parent / 'v5-releases' / path.name).is_file()):
+        owner_path = path.parent.parent / 'v5-snapshot-owners' / path.name
+        if not owner_reference or read_record(owner_path)['owner_reference'] != owner_reference:
+            raise ValueError('Untouched snapshot requires owner authorization')
     return snapshot
+
+
+def discover_snapshots(root: Path, *, owner_reference: str | None = None) -> tuple[Snapshot, ...]:
+    visible = []
+    for path in sorted((private_root(root) / 'v5-snapshots').glob('*.json')):
+        try:
+            visible.append(inspect_snapshot(root, path.stem, owner_reference=owner_reference))
+        except ValueError as error:
+            if str(error) != 'Untouched snapshot requires owner authorization':
+                raise
+    return tuple(visible)
 
 
 def verify_snapshot(root: Path, digest: str, *, owner_reference: str | None = None) -> Snapshot:
     snapshot = inspect_snapshot(root, digest, owner_reference=owner_reference)
-    if _resolve(root, snapshot.selection, verify_case) != snapshot:
+    if _resolve(root, snapshot.selection, owner_reference=owner_reference) != snapshot:
         raise ValueError('Snapshot selection or qualification differs from replay')
     return snapshot
 
 
+def release_snapshot(root: Path, digest: str, *, owner_reference: str) -> None:
+    if not owner_reference.strip():
+        raise ValueError('Release requires independent owner authorization')
+    root = private_root(root)
+    owner_path = root / 'v5-snapshot-owners' / f'{TypeAdapter(Key).validate_python(digest)}.json'
+    if not owner_path.exists() or owner_reference != read_record(owner_path)['owner_reference']:
+        raise ValueError('Release requires the retained snapshot owner authorization')
+    snapshot = verify_snapshot(root, digest, owner_reference=owner_reference)
+    if snapshot.selection.purpose != 'untouched':
+        raise ValueError('Only untouched populations require an exposure record')
+    root = private_root(root)
+    path = root / 'v5-releases' / f'{digest}.json'
+    with locked(root / '.v5-snapshot.lock'):
+        put_record(path, {'snapshot': digest, 'cases': [identity for identity, _ in snapshot.roster],
+                          'owner_reference': owner_reference, 'scope': 'development'})
+
+
 def load_cases(root: Path, snapshot: Snapshot) -> tuple[Admission, ...]:
-    admissions = {row.case_id: row for row in admitted_cases(root)}
+    admissions = {row.case_id: row for row in _all_admissions(root)}
     return tuple(_checked_entry(admissions, identity, commitment) for identity, commitment in snapshot.roster)
 
 
-def _resolve(root, selection, verify):
-    admitted = {row.case_id: row for row in admitted_cases(root)}
+def _resolve(root, selection, *, owner_reference=None):
+    root = private_root(root)
+    admitted = {row.case_id: row for row in _all_admissions(root)}
     if selection.portfolio_revision:
         path = root / 'v5-portfolios' / f'{selection.portfolio_revision}.json'
         portfolio = Portfolio.model_validate(read_record(path))
@@ -107,18 +142,37 @@ def _resolve(root, selection, verify):
             raise ValueError('Snapshot requires admitted case IDs')
         rows = [admitted[identity] for identity in selection.case_ids]
     visibility = 'untouched' if selection.purpose == 'untouched' else 'development'
-    if any(row.visibility != visibility for row in rows):
+    if any(row.visibility != visibility and
+           (visibility != 'development' or not _case_released(root, row.case_id)) for row in rows):
         raise ValueError('Snapshot selector crosses the development and untouched custody boundary')
     selected = [row for row in rows if all(result.met for result in
                 criteria_results(selection.eligibility, row.reference))]
     if not selected:
         raise ValueError('Snapshot selection must contain at least one eligible case')
     for row in selected:
-        if verify(root, row.case_id).admission != row:
+        if verify_case(root, row.case_id, owner_reference=owner_reference).admission != row:
             raise ValueError('Admission differs from retained case qualification')
     weight = AnnotationWeight(numerator=sum(len(row.reference.proofs) for row in selected),
                               denominator=sum(len(row.reference.graph_edges) for row in selected))
     return Snapshot(selection=selection, roster=tuple(_entry(row) for row in selected), weight=weight)
+
+
+def _owned_untouched(root: Path, owner_reference: str):
+    for item in _all_admissions(root):
+        if item.visibility != 'untouched':
+            continue
+        try:
+            case_result(root, item.case_id, owner_reference=owner_reference)
+        except ValueError as error:
+            if str(error) != 'Untouched case requires its retained owner authorization':
+                raise
+        else:
+            yield item
+
+
+def _store_owner(root: Path, digest: str, owner_reference: str | None) -> None:
+    with locked(root / '.v5-snapshot.lock'):
+        put_record(root / 'v5-snapshot-owners' / f'{digest}.json', {'owner_reference': owner_reference})
 
 
 def _checked_entry(admissions, identity, commitment):
