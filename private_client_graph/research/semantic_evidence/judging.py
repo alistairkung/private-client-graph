@@ -218,7 +218,8 @@ def make_packet(edge: SemanticEdge, members: tuple[Quotation, ...],
 
 
 def parse_judgment(packet: JudgePacket, response: ModelResponse, *,
-                   system_prompt: str = SYSTEM_PROMPT) -> Judgment:
+                   system_prompt: str = SYSTEM_PROMPT,
+                   allow_long_material_differences: bool = False) -> Judgment:
     """Validate structured decisions for exactly the admitted pairs."""
     if response.raw_response.get('response_metadata', {}).get('finish_reason') != 'stop':
         raise ValueError('Provider did not finish the JSON response normally')
@@ -245,7 +246,8 @@ def parse_judgment(packet: JudgePacket, response: ModelResponse, *,
             raise ValueError('Equivalent cannot have material differences')
         if decision.verdict == 'Partially Equivalent' and not decision.material_differences:
             raise ValueError('Partially Equivalent requires a material difference')
-        if any(not difference.strip() or len(difference) > 300 for difference in decision.material_differences):
+        if any(not difference.strip() or (len(difference) > 300 and not allow_long_material_differences)
+               for difference in decision.material_differences):
             raise ValueError('Each material difference must be concise and nonblank')
         _validate_occurrences(decision, packet.occurrences[decision.quotation_id])
     return judgment.model_copy(update={'exact_context_reviews': _exact_reviews(packet, diagnostics)})

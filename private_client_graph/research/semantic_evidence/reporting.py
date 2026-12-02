@@ -1,5 +1,6 @@
 """Regenerate unverified comparisons from the fixed plan and retained observations."""
 from collections import Counter
+from collections.abc import Callable, Mapping, Set
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, Literal
@@ -8,12 +9,14 @@ from benchmark_v3.evaluation_protocol import GraphCounts
 from private_client_graph.research.artifacts import Bundle, checksum
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.benchmark_v4 import configured_custody, load_workload
-from private_client_graph.research.evidence_stage import EvidenceContract, PAIR_EVIDENCE_CONTRACT
+from private_client_graph.research.evidence_stage import EvidenceContract, PAIR_EVIDENCE_CONTRACT, RELIABILITY_POLICY
 
 from .assessment import (
-    SETTINGS, SYSTEM_PROMPT, AssessmentRequest, Plan, Receipt, ReservationSnapshot, exceeded_envelope,
-    execution_active, frozen_rates, open_plan, read_receipt, reservation_snapshot, upper_cost, validate_judge_response,
+    SETTINGS, SYSTEM_PROMPT, AssessmentRequest, Plan, Receipt, ReservationSnapshot, ReusedJudgment, exceeded_envelope,
+    dispatch_outcome, execution_active, frozen_rates, open_plan, read_receipt, recover_pair_response,
+    reservation_snapshot, upper_cost, validate_judge_response, verify_bound_receipt,
 )
+from .campaign import campaign_stop
 from .inputs import VERSION, AssessmentInputs, Item, extract_inputs
 from .judging import Judgment, Quotation, resolve_citation
 from .pairs import Comparison
@@ -27,8 +30,8 @@ SCOPE_NOTE = ('Approved members define the comparison. Bounded Source context ca
               'an attachment. Model-assessed equivalence has no independent verification.')
 
 
-def report_run(root: Path, run_id: str, *, supplementary: bool = False) -> dict[str, Any]:
-    directory = find(root, run_id, supplementary=supplementary)
+def report_run(root: Path, run_id: str, *, supplementary: bool = False, legacy_pair: bool = False) -> dict[str, Any]:
+    directory = find(root, run_id, supplementary=supplementary, legacy_pair=legacy_pair)
     if directory is not None:
         return report(directory)
     if supplementary:
@@ -40,7 +43,10 @@ def report_run(root: Path, run_id: str, *, supplementary: bool = False) -> dict[
     inputs = extract_inputs(bundle.path, load_workload(custody))
     if isinstance(bundle.plan, RunPlan) and bundle.plan.evidence_stage:
         stage = bundle.plan.evidence_stage
-        return _baseline(inputs, 'pending', prompt_sha256=stage.prompt_sha256, version=stage.scorer)
+        data = _baseline(inputs, 'pending', prompt_sha256=stage.prompt_sha256, version=stage.scorer)
+        if stage.reliability_policy:
+            data['reliability_policy'] = stage.reliability_policy
+        return data
     return exact_report(inputs)
 
 
@@ -59,26 +65,108 @@ def report(directory: Path) -> dict[str, Any]:
     plan, digest, task = open_plan(directory)
     reservations = reservation_snapshot(plan, digest, task)
     if plan.version == PAIR_EVIDENCE_CONTRACT:
-        targets = _pair_targets(directory, plan, reservations)
+        targets = _pair_targets(directory, plan, reservations, digest)
     else:
         targets = [_row(item, _assessment_outcome(directory, plan, item, reservations))
                    for item in plan.inputs.targets]
-    return _report(plan.inputs, targets, state=_assessment_state(targets), digest=digest,
-                   operations=_operations(plan, targets, reservations.ids),
+    stop = campaign_stop(task, digest) if plan.reliability_policy else None
+    return _assessment_report(plan, targets, reservations.ids, digest=digest, campaign_stop=stop)
+
+
+def project_sealed_pairs(plan: Plan, receipts: Mapping[str, ReusedJudgment]) -> dict[str, Any]:
+    """Project verified pair custody under the reliability policy without changing the sealed plan."""
+    if plan.version != PAIR_EVIDENCE_CONTRACT:
+        raise ValueError('Reliability replay requires individually sealed pair receipts')
+    plan = plan.model_copy(update={'reliability_policy': RELIABILITY_POLICY})
+
+    def outcome(item: Comparison) -> dict[str, Any]:
+        retained = receipts.get(item.id)
+        if retained is None:
+            return {'status': 'unattempted'}
+        verify_bound_receipt(plan, item, retained)
+        return _pair_receipt_outcome(plan, item, retained)
+
+    targets = _pair_rows(plan, outcome, admitted=plan.request_sha256.keys())
+    return _assessment_report(plan, targets, frozenset())
+
+
+def _assessment_report(plan: Plan, targets: list[dict[str, Any]], reservations: frozenset[str], *,
+                       digest: str | None = None, campaign_stop: str | None = None) -> dict[str, Any]:
+    data = _report(plan.inputs, targets, state=_assessment_state(targets, reliability=bool(plan.reliability_policy)),
+                   digest=digest, operations=_operations(plan, targets, reservations),
                    prompt_sha256=checksum(plan.system_prompt.encode()), version=plan.version)
+    if plan.reliability_policy:
+        _add_reliability_metrics(data, plan, campaign_stop)
+    return data
 
 
 _PENDING = ('interrupted', 'awaiting_receipt', 'unattempted')
 _FAILED = ('invalid_judgment', 'provider_failed', 'request_over_limit')
 
 
-def _assessment_state(targets: list[dict[str, Any]]) -> EvaluationState:
+def _assessment_state(targets: list[dict[str, Any]], *, reliability: bool = False) -> EvaluationState:
+    if reliability:
+        statuses = {outcome['status'] for row in targets for outcome in row.get('assessments', ())}
+        if statuses.intersection(('awaiting_receipt', 'unattempted')):
+            return 'pending'
+        if statuses.intersection((*_FAILED, 'interrupted')):
+            return 'complete_with_failures'
+        return 'complete'
     statuses = {row['status'] for row in targets}
     if statuses.intersection(_PENDING):
         return 'pending'
     if statuses.intersection(_FAILED):
         return 'complete_with_failures'
     return 'complete'
+
+
+def _add_reliability_metrics(data: dict[str, Any], plan: Plan, campaign_stop: str | None) -> None:
+    targets = data['targets']
+    data['reliability_policy'] = plan.reliability_policy
+    data['campaign_stop'] = campaign_stop
+    data['warnings'] = [_warning(row, outcome) for row in targets for outcome in row.get('assessments', ())
+                        if 'error' in outcome or 'recovery' in outcome or outcome['status'] == 'interrupted']
+    upper_targets = [_with_possible_credit(row) for row in targets]
+    upper = _report(plan.inputs, upper_targets, state='complete', version=plan.version)
+    original, possible = _headline_scores(data), _headline_scores(upper)
+    data['score_bounds'] = {
+        key: {'lower': lower, 'upper': possible[key], 'determinate': lower == possible[key]}
+        for key, lower in original.items()
+    }
+
+
+def _headline_scores(data: dict[str, Any]) -> dict[str, float | None]:
+    summary = data['target_summary']
+    return {
+        'evidence_support': summary['evidence_support']['rate'],
+        'proof_completion': summary['proof_completion']['rate'],
+        'multi_source_coverage': summary['multi_source_evidence_coverage']['mean'],
+        'evidence_adjusted_f1': (data['evidence_adjusted_f1'] or {}).get('f1'),
+    }
+
+
+def _warning(row: dict[str, Any], outcome: dict[str, Any]) -> dict[str, Any]:
+    recovery = outcome.get('recovery')
+    return {
+        'comparison_id': outcome['id'], 'condition': row['condition'], 'status': outcome['status'],
+        'message': recovery['warning'] if recovery else (
+            outcome.get('error') or 'A reserved comparison has no sealed outcome.'),
+        **({'recovery': recovery} if recovery else {}),
+    }
+
+
+def _with_possible_credit(row: dict[str, Any]) -> dict[str, Any]:
+    members = set(row['exact_matches']) | set(row['semantic_members'])
+    possible = {outcome['member_id'] for outcome in row.get('assessments', ())
+                if not outcome['exact_context'] and outcome['status'] in (*_PENDING, *_FAILED)}
+    row['possible_semantic_members'] = sorted(possible - members)
+    if not row['possible_semantic_members']:
+        return row
+    members.update(possible)
+    return {**row, 'routes': [
+        {**route, 'matched_members': [member for member in route['members'] if member in members],
+         'complete': members.issuperset(route['members'])} for route in row['routes']
+    ]}
 
 
 def _report(inputs: AssessmentInputs, targets: list[dict[str, Any]], *, state: EvaluationState,
@@ -227,20 +315,28 @@ def _assessment_outcome(directory: Path, plan: Plan, item: Item, reservations: R
 
 
 def _request_outcome(directory: Path, plan: Plan, item: AssessmentRequest,
-                     reservations: ReservationSnapshot) -> dict[str, Any]:
+                     reservations: ReservationSnapshot, digest: str | None = None) -> dict[str, Any]:
     outcome: dict[str, Any] = {'request_sha256': plan.request_sha256[item.id]}
-    reused = plan.reused.get(item.id)
+    carried = plan.carried_failures.get(item.id)
+    reused = plan.reused.get(item.id) or carried
     receipt = reused.receipt if reused else read_receipt(directory, plan, item, reservations)
     if receipt is None:
         if item.id not in reservations.ids:
             return {**outcome, 'status': 'unattempted'}
         return {**outcome, 'status': 'awaiting_receipt' if execution_active(directory, item) else 'interrupted'}
     if reused:
-        outcome['reuse'] = {'origin_run': reused.origin_run, 'origin_plan_sha256': reused.origin_plan_sha256,
-                            'origin_request_sha256': receipt.request_sha256,
-                            'origin_receipt_sha256': reused.origin_receipt_sha256}
+        outcome['carried_failure' if carried else 'reuse'] = {
+            'origin_run': reused.origin_run, 'origin_plan_sha256': reused.origin_plan_sha256,
+            'origin_request_sha256': receipt.request_sha256, 'origin_receipt_sha256': reused.origin_receipt_sha256,
+        }
     else:
         outcome['provider'] = _provider_details(plan, receipt)
+    if plan.reliability_policy and isinstance(item, Comparison):
+        assert digest is not None
+        retained = reused or ReusedJudgment(origin_run=plan.inputs.extractor_run,
+            origin_plan_sha256=digest,
+            origin_receipt_sha256=checksum((directory / 'receipts' / f'{item.id}.json').read_bytes()), receipt=receipt)
+        return {**outcome, **_pair_receipt_outcome(plan, item, retained)}
     if receipt.response is None:
         return {**outcome, 'status': 'provider_failed', 'error': receipt.provider_error}
     try:
@@ -249,27 +345,56 @@ def _request_outcome(directory: Path, plan: Plan, item: AssessmentRequest,
         content = receipt.response.raw_response.get('content')
         return {**outcome, 'status': 'invalid_judgment', 'error': str(error),
                 'invalid_response': content if isinstance(content, str) else None}
+    return {**outcome, **_judged(item, judgment)}
+
+
+def _pair_receipt_outcome(plan: Plan, item: Comparison, retained: ReusedJudgment) -> dict[str, Any]:
+    receipt = retained.receipt
+    fault = dispatch_outcome(plan, receipt)
+    if fault.hard_stop:
+        return {'status': 'provider_failed', 'error': fault.hard_stop}
+    if receipt.response is None:
+        status = f' (HTTP {receipt.provider_status_code})' if receipt.provider_status_code is not None else ''
+        return {'status': 'provider_failed', 'error': f'{receipt.provider_error}{status}; provider usage unknown'}
+    recovery = recover_pair_response(plan, item, retained)
+    if recovery.judgment is None:
+        content = receipt.response.raw_response.get('content')
+        return {'status': 'invalid_judgment', 'error': recovery.strict_validation_error,
+                'invalid_response': content if isinstance(content, str) else None}
+    result = _judged(item, recovery.judgment)
+    if recovery.rule is not None:
+        result['status'] = 'recovered_exact_context_non_scoring' if item.exact_context else 'recovered_presentation_length'
+        result['recovery'] = {**recovery.model_dump(mode='json', exclude={'judgment'}),
+                              'original_validation_status': 'parse_error'}
+    return result
+
+
+def _judged(item: AssessmentRequest, judgment: Judgment) -> dict[str, Any]:
     if isinstance(item, Comparison):
         judgment = item.target_judgment(judgment)
         occurrences = {item.pair.quotation_id: item.target.occurrences[item.pair.quotation_id]}
     else:
-        packet = item.packet
-        assert packet is not None
-        occurrences = packet.occurrences
-    details = {**outcome, 'status': 'judged',
-               'decisions': [decision.model_dump(mode='json') for decision in judgment.decisions]}
+        assert item.packet is not None
+        occurrences = item.packet.occurrences
+    details: dict[str, Any] = {'status': 'judged',
+        'decisions': [decision.model_dump(mode='json') for decision in judgment.decisions]}
     if isinstance(item, Item):
         details['context_occurrences'] = _occurrence_rows(occurrences)
     return {**details, **_context_diagnostics(occurrences, judgment)}
 
 
-def _pair_targets(directory: Path, plan: Plan, reservations: ReservationSnapshot) -> list[dict[str, Any]]:
-    admitted = {item.id for item in plan.payable} | plan.reused.keys()
+def _pair_targets(directory: Path, plan: Plan, reservations: ReservationSnapshot, digest: str) -> list[dict[str, Any]]:
+    admitted = {item.id for item in plan.payable} | plan.reused.keys() | plan.carried_failures.keys()
+    return _pair_rows(plan, lambda item: _request_outcome(directory, plan, item, reservations, digest), admitted=admitted)
+
+
+def _pair_rows(plan: Plan, request_outcome: Callable[[Comparison], dict[str, Any]], *,
+               admitted: Set[str]) -> list[dict[str, Any]]:
     by_target: dict[str, list[dict[str, Any]]] = {}
     for item in plan.eligible:
         assert isinstance(item, Comparison)
         if item.id in admitted:
-            outcome = _request_outcome(directory, plan, item, reservations)
+            outcome = request_outcome(item)
         else:
             limit = 'input envelope' if plan.over_limit(item) else 'Workbench call ceiling'
             outcome = {'status': 'request_over_limit', 'error': f'The comparison exceeds the approved {limit}.'}

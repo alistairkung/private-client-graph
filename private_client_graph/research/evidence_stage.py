@@ -2,7 +2,7 @@
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .plan import Pricing
 from .provider import ModelSettings
@@ -13,6 +13,8 @@ PAIR_JUDGE_CALL_LIMIT: Literal[192] = 192
 LEGACY_EVIDENCE_CONTRACT: Literal['pcg-semantic-evidence-equivalence'] = 'pcg-semantic-evidence-equivalence'
 PAIR_EVIDENCE_CONTRACT: Literal['pcg-semantic-evidence-pair-v2'] = 'pcg-semantic-evidence-pair-v2'
 EvidenceContract = Literal['pcg-semantic-evidence-equivalence', 'pcg-semantic-evidence-pair-v2']
+ReliabilityPolicy = Literal['semantic-evidence-reliability-v1']
+RELIABILITY_POLICY: ReliabilityPolicy = 'semantic-evidence-reliability-v1'
 JUDGE_INPUT_LIMIT: Literal[12000] = 12_000
 JUDGE_OUTPUT_LIMIT: Literal[4000] = 4_000
 AGENT_INPUT_LIMIT: Literal[1048576] = 1_048_576
@@ -30,6 +32,7 @@ AGENT_PEAK_PRICING = Pricing(model='deepseek-flash', input_per_million=.30, outp
 class EvidenceStage(BaseModel):
     model_config = ConfigDict(frozen=True, extra='forbid')
     scorer: EvidenceContract = LEGACY_EVIDENCE_CONTRACT
+    reliability_policy: ReliabilityPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
     prompt_sha256: str
     reference_sha256: str
     settings: ModelSettings
@@ -46,6 +49,8 @@ class EvidenceStage(BaseModel):
         expected = PAIR_JUDGE_CALL_LIMIT if self.scorer == PAIR_EVIDENCE_CONTRACT else JUDGE_CALL_LIMIT
         if self.judge_calls != expected:
             raise ValueError('Evidence stage call ceiling differs from the scorer contract')
+        if self.reliability_policy and self.scorer != PAIR_EVIDENCE_CONTRACT:
+            raise ValueError('The reliability policy requires the pair evaluator')
         return self
 
     @property

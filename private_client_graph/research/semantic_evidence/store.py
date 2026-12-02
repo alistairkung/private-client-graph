@@ -6,7 +6,7 @@ from pathlib import Path
 from private_client_graph.research.artifacts import Bundle, write_json_once
 from private_client_graph.research.live_accounting import initialize_task, read_task, task_lock
 
-from .assessment import SUPPLEMENTARY_DIRECTORY, open_plan
+from .assessment import RELIABLE_SUPPLEMENTARY_DIRECTORY, SUPPLEMENTARY_DIRECTORY, open_plan
 from .inputs import verify_run_manifest
 
 TASK_LABEL = 'Semantic Evidence provider accounting'
@@ -45,15 +45,19 @@ def _recover_task_registration(directory: Path, candidates: list[Path]) -> dict:
     return read_task(directory)
 
 
-def entry(root: Path, run_id: str, *, supplementary: bool = False) -> Path:
+def entry(root: Path, run_id: str, *, supplementary: bool = False, reliability: bool = False) -> Path:
     if not re.fullmatch(r'[a-f0-9]{32}', run_id):
         raise ValueError('Invalid Benchmark v4 Run ID')
     directory = task_root(root)
-    return directory / SUPPLEMENTARY_DIRECTORY / run_id if supplementary else directory / run_id
+    if supplementary:
+        directory /= RELIABLE_SUPPLEMENTARY_DIRECTORY if reliability else SUPPLEMENTARY_DIRECTORY
+    return directory / run_id
 
 
-def find(root: Path, run_id: str, *, supplementary: bool = False) -> Path | None:
-    directory = entry(root, run_id, supplementary=supplementary)
+def find(root: Path, run_id: str, *, supplementary: bool = False, legacy_pair: bool = False) -> Path | None:
+    directory = entry(root, run_id, supplementary=supplementary, reliability=not legacy_pair)
+    if supplementary and not legacy_pair and not directory.exists():
+        directory = entry(root, run_id, supplementary=True)
     if not (directory / 'plan.json').is_file() or not (directory / 'plan-sha256.json').is_file():
         return None
     plan, _, _ = open_plan(directory)

@@ -1332,6 +1332,9 @@ export type SemanticComparison = {
   left: SemanticRunSummary;
   right: SemanticRunSummary;
   transitions: Array<SemanticTransition>;
+  reliability_policy?: "semantic-evidence-reliability-v1" | null;
+  paired_bounds?: SemanticScoreBounds | null;
+  campaign_stop?: string | null;
 };
 
 export type SemanticContextFinding = {
@@ -1358,6 +1361,10 @@ export type SemanticEvidenceReport = {
   target_summary: SemanticSummary;
   operations: SemanticOperations | null;
   proof_population: ProofPopulation | null;
+  reliability_policy?: "semantic-evidence-reliability-v1" | null;
+  score_bounds?: SemanticScoreBounds | null;
+  warnings?: Array<SemanticReliabilityWarning> | null;
+  campaign_stop?: string | null;
   methodology: string;
   scope_note: string;
   evaluator: SemanticEvaluator;
@@ -1436,6 +1443,14 @@ export type SemanticQuotation = {
   source_id: string;
 };
 
+export type SemanticReliabilityWarning = {
+  comparison_id: string;
+  condition: string;
+  status: string;
+  message: string;
+  recovery: Record<string, unknown> | null;
+};
+
 export type SemanticReuse = {
   origin_run: string;
   origin_plan_sha256: string;
@@ -1458,6 +1473,23 @@ export type SemanticRunSummary = {
   target_summary: SemanticSummary;
   operations: SemanticOperations | null;
   proof_population?: ProofPopulation | null;
+  reliability_policy?: "semantic-evidence-reliability-v1" | null;
+  score_bounds?: SemanticScoreBounds | null;
+  warnings?: Array<SemanticReliabilityWarning> | null;
+  campaign_stop?: string | null;
+};
+
+export type SemanticScoreBound = {
+  lower: number | null;
+  upper: number | null;
+  determinate: boolean;
+};
+
+export type SemanticScoreBounds = {
+  evidence_support: SemanticScoreBound;
+  proof_completion: SemanticScoreBound;
+  multi_source_coverage: SemanticScoreBound;
+  evidence_adjusted_f1: SemanticScoreBound;
 };
 
 export type SemanticSummary = {

@@ -51,7 +51,9 @@ def run(root: Path, identity: str, invocation: str, parent: int) -> None:
 
 
 def _evaluate_evidence(root: Path, bundle: Bundle, invocation: str, should_stop: Callable[[], bool]) -> tuple[str, str]:
-    from private_client_graph.research.semantic_evidence.assessment import SUPPLEMENTARY_DIRECTORY, execute_for_run, freeze
+    from private_client_graph.research.semantic_evidence.assessment import (
+        RELIABLE_SUPPLEMENTARY_DIRECTORY, SUPPLEMENTARY_DIRECTORY, execute_for_run, freeze,
+    )
     from private_client_graph.research.semantic_evidence.inputs import extract_inputs
     from private_client_graph.research.semantic_evidence.reporting import report
     from private_client_graph.research.semantic_evidence.store import entry
@@ -67,7 +69,8 @@ def _evaluate_evidence(root: Path, bundle: Bundle, invocation: str, should_stop:
     if not directory.exists():
         directory.parent.mkdir(mode=0o700, exist_ok=True)
         donors = sorted({
-            path.parent for pattern in ('*/plan.json', f'{SUPPLEMENTARY_DIRECTORY}/*/plan.json')
+            path.parent for pattern in ('*/plan.json', f'{SUPPLEMENTARY_DIRECTORY}/*/plan.json',
+                                        f'{RELIABLE_SUPPLEMENTARY_DIRECTORY}/*/plan.json')
             for path in directory.parent.glob(pattern)
             if path.parent != directory and not path.parent.is_symlink()
         })
@@ -76,10 +79,11 @@ def _evaluate_evidence(root: Path, bundle: Bundle, invocation: str, should_stop:
                max_usd=stage.judge_max_usd, run=bundle, donors=donors)
     if not execute_for_run(bundle, directory, api_key=os.getenv('DEEPSEEK_API_KEY', ''), should_stop=should_stop):
         return 'stopped', 'Evidence assessment paused before the next attempt.'
-    state = report(directory)['state']
+    evaluation = report(directory)
+    state = evaluation['state']
     if state == 'pending':
         return 'failed', 'Evidence assessment has interrupted or unsealed attempts. Reserved attempts will not be retried.'
-    if state == 'complete_with_failures':
+    if state == 'complete_with_failures' or evaluation.get('warnings'):
         return 'complete', 'Completed with evaluation warnings.'
     return 'complete', 'Evaluation complete.'
 

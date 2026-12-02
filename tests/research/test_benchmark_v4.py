@@ -852,7 +852,7 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
         evidence_stage = run_planning._evidence_stage
         monkeypatch.setattr(run_planning, '_evidence_stage', lambda *args: evidence_stage(*args).model_copy(update={
             'scorer': LEGACY_EVIDENCE_CONTRACT, 'judge_calls': JUDGE_CALL_LIMIT,
-            'prompt_sha256': previous_prompt_digest,
+            'prompt_sha256': previous_prompt_digest, 'reliability_policy': None,
         }))
     if judge_mode == 'over_limit':
         envelope = assessment._input_envelope
@@ -895,8 +895,8 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
     def judge(_system, user, **_):
         packet = json.loads(user)
         judge_calls.append(packet)
-        if judge_mode == 'failed':
-            raise RuntimeError('Substituted provider failure')
+        if judge_mode == 'failed' and len(judge_calls) == 1:
+            raise ConnectionError('Substituted isolated provider failure')
         if judge_mode == 'interrupt' and len(judge_calls) == 1:
             raise KeyboardInterrupt
         pairs = packet['pairs']
@@ -987,8 +987,10 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
     assert result['operations']['completed_attempts'] == len(judge_calls) - (judge_mode == 'interrupt')
     assert any('Assessing evidence equivalence' in message for _, message, _ in events)
     if judge_mode == 'interrupt':
-        assert result['state'] == 'pending'
-        assert detail.lifecycle == 'failed'
+        assert result['state'] == 'complete_with_failures'
+        assert detail.lifecycle == 'complete'
+        assert 'evaluation warnings' in detail.execution_message
+        assert any(warning['status'] == 'interrupted' for warning in result['warnings'])
         assert detail.pipeline_usage.full_pipeline.unpriced_attempts == 1
     elif judge_mode == 'over_limit':
         assert result['state'] == 'complete_with_failures'
@@ -1007,8 +1009,9 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
             assert target['semantic_members'] == []
             assert result['target_summary']['proof_completion']['count'] == 70
         else:
-            assert detail.pipeline_usage.full_pipeline.unpriced_attempts == 3
-            assert result['target_summary']['proof_completion']['count'] == 69
+            assert detail.pipeline_usage.full_pipeline.unpriced_attempts == 1
+            assert result['target_summary']['proof_completion']['count'] == 70
+            assert any(warning['status'] == 'provider_failed' for warning in result['warnings'])
     else:
         assert detail.lifecycle == result['state'] == 'complete'
         assert result['target_summary']['proof_completion']['count'] == 71

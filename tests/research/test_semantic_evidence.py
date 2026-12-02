@@ -12,6 +12,7 @@ from private_client_graph.models.source import Source
 from private_client_graph.research.artifacts import checksum
 from private_client_graph.research.evidence_quality import EvidenceQuality, ProofMatch, ProofRouteMatch
 from private_client_graph.research.evidence_stage import LEGACY_EVIDENCE_CONTRACT, PAIR_EVIDENCE_CONTRACT
+from private_client_graph.research.evidence_stage import RELIABILITY_POLICY
 from private_client_graph.research.provider import ModelResponse
 from private_client_graph.research.semantic_evidence.assessment import execute, freeze as freeze_plan, open_plan
 from private_client_graph.research.live_accounting import initialize_task
@@ -49,14 +50,14 @@ def inputs():
 
 
 def freeze(directory, inputs, *, donors=(), task_root=None, task_call_ceiling=69,
-           version=LEGACY_EVIDENCE_CONTRACT):
+           version=LEGACY_EVIDENCE_CONTRACT, **options):
     if task_root is None:
         task_root = directory.parent / f'{directory.name}-task'
         task_root.mkdir(exist_ok=True)
         if not (task_root / 'live-task.json').exists():
             initialize_task(task_root, 'Test semantic accounting')
     return freeze_plan(directory, inputs, donors=donors, task_root=task_root, task_call_ceiling=task_call_ceiling,
-                       version=version)
+                       version=version, **options)
 
 
 def _target(index: int, outcome: ExactOutcome) -> Item:
@@ -139,6 +140,165 @@ def _response(packet: dict, *, tokens: int = 100, verdict: str = 'Equivalent') -
 def _run(directory, digest, client, rates=RATES, reference='offline test'):
     execute(directory, approved_digest=digest, approval_reference=reference, verified_rates=rates,
             api_key='fixture-key', http_client=client)
+
+
+def test_reliability_bounds_pair_scores_despite_an_invalid_comparison(tmp_path, inputs):
+    before, after = tmp_path / 'before', tmp_path / 'after'
+    source = inputs.targets[11].quotations[1].text
+    def respond(request: httpx.Request, *, invalid: bool):
+        packet = json.loads(json.loads(request.content)['messages'][1]['content'])
+        expanded = _expanded_mock_packet(packet)
+        if invalid and expanded['pairs'] and expanded['quotations'][0]['text'] == source:
+            return httpx.Response(400, json={'error': {'message': 'Request-specific fixture rejection'}})
+        return _response(packet, verdict='Partially Equivalent')
+
+    for directory, name, invalid in ((before, 'a', False), (after, 'b', True)):
+        digest = freeze(directory, inputs.model_copy(update={'extractor_run': name * 32}),
+                        version=PAIR_EVIDENCE_CONTRACT, reliability_policy=RELIABILITY_POLICY)
+        with httpx.Client(transport=httpx.MockTransport(lambda request: respond(request, invalid=invalid))) as client:
+            _run(directory, digest, client)
+
+    paired = compare(before, after)
+    assert report(after)['state'] == 'complete_with_failures'
+    assert paired['comparable']
+    assert paired['transitions'] == []
+    assert paired['paired_bounds']['evidence_support'] == {'lower': 0, 'upper': 0, 'determinate': True}
+    assert paired['paired_bounds']['proof_completion'] == {
+        'lower': 0, 'upper': pytest.approx(1 / 71), 'determinate': False}
+    assert paired['paired_bounds']['multi_source_coverage']['upper'] == pytest.approx(1 / 60)
+    assert paired['paired_bounds']['evidence_adjusted_f1']['upper'] > 0
+    assert paired['right']['warnings'][0]['status'] == 'provider_failed'
+
+
+def test_reliability_campaign_stops_after_three_consecutive_transport_failures(tmp_path, inputs):
+    directory = tmp_path / 'assessment'
+    digest = freeze(directory, inputs, version=PAIR_EVIDENCE_CONTRACT, reliability_policy=RELIABILITY_POLICY)
+    calls = 0
+    def respond(request: httpx.Request):
+        nonlocal calls
+        calls += 1
+        # A syntactically received but invalid judgment still verifies connectivity.
+        if calls in (1, 2, 4, 5, 6):
+            raise httpx.ConnectError('Fixture transport failed', request=request)
+        packet = json.loads(json.loads(request.content)['messages'][1]['content'])
+        return _response(packet, verdict='Unknown fixture verdict')
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        # Call three verifies connectivity. Calls four through six trigger the hard stop.
+        with pytest.raises(ValueError, match='consecutive transport'):
+            _run(directory, digest, client)
+        with pytest.raises(ValueError, match='consecutive transport'):
+            _run(directory, digest, client)
+
+    assert calls == 6
+    evaluation = report(directory)
+    assert evaluation['campaign_stop']
+    assert evaluation['operations']['reserved_attempts'] == 6
+    assert evaluation['operations']['reserved_attempts_without_usage'] == 5
+
+
+def _select_semantic_targets(inputs, *indices, run_id):
+    targets = tuple(item if i in indices else _unmatched_source(item) for i, item in enumerate(inputs.targets))
+    return inputs.model_copy(update={'targets': targets, 'extractor_run': run_id * 32})
+
+
+def _unmatched_source(item):
+    exact_quotes = set(item.exact.values())
+    if len(exact_quotes) == len(item.quotations):
+        return item
+    source = 'OTHER'
+    return item.model_copy(update={
+        'quotations': tuple(quote if quote.id in exact_quotes else quote.model_copy(update={'source': source})
+                            for quote in item.quotations),
+        'occurrences': {key: value for key, value in item.occurrences.items() if key in exact_quotes},
+        'source_ids': {**item.source_ids, source: 'unmatched Source fixture'},
+        'source_commitments': {**item.source_commitments, source: checksum(source.encode())},
+    })
+
+
+def test_systemic_transport_threshold_spans_retained_phases(tmp_path, inputs):
+    task = tmp_path / 'task'
+    first, second = tmp_path / 'first', tmp_path / 'second'
+    task.mkdir()
+    initialize_task(task, 'Provider-free multi-phase reliability')
+    calls = []
+
+    def fail(request: httpx.Request):
+        calls.append(request)
+        raise httpx.ConnectError('Fixture transport failure', request=request)
+
+    with httpx.Client(transport=httpx.MockTransport(fail)) as client:
+        first_digest = freeze(first, _select_semantic_targets(inputs, 12, 14, run_id='a'), task_root=task,
+                              version=PAIR_EVIDENCE_CONTRACT, reliability_policy=RELIABILITY_POLICY)
+        _run(first, first_digest, client)
+        assert len(calls) == 2 and report(first)['campaign_stop'] is None
+        second_digest = freeze(second, _select_semantic_targets(inputs, 15, 16, run_id='b'), task_root=task,
+                               version=PAIR_EVIDENCE_CONTRACT, reliability_policy=RELIABILITY_POLICY)
+        with pytest.raises(ValueError, match='three consecutive transport'):
+            _run(second, second_digest, client)
+    assert len(calls) == 3
+    assert report(second)['operations']['reserved_attempts'] == 1
+    assert report(second)['campaign_stop']
+    assert not compare(first, second)['comparable']
+
+
+def test_compatible_sealed_failure_carries_to_the_next_phase_without_a_second_call(tmp_path, inputs):
+    task = tmp_path / 'task'
+    first, second, unbound = (tmp_path / name for name in ('first', 'second', 'unbound'))
+    task.mkdir()
+    initialize_task(task, 'Provider-free retained failure')
+    calls = []
+
+    def rejection(request: httpx.Request):
+        calls.append(request)
+        return httpx.Response(422, json={'error': {'message': 'Fixture request rejected'}})
+
+    first_inputs = _select_semantic_targets(inputs, 12, run_id='a')
+    second_inputs = _select_semantic_targets(inputs, 12, run_id='b')
+    options = dict(task_root=task, version=PAIR_EVIDENCE_CONTRACT, reliability_policy=RELIABILITY_POLICY)
+    with httpx.Client(transport=httpx.MockTransport(rejection)) as client:
+        first_digest = freeze(first, first_inputs, **options)
+        _run(first, first_digest, client)
+        frozen = freeze(second, second_inputs, donors=(first,), **options)
+        _run(second, frozen, client)
+        with pytest.raises(ValueError, match='previously reserved'):
+            _run(unbound, freeze(unbound, second_inputs, **options), client)
+    assert len(calls) == 1
+    assert report(second)['operations']['reserved_attempts'] == 0
+    assert report(second)['warnings'] == report(first)['warnings']
+
+
+@pytest.mark.parametrize(('failure', 'message'), (
+    ('auth', 'authorization'),
+    ('model', 'frozen judge model'),
+    ('missing_usage', 'lacks reported token usage'),
+))
+def test_reliability_hard_stops_after_preserving_the_faulting_receipt(tmp_path, inputs, failure, message):
+    directory = tmp_path / 'assessment'
+    digest = freeze(directory, _select_semantic_targets(inputs, 12, 14, run_id='a'),
+                    version=PAIR_EVIDENCE_CONTRACT, reliability_policy=RELIABILITY_POLICY)
+    calls = []
+
+    def fault(request: httpx.Request):
+        calls.append(request)
+        if failure == 'auth':
+            return httpx.Response(401, json={'error': {'message': 'Fixture access denial'}})
+        packet = json.loads(json.loads(request.content)['messages'][1]['content'])
+        payload = _response(packet).json()
+        if failure == 'model':
+            payload['model'] = 'wrong-model'
+        else:
+            payload.pop('usage')
+        return httpx.Response(200, json=payload)
+
+    with httpx.Client(transport=httpx.MockTransport(fault)) as client:
+        with pytest.raises(ValueError, match=message):
+            _run(directory, digest, client)
+    assert len(calls) == 1
+    evaluation = report(directory)
+    assert message in evaluation['campaign_stop']
+    assert evaluation['operations']['reserved_attempts'] == 1
+    assert len(list((directory / 'receipts').glob('*.json'))) == 1
 
 
 def test_exact_evidence_adjusted_f1_uses_only_recovered_formal_targets(inputs):
@@ -678,7 +838,8 @@ def test_private_workbench_semantic_evidence_is_read_only_on_loopback(tmp_path, 
     monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(tmp_path))
     monkeypatch.setenv('PCG_RESEARCH_ARTIFACTS', str(tmp_path))
     monkeypatch.setattr(reporting, 'find',
-        lambda root, identity, *, supplementary=False: assessment if identity == inputs.extractor_run else None)
+        lambda root, identity, *, supplementary=False, legacy_pair=False:
+            assessment if identity == inputs.extractor_run else None)
     app = create_app()
     path = f'/api/research/v2/semantic-evidence/runs/{inputs.extractor_run}'
     with TestClient(app, client=('127.0.0.1', 1234)) as client:
@@ -696,6 +857,55 @@ def test_private_workbench_semantic_evidence_is_read_only_on_loopback(tmp_path, 
         )}
     with TestClient(app, client=('192.0.2.1', 1234)) as client:
         assert client.get(path).status_code == 403
+
+
+def test_workbench_returns_reliability_bounds_warnings_and_campaign_status(tmp_path, inputs, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from private_client_graph.workbench import semantic_evidence_api
+    from private_client_graph.workbench.api import create_app
+
+    report = exact_report(inputs)
+    report.update({
+        'reliability_policy': 'semantic-evidence-reliability-v1',
+        'score_bounds': {
+            'evidence_support': {'lower': 0.5, 'upper': 0.6, 'determinate': False},
+            'proof_completion': {'lower': 0.4, 'upper': 0.4, 'determinate': True},
+            'multi_source_coverage': {'lower': 0.2, 'upper': 0.3, 'determinate': False},
+            'evidence_adjusted_f1': {'lower': 0.7, 'upper': 0.8, 'determinate': False},
+        },
+        'warnings': [{
+            'comparison_id': 'pair-id', 'condition': 'fixture', 'status': 'recovered_exact_context_non_scoring',
+            'message': 'A requested exact-context review was recovered.',
+            'recovery': {'rule': 'exact-context-review-v1', 'receipt_sha256': 'receipt'},
+        }],
+        'campaign_stop': 'Provider endpoint is unavailable.',
+    })
+    comparison = {
+        'methodology': report['methodology'], 'scope_note': report['scope_note'], 'evaluator': None,
+        'formal_targets': 71, 'comparable': True, 'paired_valid_targets': 70,
+        'left': report, 'right': report, 'transitions': [],
+        'reliability_policy': 'semantic-evidence-reliability-v1',
+        'paired_bounds': report['score_bounds'], 'campaign_stop': 'Provider endpoint is unavailable.',
+    }
+    monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(tmp_path))
+    monkeypatch.setenv('PCG_RESEARCH_ARTIFACTS', str(tmp_path))
+    monkeypatch.setattr(semantic_evidence_api, 'report_run',
+        lambda root, run_id, *, supplementary=False, legacy_pair=False: report)
+    monkeypatch.setattr(semantic_evidence_api, 'compare_reports', lambda left, right: comparison)
+    app = create_app()
+    base = '/api/research/v2/semantic-evidence'
+    with TestClient(app, client=('127.0.0.1', 1234)) as client:
+        full = client.get(f'{base}/runs/{inputs.extractor_run}').raise_for_status().json()
+        summary = client.get(f'{base}/runs/{inputs.extractor_run}/summary').raise_for_status().json()
+        paired = client.get(f'{base}/comparison?left=left&right=right').raise_for_status().json()
+
+    assert full['score_bounds']['evidence_support']['upper'] == 0.6
+    assert summary['reliability_policy'] == 'semantic-evidence-reliability-v1'
+    assert summary['warnings'][0]['recovery']['receipt_sha256'] == 'receipt'
+    assert paired['comparable'] and paired['campaign_stop'] == 'Provider endpoint is unavailable.'
+    assert paired['reliability_policy'] == 'semantic-evidence-reliability-v1'
+    assert paired['paired_bounds']['multi_source_coverage']['lower'] == 0.2
 
 
 def test_two_assessments_share_the_task_ceiling(tmp_path, inputs):
