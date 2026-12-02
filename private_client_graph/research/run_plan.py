@@ -44,6 +44,8 @@ class RunPlan(FiniteExperimentPlan):
     retained_discovery_lineage: RetainedDiscoveryLineage | None = Field(
         default=None, exclude_if=lambda value: value is None)
     benchmark_v4_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
+    benchmark_v5_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
+    v5_evidence_calls: int = Field(default=0, ge=0, exclude_if=lambda value: value == 0)
     extractor_version: ExtractorVersion = 'v1'
     agent_design: AgentDesignCommitment | None = Field(default=None, exclude_if=lambda value: value is None)
     evidence_stage: EvidenceStage | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -95,7 +97,9 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Offline plans cannot authorize paid calls')
         if bool(self.retained_discovery_lineage) != (self.is_reconciliation or self.is_reflection):
             raise ValueError('Retained review requires its own verified Parallel Discovery parent')
-        if self.benchmark_v4_sha256:
+        if self.benchmark_v5_sha256:
+            self._validate_benchmark_v5_matrix()
+        elif self.benchmark_v4_sha256:
             self._validate_benchmark_v4_matrix()
         elif self.agent_design or self.extractor_version == 'v2':
             raise ValueError('Versioned Agent Designs require Benchmark v4')
@@ -116,13 +120,30 @@ class RunPlan(FiniteExperimentPlan):
                                     or self.invocation_cap != self.maximum_attempts
                                     or self.task_call_cap < self.max_calls):
             raise ValueError('Unified evaluation requires a fully bounded live Benchmark v4 Run')
-        if self.max_calls != self.maximum_attempts + (self.evidence_stage.judge_calls if self.evidence_stage else 0):
+        if self.v5_evidence_calls and not self.benchmark_v5_sha256:
+            raise ValueError('V5 Evidence attempts require a v5 snapshot')
+        judge_calls = self.evidence_stage.judge_calls if self.evidence_stage else self.v5_evidence_calls
+        if self.max_calls != self.maximum_attempts + judge_calls:
             raise ValueError('The frozen call maximum must match the finite matrix')
         slots = self.observation_matrix()
         if 'planned_slots' in self.model_fields_set and self.planned_slots != slots:
             raise ValueError('Frozen observation slots do not match the selected configuration')
         self.planned_slots = slots
         return self
+
+    def _validate_benchmark_v5_matrix(self) -> None:
+        if (self.benchmark_v4_sha256 or self.agent_design is None or self.input_mode != 'fresh'
+                or self.resolver != 'none' or self.fresh_extractions != 1
+                or self.retained_input_lineage or self.retained_discovery_lineage):
+            raise ValueError('Benchmark v5 requires a registered fresh-input Agent Design')
+        design = self.benchmark_design()
+        if (not design.matches_commitment(self.agent_design) or design.input_mode != 'fresh'
+                or self.extractor_version != design.extractor_version
+                or self.settings.model != design.model or self.execution_mode not in design.execution_modes):
+            raise ValueError('Benchmark v5 Run differs from its registered Agent Design')
+        if any(template.sources is None or template.truth.relationships or template.truth.entities
+               for template in self.inputs):
+            raise ValueError('Benchmark v5 candidate inputs must be Source-only')
 
     def _validate_benchmark_v4_matrix(self) -> None:
         design = self.benchmark_design()
@@ -203,7 +224,7 @@ class RunPlan(FiniteExperimentPlan):
             return self.retained_discovery_lineage.eligible_count
         extractions = len(self.inputs) * self.fresh_extractions if self.input_mode == 'fresh' else 0
         samples = extractions if self.input_mode == 'fresh' else len(self.inputs)
-        workers = self.benchmark_design().workers_per_extraction if self.benchmark_v4_sha256 else 1
+        workers = self.benchmark_design().workers_per_extraction if self.benchmark_v4_sha256 or self.benchmark_v5_sha256 else 1
         return extractions * workers + samples * self.resolution_repetitions
 
     def observation_matrix(self) -> list[ObservationSlot]:

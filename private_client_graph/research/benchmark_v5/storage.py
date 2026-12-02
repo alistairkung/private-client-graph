@@ -1,10 +1,8 @@
 """Filesystem authority and retained case provider attempts."""
 import json
-import os
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -69,7 +67,10 @@ class Journal:
         self.limits = limits
         self.provider = provider
         self.replay = replay
-        self.started = time.monotonic()
+        start = directory / 'execution-start.json'
+        if not self.replay and self.provider is not None and not start.exists():
+            put_record(start, {'started': time.time()})
+        self.started = read_record(start)['started'] if start.exists() else None
 
     def has_attempt(self, slot: str) -> bool:
         return (self.directory / "attempts" / f"{slot}.start.json").is_file()
@@ -84,6 +85,7 @@ class Journal:
         directory = self.directory / 'attempts'
         start_path = directory / f'{slot}.start.json'
         outcome = directory / f'{slot}.result.json'
+        stopped = directory / f'{slot}.stop.json'
         request = packet.model_dump(mode='json')
         with locked(self.directory / '.dispatch.lock'):
             if start_path.is_file():
@@ -93,16 +95,35 @@ class Journal:
                 if outcome.is_file():
                     return self._response(read_record(outcome))
                 raise AttemptFailure('Provider attempt is uncertain and cannot be reissued')
+            if stopped.exists():
+                reason = read_record(stopped)
+                if reason['request_digest'] != value_digest(request):
+                    raise ValueError('Stopped request differs from retained plan')
+                if reason['kind'] == 'cancelled':
+                    if not (self.directory / 'cancel.json').exists():
+                        raise ValueError('Stopped request is missing its cancellation')
+                    raise Cancelled(reason['reason'])
+                raise BudgetExceeded(reason['reason'])
             if self.replay:
                 raise ValueError('Required provider attempt is missing')
-            if (self.directory / 'cancel.json').exists():
-                raise Cancelled('Case execution was cancelled')
-            if time.monotonic() - self.started >= self.limits.seconds:
-                raise BudgetExceeded('Case execution time limit reached')
-            self.require_capacity(1, packet.route.reservation)
+            try:
+                if (self.directory / 'cancel.json').exists():
+                    raise Cancelled('Case execution was cancelled')
+                if self.started is not None and time.time() - self.started >= self.limits.seconds:
+                    raise BudgetExceeded('Case execution time limit reached')
+                self.require_capacity(1, packet.route.reservation)
+            except (Cancelled, BudgetExceeded) as error:
+                put_record(stopped, {'kind': 'cancelled' if isinstance(error, Cancelled) else 'limits',
+                                     'reason': str(error), 'request_digest': value_digest(request)})
+                raise
             start = {'request': request, 'request_digest': value_digest(request),
                      'reserved_usd': str(packet.route.reservation)}
-            self._reserve_live(slot, start)
+            try:
+                self._reserve_live(slot, start)
+            except BudgetExceeded as error:
+                put_record(stopped, {'kind': 'limits', 'reason': str(error),
+                                     'request_digest': value_digest(request)})
+                raise
             write_json_once(start_path, start)
         started = time.perf_counter()
         try:
@@ -143,6 +164,36 @@ class Journal:
         if record['failure']:
             raise AttemptFailure(record['failure'])
         return ProviderResponse.model_validate(record['response'])
+
+    def reconcile_live(self) -> None:
+        binding = read_record(self.directory / 'submission.json')
+        authority = binding.get('authority')
+        if not authority:
+            return
+        root = self.directory.parent.parent
+        ledger = Path(read_task(root)['ledger'])
+        identity = f'v5-{self.directory.name}'
+        with task_lock(ledger):
+            paths = sorted((ledger / 'reservations').glob(f'{identity}-*.json'))
+            shared = {}
+            for path in paths:
+                record = read_record(path)
+                slot = record['attempt_id']
+                if (record['authorization'] != identity or path.name != f'{identity}-{slot}.json'
+                        or '/' in slot or record['request_digest'] != value_digest(record['request'])):
+                    raise ValueError('Live case reservation integrity differs')
+                shared[slot] = {key: record[key] for key in ('request', 'request_digest', 'reserved_usd')}
+            directory = self.directory / 'attempts'
+            for path in directory.glob('*.start.json'):
+                slot = path.name.removesuffix('.start.json')
+                if shared.get(slot) != read_record(path):
+                    raise ValueError('Case reservation differs from the task ledger')
+            for slot, record in shared.items():
+                target = directory / f'{slot}.start.json'
+                if self.replay and not target.exists():
+                    raise ValueError('Missing case reservation in retained artifacts')
+                if not self.replay:
+                    put_record(target, record)
 
     def usage(self) -> tuple[int, Decimal, Decimal | None]:
         starts = list((self.directory / 'attempts').glob('*.start.json'))

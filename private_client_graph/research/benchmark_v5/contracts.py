@@ -85,6 +85,20 @@ class Qualification(Contract):
         return self
 
 
+def preferred_qualification() -> Qualification:
+    routes = (
+        ModelRoute(),
+        ModelRoute(model='openai/gpt-5-mini', provider='openai', family='openai'),
+        ModelRoute(model='anthropic/claude-haiku-4.5', provider='anthropic', family='anthropic'),
+    )
+    return Qualification(
+        seats=tuple(ReviewerSeat(id=f'r{index}', route=route)
+                    for index, route in enumerate((routes[0], routes[0], routes[1], routes[1], routes[2]), 1)),
+        adjudicator=ModelRoute(model='google/gemini-3.8-flash', provider='google-ai-studio', family='google'),
+        search_followup=True,
+    )
+
+
 class Limits(Contract):
     attempts: int = Field(default=40, gt=0)
     max_usd: Decimal = Field(default=Decimal('4'), ge=0)

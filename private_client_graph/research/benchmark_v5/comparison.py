@@ -1,0 +1,94 @@
+"""Provider-free, precommitted comparisons of native v5 Runs."""
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, TypeAdapter
+
+from private_client_graph.research.retained_inputs import value_digest
+
+from .contracts import Contract, Key, Text
+from .evaluation import EvaluationPlan, verify_evaluation
+from .storage import locked, private_root, put_record, read_record
+
+
+class ComparisonPlan(Contract):
+    incumbent: Key
+    candidate: EvaluationPlan
+    intended_treatment: Text
+    comparison_kind: Literal['controlled_intervention', 'complete_architectures']
+    permitted_differences: tuple[Literal['design', 'settings'], ...] = Field(min_length=1)
+
+    @property
+    def digest(self):
+        return value_digest(self.model_dump(mode='json'))
+
+
+def freeze_comparison(root: Path, plan: ComparisonPlan) -> str:
+    root = private_root(root)
+    _verify_controls(root, plan)
+    with locked(root / '.v5-comparison.lock'):
+        put_record(root / 'v5-comparisons' / f'{plan.digest}.json', plan.model_dump(mode='json'))
+    return plan.digest
+
+
+def verify_comparison_candidate(root: Path, identity: str, candidate: EvaluationPlan) -> ComparisonPlan:
+    path = private_root(root) / 'v5-comparisons' / f'{TypeAdapter(Key).validate_python(identity)}.json'
+    plan = ComparisonPlan.model_validate(read_record(path))
+    if plan.digest != identity or candidate != plan.candidate:
+        raise ValueError('Run does not match the precommitted comparison')
+    _verify_controls(root, plan)
+    return plan
+
+
+def compare_runs(root: Path, incumbent: str, candidate: str) -> dict:
+    if incumbent == candidate:
+        raise ValueError('Select distinct native Runs')
+    first = verify_evaluation(root, incumbent)
+    second = verify_evaluation(root, candidate)
+    result = {'left': first.model_dump(mode='json'), 'right': second.model_dump(mode='json'),
+              'classification': 'incompatible', 'deltas': {}, 'withheld': [], 'matched_cases': 0}
+    if first.snapshot != second.snapshot:
+        result['withheld'].append('Benchmark snapshots differ')
+        return result
+    result['classification'] = 'descriptive'
+    result['matched_cases'] = len(first.cases)
+    binding = read_record(private_root(root) / candidate / 'v5-comparison.json')['comparison']
+    if binding:
+        plan = verify_comparison_candidate(root, binding, _binding(root, candidate))
+        if plan.incumbent == incumbent:
+            result['classification'] = plan.comparison_kind
+        else:
+            result['withheld'].append('Incumbent differs from the precommitted comparison')
+    if first.state != 'complete' or second.state != 'complete':
+        result['withheld'].append('At least one graph stage is unfinished')
+        return result
+    result['deltas']['graph_f1'] = second.graph_f1 - first.graph_f1
+    if first.evidence_state != 'complete' or second.evidence_state != 'complete':
+        result['withheld'].append('Semantic Evidence requires completed assessments without warnings')
+        return result
+    for name in ('evidence_adjusted_f1', 'evidence_support', 'proof_completion', 'multi_source_coverage'):
+        left, right = getattr(first, name), getattr(second, name)
+        if left is not None and right is not None:
+            result['deltas'][name] = right - left
+    return result
+
+
+def _binding(root, identity):
+    return EvaluationPlan.model_validate(read_record(
+        private_root(root) / TypeAdapter(Key).validate_python(identity) / 'v5-binding.json'))
+
+
+def _verify_controls(root, plan):
+    incumbent, candidate = _binding(root, plan.incumbent), plan.candidate
+    if (incumbent.request.snapshot != candidate.request.snapshot
+            or incumbent.run.execution_mode != candidate.run.execution_mode):
+        raise ValueError('Matched Runs require the exact snapshot and observation origin')
+    differences = set()
+    if incumbent.run.agent_design != candidate.run.agent_design:
+        differences.add('design')
+    if incumbent.run.settings != candidate.run.settings:
+        differences.add('settings')
+    if not differences or not differences <= set(plan.permitted_differences):
+        raise ValueError('Actual configuration differences must fit the predeclared treatment')
+    if plan.comparison_kind == 'controlled_intervention' and len(differences) != 1:
+        raise ValueError('Controlled interventions require one controlled configuration change')

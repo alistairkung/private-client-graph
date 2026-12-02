@@ -43,7 +43,8 @@ def execute(bundle: Bundle, *, provider: Provider, live: bool = False,
     origin = validate_execution(bundle, live)
     plan = bundle.plan
     entry_point = (plan.benchmark_design().entry_point
-                   if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256 else execute_shared_pipeline)
+                   if isinstance(plan, RunPlan) and (plan.benchmark_v4_sha256 or plan.benchmark_v5_sha256)
+                   else execute_shared_pipeline)
     return entry_point(bundle, provider=provider, origin=origin, max_new_attempts=max_new_attempts,
                        should_stop=should_stop, tracing=tracing)
 
@@ -98,6 +99,9 @@ def validate_execution(bundle: Bundle, live: bool) -> ExtractionOrigin | Discove
             from .benchmark_v4_discovery_origin import verify_discovery_origin
             return verify_discovery_origin(bundle, workload)
         return verify_extraction_origin(bundle, workload)
+    if isinstance(plan, RunPlan) and plan.benchmark_v5_sha256:
+        from .benchmark_v5.evaluation import verify_native_binding
+        verify_native_binding(bundle)
     return None
 
 
@@ -223,7 +227,8 @@ def _run_resolution_repetition(
     with trace.observation(bundle, tracing, attempt_id, sample_id=sample.sample_id, template_id=template_id):
         result, _ = _pipeline_result(sample, PipelineConfig(resolver='generative'), mode='replay',
                                      resolution_provider=resolve,
-                                     score_result=not getattr(bundle.plan, 'benchmark_v4_sha256', None))
+                                     score_result=not (getattr(bundle.plan, 'benchmark_v4_sha256', None)
+                                                       or getattr(bundle.plan, 'benchmark_v5_sha256', None)))
         _save_resolution_result(bundle, repetition, attempt_id, result, observation, observation_seconds)
         _trace_result(result)
 
@@ -431,7 +436,8 @@ def _fresh_inputs(bundle: Bundle, provider: Provider, initial_count: int,
                                template_id=template.sample_id):
             baseline, extracted = _pipeline_result(sample, PipelineConfig(), mode='live', extractor=extract,
                                                    source_extractor=extract_sources,
-                                                   score_result=not getattr(bundle.plan, 'benchmark_v4_sha256', None))
+                                                   score_result=not (getattr(bundle.plan, 'benchmark_v4_sha256', None)
+                                                       or getattr(bundle.plan, 'benchmark_v5_sha256', None)))
             _trace_result(baseline)
         if extracted is None:
             _save_unavailable_fresh_results(bundle, sample)

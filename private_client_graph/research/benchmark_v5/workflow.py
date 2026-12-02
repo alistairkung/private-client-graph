@@ -7,11 +7,10 @@ from typing import Any, TypedDict, TypeVar
 
 from benchmark_v3.exploratory_consensus import Review
 from langgraph.graph import END, START, StateGraph
-from pydantic import Field
+from pydantic import BaseModel, Field, TypeAdapter
 
 from private_client_graph.models.source import Source
 from private_client_graph.models.types import RelationshipType
-from pydantic import TypeAdapter
 
 from .contracts import (Adjudication, CaseRequest, Contract, DocumentaryText, MatterPlan,
                         ModelRoute, Reference, Stage, Text, Triage)
@@ -43,7 +42,7 @@ PROMPTS = {
                'about the reference is not itself a construction defect.'),
 }
 
-T = TypeVar('T', bound=Contract)
+T = TypeVar('T', bound=BaseModel)
 Item = TypeVar('Item')
 Result = TypeVar('Result')
 
@@ -67,7 +66,6 @@ class State(TypedDict, total=False):
 
 
 def case_graph(request: CaseRequest, journal: Journal, checkpointer=None):
-    profile = request.qualification
     builder = StateGraph(State)
     builder.add_node('design', lambda state: _design(request, journal, state))
     builder.add_node('authors', lambda state: _authors(request, journal, state))
@@ -192,10 +190,11 @@ def _triage(request: CaseRequest, journal: Journal, state: State) -> State:
                     cited_objections.append(item)
     open_rulings = [ruling.edge for ruling in reference.adjudication.rulings if ruling.decision == 'unresolved']
     contradictions = sorted({reason for review in reference.reviews.values() for reason in review.contradictions})
-    if not (cited_objections or open_rulings or contradictions):
+    open_questions = sorted({reason for review in reference.reviews.values() for reason in review.unresolved})
+    if not (cited_objections or open_rulings or contradictions or open_questions):
         return {'repair_source': None, 'diagnostic': False}
     inputs = {**_documentary_input(state), 'objections': cited_objections,
-              'unresolved_propositions': open_rulings, 'contradictions': contradictions}
+              'unresolved_propositions': open_rulings, 'contradictions': contradictions, 'open_questions': open_questions}
     triage = _ask(journal, f'r{state["revision"]}-triage', 'triage', inputs,
                   request.qualification.adjudicator, Triage)
     if triage.defective_source:
@@ -211,7 +210,7 @@ def _triage(request: CaseRequest, journal: Journal, state: State) -> State:
 
 def _ask(journal: Journal, slot: str, stage: Stage, payload: dict, route: ModelRoute, contract: type[T]) -> T:
     packet = Packet(stage=stage, route=route, prompt=PROMPTS[stage],
-                    payload=payload, schema=contract.model_json_schema())
+                    payload=payload, output_schema=contract.model_json_schema())
     return contract.model_validate(journal.attempt(slot, packet).output)
 
 

@@ -64,3 +64,62 @@ def test_submission_is_idempotent_and_distinct_cases_can_overlap(tmp_path):
         results = list(service.map(lambda key: continue_case(tmp_path, key, DocumentaryProvider()), (first, second)))
     assert results[0].case_id != results[1].case_id
     assert sorted(result.disposition for result in results) == ["admitted", "rejected"]
+
+
+def test_cancelled_case_replays_without_dispatching(tmp_path):
+    from private_client_graph.research.benchmark_v5.case import cancel_case
+    tmp_path.chmod(0o700)
+    identity = submit_case(tmp_path, preflight_case(request()), request_key='cancel')
+    cancel_case(tmp_path, identity)
+    result = continue_case(tmp_path, identity, lambda _: pytest.fail('Cancelled cases cannot dispatch'))
+    assert result.disposition == 'cancelled'
+    assert result.attempts == 0
+    assert verify_case(tmp_path, identity) == result
+
+
+def test_incomplete_panel_is_an_operational_failure(tmp_path):
+    tmp_path.chmod(0o700)
+
+    def provider(packet):
+        if packet.stage == 'review':
+            raise TimeoutError
+        return DocumentaryProvider()(packet)
+
+    identity = submit_case(tmp_path, preflight_case(request()), request_key='incomplete')
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'failed'
+    assert result.admission is None
+    assert result.reason == 'TimeoutError'
+    assert verify_case(tmp_path, identity) == result
+
+
+def test_authorized_case_spends_shared_ledger_slots_only_once(tmp_path):
+    from private_client_graph.research.benchmark_v5.providers import OpenRouter
+    from private_client_graph.research.benchmark_v5.storage import LiveAuthority
+    from private_client_graph.research.live_accounting import initialize_task, task_state
+    from pathlib import Path
+
+    class FakeOpenRouter(OpenRouter):
+        def __init__(self):
+            self.calls = 0
+
+        def __call__(self, packet):
+            self.calls += 1
+            return DocumentaryProvider()(packet)
+
+    tmp_path.chmod(0o700)
+    task = initialize_task(tmp_path, 'no-network ledger fixture')
+    plan = preflight_case(request())
+    provider = FakeOpenRouter()
+    unauthorized = submit_case(tmp_path, plan, request_key='recorded-only')
+    with pytest.raises(ValueError, match='Authorized live'):
+        continue_case(tmp_path, unauthorized, provider)
+    assert provider.calls == 0
+    identity = submit_case(tmp_path, plan, request_key='authorized',
+                           authority=LiveAuthority(plan_digest=plan.digest, task_cap=25, approval_reference='fixture'))
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'admitted'
+    assert provider.calls == task_state(Path(task['ledger']))['used'] == result.attempts == 8
+    assert continue_case(tmp_path, identity, provider) == result
+    assert verify_case(tmp_path, identity) == result
+    assert provider.calls == 8

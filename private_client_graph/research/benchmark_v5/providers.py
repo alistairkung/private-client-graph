@@ -13,12 +13,13 @@ class Packet(Contract):
     stage: Stage
     prompt: str
     payload: dict[str, Any]
-    schema: dict[str, Any]
+    output_schema: dict[str, Any]
     route: ModelRoute
 
 
 class ProviderResponse(Contract):
     output: dict[str, Any]
+    raw_content: str | None = None
     model: str | None = None
     provider: str | None = None
     generation_id: str | None = None
@@ -39,7 +40,7 @@ class OpenRouter:
 
     def __call__(self, packet: Packet) -> ProviderResponse:
         route = packet.route
-        data = json.dumps({'documentary_input': packet.payload, 'required_json_schema': packet.schema},
+        data = json.dumps({'documentary_input': packet.payload, 'required_json_schema': packet.output_schema},
                           ensure_ascii=False)
         # A byte budget with protocol headroom bounds ordinary textual inputs conservatively.
         if len((packet.prompt + data).encode()) + 512 > route.input_limit:
@@ -61,7 +62,12 @@ class OpenRouter:
         usage = result.get('usage') or {}
         if result['model'] != route.model:
             raise ValueError('OpenRouter returned a different model from the committed route')
-        answer = json.loads(result['choices'][0]['message']['content'])
-        return ProviderResponse(output=answer, model=result['model'], provider=result.get('provider'),
+        content = result['choices'][0]['message']['content']
+        try:
+            answer = json.loads(content)
+        except (ValueError, TypeError):
+            answer = None
+        return ProviderResponse(output=answer if isinstance(answer, dict) else {},
+                                raw_content=content if isinstance(content, str) else None, model=result['model'], provider=result.get('provider'),
                                 generation_id=result['id'], prompt_tokens=usage.get('prompt_tokens'),
                                 completion_tokens=usage.get('completion_tokens'), usd=usage.get('cost'))

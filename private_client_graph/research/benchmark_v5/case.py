@@ -1,12 +1,13 @@
 """Primary single-Matter interface. Retained artifacts own admission and replay."""
-import sqlite3
+import fcntl
+from importlib.metadata import version
 from pathlib import Path
 from typing import Literal
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import TypeAdapter
 
-from private_client_graph.research.artifacts import BudgetExceeded, write_json_once
+from private_client_graph.research.artifacts import BudgetExceeded, checksum
 from private_client_graph.research.live_accounting import read_task, task_lock
 from private_client_graph.research.retained_inputs import value_digest
 
@@ -22,6 +23,8 @@ class CasePlan(Contract):
     version: Literal['pcg-v5-case-v1'] = 'pcg-v5-case-v1'
     request: CaseRequest
     prompt_digest: str
+    protocol_files: dict[str, str]
+    dependencies: dict[str, str]
 
     @property
     def digest(self) -> str:
@@ -32,7 +35,11 @@ def preflight_case(request: CaseRequest) -> CasePlan:
     for criterion in request.criteria:
         if criterion.unit == 'sources' and criterion.minimum > request.qualification.max_sources:
             raise ValueError('Minimum Source count exceeds the qualification configuration')
-    return CasePlan(request=request, prompt_digest=value_digest(PROMPTS))
+    directory = Path(__file__).parent
+    files = ('case.py', 'contracts.py', 'providers.py', 'qualification.py', 'storage.py', 'workflow.py')
+    return CasePlan(request=request, prompt_digest=value_digest(PROMPTS),
+                    protocol_files={name: checksum((directory / name).read_bytes()) for name in files},
+                    dependencies={name: version(name) for name in ('pydantic', 'langgraph', 'langgraph-checkpoint-sqlite')})
 
 
 def submit_case(root: Path, plan: CasePlan, *, request_key: str,
@@ -76,6 +83,7 @@ def continue_case(root: Path, identity: str, provider: CaseProvider) -> CaseResu
         if isinstance(provider, OpenRouter) and not read_record(directory / 'submission.json')['authority']:
             raise ValueError('Authorized live execution is required before dispatch')
         journal = Journal(directory, plan.request.limits, provider)
+        journal.reconcile_live()
         with SqliteSaver.from_conn_string(str(directory / 'checkpoint.sqlite')) as saver:
             outcome = _execute(root, identity, plan, journal, saver)
         put_record(directory / 'result.json', outcome.model_dump(mode='json'))
@@ -86,6 +94,7 @@ def verify_case(root: Path, identity: str) -> CaseResult:
     directory, plan = _load_case(root, identity)
     result = case_result(root, identity)
     journal = Journal(directory, plan.request.limits, None, replay=True)
+    journal.reconcile_live()
     if journal.digests() != result.receipt_digests:
         raise ValueError('Case receipt inventory or integrity differs')
     replay = _execute(root, identity, plan, journal)
@@ -103,7 +112,14 @@ def case_status(root: Path, identity: str) -> dict:
     if (directory / 'result.json').exists():
         return {'state': 'terminal', **case_result(root, identity).model_dump(mode='json')}
     attempts, reserved, reported = Journal(directory, plan.request.limits, None).usage()
-    return {'case_id': identity, 'state': 'cancelling' if (directory / 'cancel.json').exists() else 'pending',
+    phase = 'cancelling' if (directory / 'cancel.json').exists() else 'interrupted' if attempts else 'pending'
+    with (directory / '.case.lock').open('a') as stream:
+        try:
+            fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if phase != 'cancelling':
+                phase = 'running'
+    return {'case_id': identity, 'state': phase,
             'attempts': attempts, 'reserved_usd': str(reserved), 'reported_usd': reported,
             'criteria': [row.model_dump() for row in plan.request.criteria]}
 
@@ -111,7 +127,8 @@ def case_status(root: Path, identity: str) -> dict:
 def cancel_case(root: Path, identity: str) -> None:
     directory, _ = _load_case(root, identity)
     with locked(directory / '.dispatch.lock'):
-        put_record(directory / 'cancel.json', {'case_id': identity})
+        if not (directory / 'result.json').exists():
+            put_record(directory / 'cancel.json', {'case_id': identity})
 
 
 def admitted_cases(root: Path) -> tuple[Admission, ...]:
