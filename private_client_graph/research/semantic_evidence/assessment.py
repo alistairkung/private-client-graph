@@ -2,12 +2,13 @@
 import fcntl
 import json
 import os
+from collections import Counter
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
-from collections import Counter
 from decimal import Decimal
+from functools import cached_property
 from math import isclose
-from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic
@@ -17,19 +18,27 @@ import httpx
 from pydantic import Field
 
 from private_client_graph.research.artifacts import Bundle, checksum, dependency_versions, write_json_once
-from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.benchmark_v4 import configured_custody, load_workload
+from private_client_graph.research.evidence_stage import EvidenceContract, PAIR_EVIDENCE_CONTRACT, ReliabilityPolicy
 from private_client_graph.research.live_accounting import (
     authorize_external_invocation, finish_external_attempt, read_task,
     reserve_external_attempt, task_lock, task_state, plan_digest, read_run_authorization,
-    retained_run_attempts, validate_authorization,
+    retained_run_attempts, validate_authorization, verify_fresh_evidence,
 )
 from private_client_graph.research.plan import Pricing
 from private_client_graph.research.provider import ModelResponse, ModelSettings, invoke_deepseek_json
+from private_client_graph.research.run_plan import RunPlan
 
-from .inputs import EXPECTED_MULTI_SOURCE, EXPECTED_TARGETS, VERSION, AssessmentInputs, Item, extract_inputs
+from .campaign import dispatch_session
+from .execution_policy import FaultState, ProviderOutcome, provider_outcome
+from .inputs import (
+    EXPECTED_MULTI_SOURCE, EXPECTED_TARGETS, VERSION, AssessmentInputs, Item, archived_inputs,
+    extract_inputs, verify_run_manifest,
+)
 from .judging import Judgment, SYSTEM_PROMPT, judge_prompt_for_commitment, parse_judgment, uses_compact_packet
 from .packet_wire import compact_packet_json
+from .pairs import Comparison, individual_comparisons
+from .recovery import JudgmentRecovery, recover_judgment
 from .source_context import Contract
 
 MODEL = 'deepseek-v4-pro'
@@ -39,6 +48,8 @@ MAX_USD = Decimal('2.50')
 MAX_INPUT_TOKENS = 12_000
 MAX_OUTPUT_TOKENS = 4_000
 MESSAGE_FRAMING_ALLOWANCE = 1024
+SUPPLEMENTARY_DIRECTORY = 'pair-v2'
+RELIABLE_SUPPLEMENTARY_DIRECTORY = 'pair-v2-reliability-v1'
 
 SETTINGS = ModelSettings(model=MODEL, temperature=0)
 PRICING = Pricing(model=MODEL, input_per_million=1.32, output_per_million=3.96,
@@ -60,10 +71,17 @@ class ReusedJudgment(Contract):
     receipt: Receipt
 
 
+AssessmentRequest = Item | Comparison
+
+
 class Plan(Contract):
-    version: Literal['pcg-semantic-evidence-equivalence'] = VERSION
+    version: EvidenceContract = VERSION
+    reliability_policy: ReliabilityPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
     directory: str
     run_plan_sha256: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    matched_prompt_sha256: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    historical_plan_sha256: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    workbench_call_ceiling: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
     task_id: str
     task_root: str
     task_call_ceiling: int
@@ -75,6 +93,7 @@ class Plan(Contract):
     base_url: Literal['https://api.deepseek.com'] = BASE_URL
     pricing: Pricing
     reused: dict[str, ReusedJudgment] = {}
+    carried_failures: dict[str, ReusedJudgment] = Field(default_factory=dict, exclude_if=lambda value: not value)
     max_calls: int = MAX_CALLS
     max_usd: Decimal = MAX_USD
     max_input_tokens: int = MAX_INPUT_TOKENS
@@ -89,55 +108,118 @@ class Plan(Contract):
     def task_limit(self) -> int:
         return self.task_call_ceiling
 
-    @property
-    def comparisons(self) -> tuple[Item, ...]:
-        return tuple(item for item in self.inputs.dispatchable if not self.over_limit(item))
+    @cached_property
+    def eligible(self) -> tuple[AssessmentRequest, ...]:
+        if self.version == VERSION:
+            return self.inputs.dispatchable
+        quality = self.inputs.evidence_quality
+        judge = {
+            'contract': self.version,
+            'scope': [quality.scope_sha256, quality.qualified_reference_sha256, quality.scoring_sha256],
+            'observation_origin': quality.observation_origin,
+            'settings': self.settings.model_dump(mode='json'),
+            'prompt_sha256': checksum(self.system_prompt.encode()),
+            'base_url': self.base_url,
+            'token_limits': [self.max_input_tokens, self.max_output_tokens],
+        }
+        pairs = (pair for item in self.inputs.dispatchable for pair in individual_comparisons(item, judge=judge))
+        return tuple(sorted(pairs, key=lambda pair: (pair.exact_context, pair.target.id, pair.id)))
 
-    def over_limit(self, item: Item) -> bool:
-        return self.run_plan_sha256 is not None and _input_envelope(self.system_prompt, item) > self.max_input_tokens
+    @cached_property
+    def comparisons(self) -> tuple[AssessmentRequest, ...]:
+        return tuple(item for item in self.eligible if not self.over_limit(item))
+
+    def over_limit(self, item: AssessmentRequest) -> bool:
+        bounded = (self.version == PAIR_EVIDENCE_CONTRACT or self.run_plan_sha256 is not None
+                   or self.matched_prompt_sha256 is not None)
+        return bounded and _input_envelope(self.system_prompt, item) > self.max_input_tokens
 
     @property
-    def payable(self) -> tuple[Item, ...]:
-        return tuple(item for item in self.comparisons if item.id not in self.reused)
+    def payable(self) -> tuple[AssessmentRequest, ...]:
+        pending = tuple(item for item in self.comparisons
+                        if item.id not in self.reused and item.id not in self.carried_failures)
+        return pending[:self.workbench_call_ceiling]
 
 
 def prepare(run_directory: Path, directory: Path, *, task_root: Path, task_call_ceiling: int,
-            donors: Sequence[Path] = (), pricing: Pricing = PRICING, max_usd: Decimal = MAX_USD) -> str:
+            donors: Sequence[Path] = (), pricing: Pricing = PRICING, max_usd: Decimal = MAX_USD,
+            historical_plan_sha256: str | None = None, reliability_policy: ReliabilityPolicy | None = None) -> str:
+    plan = plan_retained_run(run_directory, directory, task_root=task_root, task_call_ceiling=task_call_ceiling,
+                             donors=donors, pricing=pricing, max_usd=max_usd,
+                             historical_plan_sha256=historical_plan_sha256, reliability_policy=reliability_policy)
+    return _publish_plan(plan)
+
+
+def plan_retained_run(run_directory: Path, directory: Path, *, task_root: Path, task_call_ceiling: int,
+                      donors: Sequence[Path] = (), pricing: Pricing = PRICING, max_usd: Decimal = MAX_USD,
+                      historical_plan_sha256: str | None = None,
+                      reliability_policy: ReliabilityPolicy | None = None) -> Plan:
+    """Build the same standalone plan used by execution, without publishing it."""
     custody = configured_custody()
     if custody is None:
         raise ValueError('Set PCG_BENCHMARK_V4_CUSTODY to the verified private custody root')
-    bundle = Bundle.open(run_directory.resolve())
-    if isinstance(bundle.plan, RunPlan) and bundle.plan.evidence_stage:
-        raise ValueError('This Run includes evidence assessment under its Workbench approval')
-    inputs = extract_inputs(run_directory.resolve(), load_workload(custody))
-    return freeze(directory, inputs, task_root=task_root, task_call_ceiling=task_call_ceiling,
-                  donors=donors, pricing=pricing, max_usd=max_usd)
+    workload = load_workload(custody)
+    historical = None
+    if historical_plan_sha256 is None:
+        inputs = extract_inputs(run_directory.resolve(), workload)
+    else:
+        historical = _historical_assessment(run_directory.resolve(), directory.resolve(), task_root.resolve(),
+                                            historical_plan_sha256)
+        inputs = archived_inputs(historical.inputs, workload)
+    return _build_plan(directory, inputs, task_root=task_root, task_call_ceiling=task_call_ceiling,
+                       donors=donors, pricing=pricing, max_usd=max_usd, run=None, version=PAIR_EVIDENCE_CONTRACT,
+                       system_prompt=historical.system_prompt if historical else SYSTEM_PROMPT,
+                       historical_plan_sha256=historical_plan_sha256, reliability_policy=reliability_policy)
 
 
 def freeze(directory: Path, inputs: AssessmentInputs, *, task_root: Path, task_call_ceiling: int,
            donors: Sequence[Path] = (), pricing: Pricing = PRICING, max_usd: Decimal = MAX_USD,
-           run: Bundle | None = None) -> str:
+           run: Bundle | None = None, version: EvidenceContract = PAIR_EVIDENCE_CONTRACT,
+           reliability_policy: ReliabilityPolicy | None = None) -> str:
+    plan = _build_plan(directory, inputs, task_root=task_root, task_call_ceiling=task_call_ceiling, donors=donors,
+                       pricing=pricing, max_usd=max_usd, run=run, version=version, system_prompt=SYSTEM_PROMPT,
+                       reliability_policy=reliability_policy)
+    return _publish_plan(plan)
+
+
+def _build_plan(directory: Path, inputs: AssessmentInputs, *, task_root: Path, task_call_ceiling: int,
+                donors: Sequence[Path], pricing: Pricing, max_usd: Decimal, run: Bundle | None,
+                version: EvidenceContract, system_prompt: str, historical_plan_sha256: str | None = None,
+                reliability_policy: ReliabilityPolicy | None = None) -> Plan:
     directory = directory.resolve()
-    if run is None and any(_input_envelope(SYSTEM_PROMPT, item) > MAX_INPUT_TOKENS for item in inputs.dispatchable):
+    stage = run.plan.evidence_stage if run and isinstance(run.plan, RunPlan) else None
+    if stage is not None:
+        version = stage.scorer
+        reliability_policy = stage.reliability_policy
+    if (version == VERSION and run is None
+            and any(_input_envelope(SYSTEM_PROMPT, item) > MAX_INPUT_TOKENS for item in inputs.dispatchable)):
         raise ValueError('A frozen request exceeds the input-token envelope')
-    system_prompt = SYSTEM_PROMPT
-    if run is not None and isinstance(run.plan, RunPlan) and run.plan.evidence_stage:
-        system_prompt = judge_prompt_for_commitment(run.plan.evidence_stage.prompt_sha256)
+    if stage is not None:
+        system_prompt = judge_prompt_for_commitment(stage.prompt_sha256)
     task = read_task(task_root.resolve())
-    plan = Plan(directory=str(directory), task_id=task['task_id'], task_root=task['root'],
+    plan = Plan(version=version, reliability_policy=reliability_policy, directory=str(directory),
+        task_id=task['task_id'], task_root=task['root'],
         task_call_ceiling=task_call_ceiling, inputs=inputs, system_prompt=system_prompt,
         request_sha256={}, dependencies=dependency_versions(),
         settings=SETTINGS, pricing=pricing, max_usd=max_usd,
-        run_plan_sha256=plan_digest(run) if run else None)
+        run_plan_sha256=plan_digest(run) if run else None,
+        historical_plan_sha256=historical_plan_sha256,
+        workbench_call_ceiling=stage.judge_calls if stage and version == PAIR_EVIDENCE_CONTRACT else None)
     plan = plan.model_copy(update={'request_sha256': {
         item.id: _request_digest(plan, item) for item in plan.comparisons}})
-    reused = _reuse_judgments(plan, donors, strict=run is None)
-    plan = plan.model_copy(update={'reused': reused, 'max_calls': len(plan.comparisons) - len(reused)})
+    reused, failures = _reuse_judgments(plan, donors, strict=run is None)
+    plan = plan.model_copy(update={'reused': reused, 'carried_failures': failures})
+    plan = plan.model_copy(update={'max_calls': len(plan.payable)})
     _validate_plan(plan)
+    return plan
+
+
+def _publish_plan(plan: Plan) -> str:
+    task = read_task(plan.ledger_root)
     # Prepare the lock before publishing a plan so read-only reporting can share it.
     with task_lock(Path(task['ledger'])):
         pass
-    with publish_directory(directory) as staging:
+    with publish_directory(Path(plan.directory)) as staging:
         path = staging / 'plan.json'
         write_json_once(path, plan.model_dump(mode='json'))
         digest = checksum(path.read_bytes())
@@ -173,7 +255,33 @@ def open_plan(directory: Path) -> tuple[Plan, str, dict[str, Any]]:
     _validate_plan(plan)
     if plan.run_plan_sha256:
         _bound_run(plan)
+    if plan.historical_plan_sha256:
+        _verify_archived_plan(plan)
     return plan, digest, task
+
+
+def _historical_assessment(run_directory: Path, directory: Path, task_root: Path, digest: str) -> Plan:
+    run_id = run_directory.name
+    if (directory not in (task_root / SUPPLEMENTARY_DIRECTORY / run_id,
+                          task_root / RELIABLE_SUPPLEMENTARY_DIRECTORY / run_id)
+            or run_directory != task_root.parent / run_id):
+        raise ValueError('Historical import requires the original Run and supplementary assessment directory')
+    historical, actual_digest, _ = open_plan(task_root / run_id)
+    if actual_digest != digest or historical.version != VERSION or historical.inputs.extractor_run != run_id:
+        raise ValueError('Historical import requires the committed v1 assessment for this Run')
+    verify_run_manifest(run_directory, historical.inputs)
+    return historical
+
+
+def _verify_archived_plan(plan: Plan) -> None:
+    assert plan.historical_plan_sha256 is not None
+    task_root = plan.ledger_root
+    historical = _historical_assessment(task_root.parent / plan.inputs.extractor_run, Path(plan.directory),
+                                        task_root, plan.historical_plan_sha256)
+    targets = tuple(item.model_copy(update={'source_commitments': {}}) for item in plan.inputs.targets)
+    if (historical.inputs != plan.inputs.model_copy(update={'targets': targets})
+            or historical.system_prompt != plan.system_prompt or historical.settings != plan.settings):
+        raise ValueError('Supplementary assessment inputs differ from the committed historical plan')
 
 
 def _bound_run(plan: Plan) -> Bundle:
@@ -187,8 +295,10 @@ def _bound_run(plan: Plan) -> Bundle:
             or plan.inputs.extractor_manifest_sha256 != checksum((run.path / 'manifest.json').read_bytes())
             or run.plan.task_id != plan.task_id or run.plan.task_call_cap != plan.task_limit
             or stage.reference_sha256 != run.plan.benchmark_v4_sha256
-            or stage.scorer != plan.version or stage.prompt_sha256 != checksum(plan.system_prompt.encode())
+            or stage.scorer != plan.version or stage.reliability_policy != plan.reliability_policy
+            or stage.prompt_sha256 != checksum(plan.system_prompt.encode())
             or stage.settings != plan.settings or stage.pricing != plan.pricing
+            or (plan.version == PAIR_EVIDENCE_CONTRACT and plan.workbench_call_ceiling != stage.judge_calls)
             or plan.max_calls > stage.judge_calls or plan.max_usd != stage.judge_max_usd
             or (plan.max_input_tokens, plan.max_output_tokens) != (stage.judge_input_tokens, stage.judge_output_tokens)):
         raise ValueError('Assessment differs from the frozen Workbench Run authority')
@@ -209,7 +319,22 @@ def _validate_plan(plan: Plan) -> None:
             or not isclose(sum(item.baseline.best_exact_pair_coverage for item in multi_source) / EXPECTED_MULTI_SOURCE,
                            quality.joint_only_coverage.mean, abs_tol=1e-12)):
         raise ValueError('Assessment roster differs from the fixed formal-target scope or deterministic baseline')
-    judge_prompt_for_commitment(checksum(plan.system_prompt.encode()))
+    prompt_sha256 = checksum(plan.system_prompt.encode())
+    judge_prompt_for_commitment(prompt_sha256)
+    if plan.matched_prompt_sha256 is not None and (plan.version != VERSION
+            or plan.run_plan_sha256 is not None or prompt_sha256 != plan.matched_prompt_sha256):
+        raise ValueError('A matched assessment requires the frozen standalone judge prompt commitment')
+    if (plan.workbench_call_ceiling is not None and
+            (plan.version != PAIR_EVIDENCE_CONTRACT or plan.run_plan_sha256 is None)):
+        raise ValueError('Only a unified pair assessment can have a Workbench call ceiling')
+    if plan.historical_plan_sha256 is not None and (plan.version != PAIR_EVIDENCE_CONTRACT or plan.run_plan_sha256):
+        raise ValueError('Historical import requires a standalone pair assessment')
+    if plan.reliability_policy and plan.version != PAIR_EVIDENCE_CONTRACT:
+        raise ValueError('The reliability policy requires the pair evaluator')
+    if (plan.carried_failures and (not plan.reliability_policy
+            or not plan.carried_failures.keys() <= plan.request_sha256.keys()
+            or plan.carried_failures.keys() & plan.reused.keys())):
+        raise ValueError('Carried failures require compatible, individually retained pair receipts')
     if (plan.settings != SETTINGS
             or plan.pricing.model != MODEL or plan.pricing.currency != 'USD'
             or not plan.max_calls <= plan.task_limit <= 10000
@@ -226,21 +351,26 @@ def _validate_plan(plan: Plan) -> None:
         reused = plan.reused.get(item.id)
         if reused:
             _validate_reuse(plan, item, reused)
+        carried = plan.carried_failures.get(item.id)
+        if carried:
+            assert isinstance(item, Comparison)
+            if reliable_judgment(plan, item, carried) is not None:
+                raise ValueError('A carried failure contains a valid judgment or a hard stop')
     if plan.request_sha256 != {item.id: _request_digest(plan, item) for item in plan.comparisons}:
         raise ValueError('Exact request commitment mismatch')
 
 
-def _user_prompt(system_prompt: str, item: Item) -> str:
+def _user_prompt(system_prompt: str, item: AssessmentRequest) -> str:
     packet = item.packet
     assert packet is not None
     return compact_packet_json(packet) if uses_compact_packet(system_prompt) else packet.model_dump_json()
 
 
-def _input_envelope(system_prompt: str, item: Item) -> int:
+def _input_envelope(system_prompt: str, item: AssessmentRequest) -> int:
     return len(system_prompt.encode()) + len(_user_prompt(system_prompt, item).encode()) + MESSAGE_FRAMING_ALLOWANCE
 
 
-def _request_digest(plan: Plan, item: Item) -> str:
+def _request_digest(plan: Plan, item: AssessmentRequest) -> str:
     request = {
         'base_url': plan.base_url,
         'settings': plan.settings.model_dump(mode='json'),
@@ -270,7 +400,7 @@ def execute(directory: Path, *, approved_digest: str, approval_reference: str,
     if plan.run_plan_sha256:
         raise ValueError('Use the authorized Workbench Run to execute this assessment')
     run_path = directory.parent.parent / plan.inputs.extractor_run
-    if (run_path / 'manifest.json').is_file():
+    if plan.version == VERSION and (run_path / 'manifest.json').is_file():
         retained = Bundle.open(run_path)
         if isinstance(retained.plan, RunPlan) and retained.plan.evidence_stage:
             raise ValueError('This Run already includes an authorized evidence stage')
@@ -286,10 +416,11 @@ def execute(directory: Path, *, approved_digest: str, approval_reference: str,
     with task_lock(directory):
         reservations = reservation_snapshot(plan, digest, task)
         _require_within_envelope(directory, plan, reservations)
-        authority = _execution_authority(task, plan, digest, approval_reference.strip())
-        for item in plan.payable:
-            if item.id not in reservations.ids:
-                _dispatch(directory, plan, authority, item, api_key.strip(), http_client)
+        with dispatch_session(plan, digest, task) as faults:
+            _verify_pending_slots(plan, reservations, task)
+            authority = _execution_authority(task, plan, digest, approval_reference.strip())
+            _dispatch_remaining(plan, reservations, faults,
+                                lambda item: _dispatch(directory, plan, authority, item, api_key.strip(), http_client))
 
 
 def execute_for_run(run: Bundle, directory: Path, *, api_key: str,
@@ -300,38 +431,59 @@ def execute_for_run(run: Bundle, directory: Path, *, api_key: str,
         raise ValueError('Expected the assessment bound to this Workbench Run')
     validate_authorization(run)
     custody = configured_custody()
-    if custody is None or plan.inputs != extract_inputs(run.path, load_workload(custody)):
+    if custody is None or plan.inputs != extract_inputs(run.path, load_workload(custody), version=plan.version):
         raise ValueError('Frozen assessment inputs differ from the final retained graphs')
     if dependency_versions() != plan.dependencies or (plan.payable and not api_key.strip()):
         raise ValueError('Judge credentials or transport environment are unavailable')
     with task_lock(directory):
         reservations = reservation_snapshot(plan, digest, task)
         _require_within_envelope(directory, plan, reservations)
-        for item in plan.payable:
-            if should_stop():
-                return False
-            if item.id not in reservations.ids:
-                _dispatch_for_run(run, directory, plan, item, api_key)
+        with dispatch_session(plan, digest, task) as faults:
+            _verify_pending_slots(plan, reservations, task)
+            return _dispatch_remaining(plan, reservations, faults,
+                                       lambda item: _dispatch_for_run(run, directory, plan, item, api_key), should_stop)
+
+
+def _verify_pending_slots(plan: Plan, reservations: 'ReservationSnapshot', task: dict[str, Any]) -> None:
+    if plan.reliability_policy:
+        verify_fresh_evidence(Path(task['ledger']), {item.id for item in plan.payable} - reservations.ids)
+
+
+def _dispatch_remaining(plan: Plan, reservations: 'ReservationSnapshot', faults: FaultState | None,
+                        dispatch: Callable[[AssessmentRequest], Receipt | None],
+                        should_stop: Callable[[], bool] = lambda: False) -> bool:
+    for item in plan.payable:
+        if should_stop():
+            return False
+        if item.id in reservations.ids:
+            continue
+        receipt = dispatch(item)
+        if faults is not None and receipt is not None:
+            faults = faults.advance(dispatch_outcome(plan, receipt))
+            faults.require_dispatch()
     return True
 
 
-def _dispatch_for_run(run: Bundle, directory: Path, plan: Plan, item: Item, api_key: str) -> None:
+def _dispatch_for_run(run: Bundle, directory: Path, plan: Plan, item: AssessmentRequest,
+                      api_key: str) -> Receipt | None:
     attempt_id = f'evidence-{item.id}'
     lock = _attempt_lock(directory, item)
     lock.parent.mkdir(mode=0o700, exist_ok=True)
     with lock.open('a') as stream:
         fcntl.flock(stream, fcntl.LOCK_EX)
         if not run.reserve(attempt_id, _run_request(plan, item.id)):
-            return
+            return None
         receipt = _invoke(plan, item, api_key, None)
         path = _receipt_path(directory, item)
         write_json_once(path, receipt.model_dump(mode='json'))
         run.complete(attempt_id, {'status': receipt_status(plan, item, receipt),
                                   'artifact_sha256': checksum(path.read_bytes())})
-        _check_dispatch_result(plan, receipt)
+        if plan.reliability_policy is None:
+            _check_dispatch_result(plan, receipt)
+        return receipt
 
 
-def receipt_status(plan: Plan, item: Item, receipt: Receipt) -> str:
+def receipt_status(plan: Plan, item: AssessmentRequest, receipt: Receipt) -> str:
     if receipt.response is None:
         return 'provider_error'
     try:
@@ -342,20 +494,26 @@ def receipt_status(plan: Plan, item: Item, receipt: Receipt) -> str:
 
 
 def _run_request(plan: Plan, item_id: str) -> dict[str, str]:
-    return {'stage': 'evidence_equivalence', 'request_sha256': plan.request_sha256[item_id]}
+    request = {'stage': 'evidence_equivalence', 'request_sha256': plan.request_sha256[item_id]}
+    if plan.reliability_policy:
+        request['reliability_policy'] = plan.reliability_policy
+    return request
 
 
-def _dispatch(directory: Path, plan: Plan, authority: str, item: Item,
-              api_key: str, http_client: httpx.Client | None) -> None:
+def _dispatch(directory: Path, plan: Plan, authority: str, item: AssessmentRequest,
+              api_key: str, http_client: httpx.Client | None) -> Receipt | None:
     lock = _attempt_lock(directory, item)
     lock.parent.mkdir(mode=0o700, exist_ok=True)
     with lock.open('a') as stream:
         fcntl.flock(stream, fcntl.LOCK_EX)
-        if not reserve_external_attempt(plan.ledger_root, authorization=authority, attempt_id=item.id):
-            return
+        if not reserve_external_attempt(plan.ledger_root, authorization=authority, attempt_id=item.id,
+                                        unique_evidence=plan.reliability_policy is not None):
+            return None
         receipt = _invoke(plan, item, api_key, http_client)
         _save_receipt(directory, plan, authority, item, receipt)
-        _check_dispatch_result(plan, receipt)
+        if plan.reliability_policy is None:
+            _check_dispatch_result(plan, receipt)
+        return receipt
 
 
 def _check_dispatch_result(plan: Plan, receipt: Receipt) -> None:
@@ -365,9 +523,18 @@ def _check_dispatch_result(plan: Plan, receipt: Receipt) -> None:
         raise ValueError('Reported token usage exceeded the approved envelope. Further dispatch stopped')
 
 
+def dispatch_outcome(plan: Plan, receipt: Receipt) -> ProviderOutcome:
+    return provider_outcome(receipt, model=plan.settings.model,
+                            max_input=plan.max_input_tokens, max_output=plan.max_output_tokens)
+
+
+def _purpose(plan: Plan, digest: str) -> str:
+    return ' '.join(filter(None, (plan.version, digest, plan.reliability_policy)))
+
+
 def _execution_authority(task: dict[str, Any], plan: Plan,
                          digest: str, approval_reference: str) -> str:
-    purpose = f'{VERSION} {digest}'
+    purpose = _purpose(plan, digest)
     authority = _recorded_authority(task, plan, digest)
     if authority is None:
         authority = authorize_external_invocation(plan.ledger_root, purpose=purpose, task_cap=plan.task_limit,
@@ -385,7 +552,7 @@ def _execution_authority(task: dict[str, Any], plan: Plan,
 def _recorded_authority(task: dict[str, Any], plan: Plan, digest: str) -> dict[str, Any] | None:
     paths = (Path(task['ledger']) / 'authorizations').glob('*.json')
     records = [(path.stem, json.loads(path.read_text())) for path in paths]
-    matching = [(identity, record) for identity, record in records if record.get('purpose') == f'{VERSION} {digest}']
+    matching = [(identity, record) for identity, record in records if record.get('purpose') == _purpose(plan, digest)]
     if not matching:
         return None
     if len(matching) != 1:
@@ -457,16 +624,16 @@ def reservation_snapshot(plan: Plan, digest: str, task: dict[str, Any]) -> Reser
 def _has_retained_attempt(plan: Plan, digest: str, ledger: Path) -> bool:
     if any((Path(plan.directory) / 'receipts').glob('*.json')):
         return True
-    purpose = f'{VERSION} {digest}'
+    purpose = _purpose(plan, digest)
     return any(json.loads(path.read_text()).get('purpose') == purpose
                for path in (ledger / 'reservations').glob('*.json'))
 
 
-def _attempt_lock(directory: Path, item: Item) -> Path:
+def _attempt_lock(directory: Path, item: AssessmentRequest) -> Path:
     return directory / 'active-attempts' / f'{item.id}.lock'
 
 
-def execution_active(directory: Path, item: Item) -> bool:
+def execution_active(directory: Path, item: AssessmentRequest) -> bool:
     try:
         with _attempt_lock(directory, item).open('rb') as stream:
             try:
@@ -479,7 +646,7 @@ def execution_active(directory: Path, item: Item) -> bool:
     return False
 
 
-def _invoke(plan: Plan, item: Item, api_key: str, http_client: httpx.Client | None) -> Receipt:
+def _invoke(plan: Plan, item: AssessmentRequest, api_key: str, http_client: httpx.Client | None) -> Receipt:
     started = monotonic()
     request_sha256 = plan.request_sha256[item.id]
     try:
@@ -499,11 +666,11 @@ def exceeded_envelope(plan: Plan, response: ModelResponse) -> bool:
             or (response.usage.output_tokens or 0) > plan.max_output_tokens)
 
 
-def _receipt_path(directory: Path, item: Item) -> Path:
+def _receipt_path(directory: Path, item: AssessmentRequest) -> Path:
     return directory / 'receipts' / f'{item.id}.json'
 
 
-def _save_receipt(directory: Path, plan: Plan, authority: str, item: Item, receipt: Receipt) -> None:
+def _save_receipt(directory: Path, plan: Plan, authority: str, item: AssessmentRequest, receipt: Receipt) -> None:
     path = _receipt_path(directory, item)
     write_json_once(path, receipt.model_dump(mode='json'))
     response = receipt.response
@@ -519,16 +686,17 @@ def _save_receipt(directory: Path, plan: Plan, authority: str, item: Item, recei
         artifact_sha256=checksum(path.read_bytes()))
 
 
-def read_receipt(directory: Path, plan: Plan, item: Item, snapshot: ReservationSnapshot) -> Receipt | None:
+def read_receipt(directory: Path, plan: Plan, item: AssessmentRequest, snapshot: ReservationSnapshot) -> Receipt | None:
     if item.id not in snapshot.ids:
         return None
     path = _receipt_path(directory, item)
     if snapshot.run_attempts is not None:
-        seal = snapshot.run_attempts[item.id].get('artifact_sha256')
+        completion = snapshot.run_attempts[item.id]
     else:
         sealed = (plan.ledger_root / 'external-invocations' / str(snapshot.authorization)
                   / 'attempts' / f'{item.id}.finished.json')
-        seal = json.loads(sealed.read_text()).get('artifact_sha256') if sealed.is_file() else None
+        completion = json.loads(sealed.read_text()) if sealed.is_file() else {}
+    seal = completion.get('artifact_sha256')
     if seal is None:
         return None
     raw = path.read_bytes()
@@ -539,17 +707,39 @@ def read_receipt(directory: Path, plan: Plan, item: Item, snapshot: ReservationS
         raise ValueError('Provider receipt differs from the frozen request commitment')
     if (receipt.response is None) == (receipt.provider_error is None):
         raise ValueError('Provider receipt must contain a response or an error')
+    if plan.reliability_policy:
+        _verify_completion(plan, item, snapshot, completion, receipt)
     return receipt
 
 
-def validate_judge_response(plan: Plan, item: Item, response: ModelResponse) -> Judgment:
+def _verify_completion(plan: Plan, item: AssessmentRequest, snapshot: ReservationSnapshot,
+                       completion: dict, receipt: Receipt) -> None:
+    status = receipt_status(plan, item, receipt)
+    if snapshot.run_attempts is not None:
+        if completion['attempt_id'] != f'evidence-{item.id}' or completion['status'] != status:
+            raise ValueError('Workbench completion differs from the sealed receipt')
+        return
+    response = receipt.response
+    error = 'InvalidJudgment' if status == 'parse_error' else receipt.provider_error
+    if (completion['attempt_id'] != item.id or completion['authorization'] != snapshot.authorization
+            or completion['task_id'] != plan.task_id or completion['error_type'] != error
+            or completion['outcome'] != ('failed' if error else 'completed')
+            or completion['usage'] != (response.usage.model_dump() if response else None)
+            or completion['returned_model'] != (response.returned_model if response else None)):
+        raise ValueError('External completion differs from the sealed receipt or accounting')
+
+
+def validate_judge_response(plan: Plan, item: AssessmentRequest, response: ModelResponse) -> Judgment:
     if response.returned_model != plan.settings.model:
         raise ValueError('Provider did not return the frozen judge model')
     if exceeded_envelope(plan, response):
         raise ValueError('Reported token usage exceeded the approved envelope')
     packet = item.packet
     assert packet is not None
-    return parse_judgment(packet, response, system_prompt=plan.system_prompt)
+    judgment = parse_judgment(packet, response, system_prompt=plan.system_prompt)
+    if isinstance(item, Comparison) and item.exact_context and not judgment.exact_context_reviews:
+        raise ValueError('The requested exact context review is missing or invalid')
+    return judgment
 
 
 def _require_within_envelope(directory: Path, plan: Plan, reservations: ReservationSnapshot) -> None:
@@ -561,11 +751,17 @@ def _require_within_envelope(directory: Path, plan: Plan, reservations: Reservat
             raise ValueError('Reported token usage exceeded the approved envelope. Further dispatch stopped')
 
 
-def _reuse_judgments(plan: Plan, donors: Sequence[Path], *, strict: bool) -> dict[str, ReusedJudgment]:
+def _reuse_judgments(plan: Plan, donors: Sequence[Path], *, strict: bool
+                     ) -> tuple[dict[str, ReusedJudgment], dict[str, ReusedJudgment]]:
     reused: dict[str, ReusedJudgment] = {}
-    for directory in sorted(set(donors)):
+    failures: dict[str, ReusedJudgment] = {}
+    recipients = {item.id: item for item in plan.comparisons}
+    ordered = sorted(set(donors)) if plan.version == VERSION else tuple(dict.fromkeys(donors))
+    for directory in ordered:
         try:
             origin, digest, task = open_plan(directory)
+            if origin.version != plan.version:
+                continue
             reservations = reservation_snapshot(origin, digest, task)
         except (OSError, ValueError, KeyError):
             if strict:
@@ -575,16 +771,17 @@ def _reuse_judgments(plan: Plan, donors: Sequence[Path], *, strict: bool) -> dic
                 or origin.inputs.evidence_quality.qualified_reference_sha256
                 != plan.inputs.evidence_quality.qualified_reference_sha256
                 or origin.inputs.evidence_quality.observation_origin != plan.inputs.evidence_quality.observation_origin):
-            if strict:
+            if strict and plan.version == VERSION:
                 raise ValueError('Judgment reuse requires the same frozen Benchmark v4 scope and observation origin')
             continue
-        source_items = {item.id: item for item in origin.comparisons}
-        for item in plan.comparisons:
-            donor = source_items.get(item.id)
-            if (item.id in reused or donor is None or donor.source_ids != item.source_ids
+        for donor in origin.comparisons:
+            item = recipients.get(donor.id)
+            if (item is None or item.id in reused
                     or origin.request_sha256[donor.id] != plan.request_sha256[item.id]):
                 continue
-            existing = origin.reused.get(item.id)
+            if isinstance(item, Item) and isinstance(donor, Item) and donor.source_ids != item.source_ids:
+                continue
+            existing = origin.reused.get(item.id) or origin.carried_failures.get(item.id)
             if existing is None:
                 try:
                     receipt = read_receipt(directory, origin, donor, reservations)
@@ -596,17 +793,54 @@ def _reuse_judgments(plan: Plan, donors: Sequence[Path], *, strict: bool) -> dic
                     continue
                 existing = ReusedJudgment(origin_run=origin.inputs.extractor_run, origin_plan_sha256=digest,
                     origin_receipt_sha256=checksum(_receipt_path(directory, donor).read_bytes()), receipt=receipt)
+            if (plan.reliability_policy and isinstance(item, Comparison) and origin.task_id == plan.task_id
+                    and not dispatch_outcome(plan, existing.receipt).hard_stop):
+                if reliable_judgment(plan, item, existing) is None:
+                    failures.setdefault(item.id, existing)
+                    continue
             try:
                 _validate_reuse(plan, item, existing)
             except ValueError:
                 continue
             reused[item.id] = existing
-    return reused
+            failures.pop(item.id, None)
+    return reused, failures
 
 
-def _validate_reuse(plan: Plan, item: Item, reused: ReusedJudgment) -> None:
+def _validate_reuse(plan: Plan, item: AssessmentRequest, reused: ReusedJudgment) -> None:
+    if isinstance(item, Comparison) and plan.reliability_policy:
+        if reliable_judgment(plan, item, reused) is None:
+            raise ValueError('The retained pair response did not validate')
+        return
     receipt = reused.receipt
     if (receipt.request_sha256 != plan.request_sha256[item.id] or receipt.response is None
             or receipt.provider_error is not None):
         raise ValueError('Reused judgment does not match the frozen request')
+    if isinstance(item, Comparison):
+        verify_bound_receipt(plan, item, reused)
     validate_judge_response(plan, item, receipt.response)
+
+
+def verify_bound_receipt(plan: Plan, item: Comparison, retained: ReusedJudgment) -> None:
+    receipt = retained.receipt
+    stored = json.dumps(receipt.model_dump(mode='json'), indent=2, ensure_ascii=False, allow_nan=False) + '\n'
+    if (receipt.request_sha256 != plan.request_sha256[item.id]
+            or checksum(stored.encode()) != retained.origin_receipt_sha256
+            or (receipt.response is None) == (receipt.provider_error is None)):
+        raise ValueError('Pair receipt differs from its sealed request or contents')
+
+
+def recover_pair_response(plan: Plan, item: Comparison, retained: ReusedJudgment) -> JudgmentRecovery:
+    receipt = retained.receipt
+    assert receipt.response is not None
+    return recover_judgment(item.packet, receipt.response, request_sha256=receipt.request_sha256,
+        receipt_sha256=retained.origin_receipt_sha256, source_plan_sha256=retained.origin_plan_sha256,
+        source_run=retained.origin_run, system_prompt=plan.system_prompt)
+
+
+def reliable_judgment(plan: Plan, item: Comparison, retained: ReusedJudgment) -> Judgment | None:
+    verify_bound_receipt(plan, item, retained)
+    outcome = dispatch_outcome(plan, retained.receipt)
+    if outcome.hard_stop:
+        raise ValueError(outcome.hard_stop)
+    return recover_pair_response(plan, item, retained).judgment if retained.receipt.response is not None else None

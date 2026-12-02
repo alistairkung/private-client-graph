@@ -12,7 +12,10 @@ from private_client_graph.research.provider import ModelSettings
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.inputs import ResearchInput
 from private_client_graph.research.plan import Pricing
-from private_client_graph.research.evidence_stage import EvidenceStage, AGENT_PEAK_PRICING, JUDGE_PRICING, JUDGE_MODEL
+from private_client_graph.research.evidence_stage import (
+    EvidenceStage, AGENT_PEAK_PRICING, JUDGE_PRICING, JUDGE_MODEL, PAIR_EVIDENCE_CONTRACT, PAIR_JUDGE_CALL_LIMIT,
+    RELIABILITY_POLICY,
+)
 from private_client_graph.research.case_metadata import CaseMetadata
 from private_client_graph.research.retained_inputs import RetainedDiscoveryLineage, RetainedInputLineage
 from .execution_contracts import FrozenPlan, InputChoice, Preview
@@ -108,7 +111,9 @@ def _evidence_stage(configuration: RunConfiguration, inputs: list[ResearchInput]
     })
     if not all(item.sources is not None for item in inputs):
         raise ValueError('Evidence judgement requires verified Benchmark v4 Sources')
-    return EvidenceStage(prompt_sha256=checksum(SYSTEM_PROMPT.encode()),
+    return EvidenceStage(scorer=PAIR_EVIDENCE_CONTRACT, judge_calls=PAIR_JUDGE_CALL_LIMIT,
+        reliability_policy=RELIABILITY_POLICY,
+        prompt_sha256=checksum(SYSTEM_PROMPT.encode()),
         reference_sha256=configuration.benchmark_v4_sha256,
         settings=ModelSettings(model=JUDGE_MODEL, temperature=0),
         pricing=JUDGE_PRICING, agent_peak_pricing=peak)

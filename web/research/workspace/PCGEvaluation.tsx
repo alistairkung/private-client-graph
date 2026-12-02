@@ -3,7 +3,7 @@ import { percentMetric } from "../../src/shared/research/presentation";
 import { ScoreLoading } from "../../src/shared/research/ScoreLoading";
 import type {
   BenchmarkRun, BenchmarkV4Comparison, DeliveredGraphMetrics, RunDetail, SemanticOperations, SemanticOutcome, SemanticRunSummary, SemanticSummary,
-  SemanticTransition,
+  SemanticTransition, SemanticScoreBounds, SemanticScoreBound,
 } from "../shared/contracts";
 import { ReadState } from "../shared/presentation";
 import { useRead } from "../shared/useRead";
@@ -26,7 +26,7 @@ const statuses = {
   judged: "Judged",
   no_eligible_comparison: "No eligible comparison",
   invalid_judgment: "Invalid judgment",
-  request_over_limit: "Judge input over the approved limit",
+  request_over_limit: "Judge request outside approved limits",
   deterministic_delivery_failure: "Delivery failure",
   unattempted: "Unattempted",
   awaiting_receipt: "Awaiting receipt",
@@ -78,6 +78,7 @@ export function PCGEvaluation({ run, runNumber, scope, assessment, actions }: {
       </div>
       <EvaluationCards run={run} scope={scope.value} evaluation={complete && published ? summary : undefined}
         waiting={waiting} published={published} showAll={unified} />
+      {complete && published && summary && summary.reliability_policy && <ReliabilityNotes summary={summary} />}
       {complete && error && !summary && <p role="alert">{error}</p>}
       {complete && published && summary && <Disclosure label="Quotation context">
         <QuotationContext key={`${run.id}:${summary.state}`} runId={run.id} />
@@ -135,7 +136,7 @@ function ProtocolEvaluation({ benchmark, runNumber }: { benchmark: BenchmarkRun;
   </EvaluationPanel>;
 }
 
-type MetricValue = { label: string; rate: number | null; basis: string; description: string };
+type MetricValue = { label: string; rate: number | null; basis: string; description: string; bound?: SemanticScoreBound };
 
 function evaluationMetrics(
   scope: GraphScope,
@@ -152,6 +153,7 @@ function evaluationMetrics(
   const coverage = summary?.multi_source_evidence_coverage;
   const exactProof = run?.quality?.complete_proof;
   const exactCoverage = run?.quality?.joint_only_coverage;
+  const bounds = evaluation?.reliability_policy ? evaluation.score_bounds : undefined;
   return [
     {
       label: evidenceMetricLabels[scope], rate: graph?.f1 ?? null, basis: graphBasis,
@@ -159,6 +161,7 @@ function evaluationMetrics(
     },
     {
       label: evidenceMetricLabels.evidence_adjusted, rate: adjusted?.f1 ?? null,
+      bound: bounds?.evidence_adjusted_f1,
       basis: adjusted && evaluation
         ? `${countLabel(adjusted.incomplete_recovered_proofs, "incomplete recovered proof")} · ${adjustmentBasis(evaluation.state)}`
         : "",
@@ -166,17 +169,20 @@ function evaluationMetrics(
     },
     {
       label: evidenceMetricLabels.evidence_support, rate: support?.rate ?? null,
+      bound: bounds?.evidence_support,
       basis: support ? `${support.count}/${support.targets} formal targets` : "",
       description: "At least one required member matched",
     },
     {
       label: evidenceMetricLabels.complete_proof, rate: completion?.rate ?? exactProof?.rate ?? null,
+      bound: bounds?.proof_completion,
       basis: completion ? `${completion.count}/${completion.targets} formal targets`
         : exactProof?.rate != null ? `${exactProof.complete}/${exactProof.targets} formal targets` : "",
       description: "All members of an approved alternative matched",
     },
     {
       label: evidenceMetricLabels.joint_only_coverage, rate: coverage?.mean ?? exactCoverage?.mean ?? null,
+      bound: bounds?.multi_source_coverage,
       basis: coverage ? `${number.format(coverage.matched_target_equivalents)}/${coverage.targets} target-equivalents`
         : exactCoverage ? `${exactCoverage.targets} Multi-Source targets` : "",
       description: "Mean best-alternative coverage",
@@ -247,14 +253,43 @@ export function PerformanceMetricCard({ metric, loading, detailLabel, children, 
   );
 }
 
-export function MetricValues({ metric: { label, rate, basis, description }, loading, scope }: {
+export function MetricValues({ metric: { label, rate, basis, description, bound }, loading, scope }: {
   metric: MetricValue; loading: boolean; scope?: string;
 }) {
   return <>
     <dt>{label}</dt>
-    <dd>{loading && rate === null ? <ScoreLoading quiet /> : percentMetric(rate)}</dd>
+    <dd>{loading && rate === null ? <ScoreLoading quiet /> : bound ? scoreBoundLabel(bound) : percentMetric(rate)}</dd>
     <dd className="quality-scope">{description}{scope && <small>{scope}</small>}{basis && <small>{basis}</small>}</dd>
   </>;
+}
+
+function scoreBoundLabel(bound: SemanticScoreBound) {
+  if (bound.lower === null || bound.upper === null) return "Unavailable";
+  if (bound.lower === bound.upper) return percentMetric(bound.lower);
+  return `${percentMetric(bound.lower)}–${percentMetric(bound.upper)}`;
+}
+
+function ReliabilityNotes({ summary }: { summary: SemanticRunSummary }) {
+  if (!summary.reliability_policy) return null;
+  return <Disclosure label="Assessment warnings and recoveries">
+    <p>Evaluation policy {summary.reliability_policy}</p>
+    {summary.campaign_stop && <p role="alert">Campaign stopped: {summary.campaign_stop}</p>}
+    <ReliabilityWarnings warnings={summary.warnings ?? []} />
+  </Disclosure>;
+}
+
+function ReliabilityWarnings({ warnings }: { warnings: SemanticRunSummary["warnings"] }) {
+  if (!warnings?.length) return <p>No unresolved assessment warnings.</p>;
+  return <ul className="semantic-reliability-warnings">{warnings.map((warning, index) => (
+    <li key={`${warning.comparison_id}:${index}`}>
+      <strong>{warning.condition} · {warning.status}</strong>
+      <p>{warning.message}</p>
+      {warning.recovery && <details>
+        <summary>Recovery provenance</summary>
+        <pre>{JSON.stringify(warning.recovery, null, 2)}</pre>
+      </details>}
+    </li>
+  ))}</ul>;
 }
 
 function EvidenceCounts({ summary }: { summary: SemanticSummary }) {
@@ -316,22 +351,29 @@ export function PCGEvaluationComparison({ left, right, scope, benchmark }: {
   const rows = all ? data.transitions : data.transitions.filter(changed);
   return (
     <>
-      <EvaluationComparisonTable left={data.left} right={data.right} comparable={data.comparable} scope={scope} benchmark={benchmark} />
+      <EvaluationComparisonTable left={data.left} right={data.right} comparable={data.comparable}
+        pairedBounds={data.paired_bounds} scope={scope} benchmark={benchmark} />
       {!data.comparable && <p>{data.evaluator === null
         ? "These Runs have different evidence-judge commitments. Their evidence scores are descriptive and evidence metric changes are unavailable."
         : "Published evidence scores are descriptive while either assessment has warnings. Evidence metric changes require compatible, complete assessments."}</p>}
       <button className="secondary" onClick={retry}>Refresh comparison</button>
       <Disclosure label="Evidence comparison diagnostics">
+        {(data.left.reliability_policy || data.right.reliability_policy) && <p>
+          Reliability policy {data.right.reliability_policy ?? data.left.reliability_policy}. Score intervals include unresolved member judgments.
+        </p>}
+        {data.campaign_stop && <p role="alert">Campaign stopped: {data.campaign_stop}</p>}
         <div className="semantic-comparison">
           <div>
             <h4>Comparison Run</h4>
             <EvidenceCounts summary={data.left.target_summary} />
             {data.left.operations && <ExecutionUsage operations={data.left.operations} />}
+            {data.left.reliability_policy && <ReliabilityWarnings warnings={data.left.warnings} />}
           </div>
           <div>
             <h4>Selected Run</h4>
             <EvidenceCounts summary={data.right.target_summary} />
             {data.right.operations && <ExecutionUsage operations={data.right.operations} />}
+            {data.right.reliability_policy && <ReliabilityWarnings warnings={data.right.warnings} />}
           </div>
         </div>
         {data.comparable && <>
@@ -356,8 +398,9 @@ export function PCGEvaluationComparison({ left, right, scope, benchmark }: {
   );
 }
 
-function EvaluationComparisonTable({ left, right, comparable, scope, benchmark }: {
+function EvaluationComparisonTable({ left, right, comparable, pairedBounds, scope, benchmark }: {
   left: SemanticRunSummary; right: SemanticRunSummary; comparable: boolean;
+  pairedBounds?: SemanticScoreBounds | null;
   scope: GraphScope; benchmark: BenchmarkV4Comparison;
 }) {
   const leftGraph = scopedGraph(scope, benchmark.left, benchmark.left_quality, left.graph_f1);
@@ -381,13 +424,40 @@ function EvaluationComparisonTable({ left, right, comparable, scope, benchmark }
               {[before, metric].map(({ rate, basis }, side) => (
                 <td key={side}><strong>{percentMetric(rate)}</strong><small>{basis}</small></td>
               ))}
-              <td>{index === 0 || comparable ? percentagePointChange(before.rate, metric.rate) : "Unavailable"}</td>
+              <td>{pairedMetricDelta(index, pairedBounds, before.rate, metric.rate, comparable)}</td>
             </tr>
           );
         })}</tbody>
       </table>
     </div>
   );
+}
+
+const pairedMetricKeys: Partial<Record<number, keyof SemanticScoreBounds>> = {
+  1: "evidence_adjusted_f1",
+  2: "evidence_support",
+  3: "proof_completion",
+  4: "multi_source_coverage",
+};
+
+function pairedMetricDelta(
+  index: number,
+  bounds: SemanticScoreBounds | null | undefined,
+  before: number | null,
+  after: number | null,
+  comparable: boolean,
+) {
+  const key = pairedMetricKeys[index];
+  const bound = key ? bounds?.[key] : undefined;
+  if (bound) return percentagePointBound(bound);
+  return index === 0 || comparable ? percentagePointChange(before, after) : "Unavailable";
+}
+
+function percentagePointBound(bound: SemanticScoreBound) {
+  if (bound.lower === null || bound.upper === null) return "Unavailable";
+  const format = (value: number) => `${value > 0 ? "+" : ""}${(value * 100).toFixed(2)} pp`;
+  if (bound.lower === bound.upper) return format(bound.lower);
+  return `${format(bound.lower)} to ${format(bound.upper)}`;
 }
 
 function percentagePointChange(before: number | null, after: number | null) {
