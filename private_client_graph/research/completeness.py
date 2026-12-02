@@ -12,9 +12,10 @@ from private_client_graph.extraction.evidence_completeness import (
     COMPLETENESS_INPUT_LIMIT, COMPLETENESS_OUTPUT_LIMIT, CompletenessPacket, CompletenessResponse,
     CompletenessSearchResponse, CompletenessSelection,
     build_completeness_packet, completeness_search_packet, build_completeness_selection,
-    enrich_evidence, require_searched_quotes,
+    enrich_evidence, require_searched_quotes, review_completeness_proposals,
 )
 
+from .agent_designs import completeness_selector_version
 from .artifacts import Bundle
 from .benchmark_v4_discovery_origin import ReflectionOrigin
 from .live_accounting import plan_digest
@@ -123,7 +124,8 @@ def execute_completeness(bundle: Bundle, *, provider: 'Provider', origin: object
         packet = origin.packets[slot.sample_id]
         try:
             request = _selection_request(
-                packet, plan.settings, _parse_response(attempt), version=plan.benchmark_design().label.version)
+                packet, plan.settings, _parse_response(attempt),
+                version=completeness_selector_version(plan.benchmark_design().label.version))
         except ValueError:
             return None  # The same failure is retained by the atomic result builder.
         return (slot.completeness_selection_attempt_id, request) if request else None
@@ -234,6 +236,7 @@ def _apply_attempt(result: ResearchResult, audit: CompletenessAudit, plan: RunPl
     audit.receipt_sha256 = _check_receipt(attempt, audit.attempt_id, request)
     audit.eligible_relationship_ids = [item.id for item in packet.relationships]
     audit.status = 'fallback'
+    design_version = plan.benchmark_design().label.version
 
     follow_up = None
     try:
@@ -241,7 +244,7 @@ def _apply_attempt(result: ResearchResult, audit: CompletenessAudit, plan: RunPl
         model = _parse_response(attempt)
         if lineage.mode == 'search':
             follow_up = _selection_request(
-                packet, plan.settings, model, audit, version=plan.benchmark_design().label.version)
+                packet, plan.settings, model, audit, version=completeness_selector_version(design_version))
     except ValidationError:
         audit.failure_detail = 'Invalid structured provider response'
     except ValueError as error:
@@ -266,22 +269,30 @@ def _apply_attempt(result: ResearchResult, audit: CompletenessAudit, plan: RunPl
             model = _parse_response(selection)
         response = CompletenessResponse.model_validate(model.payload)
         audit.proposed = response.additions
-        if lineage.mode == 'search':
+        if design_version < 3 and lineage.mode == 'search':
             require_searched_quotes(response, audit.searches)
     except ValidationError:
         audit.failure_detail = 'Invalid structured provider response'
     except ValueError as error:
         audit.failure_detail = str(error)
     else:
-        _publish_additions(result, audit, packet, response)
+        indices = list(range(len(response.additions)))
+        if design_version >= 3:
+            indices, audit.rejections = review_completeness_proposals(
+                packet, response, audit.searches if lineage.mode == 'search' else None)
+            if not indices and audit.rejections:
+                audit.failure_detail = 'All Evidence proposals failed independent validation.'
+                return True
+        _publish_additions(result, audit, packet, response, indices)
     return True
 
 
 def _publish_additions(result: ResearchResult, audit: CompletenessAudit, packet: CompletenessPacket,
-                       response: CompletenessResponse) -> None:
+                       response: CompletenessResponse, indices: list[int]) -> None:
     assert result.state is not None and result.sourced_extraction is not None
     try:
-        enriched = enrich_evidence(result.state, result.sourced_extraction, packet, response)
+        admitted = CompletenessResponse(additions=[response.additions[index] for index in indices])
+        enriched = enrich_evidence(result.state, result.sourced_extraction, packet, admitted)
         graph = reconstruct_graph(enriched.state)
     except ValueError as error:
         audit.failure_detail = str(error)
@@ -290,5 +301,6 @@ def _publish_additions(result: ResearchResult, audit: CompletenessAudit, packet:
         audit.failure_detail = f'Additive graph construction failed ({type(error).__name__})'
     else:
         result.state, result.graph, result.sourced_extraction = enriched.state, graph, enriched.candidates
-        audit.published_indices, audit.duplicate_indices = enriched.added, enriched.duplicates
+        audit.published_indices = [indices[index] for index in enriched.added]
+        audit.duplicate_indices = [indices[index] for index in enriched.duplicates]
         audit.status = 'completed'

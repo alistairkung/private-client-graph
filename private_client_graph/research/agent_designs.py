@@ -264,11 +264,18 @@ _COMPLETENESS_V1 = AgentDesign(
      ('completeness_selection', '0f06258d6988065be5cf2c350cdfc4c10e4af18879dadf41bc7580ce034cccfe')),
     execution_modes=('live',), selectable=False,
     response_schema_sha256='a6cd7df82a2bc7ad9242cfd9e2c2800cf8f8e3e49730d2decc38ea8999c15433')
-_DESIGNS[EVIDENCE_COMPLETENESS] = replace(_COMPLETENESS_V1,
+_COMPLETENESS_V2 = replace(_COMPLETENESS_V1,
     label=_COMPLETENESS_V1.label.model_copy(update={'version': 2}),
-    implementation='reflector-evidence-completeness-v2', selectable=True,
+    implementation='reflector-evidence-completeness-v2',
     prompt_hashes=(*_COMPLETENESS_V1.prompt_hashes[:-1],
                    ('completeness_selection', 'a78d99c4ba6d6f25ddb1e6af62d38f51bd396dbb89b621711cc443f4168275b2')))
+_DESIGNS[EVIDENCE_COMPLETENESS] = replace(_COMPLETENESS_V2,
+    label=_COMPLETENESS_V2.label.model_copy(update={'version': 3}),
+    implementation='reflector-evidence-completeness-v3', selectable=True)
+
+
+def completeness_selector_version(design_version: int) -> int:
+    return {1: 1, 2: 2, 3: 2}[design_version]
 
 
 def get_agent_design(identity: str, *, selectable_only: bool = False, version: int | None = None) -> AgentDesign:
@@ -283,8 +290,11 @@ def get_agent_design(identity: str, *, selectable_only: bool = False, version: i
             design = _RECOVERY_V1
         elif version == 2:
             design = _RECOVERY_V2
-    elif identity == EVIDENCE_COMPLETENESS and version == 1:
-        design = _COMPLETENESS_V1
+    elif identity == EVIDENCE_COMPLETENESS:
+        if version == 1:
+            design = _COMPLETENESS_V1
+        elif version == 2:
+            design = _COMPLETENESS_V2
     if (design is None or (version is not None and version != design.label.version)
             or (selectable_only and not design.selectable)):
         raise ValueError(f'Agent Design is unavailable: {identity}')

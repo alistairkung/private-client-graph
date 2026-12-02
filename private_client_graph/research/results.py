@@ -4,7 +4,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from private_client_graph.extraction.parallel_discovery import WorkerRole
-from private_client_graph.extraction.evidence_completeness import CompletenessAddition, RecoverySearchPlan, RecoverySearchRecord
+from private_client_graph.extraction.evidence_completeness import (
+    CompletenessAddition, CompletenessRejection, RecoverySearchPlan, RecoverySearchRecord,
+)
 from private_client_graph.extraction.final_supported_relationships import FinalSupportedResponse
 from private_client_graph.extraction.reasoned_reconciliation import ReconciliationDecision
 from private_client_graph.extraction.reflector import VerifiedReflectionDecision
@@ -101,6 +103,8 @@ class CompletenessAudit(BaseModel):
     proposed: list[CompletenessAddition] = Field(default_factory=list)
     published_indices: list[int] = Field(default_factory=list)
     duplicate_indices: list[int] = Field(default_factory=list)
+    rejections: list[CompletenessRejection] | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
 
 
 class ResearchResult(BaseModel):

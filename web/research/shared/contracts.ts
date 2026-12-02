@@ -315,6 +315,13 @@ export type CompletenessAudit = {
   proposed: Array<CompletenessAddition>;
   published_indices: Array<number>;
   duplicate_indices: Array<number>;
+  rejections?: Array<CompletenessRejection> | null;
+};
+
+export type CompletenessRejection = {
+  index: number;
+  reason: "unknown_relationship" | "unknown_source" | "non_verbatim" | "outside_returned_passages";
+  detail: string;
 };
 
 export type ConditionCommitment = {

@@ -1687,6 +1687,14 @@ def _check_completeness_workflow(root, experiment_id, reflector, workload):
             response = {'additions': [{'relationship_id': query['flag_id'],
                 'source_id': SECOND['source_id'] if calls.count('select') == 1 else 'invalid-source',
                 'quotation': SECOND['supporting_text'], 'explanation': 'Records the assigned office.'}]}
+            if calls.count('select') == 1:
+                valid = response['additions'][0]
+                response['additions'] = [
+                    {**valid, 'relationship_id': 'unknown-relationship'},
+                    valid,
+                    {**valid, 'quotation': 'Non-verbatim statement.'},
+                    valid,
+                ]
         return httpx.Response(200, json={'id': 'completeness-fixture', 'model': 'deepseek-flash',
             'choices': [{'index': 0, 'finish_reason': 'stop', 'message': {
                 'role': 'assistant', 'content': json.dumps(response)}}],
@@ -1716,7 +1724,11 @@ def _check_completeness_workflow(root, experiment_id, reflector, workload):
     target = detail.observations[2].result
     audit = target.completeness
     assert audit.status == 'completed' and audit.selection_receipt_sha256
-    assert audit.published_indices == [0] and len(audit.unresolved) == 2
+    assert audit.published_indices == [1] and audit.duplicate_indices == [3]
+    assert [(item.index, item.reason) for item in audit.rejections] == [
+        (0, 'unknown_relationship'), (2, 'non_verbatim'),
+    ]
+    assert len(audit.unresolved) == 2
     assert sum(len(edge.evidence_ids) for edge in target.state.relationships) == (
         sum(len(edge.evidence_ids) for edge in control.observations[2].result.state.relationships) + 1)
     for index in (7, 8):
@@ -1730,6 +1742,9 @@ def _check_completeness_workflow(root, experiment_id, reflector, workload):
         result = detail.observations[index].result
         assert result.completeness.status == 'fallback'
         assert result.state == control.observations[index].result.state
+    assert detail.observations[5].result.completeness.rejections is None
+    invalid_source, = detail.observations[6].result.completeness.rejections
+    assert (invalid_source.index, invalid_source.reason) == (0, 'unknown_source')
     assert detail.observations[0].result.graph is None
     assert detail.observations[0].result.completeness.status == 'inherited_unavailable'
 
@@ -1748,5 +1763,7 @@ def _check_completeness_workflow(root, experiment_id, reflector, workload):
     assert fallback.completeness.status == 'fallback'
     assert fallback.completeness.failure_detail == 'Additive graph construction failed (RuntimeError)'
     assert fallback.completeness.proposed == audit.proposed
+    assert fallback.completeness.rejections == audit.rejections
+    assert fallback.completeness.published_indices == []
     assert fallback.state == control.observations[2].result.state
     assert fallback.graph == control.observations[2].result.graph

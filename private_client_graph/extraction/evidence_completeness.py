@@ -1,12 +1,12 @@
 """Source-only completeness requests and additive canonical publication."""
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Annotated, get_args
+from typing import Annotated, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from private_client_graph.extraction.evidence_recovery import RecoverySearchPlan
-from private_client_graph.extraction.recovery_search import RecoverySearchRecord, scan_recovery_sources
+from private_client_graph.extraction.recovery_search import RecoveryPassage, RecoverySearchRecord, scan_recovery_sources
 from private_client_graph.extraction.final_supported_relationships import relationship_key
 from private_client_graph.extraction.reflector import ParentRelationship, ReflectionCitation, VerifiedReflectionDecision
 from private_client_graph.graph import build_canonical_state
@@ -73,6 +73,12 @@ class CompletenessAddition(_Strict):
 
 class CompletenessResponse(_Strict):
     additions: list[CompletenessAddition] = Field(max_length=48)
+
+
+class CompletenessRejection(_Strict):
+    index: int = Field(ge=0)
+    reason: Literal['unknown_relationship', 'unknown_source', 'non_verbatim', 'outside_returned_passages']
+    detail: str
 
 
 @dataclass(frozen=True)
@@ -250,6 +256,37 @@ def build_completeness_selection(response: CompletenessSearchResponse, sources: 
 def require_searched_quotes(response: CompletenessResponse, records: Sequence[RecoverySearchRecord]) -> None:
     by_relationship = {record.flag_id: record.passages for record in records}
     for addition in response.additions:
-        if not any(passage.source_id == addition.source_id and addition.quotation in passage.text
-                   for passage in by_relationship.get(addition.relationship_id, [])):
+        if not _in_returned_passage(addition, by_relationship.get(addition.relationship_id, [])):
             raise ValueError('Addition requires an exact returned passage for its relationship and Source')
+
+
+def review_completeness_proposals(packet: CompletenessPacket, response: CompletenessResponse,
+                                  records: Sequence[RecoverySearchRecord] | None) -> tuple[
+                                      list[int], list[CompletenessRejection]]:
+    relationship_ids = {row.id for row in packet.relationships}
+    source_text = {source.id: source.text for source in packet.sources}
+    by_relationship = {record.flag_id: record.passages for record in records or ()}
+    eligible, rejections = [], []
+    for index, addition in enumerate(response.additions):
+        if addition.relationship_id not in relationship_ids:
+            rejection = CompletenessRejection(index=index, reason='unknown_relationship',
+                detail='Relationship ID is absent from the verified parent graph.')
+        elif addition.source_id not in source_text:
+            rejection = CompletenessRejection(index=index, reason='unknown_source',
+                detail='Source ID is absent from the frozen Sources.')
+        elif addition.quotation not in source_text[addition.source_id]:
+            rejection = CompletenessRejection(index=index, reason='non_verbatim',
+                detail='Quotation does not occur verbatim in its claimed frozen Source.')
+        elif records is not None and not _in_returned_passage(
+                addition, by_relationship.get(addition.relationship_id, [])):
+            rejection = CompletenessRejection(index=index, reason='outside_returned_passages',
+                detail='Quotation is outside the passages returned for this relationship and Source.')
+        else:
+            eligible.append(index)
+            continue
+        rejections.append(rejection)
+    return eligible, rejections
+
+
+def _in_returned_passage(addition: CompletenessAddition, passages: Sequence[RecoveryPassage]) -> bool:
+    return any(passage.source_id == addition.source_id and addition.quotation in passage.text for passage in passages)

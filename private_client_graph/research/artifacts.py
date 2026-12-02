@@ -192,19 +192,21 @@ def _completeness_provenance(plan: RunPlan) -> dict[str, Any]:
         COMPLETENESS_PROMPT, COMPLETENESS_SEARCH_PROMPT, completeness_selection_prompt,
         COMPLETENESS_INPUT_LIMIT, COMPLETENESS_OUTPUT_LIMIT, CompletenessResponse, CompletenessSearchResponse,
     )
+    from .agent_designs import completeness_selector_version
     from .provider import REFLECTOR_BASE_URL
     from .retained_inputs import value_digest
 
     design = plan.benchmark_design()
     prompts = {'completeness': COMPLETENESS_PROMPT, 'completeness_search': COMPLETENESS_SEARCH_PROMPT,
-               'completeness_selection': completeness_selection_prompt(design.label.version)}
+               'completeness_selection': completeness_selection_prompt(completeness_selector_version(design.label.version))}
     hashes = {stage: checksum(prompt.encode()) for stage, prompt in prompts.items()}
     schema = value_digest({'search': CompletenessSearchResponse.model_json_schema(),
                            'additions': CompletenessResponse.model_json_schema()})
     if hashes != dict(design.prompt_hashes) or schema != design.response_schema_sha256:
         raise ValueError('Completeness prompts or schemas differ from their versioned design')
     return {'prompts': prompts, 'prompt_hashes': hashes, 'response_schema_sha256': schema,
-            'completeness_execution': {'version': 1, 'input_tokens': COMPLETENESS_INPUT_LIMIT,
+            'completeness_execution': {'version': 2 if design.label.version == 3 else 1,
+                'input_tokens': COMPLETENESS_INPUT_LIMIT,
                 'output_tokens': COMPLETENESS_OUTPUT_LIMIT, 'retries': 0, 'base_url': REFLECTOR_BASE_URL,
                 'thinking': 'disabled', 'response_format': 'json_object',
                 'scanner_sha256': checksum((ROOT / 'private_client_graph/extraction/recovery_search.py').read_bytes())}}

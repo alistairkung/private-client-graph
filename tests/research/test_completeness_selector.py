@@ -8,23 +8,26 @@ import pytest
 from private_client_graph.extraction.evidence_completeness import (
     CompletenessPacket, CompletenessResponse, CompletenessSearchResponse, CompletenessSelection,
     build_completeness_packet, build_completeness_selection, completeness_search_packet,
-    enrich_evidence, require_searched_quotes,
+    enrich_evidence, require_searched_quotes, review_completeness_proposals,
 )
 from private_client_graph.graph import build_canonical_state
 from private_client_graph.models import SourcedExtractionResult, SourcedRelationshipCandidate
 from private_client_graph.models.source import Source
-from private_client_graph.research.agent_designs import EVIDENCE_COMPLETENESS, get_agent_design
+from private_client_graph.research.agent_designs import EVIDENCE_COMPLETENESS, completeness_selector_version, get_agent_design
 from private_client_graph.research.provider import ModelRequest, invoke_deepseek, request_messages
 
 
-def test_current_selector_only_changes_the_system_message():
+def test_publication_version_preserves_the_two_frozen_selector_contracts():
     current = get_agent_design(EVIDENCE_COMPLETENESS)
-    assert current.label.version == 2
+    assert current.label.version == 3
     original = get_agent_design(EVIDENCE_COMPLETENESS, version=1)
-    changes = {stage for stage, digest in current.prompt_hashes
+    revised = get_agent_design(EVIDENCE_COMPLETENESS, version=2)
+    changes = {stage for stage, digest in revised.prompt_hashes
                if digest != dict(original.prompt_hashes)[stage]}
     assert changes == {'completeness_selection'}
-    assert original.response_schema_sha256 == current.response_schema_sha256
+    assert original.response_schema_sha256 == revised.response_schema_sha256 == current.response_schema_sha256
+    assert current.prompt_hashes == revised.prompt_hashes
+    assert current.default_settings() == revised.default_settings()
 
     packet = CompletenessSelection(
         plan={'graph': CompletenessPacket(sources=[], entities=[], relationships=[], evidence=[], unresolved=[]),
@@ -32,13 +35,14 @@ def test_current_selector_only_changes_the_system_message():
     )
     historical = ModelRequest(stage='completeness_selection', source='', settings=original.default_settings(),
                               completeness_selection=packet)
-    revised = ModelRequest.model_validate({
-        **historical.model_dump(mode='json'), 'completeness_selection_version': 2,
-    })
+    revised_request = historical.model_copy(update={'completeness_selection_version': 2})
+    current_request = historical.model_copy(update={
+        'completeness_selection_version': completeness_selector_version(current.label.version)})
     assert 'completeness_selection_version' not in historical.model_dump(mode='json')
-    assert request_messages(historical)[1] == request_messages(revised)[1]
+    assert request_messages(historical)[1] == request_messages(revised_request)[1]
+    assert request_messages(revised_request) == request_messages(current_request)
     old_prompt = request_messages(historical)[0][1]
-    new_prompt = request_messages(revised)[0][1]
+    new_prompt = request_messages(revised_request)[0][1]
     assert sha256(old_prompt.encode()).hexdigest() == '0f06258d6988065be5cf2c350cdfc4c10e4af18879dadf41bc7580ce034cccfe'
     assert sha256(new_prompt.encode()).hexdigest() == dict(current.prompt_hashes)['completeness_selection']
 
@@ -75,7 +79,8 @@ def test_selector_fixtures_use_the_real_transport_and_publisher(attached, retrie
     selection = CompletenessSelection(plan=completeness_search_packet(packet), queries=queries.searches, searches=records)
     design = get_agent_design(EVIDENCE_COMPLETENESS)
     request = ModelRequest(stage='completeness_selection', source='', settings=design.default_settings(),
-                           completeness_selection=selection, completeness_selection_version=design.label.version)
+                           completeness_selection=selection,
+                           completeness_selection_version=completeness_selector_version(design.label.version))
     response = {'additions': [] if selected is None else [{'relationship_id': 'r001', 'source_id': 's2',
         'quotation': selected, 'explanation': 'Supplies the effective date and office limitation missing from the record.'}]}
 
@@ -107,3 +112,48 @@ def test_selector_fixtures_use_the_real_transport_and_publisher(attached, retrie
         addition, = enriched.candidates.relationships[len(attached):]
         assert addition.source_id == 's2'
         assert addition.supporting_text == QUALIFIED
+
+
+@pytest.mark.parametrize(('quotation', 'explanation'), [
+    pytest.param('Under clause 4, appointment of an Orchard Trust trustee is reserved to the council.',
+                 'Identifies the governing authority for the recorded appointment.', id='authority'),
+    pytest.param('I certified this appointment entry against the original Orchard Trust register.',
+                 'Establishes the source of the copy cited for the appointment.', id='provenance'),
+    pytest.param('Mira, whom the appointment notice names, is Mira Venn of the West Office.',
+                 'Disambiguates the appointee named in the existing notice.', id='identity'),
+    pytest.param('The registrar recorded the signed acceptance on which the appointment depended.',
+                 'Establishes that the stated operative condition was satisfied.', id='operative-condition'),
+    pytest.param('I attended the meeting and saw the chair sign Mira’s appointment for Orchard Trust.',
+                 'Provides independent firsthand corroboration of the same appointment.', id='corroboration'),
+    pytest.param('The appointment took effect on 5 May for administration only, excluding distributions.',
+                 'Qualifies the scope of the appointment already stated in the notice.', id='limitation'),
+])
+def test_documentary_justification_can_add_support_to_an_already_evidenced_relationship(quotation, explanation):
+    sources = [Source(id='notice', title='Appointment notice', text=APPOINTMENT),
+               Source(id='record', title='Independent record', text=quotation)]
+    original = SourcedExtractionResult(relationships=[SourcedRelationshipCandidate(
+        source_name='Mira', relationship_type='trustee_of', target_name='Orchard Trust',
+        source_id='notice', supporting_text=APPOINTMENT)])
+    parent = build_canonical_state(original.relationships, sources=sources)
+    packet = build_completeness_packet(parent, [])
+    queries = CompletenessSearchResponse.model_validate({'searches': [{
+        'flag_id': 'r001', 'status': 'search', 'missing_fact': 'What supports the reported appointment?',
+        'hints': [{'id': 'h1', 'kind': 'phrase', 'text': 'appointment'}],
+    }]})
+    records = build_completeness_selection(queries, sources, {'r001'})
+    response = CompletenessResponse.model_validate({'additions': [{
+        'relationship_id': 'r001', 'source_id': 'record', 'quotation': quotation, 'explanation': explanation,
+    }]})
+
+    eligible, rejections = review_completeness_proposals(packet, response, records)
+    assert eligible == [0] and rejections == []
+    enriched = enrich_evidence(parent, original, packet, response)
+    assert enriched.candidates.relationships[0] == original.relationships[0]
+    assert enriched.candidates.relationships[1].supporting_text == quotation
+    assert enriched.candidates.relationships[1].source_id == 'record'
+    # Mechanical support for full context and search remains deliberately distinct.
+    assert review_completeness_proposals(packet, response, None) == ([0], [])
+    elsewhere = [row.model_copy(update={'flag_id': 'r002'}) for row in records]
+    eligible, rejections = review_completeness_proposals(packet, response, elsewhere)
+    assert eligible == []
+    assert [(row.index, row.reason) for row in rejections] == [(0, 'outside_returned_passages')]
