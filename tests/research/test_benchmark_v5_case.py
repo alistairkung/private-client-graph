@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import pytest
 
@@ -19,6 +20,7 @@ class DocumentaryProvider:
             assert "PRIVATE COMMISSION" not in str(packet.payload)
         if packet.stage == "design":
             output = {"cutoff": "2025-03-01", "setting": "family trust review", "contribution": "dated appointment",
+                      "documentary_independence": "Uses a signed deed and no correspondence chain.",
                       "sources": [{"id": "deed", "participant": "Trustees", "date": "2025-01-01",
                                    "purpose": "record appointment", "known_facts": ["appointment"]}]}
         elif packet.stage == "author":
@@ -81,12 +83,12 @@ def test_incomplete_panel_is_an_operational_failure(tmp_path):
     tmp_path.chmod(0o700)
 
     def provider(packet):
-        if packet.stage == 'review' and packet.route.family == 'blocked':
+        if packet.stage == 'review' and packet.route.temperature == 0.5:
             raise TimeoutError
         return DocumentaryProvider()(packet)
 
     from private_client_graph.research.benchmark_v5.contracts import ModelRoute, Qualification, ReviewerSeat
-    profile = Qualification(seats=(ReviewerSeat(id='blocked', route=ModelRoute(family='blocked')),
+    profile = Qualification(seats=(ReviewerSeat(id='blocked', route=ModelRoute(temperature=0.5)),
                                    *(ReviewerSeat(id=f'valid{i}') for i in range(4))))
     identity = submit_case(tmp_path, preflight_case(request(qualification=profile)), request_key='incomplete')
     result = continue_case(tmp_path, identity, provider)
@@ -128,3 +130,192 @@ def test_authorized_case_spends_shared_ledger_slots_only_once(tmp_path):
     assert continue_case(tmp_path, identity, provider) == result
     assert verify_case(tmp_path, identity) == result
     assert provider.calls == 8
+
+
+def test_preflight_resolves_trusted_price_and_validates_route_family():
+    plan = preflight_case(request(qualification={'designer': {'input_usd_per_million': 0,
+                                                              'output_usd_per_million': 0}}))
+    designer = plan.request.qualification.designer
+    assert designer.input_usd_per_million > 0 and designer.output_usd_per_million > 0
+    with pytest.raises(ValueError, match='approved OpenRouter route'):
+        preflight_case(request(qualification={'designer': {'family': 'anthropic'}}))
+
+
+@pytest.mark.parametrize(('model', 'provider'), [
+    ('different-model', 'DeepInfra'), ('deepseek/deepseek-v4-flash', 'another-provider'),
+    ('deepseek/deepseek-v4-flash', None), ('deepseek/deepseek-v4-flash', 'DeepInfra'),
+])
+def test_openrouter_rejects_uncommitted_serving_route(monkeypatch, model, provider):
+    import httpx2
+
+    from private_client_graph.research.benchmark_v5.contracts import ModelRoute
+    from private_client_graph.research.benchmark_v5.providers import OpenRouter, Packet, RouteObservationError
+
+    def post(url, *, json, **kwargs):
+        assert json['provider']['only'] == ['deepinfra']
+        assert json['provider']['allow_fallbacks'] is False
+        assert json['provider']['max_price'] == {'prompt': 1.5, 'completion': 7.5, 'request': 0}
+        return httpx2.Response(200, request=httpx2.Request('POST', url), json={
+            'model': model, 'provider': provider, 'id': 'fixture',
+            'choices': [{'message': {'content': '{}'}}],
+            'usage': {'prompt_tokens': 1, 'completion_tokens': 1, 'cost': 1 if provider == 'DeepInfra' and model != 'different-model' else 0.000001},
+        })
+
+    monkeypatch.setattr(httpx2, 'post', post)
+    packet = Packet(stage='review', prompt='Fixture', payload={}, output_schema={}, route=ModelRoute())
+    with pytest.raises(RouteObservationError, match='committed') as error:
+        OpenRouter('unused-key')(packet)
+    assert error.value.response.provider == provider
+    assert error.value.response.usd is not None
+
+
+@pytest.mark.parametrize('omit_last', [False, True])
+def test_each_minority_proposition_and_objection_has_retained_disposition(tmp_path, omit_last):
+    import threading
+
+    class DisputedMatter(DocumentaryProvider):
+        def __init__(self):
+            self.lock = threading.Lock()
+            self.readers = 0
+
+        def __call__(self, packet):
+            if packet.stage == 'triage':
+                issues = packet.payload['issues']
+                assert {row['kind'] for row in issues} == {
+                    'minority_proposition', 'majority_objection', 'documentary_contradiction', 'open_question',
+                }
+                assert len({row['id'] for row in issues}) == 4
+                assert 'r1' not in packet.payload and 'votes' not in packet.payload
+                if omit_last:
+                    issues = issues[:-1]
+                return ProviderResponse(output={'reason': 'Independent dispute assessment', 'dispositions': [
+                    {'issue_id': row['id'], 'decision': 'unresolved' if row['kind'] == 'minority_proposition'
+                     else 'immaterial', 'reason': 'Assessed against operative terms'} for row in issues
+                ]})
+
+            response = super().__call__(packet)
+            if packet.stage != 'review':
+                return response
+            with self.lock:
+                self.readers += 1
+                dissent = self.readers == 1
+            if not dissent:
+                return response
+            first, = response.output['relationships']
+            return ProviderResponse(output={
+                'relationships': [{**first, 'position': 'reject', 'reason': 'Appointment may have expired'},
+                                  {**first, 'target': 'Another Trust', 'reason': 'Second appointment'}],
+                'contradictions': ['An inconsistent trust name was used.'],
+                'unresolved': ['The effective date may differ.'],
+            })
+
+    tmp_path.chmod(0o700)
+    identity = submit_case(tmp_path, preflight_case(request()), request_key='disputed')
+    result = continue_case(tmp_path, identity, DisputedMatter())
+    if omit_last:
+        assert result.disposition == 'failed'
+        assert 'one disposition per' in result.reason
+    else:
+        assert result.disposition == 'diagnostic_only'
+        triage, = result.disputes
+        assert len(triage.issues) == len(triage.assessment.dispositions) == 4
+    assert verify_case(tmp_path, identity) == result
+
+
+def test_adjudication_reuses_hash_bound_source_search(tmp_path):
+    from private_client_graph.research.benchmark_v5.storage import read_record
+
+    class SearchProvider(DocumentaryProvider):
+        def __call__(self, packet):
+            if packet.stage == 'search_plan':
+                return ProviderResponse(output={'terms': ['Marta Bell', 'not found']})
+            return super().__call__(packet)
+
+    tmp_path.chmod(0o700)
+    plan = preflight_case(request(qualification={'search_followup': True}))
+    identity = submit_case(tmp_path, plan, request_key='shared-search')
+    result = continue_case(tmp_path, identity, SearchProvider())
+    assert result.disposition == 'admitted'
+    packet = read_record(tmp_path / 'v5-cases' / identity / 'attempts' / 'r0-adjudicate.start.json')['request']
+    search = packet['payload']['search']
+    assert search['source_ids'] == ['deed']
+    assert set(search['source_hashes']) == {'deed'}
+    assert search['passages'][0]['text'] == result.admission.reference.sources[0].text
+    assert search['coverage'][0]['covered_hits'] == 1
+    assert verify_case(tmp_path, identity) == result
+
+
+def test_machine_worker_dispatch_overlaps_distinct_cases(tmp_path):
+    from threading import Barrier, Event
+
+    from private_client_graph.research.benchmark_v5.case import case_status, dispatch_case
+
+    from private_client_graph.research.benchmark_v5.providers import OpenRouter
+    from private_client_graph.research.benchmark_v5.storage import LiveAuthority
+    from private_client_graph.research.live_accounting import initialize_task, task_state
+
+    tmp_path.chmod(0o700)
+    task = initialize_task(tmp_path, 'concurrent recorded provider fixture')
+
+    started = Barrier(3)
+    finish = Event()
+
+    class IndependentMatter(DocumentaryProvider, OpenRouter):
+        def __init__(self, name):
+            self.name = name
+
+        def __call__(self, packet):
+            if packet.stage == 'design':
+                started.wait(timeout=10)
+                assert finish.wait(timeout=10)
+            base = super().__call__(packet)
+            # Use a second exact documentary history and keep its reference consistent.
+            return ProviderResponse.model_validate_json(base.model_dump_json().replace('Marta Bell', self.name))
+
+    plan = preflight_case(request())
+    authority = LiveAuthority(plan_digest=plan.digest, task_cap=40, approval_reference='fixture')
+    identifiers = [submit_case(tmp_path, plan, request_key=key, authority=authority) for key in ('first', 'second')]
+    assert [case_status(tmp_path, case)['state'] for case in identifiers] == ['pending', 'pending']
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        futures = [dispatch_case(tmp_path, case, IndependentMatter(name), executor=workers)
+                   for case, name in zip(identifiers, ('Marta Bell', 'Sasha Knox'), strict=True)]
+        try:
+            started.wait(timeout=10)
+            assert [case_status(tmp_path, case)['state'] for case in identifiers] == ['running', 'running']
+            assert all(not future.done() for future in futures)
+        finally:
+            finish.set()
+        outcomes = [future.result(timeout=10) for future in futures]
+    assert [row.disposition for row in outcomes] == ['admitted', 'admitted']
+    assert all(row.admission.documentary_independence for row in outcomes)
+    assert task_state(Path(task['ledger']))['used'] == sum(row.attempts for row in outcomes)
+    assert [verify_case(tmp_path, case) for case in identifiers] == outcomes
+
+
+def test_uncommitted_openrouter_observation_retains_usage_and_fails_closed(tmp_path, monkeypatch):
+    import httpx2
+
+    from private_client_graph.research.benchmark_v5.providers import OpenRouter
+    from private_client_graph.research.benchmark_v5.storage import LiveAuthority, read_record
+    from private_client_graph.research.live_accounting import initialize_task
+
+    def post(url, **kwargs):
+        return httpx2.Response(200, request=httpx2.Request('POST', url), json={
+            'model': 'deepseek/deepseek-v4-flash', 'provider': 'unapproved', 'id': 'fixture',
+            'choices': [{'message': {'content': '{}'}}],
+            'usage': {'prompt_tokens': 10, 'completion_tokens': 1, 'cost': 0.000001},
+        })
+
+    monkeypatch.setattr(httpx2, 'post', post)
+    tmp_path.chmod(0o700)
+    initialize_task(tmp_path, 'recorded provider route fixture')
+    plan = preflight_case(request())
+    identity = submit_case(tmp_path, plan, request_key='route-failure',
+                           authority=LiveAuthority(plan_digest=plan.digest, task_cap=25, approval_reference='fixture'))
+    result = continue_case(tmp_path, identity, OpenRouter('mock-only'))
+    assert result.disposition == 'failed'
+    assert 'serving provider differs' in result.reason
+    record = read_record(tmp_path / 'v5-cases' / identity / 'attempts' / 'design.result.json')
+    assert record['response']['provider'] == 'unapproved'
+    assert result.attempts == 1 and result.reported_usd is not None
+    assert verify_case(tmp_path, identity) == result

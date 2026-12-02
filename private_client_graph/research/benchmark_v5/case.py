@@ -1,7 +1,10 @@
 """Primary single-Matter interface. Retained artifacts own admission and replay."""
+from concurrent.futures import Executor, Future
 import fcntl
 from importlib.metadata import version
 from pathlib import Path
+from platform import python_version
+import subprocess
 from typing import Literal
 
 from benchmark_v3.exploratory_consensus import Review
@@ -9,12 +12,13 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import TypeAdapter
 
 from private_client_graph.research.artifacts import BudgetExceeded, checksum
+from private_client_graph.research.fixtures import ROOT
 from private_client_graph.research.live_accounting import read_task, task_lock
 from private_client_graph.research.retained_inputs import value_digest
 
-from .contracts import (Admission, CaseRequest, CaseResult, Contract, Disposition, Key, MatterPlan,
+from .contracts import (Admission, CaseRequest, CaseResult, Contract, Disposition, DisputeReview, Key, MatterPlan,
                         PanelDiagnostics, Qualification, Reference)
-from .providers import CaseProvider, OpenRouter
+from .providers import PRICE_POLICY, CaseProvider, OpenRouter, resolve_qualification
 from .qualification import criteria_results, votes
 from .storage import (AttemptFailure, Cancelled, Journal, LiveAuthority, case_dir, locked,
                       private_root, put_record, read_record)
@@ -22,7 +26,8 @@ from .workflow import PROMPTS, case_graph
 
 
 class CasePlan(Contract):
-    version: Literal['pcg-v5-case-v1'] = 'pcg-v5-case-v1'
+    version: Literal['pcg-v5-case-v2'] = 'pcg-v5-case-v2'
+    pricing_policy: str = PRICE_POLICY
     request: CaseRequest
     prompt_digest: str
     protocol_files: dict[str, str]
@@ -37,11 +42,18 @@ def preflight_case(request: CaseRequest) -> CasePlan:
     for criterion in request.criteria:
         if criterion.unit == 'sources' and criterion.minimum > request.qualification.max_sources:
             raise ValueError('Minimum Source count exceeds the qualification configuration')
-    directory = Path(__file__).parent
-    files = ('case.py', 'contracts.py', 'providers.py', 'qualification.py', 'storage.py', 'workflow.py')
-    return CasePlan(request=request, prompt_digest=value_digest(PROMPTS),
-                    protocol_files={name: checksum((directory / name).read_bytes()) for name in files},
-                    dependencies={name: version(name) for name in ('pydantic', 'langgraph', 'langgraph-checkpoint-sqlite')})
+    case_files = ('case.py', 'contracts.py', 'providers.py', 'qualification.py', 'storage.py', 'workflow.py')
+    shared_files = ('benchmark_v3/exploratory_consensus.py', 'private_client_graph/evaluation.py',
+                    'private_client_graph/graph.py', 'private_client_graph/extraction/recovery_search.py',
+                    'pyproject.toml', 'uv.lock')
+    files = [Path(__file__).with_name(name) for name in case_files]
+    files.extend(ROOT / name for name in shared_files)
+    files.extend(sorted((ROOT / 'private_client_graph/models').rglob('*.py')))
+    protocol = {path.relative_to(ROOT).as_posix(): checksum(path.read_bytes()) for path in files}
+    request = request.model_copy(update={'qualification': resolve_qualification(request.qualification)})
+    packages = ('pydantic', 'pydantic-core', 'httpx2', 'langgraph', 'langgraph-checkpoint-sqlite')
+    return CasePlan(request=request, prompt_digest=value_digest(PROMPTS), protocol_files=protocol,
+                    dependencies={'python': python_version(), **{name: version(name) for name in packages}})
 
 
 def submit_case(root: Path, plan: CasePlan, *, request_key: str,
@@ -69,12 +81,20 @@ def submit_case(root: Path, plan: CasePlan, *, request_key: str,
             with task_lock(ledger):
                 put_record(ledger / 'authorizations' / f'v5-{identity}.json',
                            {**authority.model_dump(mode='json'), 'task_id': task['task_id'], 'kind': 'v5-case'})
+        if not (directory / 'runtime.json').exists():
+            put_record(directory / 'runtime.json', _runtime_origin())
         if not (directory / 'inventory.json').exists():
             put_record(directory / 'inventory.json', {'matters': [
                 {'setting': row.setting, 'contribution': row.contribution}
                 for row in admitted_cases(root)
             ]})
     return identity
+
+
+def dispatch_case(root: Path, identity: str, provider: CaseProvider, *, executor: Executor,
+                  owner_reference: str | None = None) -> Future[CaseResult]:
+    """Schedule a submitted case on the caller's bounded worker pool."""
+    return executor.submit(continue_case, root, identity, provider, owner_reference=owner_reference)
 
 
 def continue_case(root: Path, identity: str, provider: CaseProvider, *,
@@ -161,13 +181,34 @@ def _case_released(root: Path, identity: str) -> bool:
     return any(identity in read_record(path)['cases'] for path in (root / 'v5-releases').glob('*.json'))
 
 
+def _runtime_origin() -> dict:
+    try:
+        revision = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT,
+                                  capture_output=True, text=True, check=True).stdout.strip()
+        status = subprocess.run(['git', 'status', '--porcelain'], cwd=ROOT,
+                                capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return {'git_sha': None, 'dirty': None}
+    return {'git_sha': revision, 'dirty': bool(status)}
+
+
 def _load_case(root: Path, identity: str) -> tuple[Path, CasePlan]:
     directory = case_dir(root, identity)
     binding = read_record(directory / 'submission.json')
+    if binding['plan'].get('version') != CasePlan.model_fields['version'].default:
+        raise _runtime_mismatch(directory)
     plan = CasePlan.model_validate(binding['plan'])
-    if plan.digest != binding['plan_digest'] or plan != preflight_case(plan.request):
-        raise ValueError('Case plan integrity or version differs')
+    if plan.digest != binding['plan_digest']:
+        raise ValueError('Case plan integrity differs')
+    if plan != preflight_case(plan.request):
+        raise _runtime_mismatch(directory)
     return directory, plan
+
+
+def _runtime_mismatch(directory: Path) -> ValueError:
+    origin = directory / 'runtime.json'
+    revision = read_record(origin).get('git_sha') if origin.exists() else None
+    return ValueError(f'Case execution contract differs; use the retained checkout and runtime ({revision or "unavailable"})')
 
 
 def _execute(root, identity, plan, journal, saver=None) -> CaseResult:
@@ -193,6 +234,8 @@ def _execute(root, identity, plan, journal, saver=None) -> CaseResult:
     return CaseResult(case_id=identity, disposition=disposition, reason=reason, admission=admission,
                       criteria=criteria_results(plan.request.criteria, admission.reference if admission else None),
                       panels=_panels(journal, plan.request.qualification),
+                      disputes=tuple(DisputeReview.model_validate(read_record(path))
+                                     for path in sorted(journal.directory.glob('disputes-*.json'))),
                       attempts=attempts, reserved_usd=reserved, reported_usd=reported,
                       receipt_digests=journal.digests())
 
@@ -230,7 +273,8 @@ def _admit(root, identity, plan, journal, state) -> tuple[Disposition, str, Admi
     matter = MatterPlan.model_validate(state['matter'])
     admission = Admission(case_id=identity, revision=state['revision'], qualification=plan.request.qualification,
                           visibility=plan.request.visibility, setting=matter.setting,
-                          contribution=matter.contribution, reference=reference)
+                          contribution=matter.contribution, documentary_independence=matter.documentary_independence,
+                          reference=reference)
     root = private_root(root)
     path = root / 'v5-admissions' / f'{identity}.json'
     if journal.replay:

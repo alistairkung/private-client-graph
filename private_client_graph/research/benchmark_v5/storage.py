@@ -15,7 +15,7 @@ from private_client_graph.research.live_accounting import read_task, task_lock, 
 from private_client_graph.research.retained_inputs import value_digest
 
 from .contracts import Contract, Key, Limits
-from .providers import CaseProvider, OpenRouter, Packet, ProviderResponse
+from .providers import CaseProvider, OpenRouter, Packet, ProviderResponse, RouteObservationError
 
 
 class AttemptFailure(ValueError):
@@ -168,6 +168,8 @@ class Journal:
             assert self.provider is not None
             response = self.provider(packet)
             record = {'response': response.model_dump(mode='json'), 'failure': None}
+        except RouteObservationError as error:
+            record = {'response': error.response.model_dump(mode='json'), 'failure': str(error)}
         except Exception as error:
             record = {'response': None, 'failure': type(error).__name__}
         record['latency_seconds'] = time.perf_counter() - started

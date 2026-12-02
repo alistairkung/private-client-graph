@@ -1,20 +1,23 @@
 """LangGraph orchestration for one PCG documentary history."""
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-import re
-from typing import Any, TypedDict, TypeVar
+from typing import Annotated, Any, TypedDict, TypeVar
 
-from benchmark_v3.exploratory_consensus import Review
+from benchmark_v3.exploratory_consensus import Citation, Position, Review
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field, TypeAdapter
 
+from private_client_graph.extraction.recovery_search import scan_recovery_sources
+from private_client_graph.models.evaluation_result import SemanticEdge
 from private_client_graph.models.source import Source
 from private_client_graph.models.types import RelationshipType
+from private_client_graph.research.retained_inputs import value_digest
 
-from .contracts import (Adjudication, CaseRequest, Contract, DocumentaryText, MatterPlan,
-                        ModelRoute, Reference, Stage, Text, Triage)
+from .contracts import (Adjudication, CaseRequest, Contract, Dispute, DisputeKind, DisputeReview, DocumentaryText, MatterPlan,
+                        ModelRoute, Reference, Stage, Triage)
 from .providers import Packet
 from .qualification import adjudication_input, exact, qualify, votes
 from .storage import Journal, put_record, read_record
@@ -24,7 +27,9 @@ PROMPTS = {
     'design': ('Design one entirely fictional, realistic private-client documentary history. Follow the brief '
                'without prescribing relationships or candidate performance. Give each Source a credible business '
                'purpose and dated participant-local knowledge. Order prior correspondence before use. Avoid '
-               'artificial shortcuts, padding and copies of prior histories.'),
+               'artificial shortcuts, padding and copies of prior histories. Use documentary_independence to '
+               'explain how this history differs from the supplied summaries, including documentary mechanisms '
+               'rather than renamed parties. State when the inventory gives no basis for comparison.'),
     'author': ('Write this fictional Source in the participant’s voice using only the as-of knowledge and '
                'applicable received correspondence. Write the authentic title and body without answer-key cues.'),
     'review': ('Independently infer in-scope canonical endpoint names and relationships at the cutoff from the '
@@ -37,7 +42,10 @@ PROMPTS = {
                    'proof before declaring a target Multi-Source. Report inspected Sources and search limits.'),
     'search_plan': ('Suggest a bounded list of literal search terms to find other or simpler documentary '
                     'proofs for these propositions, especially a complete single-Source proof.'),
-    'triage': ('Independently assess material objections from the frozen Sources at the cutoff. Distinguish '
+    'triage': ('Independently assess every issue from the frozen Sources at the cutoff. Return exactly one '
+               'reasoned disposition per issue ID. Use resolved for an issue closed consistently with the '
+               'reference, immaterial for an issue that cannot change it, and unresolved for a material '
+               'issue that persists, including a credible relationship below the admission threshold. Distinguish '
                'ordinary documentary ambiguity from defects of construction. Mark a repair only for a specific '
                'independently evidenced construction defect. Cite the defect in exact body text. A disagreement '
                'about the reference is not itself a construction defect.'),
@@ -49,7 +57,20 @@ Result = TypeVar('Result')
 
 
 class SearchTerms(Contract):
-    terms: tuple[Text, ...] = Field(max_length=8)
+    terms: tuple[Annotated[str, Field(min_length=1, max_length=160, pattern=r'\S')], ...] = Field(max_length=8)
+
+
+@dataclass(frozen=True)
+class PhraseHint:
+    id: str
+    text: str
+    kind: str = 'phrase'
+
+
+@dataclass(frozen=True)
+class EvidenceSearch:
+    hints: tuple[PhraseHint, ...]
+    flag_id: str = 'reference-adjudication'
 
 
 class State(TypedDict, total=False):
@@ -60,7 +81,6 @@ class State(TypedDict, total=False):
     reviews: dict[str, dict]
     revision: int
     reference: dict
-    triage: dict
     repair_source: str | None
     defect: str | None
     diagnostic: bool
@@ -166,7 +186,8 @@ def _adjudicate(request: CaseRequest, journal: Journal, state: State) -> State:
     prefix = f'r{state["revision"]}'
     if profile.search_followup:
         terms = _ask(journal, f'{prefix}-search', 'search_plan', inputs, profile.adjudicator, SearchTerms)
-        inputs['search'] = _search(sources, terms)
+        search = EvidenceSearch(tuple(PhraseHint(f'h{index}', term) for index, term in enumerate(terms.terms, 1)))
+        inputs['search'] = scan_recovery_sources(search, sources).model_dump(mode='json')
     ruling = _ask(journal, f'{prefix}-adjudicate', 'adjudicate', inputs, profile.adjudicator, Adjudication)
     reference = qualify(sources, date.fromisoformat(state['matter']['cutoff']), reviews, profile.threshold, ruling)
     return {'reference': reference.model_dump(mode='json')}
@@ -174,40 +195,66 @@ def _adjudicate(request: CaseRequest, journal: Journal, state: State) -> State:
 
 def _triage(request: CaseRequest, journal: Journal, state: State) -> State:
     reference = Reference.model_validate(state['reference'])
-    rows = {row.edge: row for row in reference.votes}
-    sources = {source.id: source.text for source in reference.sources}
-    cited_objections = []
-    for review in reference.reviews.values():
-        for opinion in review.relationships:
-            row = rows[opinion.edge]
-            majority = row.counts['support'] >= request.qualification.threshold
-            if majority == (opinion.position == 'support'):
-                continue
-            routes = [[member.model_dump() for member in route.members] for route in opinion.routes
-                      if all(exact(member, sources) for member in route.members)]
-            if routes or opinion.position == 'reject':
-                item = {'edge': opinion.edge, 'position': opinion.position,
-                        'reason': opinion.reason, 'routes': routes}
-                if item not in cited_objections:
-                    cited_objections.append(item)
-    open_rulings = [ruling.edge for ruling in reference.adjudication.rulings if ruling.decision == 'unresolved']
-    contradictions = sorted({reason for review in reference.reviews.values() for reason in review.contradictions})
-    open_questions = sorted({reason for review in reference.reviews.values() for reason in review.unresolved})
-    if not (cited_objections or open_rulings or contradictions or open_questions):
+    issues = _disputes(reference, request.qualification.threshold)
+    if not issues:
         return {'repair_source': None, 'diagnostic': False}
-    inputs = {**_documentary_input(state), 'objections': cited_objections,
-              'unresolved_propositions': open_rulings, 'contradictions': contradictions, 'open_questions': open_questions}
+    inputs = {**_documentary_input(state), 'issues': [issue.model_dump(mode='json') for issue in issues]}
     triage = _ask(journal, f'r{state["revision"]}-triage', 'triage', inputs,
                   request.qualification.adjudicator, Triage)
-    if triage.defective_source:
-        if (triage.defective_source not in sources or not triage.defect or not triage.documentary_basis
-                or any(not exact(member, sources) for member in triage.documentary_basis)):
-            raise ValueError('Construction repairs require exact defect evidence and an identified Source')
-        if state['revision'] < request.limits.repairs:
-            return {'repair_source': triage.defective_source, 'defect': triage.defect,
-                    'revision': state['revision'] + 1, 'triage': triage.model_dump(), 'diagnostic': True}
-    return {'repair_source': None, 'triage': triage.model_dump(),
-            'diagnostic': bool(open_rulings or triage.unresolved_disagreement or triage.defective_source)}
+    if (len(triage.dispositions) != len(issues)
+            or {row.issue_id for row in triage.dispositions} != {issue.id for issue in issues}):
+        raise ValueError('Qualification requires exactly one disposition per issue')
+    sources = {source.id: source.text for source in reference.sources}
+    marks_defect = any(row.decision == 'construction_defect' for row in triage.dispositions)
+    if marks_defect != bool(triage.defective_source) or (marks_defect and (
+            triage.defective_source not in sources or not triage.defect or not triage.documentary_basis
+            or any(not exact(member, sources) for member in triage.documentary_basis))):
+        raise ValueError('Construction repairs require exact defect evidence and an identified Source')
+
+    report = DisputeReview(revision=state['revision'], issues=issues, assessment=triage)
+    path = journal.directory / f'disputes-{state["revision"]}.json'
+    record = report.model_dump(mode='json')
+    if journal.replay:
+        if read_record(path) != record:
+            raise ValueError('Retained dispute dispositions differ from replay')
+    else:
+        put_record(path, record)
+    if triage.defective_source and state['revision'] < request.limits.repairs:
+        return {'repair_source': triage.defective_source, 'defect': triage.defect,
+                'revision': state['revision'] + 1, 'diagnostic': True}
+    diagnostic = (marks_defect or any(issue.kind == 'unresolved_ruling' for issue in issues)
+                  or any(row.decision == 'unresolved' for row in triage.dispositions))
+    return {'repair_source': None, 'diagnostic': diagnostic}
+
+
+def _disputes(reference: Reference, threshold: int) -> tuple[Dispute, ...]:
+    rows = {row.edge: row for row in reference.votes}
+    sources = {source.id: source.text for source in reference.sources}
+    issues: dict[str, Dispute] = {}
+
+    def add(kind: DisputeKind, reason: str, *, edge: SemanticEdge | None = None,
+            position: Position | None = None, routes: tuple[tuple[Citation, ...], ...] = ()) -> None:
+        route_identity = [[member.model_dump() for member in route] for route in routes]
+        identity = value_digest([kind, edge, position, reason, route_identity])[:24]
+        issues[identity] = Dispute(id=identity, kind=kind, edge=edge, position=position, reason=reason, routes=routes)
+
+    for review in reference.reviews.values():
+        for opinion in review.relationships:
+            majority = rows[opinion.edge].counts['support'] >= threshold
+            if majority == (opinion.position == 'support'):
+                continue
+            routes = tuple(tuple(route.members) for route in opinion.routes
+                           if all(exact(member, sources) for member in route.members))
+            kind: DisputeKind = 'majority_objection' if majority else 'minority_proposition'
+            add(kind, opinion.reason, edge=opinion.edge, position=opinion.position, routes=routes)
+        for reason in review.contradictions:
+            add('documentary_contradiction', reason)
+        for reason in review.unresolved:
+            add('open_question', reason)
+    for ruling in reference.adjudication.rulings:
+        if ruling.decision == 'unresolved':
+            add('unresolved_ruling', ruling.reason, edge=ruling.edge)
+    return tuple(issue for _, issue in sorted(issues.items()))
 
 
 def _ask(journal: Journal, slot: str, stage: Stage, payload: dict, route: ModelRoute, contract: type[T]) -> T:
@@ -219,14 +266,3 @@ def _ask(journal: Journal, slot: str, stage: Stage, payload: dict, route: ModelR
 def _parallel(items: Iterable[Item], limit: int, call: Callable[[Item], Result]) -> list[Result]:
     with ThreadPoolExecutor(max_workers=limit) as executor:
         return list(executor.map(call, items))
-
-
-def _search(sources: tuple[Source, ...], terms: SearchTerms) -> dict:
-    passages = []
-    for source in sources:
-        spans = {match.span() for term in terms.terms for match in re.finditer(re.escape(term), source.text, re.I)}
-        for start, end in sorted(spans)[:3]:
-            left, right = max(0, start - 160), min(len(source.text), end + 160)
-            passages.append({'source_id': source.id, 'start': left, 'end': right, 'text': source.text[left:right]})
-    return {'terms': terms.terms, 'searched_sources': [source.id for source in sources],
-            'passages': passages[:12], 'omitted_passages': max(0, len(passages) - 12)}

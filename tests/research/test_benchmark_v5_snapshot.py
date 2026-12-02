@@ -115,7 +115,7 @@ def test_precommitted_comparison_requires_matching_candidate_plan(tmp_path):
     continue_evaluation(tmp_path, incumbent, lambda _: ModelResponse(payload={'relationships': []}))
     commitment = freeze_comparison(tmp_path, ComparisonPlan(incumbent=incumbent, candidate=treatment,
         intended_treatment='Use Evidence-Focused Extraction', comparison_kind='controlled_intervention',
-        permitted_differences=['design']))
+        permitted_differences=[{'path': 'design', 'before': 'extractor-v1@1', 'after': 'extractor-v2@2'}]))
     with pytest.raises(ValueError, match='precommitted'):
         submit_evaluation(tmp_path, baseline, request_key='wrong', comparison=commitment)
     candidate = submit_evaluation(tmp_path, treatment, request_key='treatment', comparison=commitment)
@@ -123,6 +123,7 @@ def test_precommitted_comparison_requires_matching_candidate_plan(tmp_path):
     result = compare_runs(tmp_path, incumbent, candidate)
     assert result['classification'] == 'controlled_intervention'
     assert result['deltas']['graph_f1'] == 0
+    assert result['intervention'] == [{'path': 'design', 'before': 'extractor-v1@1', 'after': 'extractor-v2@2'}]
     with pytest.raises(ValueError, match='no longer matches'):
         submit_evaluation(tmp_path, treatment, request_key='treatment')
 
@@ -165,3 +166,150 @@ def test_untouched_population_is_invisible_until_owner_release(tmp_path):
     release_snapshot(tmp_path, snapshot.digest, owner_reference=owner)
     assert [row.case_id for row in admitted_cases(tmp_path)] == [case_id]
     assert verify_snapshot(tmp_path, snapshot.digest) == snapshot
+
+
+def test_native_run_authorization_does_not_grant_untouched_result_access(tmp_path, monkeypatch):
+    from private_client_graph.research.artifacts import Bundle
+    from private_client_graph.research.benchmark_v5.comparison import compare_runs
+    from private_client_graph.research.benchmark_v5.evaluation import (
+        EvaluationRequest, continue_evaluation, evaluation_result, preflight_evaluation,
+        submit_evaluation, verify_evaluation,
+    )
+    from private_client_graph.research.benchmark_v5.providers import OpenRouter
+    from private_client_graph.research.benchmark_v5.snapshot import release_snapshot
+    from private_client_graph.research.benchmark_v5.storage import LiveAuthority
+    from private_client_graph.research.cli import main as native_cli
+    from private_client_graph.research.live_accounting import initialize_task
+    from private_client_graph.research.provider import ModelResponse
+
+    class RecordedProvider(OpenRouter):
+        def __init__(self):
+            pass
+
+        __call__ = DocumentaryProvider.__call__
+
+    tmp_path.chmod(0o700)
+    initialize_task(tmp_path, 'untouched access fixture')
+    owner = 'retained-owner'
+    plan = preflight_case(request(visibility='untouched'))
+    case = submit_case(tmp_path, plan, request_key='case',
+                       authority=LiveAuthority(plan_digest=plan.digest, task_cap=25, approval_reference=owner))
+    continue_case(tmp_path, case, RecordedProvider(), owner_reference=owner)
+    snapshot = publish_snapshot(tmp_path, SnapshotSelection(case_ids=[case], rationale='Untouched fixture',
+                                purpose='untouched'), owner_reference=owner)
+    run_plan = preflight_evaluation(tmp_path, EvaluationRequest(snapshot=snapshot.digest, execution_mode='live',
+                                                               max_usd=1, task_cap=25), owner_reference=owner)
+    authority = LiveAuthority(plan_digest=run_plan.digest, task_cap=25, approval_reference='native-approval')
+    runs = [submit_evaluation(tmp_path, run_plan, request_key=key, authority=authority, owner_reference=owner)
+            for key in ('left', 'right')]
+    for run in runs:
+        continue_evaluation(tmp_path, run, lambda _: ModelResponse(payload={'relationships': []}),
+                            owner_reference=owner)
+    release_snapshot(tmp_path, snapshot.digest, owner_reference=owner)
+    open_bundle = Bundle.open
+
+    def open_authorized_bundle(path):
+        bundle = open_bundle(path)
+        bundle.authorization_id = 'v5-authorized'
+        return bundle
+
+    monkeypatch.setattr(Bundle, 'open', open_authorized_bundle)
+    for reference in (None, 'v5-authorized', 'native-approval', 'wrong-owner'):
+        with pytest.raises(ValueError, match='retained owner authority'):
+            evaluation_result(tmp_path, runs[0], owner_reference=reference)
+        with pytest.raises(ValueError, match='retained owner authority'):
+            verify_evaluation(tmp_path, runs[0], owner_reference=reference)
+        with pytest.raises(ValueError, match='retained owner authority'):
+            compare_runs(tmp_path, *runs, owner_reference=reference)
+    with pytest.raises(ValueError, match='v5 lifecycle and owner authorization'):
+        native_cli(['summarize', str(tmp_path / runs[0])])
+    assert evaluation_result(tmp_path, runs[0], owner_reference=owner) == verify_evaluation(
+        tmp_path, runs[0], owner_reference=owner)
+    assert compare_runs(tmp_path, *runs, owner_reference=owner)['classification'] == 'descriptive'
+
+
+def test_controlled_comparison_commits_exact_setting_changes(tmp_path):
+    from private_client_graph.research.benchmark_v5.comparison import ComparisonPlan, freeze_comparison
+    from private_client_graph.research.benchmark_v5.evaluation import (
+        EvaluationRequest, continue_evaluation, preflight_evaluation, submit_evaluation,
+    )
+    from private_client_graph.research.provider import ModelResponse, ModelSettings
+
+    tmp_path.chmod(0o700)
+    case = submit_case(tmp_path, preflight_case(request()), request_key='case')
+    continue_case(tmp_path, case, DocumentaryProvider())
+    snapshot = publish_snapshot(tmp_path, SnapshotSelection(case_ids=[case], rationale='Configuration control'))
+
+    def plan(**settings):
+        return preflight_evaluation(tmp_path, EvaluationRequest(
+            snapshot=snapshot.digest, settings=ModelSettings(**settings)))
+
+    incumbent = submit_evaluation(tmp_path, plan(), request_key='baseline')
+    continue_evaluation(tmp_path, incumbent, lambda _: ModelResponse(payload={'relationships': []}))
+    base = dict(incumbent=incumbent, intended_treatment='Set temperature to 0.2',
+                comparison_kind='controlled_intervention',
+                permitted_differences=[{'path': 'settings.temperature', 'before': None, 'after': 0.2}])
+    assert freeze_comparison(tmp_path, ComparisonPlan(candidate=plan(temperature=0.2), **base))
+    with pytest.raises(ValueError, match='Actual configuration differences'):
+        freeze_comparison(tmp_path, ComparisonPlan(candidate=plan(temperature=0.2, timeout_seconds=30), **base))
+    with pytest.raises(ValueError, match='Actual configuration differences'):
+        freeze_comparison(tmp_path, ComparisonPlan(candidate=plan(timeout_seconds=30), **base))
+    with pytest.raises(ValueError, match='Actual configuration differences'):
+        freeze_comparison(tmp_path, ComparisonPlan(candidate=plan(temperature=0.9), **base))
+    with pytest.raises(ValueError, match='permitted_differences'):
+        ComparisonPlan(candidate=plan(temperature=0.2), **(base | {'permitted_differences': ['settings']}))
+
+
+def test_historical_case_snapshot_and_run_replay_in_original_checkout(tmp_path):
+    import json
+    import os
+    import shutil
+    import subprocess
+    import sys
+
+    from private_client_graph.research.benchmark_v5.evaluation import (
+        EvaluationRequest, continue_evaluation, preflight_evaluation, submit_evaluation,
+    )
+    from private_client_graph.research.fixtures import ROOT
+    from private_client_graph.research.provider import ModelResponse
+
+    custody = tmp_path / 'custody'
+    identity = submit_case(custody, preflight_case(request()), request_key='archive')
+    matter = continue_case(custody, identity, DocumentaryProvider())
+    snapshot = publish_snapshot(custody, SnapshotSelection(case_ids=[identity], rationale='Historical fixture'))
+    plan = preflight_evaluation(custody, EvaluationRequest(snapshot=snapshot.digest))
+    run = submit_evaluation(custody, plan, request_key='historical')
+    report = continue_evaluation(custody, run, lambda _: ModelResponse(payload={'relationships': []}))
+
+    def checkout(name):
+        source = tmp_path / name
+        for package in ('private_client_graph', 'benchmark_v3'):
+            shutil.copytree(ROOT / package, source / package, ignore=shutil.ignore_patterns('__pycache__'))
+        for name in ('uv.lock', 'pyproject.toml'):
+            shutil.copyfile(ROOT / name, source / name)
+        return source
+
+    def verify(source, kind, identity):
+        return subprocess.run(
+            [sys.executable, '-m', 'private_client_graph.research.benchmark_v5', '--root', str(custody),
+             'verify', identity, '--kind', kind], cwd=source, capture_output=True, text=True,
+            env={**os.environ, 'PYTHONPATH': str(source), 'OPENROUTER_API_KEY': '', 'DEEPSEEK_API_KEY': ''},
+        )
+
+    original, subsequent = checkout('original'), checkout('subsequent')
+    workflow = subsequent / 'private_client_graph/research/benchmark_v5/workflow.py'
+    workflow.write_text(workflow.read_text().replace('Design one entirely fictional', 'Design a new style of'))
+    assert 'retained checkout and runtime' in verify(subsequent, 'case', identity).stderr
+    original_workflow = original / workflow.relative_to(subsequent)
+    workflow.write_bytes(original_workflow.read_bytes())
+    runner = subsequent / 'private_client_graph/research/runner.py'
+    runner.write_text(runner.read_text() + '\n# Later evaluation-only change.\n')
+    assert verify(subsequent, 'snapshot', snapshot.digest).returncode == 0
+    assert 'Code changed since manifest creation' in verify(subsequent, 'evaluation', run).stderr
+
+    for kind, key, expected in (
+        ('case', identity, matter), ('snapshot', snapshot.digest, snapshot), ('evaluation', run, report),
+    ):
+        replay = verify(original, kind, key)
+        assert replay.returncode == 0, replay.stderr
+        assert json.loads(replay.stdout) == expected.model_dump(mode='json')

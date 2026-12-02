@@ -60,6 +60,8 @@ def main(argv: list[str] | None = None) -> None:
         _inspect_v3_baseline(args.archive, args.admissions, include_proof_members=args.include_proof_members)
         return
     bundle = Bundle.open(args.bundle)
+    if isinstance(bundle.plan, RunPlan) and bundle.plan.benchmark_v5_sha256:
+        raise ValueError('Benchmark v5 Runs require the v5 lifecycle and owner authorization interface')
     if args.command == 'run':
         _run(bundle, args)
     elif args.command == 'inspect' or (

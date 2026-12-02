@@ -181,7 +181,7 @@ def continue_evaluation(root: Path, identity: str, provider: Provider, judge: Ju
 
         graph = StateGraph(EvaluationState)
         graph.add_node('native', lambda _: {'native': execute(
-            bundle, provider=provider, live=live, should_stop=stop)})
+            bundle, provider=provider, live=live, should_stop=stop, v5_owner_reference=owner_reference)})
         graph.add_node('verify', lambda _: {'report': _report(
             root, identity, bundle, snapshot, judge=judge, should_stop=stop).model_dump(mode='json')})
         graph.add_edge(START, 'native')
@@ -232,7 +232,7 @@ def _open_verified(root: Path, identity: str, *, owner_reference: str | None = N
 def verify_native_binding(bundle: Bundle, *, owner_reference: str | None = None):
     root = bundle.path.parent
     binding = read_record(bundle.path / 'v5-owner.json')['reference']
-    if binding and owner_reference != binding and bundle.authorization_id != 'v5-authorized':
+    if binding and owner_reference != binding:
         raise ValueError('Untouched Run requires its retained owner authority')
     plan = EvaluationPlan.model_validate(read_record(bundle.path / 'v5-binding.json'))
     snapshot = verify_snapshot(root, plan.request.snapshot, owner_reference=binding)

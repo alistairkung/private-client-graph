@@ -7,8 +7,17 @@ from pydantic import Field, TypeAdapter
 from private_client_graph.research.retained_inputs import value_digest
 
 from .contracts import Contract, Key, Text
-from .evaluation import EvaluationPlan, verify_evaluation
+from .evaluation import EvaluationPlan, _open_verified, verify_evaluation
 from .storage import locked, private_root, put_record, read_record
+
+
+ConfigurationPath = Literal['design', 'settings.model', 'settings.temperature', 'settings.timeout_seconds']
+
+
+class ConfigurationChange(Contract):
+    path: ConfigurationPath
+    before: str | float | None
+    after: str | float | None
 
 
 class ComparisonPlan(Contract):
@@ -16,7 +25,7 @@ class ComparisonPlan(Contract):
     candidate: EvaluationPlan
     intended_treatment: Text
     comparison_kind: Literal['controlled_intervention', 'complete_architectures']
-    permitted_differences: tuple[Literal['design', 'settings'], ...] = Field(min_length=1)
+    permitted_differences: tuple[ConfigurationChange, ...] = Field(min_length=1)
 
     @property
     def digest(self):
@@ -53,9 +62,11 @@ def compare_runs(root: Path, incumbent: str, candidate: str, *, owner_reference:
         return result
     result['classification'] = 'descriptive'
     result['matched_cases'] = len(first.cases)
+    baseline, treatment = _binding(root, incumbent), _binding(root, candidate)
+    result['intervention'] = [change.model_dump() for change in _configuration_changes(baseline, treatment)]
     binding = read_record(private_root(root) / candidate / 'v5-comparison.json')['comparison']
     if binding:
-        plan = verify_comparison_candidate(root, binding, _binding(root, candidate),
+        plan = verify_comparison_candidate(root, binding, treatment,
                                            owner_reference=owner_reference)
         if plan.incumbent == incumbent:
             result['classification'] = plan.comparison_kind
@@ -83,16 +94,35 @@ def _binding(root, identity):
 def _verify_controls(root, plan, *, owner_reference=None):
     from .snapshot import inspect_snapshot
     inspect_snapshot(root, plan.candidate.request.snapshot, owner_reference=owner_reference)
-    incumbent, candidate = _binding(root, plan.incumbent), plan.candidate
+    _, incumbent, _ = _open_verified(root, plan.incumbent, owner_reference=owner_reference)
+    candidate = plan.candidate
     if (incumbent.request.snapshot != candidate.request.snapshot
             or incumbent.run.execution_mode != candidate.run.execution_mode):
         raise ValueError('Matched Runs require the exact snapshot and observation origin')
-    differences = set()
-    if incumbent.run.agent_design != candidate.run.agent_design:
-        differences.add('design')
-    if incumbent.run.settings != candidate.run.settings:
-        differences.add('settings')
-    if not differences or not differences <= set(plan.permitted_differences):
-        raise ValueError('Actual configuration differences must fit the predeclared treatment')
-    if plan.comparison_kind == 'controlled_intervention' and len(differences) != 1:
-        raise ValueError('Controlled interventions require one controlled configuration change')
+    actual = _configuration_changes(incumbent, candidate)
+    declared = plan.permitted_differences
+    if not actual or sorted(actual, key=lambda change: change.path) != sorted(declared, key=lambda change: change.path):
+        raise ValueError('Actual configuration differences must exactly match the predeclared treatment')
+    if plan.comparison_kind == 'controlled_intervention':
+        if len(actual) != 1:
+            raise ValueError('Controlled interventions require one controlled configuration change')
+        before, after = incumbent.run.agent_design, candidate.run.agent_design
+        if actual[0].path == 'design' and (before is None or after is None or before.stages != after.stages):
+            raise ValueError('Design changes across execution stages require a complete architecture comparison')
+
+
+def _configuration_changes(incumbent: EvaluationPlan, candidate: EvaluationPlan) -> list[ConfigurationChange]:
+    before, after = incumbent.run, candidate.run
+    changes = []
+    left, right = before.agent_design, after.agent_design
+    if left != right:
+        if left is None or right is None:
+            raise ValueError('Comparison requires two registered Agent Designs')
+        changes.append(ConfigurationChange(path='design', before=f'{left.id}@{left.version}',
+                                           after=f'{right.id}@{right.version}'))
+    old_settings, new_settings = before.settings.model_dump(), after.settings.model_dump()
+    for key, value in old_settings.items():
+        if value != new_settings[key]:
+            changes.append(ConfigurationChange.model_validate(
+                {'path': f'settings.{key}', 'before': value, 'after': new_settings[key]}))
+    return changes

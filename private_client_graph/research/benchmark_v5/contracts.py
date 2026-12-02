@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from benchmark_v3.exploratory_consensus import Citation, Review
+from benchmark_v3.exploratory_consensus import Citation, Position, Review
 from private_client_graph.evaluation import _edge
 from private_client_graph.models.evaluation_result import SemanticEdge
 from private_client_graph.models.source import Source
@@ -68,7 +68,7 @@ class ReviewerSeat(Contract):
 
 
 class Qualification(Contract):
-    version: Literal['pcg-v5-qualification-v1'] = 'pcg-v5-qualification-v1'
+    version: Literal['pcg-v5-qualification-v2'] = 'pcg-v5-qualification-v2'
     seats: tuple[ReviewerSeat, ...] = Field(
         default_factory=lambda: tuple(ReviewerSeat(id=f'r{i}') for i in range(1, 6)), min_length=1)
     threshold: int = Field(default=3, gt=0)
@@ -132,6 +132,7 @@ class MatterPlan(Contract):
     cutoff: date
     setting: Text
     contribution: Text
+    documentary_independence: Text
     sources: tuple[SourceBrief, ...] = Field(min_length=1)
 
     @model_validator(mode='after')
@@ -176,12 +177,37 @@ class Adjudication(Contract):
     limitations: tuple[Text, ...] = ()
 
 
+DisputeKind = Literal['minority_proposition', 'majority_objection', 'unresolved_ruling',
+                      'documentary_contradiction', 'open_question']
+
+
+class Dispute(Contract):
+    id: Key
+    kind: DisputeKind
+    edge: SemanticEdge | None = None
+    position: Position | None = None
+    reason: Text
+    routes: tuple[tuple[Citation, ...], ...] = ()
+
+
+class DisputeDisposition(Contract):
+    issue_id: Key
+    decision: Literal['resolved', 'immaterial', 'unresolved', 'construction_defect']
+    reason: Text
+
+
 class Triage(Contract):
-    unresolved_disagreement: bool = False
+    dispositions: tuple[DisputeDisposition, ...]
     defective_source: Key | None = None
     defect: str | None = None
     documentary_basis: tuple[Citation, ...] = ()
     reason: Text
+
+
+class DisputeReview(Contract):
+    revision: int
+    issues: tuple[Dispute, ...]
+    assessment: Triage
 
 
 class Vote(Contract):
@@ -211,6 +237,7 @@ class Admission(Contract):
     visibility: Literal['development', 'untouched']
     setting: Text
     contribution: Text
+    documentary_independence: Text
     qualification: Qualification
     reference: Reference
 
@@ -234,6 +261,7 @@ class CaseResult(Contract):
     admission: Admission | None = None
     criteria: tuple[CriterionResult, ...] = ()
     panels: tuple[PanelDiagnostics, ...] = ()
+    disputes: tuple[DisputeReview, ...] = ()
     attempts: int = 0
     reserved_usd: Decimal = Decimal(0)
     reported_usd: Decimal | None = None

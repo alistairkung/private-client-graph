@@ -38,9 +38,10 @@ class MatrixExecutor(Protocol):
 def execute(bundle: Bundle, *, provider: Provider, live: bool = False,
             max_new_attempts: int | None = None,
             should_stop: Callable[[], bool] = lambda: False,
-            tracing: trace.ResearchTracing | None = None) -> dict[str, Any]:
+            tracing: trace.ResearchTracing | None = None,
+            v5_owner_reference: str | None = None) -> dict[str, Any]:
     """Resume recorded attempts without reissuing them, including uncertain calls."""
-    origin = validate_execution(bundle, live)
+    origin = validate_execution(bundle, live, v5_owner_reference=v5_owner_reference)
     plan = bundle.plan
     entry_point = (plan.benchmark_design().entry_point
                    if isinstance(plan, RunPlan) and (plan.benchmark_v4_sha256 or plan.benchmark_v5_sha256)
@@ -75,7 +76,9 @@ def execute_shared_pipeline(bundle: Bundle, *, provider: Provider,
     return session
 
 
-def validate_execution(bundle: Bundle, live: bool) -> ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | None:
+def validate_execution(
+    bundle: Bundle, live: bool, *, v5_owner_reference: str | None = None,
+) -> ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | None:
     plan = bundle.plan
     if live != (plan.kind != 'demonstration'):
         raise ValueError('Live execution must be explicit and match the manifest kind')
@@ -101,7 +104,7 @@ def validate_execution(bundle: Bundle, live: bool) -> ExtractionOrigin | Discove
         return verify_extraction_origin(bundle, workload)
     if isinstance(plan, RunPlan) and plan.benchmark_v5_sha256:
         from .benchmark_v5.evaluation import verify_native_binding
-        verify_native_binding(bundle)
+        verify_native_binding(bundle, owner_reference=v5_owner_reference)
     return None
 
 
