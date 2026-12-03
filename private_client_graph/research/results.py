@@ -19,7 +19,6 @@ from .source_attribution import SourceAttributionDiagnostic
 from .metrics import IdentityDiagnostics
 from .provider import TokenUsage
 from .recovery_audit import RecoveryAudit
-from .retained_graph_plan import GraphOutcome
 
 
 DiscoveryWorkerStatus = Literal['completed', 'provider_error', 'parse_error', 'uncertain', 'not_attempted']
@@ -137,7 +136,6 @@ class ResearchResult(BaseModel):
     repetition: int | None = None
     attempt_id: str | None = None
     error_type: str | None = None
-    retained_graph: GraphOutcome | None = Field(default=None, exclude_if=lambda value: value is None)
     usage: TokenUsage | None = None
     incremental_cost: float | None = None
     provider_seconds: float | None = None

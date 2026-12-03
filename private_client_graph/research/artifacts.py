@@ -440,6 +440,10 @@ class Bundle:
     def results(self) -> list[dict[str, Any]]:
         from .results import ResearchResult
 
+        if isinstance(self.plan, RetainedGraphPlan):
+            from .retained_graph import RetainedGraphResult
+            return [RetainedGraphResult.model_validate_json(path.read_text()).model_dump(mode='json')
+                    for path in sorted((self.path / 'results').glob('*.json'))]
         return [
             ResearchResult.model_validate_json(path.read_text()).model_dump(mode='json')
             for path in sorted((self.path / 'results').glob('*.json'))

@@ -77,9 +77,15 @@ def freeze_graph_plan(origin: HybridOrigin, capability: GraphCapability) -> Reta
         conditions=conditions, max_calls=sum(step.kind == 'model' for row in conditions for step in row.steps))
 
 
+class RetainedGraphResult(ResearchResult):
+    """Recorded retained-graph outcome, scoped to its own artifact reader."""
+
+    retained_graph: GraphOutcome
+
+
 @dataclass(frozen=True)
 class GraphExecution:
-    results: tuple[ResearchResult, ...]
+    results: tuple[RetainedGraphResult, ...]
     stop_reason: str
 
 
@@ -145,7 +151,7 @@ class _Dispatch:
 
 
 def _verify_records(bundle: Bundle, plan: RetainedGraphPlan, origin: HybridOrigin,
-                    capability: GraphCapability) -> tuple[ResearchResult, ...]:
+                    capability: GraphCapability) -> tuple[RetainedGraphResult, ...]:
     records = _Records.read(bundle)
     results = []
     for condition, frozen in zip(origin.conditions, plan.conditions, strict=True):
@@ -158,7 +164,7 @@ def _verify_records(bundle: Bundle, plan: RetainedGraphPlan, origin: HybridOrigi
 
 
 def _condition_result(capability: GraphCapability, condition: HybridCondition, frozen: GraphConditionPlan,
-                      settings: ModelSettings, records: _Records, dispatch: _Dispatch | None) -> ResearchResult | None:
+                      settings: ModelSettings, records: _Records, dispatch: _Dispatch | None) -> RetainedGraphResult | None:
     outcomes: dict[str, dict] = {}
     steps = {step.id: step for step in frozen.steps}
     while True:
@@ -232,7 +238,7 @@ def _tool_record(capability: GraphCapability, step: GraphStep, condition: Hybrid
 
 def _finish_condition(capability: GraphCapability, condition: HybridCondition, frozen: GraphConditionPlan,
                       action: Publish | Terminate, outcomes: Records, records: _Records,
-                      dispatch: _Dispatch | None) -> ResearchResult | None:
+                      dispatch: _Dispatch | None) -> RetainedGraphResult | None:
     retained = records.results.pop(condition.id, None)
     if retained is None and dispatch is None:
         return None
@@ -253,14 +259,15 @@ def _finish_condition(capability: GraphCapability, condition: HybridCondition, f
         terminal_digest = value_digest(result.model_dump(mode='json'))
     if result.sample_id != condition.id or result.case_id != condition.case_id:
         raise ValueError('Child result does not belong to the verified Condition')
-    result.retained_graph = GraphOutcome(projection_digest=frozen.projection_digest,
+    outcome = GraphOutcome(projection_digest=frozen.projection_digest,
         operation_digests={key: value_digest(value) for key, value in outcomes.items()},
         unused_model_steps=tuple(step.id for step in frozen.steps if step.kind == 'model' and step.id not in outcomes),
         terminal_action='publish' if isinstance(action, Publish) else 'terminate', terminal_digest=terminal_digest)
-    expected = result.model_dump(mode='json')
+    committed = RetainedGraphResult.model_validate({**result.model_dump(mode='json'), 'retained_graph': outcome})
+    expected = committed.model_dump(mode='json')
     if retained is not None and retained != expected:
         raise ValueError('Retained Condition outcome differs from deterministic replay')
     if retained is None:
         assert dispatch is not None
         dispatch.bundle.save_result(condition.id, expected)
-    return result
+    return committed
