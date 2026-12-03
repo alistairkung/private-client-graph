@@ -12,7 +12,7 @@ from .artifacts import Bundle
 from .benchmark_v4_discovery_origin import DiscoveryOrigin
 from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT
 from .execution import Execution
-from .provider import ModelRequest, ModelSettings
+from .provider import ModelRequest, ModelSettings, request_messages
 from .reconciliation_replay import build_reconciliation_result, reconciliation_input_envelope, reconciliation_request
 from .results import ResearchResult
 from .retained_review import execute_retained_conditions, retained_review_verification
@@ -56,13 +56,18 @@ def execute_reconciliation(bundle: Bundle, *, behaviour: ReconciliationBehaviour
     assert isinstance(plan, RunPlan) and isinstance(origin, DiscoveryOrigin)
     if not plan.is_reconciliation or plan.benchmark_design().label.id != behaviour.design_id:
         raise ValueError('Reconciliation entry point does not match the frozen Agent Design')
-    if behaviour.require_current_commitment and plan.agent_design != plan.benchmark_design().commit():
+    if plan.is_hybrid_reconciliation and plan.agent_design != plan.benchmark_design().commit():
         raise ValueError('Live Hybrid execution requires the current prompt commitment')
 
     def review(slot: ObservationSlot, execution: Execution) -> ResearchResult:
         attempt = None
         if slot.reconciliation_attempt_id is not None:
-            request = behaviour.request(origin.packets[slot.sample_id], plan.settings)
+            packet = origin.packets[slot.sample_id]
+            request = behaviour.request(packet, plan.settings)
+            expected = reconciliation_request(packet, plan.settings, hybrid=plan.is_hybrid_reconciliation)
+            if (request.model_dump(mode='json') != expected.model_dump(mode='json')
+                    or request_messages(request) != request_messages(expected)):
+                raise ValueError('Model request differs from the frozen reconciliation request')
             attempt = execution.observe(slot.reconciliation_attempt_id, request)
         started = perf_counter()
         result = build_reconciliation_result(plan, origin, slot, attempt)
