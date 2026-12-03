@@ -1,6 +1,6 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { ArchitectureBaseline as Baseline } from "../shared/contracts";
+import type { ArchitectureBaseline as Baseline, HybridStudy } from "../shared/contracts";
 import { ArchitectureBaseline } from "./ArchitectureBaseline";
 
 afterEach(() => {
@@ -65,7 +65,9 @@ const baseline: Baseline = {
 };
 
 it("separates U8, shows conservative semantic bounds and preserves campaign warnings", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => baseline }));
+  vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve({ ok: true,
+    json: async () => url.endsWith("/hybrid-study") ? null : baseline,
+  })));
   render(<ArchitectureBaseline />);
   expect(await screen.findByText("70.00%–80.00%")).toBeTruthy();
   expect(screen.getByText("62.00%", { exact: false })).toBeTruthy();
@@ -82,8 +84,31 @@ it("separates U8, shows conservative semantic bounds and preserves campaign warn
   expect(screen.getByRole("status").textContent).toContain("inventory is incomplete");
 });
 
+it("shows Hybrid performance and study verdicts alongside the existing baseline", async () => {
+  const study: HybridStudy = { experiment_id: "hybrid-research", rows: [{
+    run_id: "hybrid-pruning-2", name: "Hybrid + Pruning", graph_f1: 0.8, graphs_published: 25, u8_f1: null,
+    semantic: baseline.rows[0].semantic.score_bounds,
+    findings: { parent_run_id: "hybrid-control-2", arm: 2, canary_safety: "Failed safety gate",
+      documentary_quality: "No Evidence additions", progression: "Do not progress" },
+  }] };
+  vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve({ ok: true,
+    json: async () => url.endsWith("/hybrid-study") ? study : baseline,
+  })));
+
+  render(<ArchitectureBaseline />);
+
+  const table = await screen.findByRole("region", { name: "Hybrid Reflection comparison" });
+  expect(within(table).getByRole("link", { name: "Hybrid + Pruning · Arm 2" }).getAttribute("href"))
+    .toBe("#workspace=hybrid-research&run=hybrid-pruning-2");
+  expect(within(table).getByText("Failed safety gate")).toBeTruthy();
+  expect(within(table).getByText("No Evidence additions")).toBeTruthy();
+  expect(within(table).getByText("Do not progress")).toBeTruthy();
+  expect(screen.getByRole("region", { name: "Architecture baseline comparison" })).toBeTruthy();
+});
+
 it("shows an explicit unavailable state when baseline inventory cannot be read", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("No compatible retained Runs")));
+  vi.stubGlobal("fetch", vi.fn((url: string) => url.endsWith("/hybrid-study")
+    ? Promise.resolve({ ok: true, json: async () => null }) : Promise.reject(new Error("No compatible retained Runs"))));
   render(<ArchitectureBaseline />);
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("No compatible retained Runs"));
   expect(screen.getByRole("button", { name: "Retry read" })).toBeTruthy();

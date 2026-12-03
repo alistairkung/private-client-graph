@@ -795,6 +795,29 @@ export type HistoryPage = {
   limit: number;
 };
 
+export type HybridResearchFindings = {
+  parent_run_id: string;
+  arm: number;
+  canary_safety: string;
+  documentary_quality: string;
+  progression: string;
+};
+
+export type HybridStudy = {
+  experiment_id: string;
+  rows: Array<HybridStudyRow>;
+};
+
+export type HybridStudyRow = {
+  run_id: string;
+  name: string;
+  findings: HybridResearchFindings;
+  graph_f1: number;
+  graphs_published: number;
+  semantic: SemanticScoreBounds;
+  u8_f1: number | null;
+};
+
 export type HypothesisRef = {
   hypothesis_id: string;
   revision: number;
@@ -1569,6 +1592,7 @@ export type RunDetail = {
   authorized_invocations: Array<string>;
   attempts: Array<Record<string, unknown>>;
   pricing: Record<string, unknown> | null;
+  hybrid_research?: HybridResearchFindings | null;
   agent_design?: AgentDesignLabel | null;
 };
 
@@ -1761,12 +1785,13 @@ export type SemanticPairAssessment = {
   quotation_id: string;
   id: string;
   exact_context: boolean;
-  status: "judged" | "invalid_judgment" | "request_over_limit" | "deterministic_delivery_failure" | "no_eligible_comparison" | "unattempted" | "awaiting_receipt" | "interrupted" | "provider_failed";
+  status: "judged" | "invalid_judgment" | "request_over_limit" | "deterministic_delivery_failure" | "no_eligible_comparison" | "unattempted" | "awaiting_receipt" | "interrupted" | "provider_failed" | "recovered_presentation_length" | "recovered_exact_context_non_scoring";
   request_sha256: string | null;
   error: string | null;
   invalid_response: string | null;
   provider: SemanticProvider | null;
   reuse: SemanticReuse | null;
+  recovery?: Record<string, unknown> | null;
 };
 
 export type SemanticProvider = {

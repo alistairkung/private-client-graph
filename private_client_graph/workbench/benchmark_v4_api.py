@@ -19,6 +19,15 @@ def mount_benchmark_v4(app: FastAPI, root: Path, prefix: str) -> bool:
     mount_semantic_evidence(app, root, prefix)
     mount_architecture_baseline(app)
 
+    from .hybrid_study import HybridStudy, read_hybrid_study
+
+    @app.get(f'{prefix}/benchmark-v4/hybrid-study', response_model=HybridStudy | None)
+    def hybrid_study():
+        try:
+            return read_hybrid_study(root)
+        except (ValueError, OSError, KeyError):
+            raise HTTPException(409, 'The retained Hybrid study could not be verified.') from None
+
     @app.get(f'{prefix}/benchmark-v4', response_model=BenchmarkRoster)
     def roster() -> BenchmarkRoster:
         return load_roster()

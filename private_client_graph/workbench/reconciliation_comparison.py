@@ -80,7 +80,16 @@ def _compare_paired_review(left: RunDetail, right: RunDetail, *,
 def _paired_origin(baseline: RunDetail, child: RunDetail, *,
                    review: Literal['reconciliation', 'reflection', 'recovery', 'completeness']) -> str | None:
     if (baseline.experiment_id != child.experiment_id or baseline.agent_design is None
-            or child.agent_design is None or child.pipeline_usage is None):
+            or child.agent_design is None):
+        return None
+    if child.hybrid_research is not None:
+        expected_review = {'hybrid-pruning': 'reflection', 'hybrid-evidence-completeness': 'completeness'}
+        if (baseline.agent_design.id == HYBRID_RECONCILIATION
+                and baseline.id == child.hybrid_research.parent_run_id
+                and expected_review.get(child.agent_design.id) == review):
+            return baseline.id
+        return None
+    if child.pipeline_usage is None:
         return None
     origin = child.pipeline_usage.origin_run_id
     if review in ('recovery', 'completeness'):

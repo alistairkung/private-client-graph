@@ -137,3 +137,45 @@ The graph-stage proposal has zero new upstream attempts, retries or judge
 attempts. If new judgments are necessary, a separate canonical pair-v2 proposal
 can cap its exact request inventory at the existing limit of 192 attempts
 and USD 6.08256 per child. The private matrix grants no execution authority.
+
+## Completed full-cohort study
+
+Both treatments completed the original 35-Condition roster in both arms on
+4 December 2026. The owner-authorized research continuation preserved the
+original canary safety verdict. Arm 2 Pruning had one incorrect relationship
+removal and one newly unavailable graph in the canary. Completeness passed
+operational safety and achieved 9/18 materially complementary additions with
+zero confirmed proof-gap closures in the canary.
+
+| Architecture | Qualified Graph F1 | Evidence-Adjusted F1 | Evidence Support | Proof Completion | Multi-Source Coverage |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Hybrid Reconciliation | 86.26% | 84.18% | 81.69% | 70.42% | 62.89–63.22% |
+| Hybrid + Pruning | 77.52% | 75.88% | 69.72% | 60.56% | 52.89–53.22% |
+| Hybrid + Evidence Completeness | 86.26% | 84.18–84.44% | 81.69% | 70.42–71.83% | 63.22–65.89% |
+
+Values equally weight the two arms. Ranges represent unresolved semantic
+credit. U8 kept six adjudicated relationships in all four Runs. Its
+reference citation matches remained 17/87 in Arm 1 and 15/87 in Arm 2.
+
+Pruning failed progression with five qualified true-positive removals,
+seven newly unavailable graphs and lower Graph F1 in both arms. Completeness
+retained every original publication, relationship and Evidence attachment.
+Its documentary review found 56 materially complementary, 36 redundant,
+30 irrelevant and zero misleading additions. The proof-improvement lower
+bound was zero in both arms. Completeness also failed progression.
+
+The private Workbench architecture baseline lists the per-arm research scores
+and individual verdicts. Each row links to its read-only Run and matching
+Hybrid control. Install the sealed evaluation packet alongside its retained
+graph-stage Runs using the owner-only import below.
+
+```sh
+uv run python -m private_client_graph.workbench.hybrid_study \
+  "$PCG_RESEARCH_ARTIFACTS" "$HYBRID_TASK" "$HYBRID_EVALUATION"
+```
+
+The command verifies the completed graph replay and canonical evaluation
+commitments, then publishes a read-only workspace projection. The selected
+treatment opens against its frozen control in the existing graph and Evidence
+inspector. The graph-stage completion retained 49 novel semantic judgment
+requests in the evaluation packet. Those requests require separate approval.
