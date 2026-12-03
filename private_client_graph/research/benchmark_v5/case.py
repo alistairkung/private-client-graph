@@ -27,7 +27,7 @@ from .workflow import PROMPTS, case_graph, validate_stage_output
 
 
 class CasePlan(Contract):
-    version: Literal['pcg-v5-case-v11'] = 'pcg-v5-case-v11'
+    version: Literal['pcg-v5-case-v12'] = 'pcg-v5-case-v12'
     pricing_policy: str = PRICE_POLICY
     request: CaseRequest
     prompt_digest: str
@@ -73,7 +73,7 @@ def _check_coordination(request: CaseRequest) -> None:
     if limits.total_input_tokens is None or limits.total_output_tokens is None:
         raise ValueError('Objective coordination requires aggregate token ceilings')
     for correction in (limits.tool_execution, limits.remediation):
-        if correction and {'utility', 'coordinate', 'extension', 'reflect',
+        if correction and {'utility', 'coordinate', 'extension', 'reflect', 'audit_construction',
                            'verify_construction'}.intersection(correction.stages):
             raise ValueError('Objective roles use their own bounded action contract')
 

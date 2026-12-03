@@ -20,7 +20,7 @@ Key = Annotated[str, Field(pattern=r'^[a-zA-Z0-9_-]{1,80}$')]
 Disposition = Literal['admitted', 'diagnostic_only', 'rejected', 'failed', 'limits_reached', 'cancelled']
 MultiSource = Literal['qualified', 'single_source_alternative', 'check_incomplete']
 Stage = Literal['design', 'author', 'review', 'adjudicate', 'search_plan', 'triage',
-                'utility', 'coordinate', 'extension', 'reflect', 'verify_construction']
+                'utility', 'coordinate', 'extension', 'reflect', 'verify_construction', 'audit_construction']
 
 
 class Contract(BaseModel):
@@ -60,6 +60,7 @@ class ModelRoute(Contract):
     temperature: float | None = Field(default=None, ge=0, le=2)
     timeout_seconds: int = Field(default=90, gt=0)
     input_limit: int = Field(default=32768, gt=0)
+    wire_byte_limit: int | None = Field(default=None, gt=0, exclude_if=lambda value: value is None)
     output_limit: int = Field(default=4096, gt=0)
     input_usd_per_million: Decimal = Field(default=Decimal('1.5'), ge=0)
     output_usd_per_million: Decimal = Field(default=Decimal('7.5'), ge=0)
@@ -68,6 +69,12 @@ class ModelRoute(Contract):
     def reservation(self) -> Decimal:
         return (self.input_limit * self.input_usd_per_million
                 + self.output_limit * self.output_usd_per_million) / 1_000_000
+
+    @model_validator(mode='after')
+    def valid_wire_bound(self):
+        if self.wire_byte_limit is not None and self.wire_byte_limit > self.input_limit:
+            raise ValueError('The conservative wire byte limit cannot exceed the reserved input token bound')
+        return self
 
 
 class ReviewerSeat(Contract):
@@ -161,6 +168,26 @@ class ToolExecutionPolicy(ToolTaskLimits):
         return self.stage_limits.get(stage, self)
 
 
+class ContextTier(Contract):
+    wire_bytes: int = Field(gt=0, le=65536)
+    input_tokens: int = Field(gt=0, le=65536)
+
+
+class InputContextPolicy(Contract):
+    version: Literal['pcg-v5-input-context-v1'] = 'pcg-v5-input-context-v1'
+    tiers: tuple[ContextTier, ...] = (
+        ContextTier(wire_bytes=49152, input_tokens=49152), ContextTier(wire_bytes=65536, input_tokens=65536))
+
+    @model_validator(mode='after')
+    def ascending_context(self):
+        wire, tokens = 0, 0
+        for tier in self.tiers:
+            if not (wire < tier.wire_bytes <= tier.input_tokens and tokens < tier.input_tokens):
+                raise ValueError('Context tiers must increase both limits within the conservative token bound')
+            wire, tokens = tier.wire_bytes, tier.input_tokens
+        return self
+
+
 class Limits(Contract):
     attempts: int = Field(default=40, gt=0)
     max_usd: Decimal = Field(default=Decimal('4'), ge=0)
@@ -172,6 +199,7 @@ class Limits(Contract):
     seconds: int = Field(default=2700, gt=0)
     total_input_tokens: int | None = Field(default=None, gt=0, exclude_if=lambda value: value is None)
     total_output_tokens: int | None = Field(default=None, gt=0, exclude_if=lambda value: value is None)
+    input_context: InputContextPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def one_correction_policy(self):

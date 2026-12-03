@@ -26,7 +26,7 @@ _KIND = 'v5-construction-continuation'
 
 
 class ContinuationPlan(Contract):
-    version: Literal['pcg-v5-construction-continuation-v1'] = 'pcg-v5-construction-continuation-v1'
+    version: Literal['pcg-v5-construction-continuation-v2'] = 'pcg-v5-construction-continuation-v2'
     parent_case: Key
     parent_commitment: str
     case: CasePlan
@@ -192,7 +192,7 @@ def _assess(plan: ContinuationPlan, retained: _RetainedConstruction, journal: Jo
     state: State = {}
     failure = None
     try:
-        if not journal.has_attempt('r0-coordinate-1'):
+        if not journal.has_attempt('r0-construction-audit'):
             _require_capacity(request, journal)
         state = (saved.values if saved and saved.values and not saved.next else
                  graph.invoke(None if saved and saved.values else retained.initial_state(), config=config))
@@ -221,8 +221,8 @@ def continuation_routes(request: CaseRequest, journal: Journal) -> list[ModelRou
     coordination = request.coordination
     assert coordination and coordination.reflection
     return [
-        *([request.qualification.designer] * coordination.decisions_per_revision),
-        request.qualification.adjudicator,
+        *([journal.maximum_input_route(request.qualification.designer)] * coordination.decisions_per_revision),
+        journal.maximum_input_route(request.qualification.adjudicator),
         *planned_capacity(request.qualification, journal, request, revision=True),
     ]
 

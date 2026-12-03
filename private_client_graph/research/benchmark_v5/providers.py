@@ -6,7 +6,7 @@ from typing import Any, Literal, Protocol
 import httpx2
 from pydantic import Field
 
-from .contracts import AUTHOR_OUTPUT_LIMIT, REVIEW_OUTPUT_LIMIT, Contract, ModelRoute, Qualification, Stage
+from .contracts import AUTHOR_OUTPUT_LIMIT, REVIEW_OUTPUT_LIMIT, Contract, InputContextPolicy, ModelRoute, Qualification, Stage
 
 
 # Reviewed text-only routes. These envelopes include headroom over listed rates;
@@ -20,6 +20,7 @@ _APPROVED_ROUTES = {
 }
 _INPUT_CEILING = Decimal('1.5')
 _OUTPUT_CEILING = Decimal('7.5')
+_REVIEWED_CONTEXT_WINDOW = {'deepseek': 1048576, 'openai': 400000, 'anthropic': 200000, 'google': 1048576}
 
 
 def resolve_route(route: ModelRoute) -> ModelRoute:
@@ -154,9 +155,27 @@ def packet_wire_input(packet: Packet) -> tuple[str, dict[str, Any]]:
 
 
 def input_fits(packet: Packet, data: str, response_format: dict) -> bool:
+    return input_wire_bytes(packet, data, response_format) <= wire_limit(packet.route)
+
+
+def input_wire_bytes(packet: Packet, data: str, response_format: dict) -> int:
     # Include the structural schema and protocol headroom in the text budget.
     format_bytes = len(json.dumps(response_format, ensure_ascii=False).encode())
-    return len((packet.prompt + data).encode()) + format_bytes + 512 <= packet.route.input_limit
+    return len((packet.prompt + data).encode()) + format_bytes + 512
+
+
+def wire_limit(route: ModelRoute) -> int:
+    return route.wire_byte_limit or route.input_limit
+
+
+def context_routes(route: ModelRoute, policy: InputContextPolicy) -> tuple[ModelRoute, ...]:
+    window = _REVIEWED_CONTEXT_WINDOW[resolve_route(route).family]
+    if route.input_limit + route.output_limit > window:
+        raise ValueError('The committed input and output budgets exceed the reviewed provider context window')
+    return (route, *(route.model_copy(update={'input_limit': tier.input_tokens, 'wire_byte_limit': tier.wire_bytes})
+                     for tier in policy.tiers if tier.wire_bytes > wire_limit(route)
+                     and tier.input_tokens >= route.input_limit
+                     and tier.input_tokens + route.output_limit <= window))
 
 
 class _DuplicateKey(ValueError):

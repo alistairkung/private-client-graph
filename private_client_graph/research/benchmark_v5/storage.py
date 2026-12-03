@@ -15,8 +15,9 @@ from private_client_graph.research.artifacts import BudgetExceeded, checksum, wr
 from private_client_graph.research.live_accounting import read_task, task_lock, task_state
 from private_client_graph.research.retained_inputs import value_digest
 
-from .contracts import Contract, Key, Limits
-from .providers import CaseProvider, OpenRouter, Packet, ProviderResponse, RouteObservationError
+from .contracts import Contract, Key, Limits, ModelRoute
+from .providers import (CaseProvider, OpenRouter, Packet, ProviderResponse, RouteObservationError,
+                        context_routes, input_wire_bytes, packet_wire_input, wire_limit)
 
 
 class AttemptFailure(ValueError):
@@ -54,6 +55,10 @@ def retry_slot(slot: str) -> str:
 
 
 class Cancelled(ValueError):
+    pass
+
+
+class InputEnvelopeExceeded(BudgetExceeded):
     pass
 
 
@@ -116,6 +121,26 @@ class Journal:
 
     def has_attempt(self, slot: str) -> bool:
         return (self.directory / "attempts" / f"{slot}.start.json").is_file()
+
+    def maximum_input_route(self, route: ModelRoute) -> ModelRoute:
+        policy = self.limits.input_context
+        return context_routes(route, policy)[-1] if policy else route
+
+    def _context_packet(self, slot: str, packet: Packet) -> Packet:
+        policy = self.limits.input_context
+        routes = context_routes(packet.route, policy) if policy else (packet.route,)
+        size = input_wire_bytes(packet, *packet_wire_input(packet))
+        selected = next((route for route in routes if size <= wire_limit(route)), None)
+        if policy or selected is None:
+            self.retain(f'{slot}.context.json', {
+                'request_digest': value_digest(packet.model_dump(mode='json')),
+                'measured_wire_bytes': size, 'maximum_wire_bytes': wire_limit(routes[-1]),
+                'selected': selected.model_dump(mode='json') if selected else None,
+            })
+        if selected is None:
+            raise InputEnvelopeExceeded(f'{packet.stage} request requires {size} conservative wire bytes; '
+                                        f'the authorized ceiling is {wire_limit(routes[-1])}')
+        return packet.model_copy(update={'route': selected}) if selected != packet.route else packet
 
 
     def retain(self, name: str, value: dict) -> None:
@@ -183,8 +208,9 @@ class Journal:
         start_path = directory / f'{slot}.start.json'
         outcome = directory / f'{slot}.result.json'
         stopped = directory / f'{slot}.stop.json'
-        request = packet.model_dump(mode='json')
         with locked(self.directory / '.dispatch.lock'):
+            packet = self._context_packet(slot, packet)
+            request = packet.model_dump(mode='json')
             if start_path.is_file():
                 start = read_record(start_path)
                 if start['request'] != request or start['request_digest'] != value_digest(request):

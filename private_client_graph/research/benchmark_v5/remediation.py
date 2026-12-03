@@ -13,7 +13,7 @@ from private_client_graph.models.evaluation_result import SemanticEdge
 from private_client_graph.research.artifacts import BudgetExceeded
 
 from .contracts import Contract, DisputeDisposition, Ruling, Stage
-from .providers import Packet, ProviderResponse, _parse_content, input_fits, packet_wire_input
+from .providers import Packet, ProviderResponse, _parse_content
 from .reviewer import ReviewerContractError, ReviewerResponse
 from .storage import (
     AttemptFailure, Cancelled, DefinitiveConnectionFailure, Journal, JournalIntegrityError,
@@ -139,8 +139,6 @@ def execute_task(journal: Journal, slot: str, packet: Packet, contract: type[T],
                                         action=(Literal['resubmit_artifact', 'correct_quotations',
                                                         'reconsider_own_review'], ...), artifact=(contract, ...))
                 corrective = _corrective_packet(packet, envelope, state['previous'], issue, action)
-                if not input_fits(corrective, *packet_wire_input(corrective)):
-                    raise BudgetExceeded('Corrective request exceeds its committed input envelope')
                 reply = journal.attempt(correction_slot, corrective)
                 selected = reply.output.get('action')
                 if selected is not None and selected != action:

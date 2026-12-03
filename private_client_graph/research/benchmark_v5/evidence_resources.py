@@ -88,7 +88,7 @@ def _truncated(response: ProviderResponse) -> bool:
 
 
 def attempt_evidence(slot: str, packet: Packet, send: Callable[[str, Packet], ProviderResponse],
-                     retain: Callable[[str, dict], None]) -> ProviderResponse:
+                     retain: Callable[[str, dict], None], *, managed_context: bool = False) -> ProviderResponse:
     contract: type[Adjudication | Triage]
     if packet.stage == 'adjudicate':
         contract, caps = Adjudication, EVIDENCE_POLICY.adjudication
@@ -104,7 +104,7 @@ def attempt_evidence(slot: str, packet: Packet, send: Callable[[str, Packet], Pr
         native = EvidencePacket(stage=packet.stage, prompt=prompt, payload=packet.payload,
                                 output_schema=schema, route=route, response_mode='json_schema',
                                 reasoning_effort=EVIDENCE_POLICY.reasoning_effort)
-        if not input_fits(native, *packet_wire_input(native)):
+        if not managed_context and not input_fits(native, *packet_wire_input(native)):
             raise OutputContractFailure('Evidence packet exceeds the committed input envelope', retryable=False)
         attempt = f'{slot}-tier-{index}'
         response = send(attempt, native)

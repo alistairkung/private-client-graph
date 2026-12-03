@@ -1,14 +1,29 @@
+import json
 from pathlib import Path
+from types import SimpleNamespace
 
+import httpx2
 import pytest
 
 from private_client_graph.research.benchmark_v5.case import continue_case, preflight_case, submit_case, verify_case
 from private_client_graph.research.benchmark_v5.construction_continuation import prepare, run, verify
 from private_client_graph.research.benchmark_v5.contracts import Limits, preferred_qualification
-from private_client_graph.research.benchmark_v5.storage import read_record
+from private_client_graph.research.benchmark_v5.evidence_resources import CaseOpenRouter
+from private_client_graph.research.benchmark_v5.storage import LiveAuthority, read_record
+from private_client_graph.research.live_accounting import initialize_task, task_state
 
 from test_benchmark_v5_case import DocumentaryProvider, request
 from test_benchmark_v5_objective_case import answer, utility
+
+
+AUDIT_AREAS = ('realism_and_purpose', 'chronology_and_coherence', 'participant_knowledge',
+               'completeness', 'documentary_expression', 'benchmark_utility')
+
+
+def _audit(sources, findings):
+    return answer(inspected_sources=[source['id'] for source in sources], findings=findings,
+                  checks=[{'area': area, 'verdict': 'concern' if area == 'completeness' else 'no_concern_observed',
+                           'observation': 'Inspected the Source and its dated brief.'} for area in AUDIT_AREAS])
 
 
 def _original(root: Path):
@@ -54,12 +69,16 @@ def test_continuation_discovers_then_verifies_defect_and_requalifies_the_changed
     def provider(packet):
         calls.append(packet.stage)
         payload = packet.payload
+        if packet.stage == 'audit_construction':
+            assert set(payload) == {'sources', 'cutoff', 'ontology', 'matter'}
+            assert 'coverage_reflection' not in payload['matter']
+            assert 'PRIVATE_UTILITY_SECRET' not in str(payload)
+            assert '[name]' in payload['sources'][0]['text']
+            return _audit(payload['sources'], [holder])
         if packet.stage == 'coordinate':
             coordinator.append(payload)
             if len(coordinator) == 1:
-                assert set(payload) == {'sources', 'cutoff', 'ontology', 'matter', 'commissioning', 'feedback'}
-                assert 'PRIVATE_UTILITY_SECRET' not in str(payload)
-                assert '[name]' in payload['sources'][0]['text']
+                assert payload['construction_audit']['findings'] == [holder]
                 return answer(action='investigate', rationale='Locate the unfinished signature.', terms=['[name]'])
             if len(coordinator) == 2:
                 assert payload['feedback']['status'] == 'investigated'
@@ -121,6 +140,8 @@ def test_unconfirmed_finding_cannot_modify_a_frozen_matter(tmp_path):
     decisions = []
 
     def provider(packet):
+        if packet.stage == 'audit_construction':
+            return _audit(packet.payload['sources'], [finding])
         if packet.stage == 'verify_construction':
             return answer(findings=[{**finding, 'decision': 'not_confirmed'}])
         assert packet.stage == 'coordinate'
@@ -137,4 +158,123 @@ def test_unconfirmed_finding_cannot_modify_a_frozen_matter(tmp_path):
     assert result['disposition'] == 'stopped_without_revision'
     assert result['panels'] == []
     assert not result['completed'] and result['reference'] is None
+    assert verify(destination, history, result['id']) == result
+
+
+def test_full_continuation_uses_wire_validation_and_live_reservations(tmp_path, monkeypatch):
+    history, destination = tmp_path / 'donor', tmp_path / 'continuation'
+    identity, original = _original(history)
+    destination.mkdir(mode=0o700)
+    task = initialize_task(destination, 'HTTP-only continuation fixture')
+    limits = Limits.model_validate({
+        'attempts': 95, 'repairs': 1, 'max_usd': '20',
+        'total_input_tokens': 95 * 65_536, 'total_output_tokens': 1_000_000,
+        'input_context': {},
+        'tool_execution': {'stages': ['author', 'review'], 'model_turns': 2, 'tool_actions': 2,
+                           'input_tokens': 131072, 'output_tokens': 16384},
+    })
+    plan = prepare(history, identity, original, limits)
+    authority = LiveAuthority(plan_digest=plan.digest, task_cap=limits.attempts, approval_reference='HTTP fixture')
+    provider = CaseOpenRouter('offline-only')
+    affected = {'source_id': 'deed', 'reason': 'Unfinished attestation.',
+                'basis': [{'source_id': 'deed', 'quote': 'Signed [name].'}]}
+    revised_text = 'Marta Bell is trustee of Alder Trust.'
+    calls = []
+    decisions = 0
+    reviews = 0
+    quote_recovered = False
+
+    def response_for(title, payload, body):
+        nonlocal decisions, reviews, quote_recovered
+        if title == 'DocumentaryAudit':
+            assert not {'commissioning', 'reference', 'utility'} & set(payload)
+            assert '[name]' in payload['sources'][0]['text']
+            return _audit(payload['sources'], [affected]).output
+        if title == 'ConstructionDecision':
+            decisions += 1
+            if decisions == 1:
+                assert payload['utility']['rationale'] == 'PRIVATE_UTILITY_SECRET'
+                assert payload['construction_audit']['findings'] == [affected]
+                assert 'evidence_alternatives' not in payload and 'disputes' not in payload
+                assert payload['assessment_artifacts']['proofs']['entry_count'] == 1
+                return {'action': 'inspect_assessment', 'rationale': 'Inspect the approved proof route.',
+                        'assessment_read': {'artifact': 'proofs', 'index': 0}}
+            if decisions == 2:
+                assert payload['feedback']['entry']['alternatives'][0]['members'][0]['quote'] == revised_text
+                return {'action': 'repair', 'rationale': 'Request repair ahead of independent verification.'}
+            if decisions == 3:
+                assert payload['feedback']['status'] == 'rejected'
+                return {'action': 'verify', 'rationale': 'Verify construction independently.', 'findings': [affected]}
+            if decisions == 4:
+                assert payload['verified_repair_sources'] == ['deed']
+                return {'action': 'repair', 'rationale': 'Repair only the independently confirmed Source.'}
+            assert payload['utility']['documentary_realism'] == 'adequate'
+            return {'action': 'accept', 'rationale': 'The corrected document has a complete, natural filing.'}
+        if title == 'ConstructionVerification':
+            assert set(payload) == {'sources', 'cutoff', 'ontology', 'findings'}
+            assert body['provider']['only'] == ['google-ai-studio']
+            return {'findings': [{**affected, 'decision': 'confirmed', 'author_instruction': 'Complete the attestation.'}]}
+        if title == 'DocumentaryText':
+            assert payload['prior_version']['text'].endswith('Signed [name].')
+            assert {'matter', 'utility', 'construction_audit'}.isdisjoint(payload)
+            return {'title': 'Appointment'}  # Force an authorized author correction.
+        if title == 'AgentTurn' and 'participant' in payload['original_input']:
+            return {'reflection': 'Supply the missing document body.', 'action': {
+                'tool': 'restore_structure', 'artifact_json': json.dumps({'title': 'Appointment', 'text': revised_text})}}
+        if title == 'AgentTurn':
+            assert set(payload['original_input']) == {'sources', 'cutoff', 'ontology'}
+            quote_recovered = True
+            return {'reflection': 'Use the exact Source body.', 'action': {'tool': 'correct_quotations', 'edits': [{
+                'path': ['relationships', 0, 'routes', 0, 'members', 0],
+                'selection': {'source_id': 'deed', 'start': 0, 'end': len(revised_text)},
+            }]}}
+        if title == 'SearchTerms':
+            return {'terms': ['trustee']}
+        if title == 'BenchmarkUtility':
+            assert set(payload) == {'sources', 'cutoff', 'ontology', 'objective', 'inventory'}
+            return utility().output
+        if title == 'Triage':
+            assert body['response_format']['type'] == 'json_schema'
+            return {'reason': 'No impact on the reference.', 'dispositions': [
+                {'issue_id': row['id'], 'decision': 'immaterial', 'reason': 'The appointment resolves the operative role.'}
+                for row in payload['issues']]}
+        stage = {'ReviewerResponse': 'review', 'Adjudication': 'adjudicate'}[title]
+        output = DocumentaryProvider()(SimpleNamespace(stage=stage, payload=payload)).output
+        if stage == 'review':
+            assert set(payload) == {'sources', 'cutoff', 'ontology'} and payload['sources'][0]['text'] == revised_text
+            reviews += 1
+            if reviews == 1:
+                output['relationships'][0]['routes'][0]['members'][0]['quote'] = 'Marta Bell is the trustee.'
+                output['unresolved'] = ['The filing does not say who received the copy.']
+        else:
+            assert body['reasoning']['effort'] == 'low'
+        return output
+
+    def send(url, **options):
+        body = options['json']
+        wire = json.loads(body['messages'][1]['content'])
+        if 'required_json_schema' in wire:
+            title = wire['required_json_schema']['title']
+        else:
+            native = body['response_format']['json_schema']
+            if 'reflection' in native['schema']['properties']:
+                title = 'AgentTurn'
+            else:
+                title = {'pcg_case_author': 'DocumentaryText', 'pcg_case_review': 'ReviewerResponse',
+                         'pcg_case_adjudicate': 'Adjudication', 'pcg_case_triage': 'Triage'}[native['name']]
+        calls.append(title)
+        assert task_state(Path(task['ledger']))['used'] == len(calls)
+        reply = response_for(title, wire['documentary_input'], body)
+        return httpx2.Response(200, json={'model': body['model'], 'provider': body['provider']['only'][0],
+            'choices': [{'finish_reason': 'stop', 'message': {'content': json.dumps(reply)}}],
+            'usage': {'prompt_tokens': 1500, 'completion_tokens': 500, 'cost': '0.005'}},
+            request=httpx2.Request('POST', url))
+
+    monkeypatch.setattr(httpx2, 'post', send)
+    result = run(destination, history, plan, 'full-wire-path', provider, authority=authority)
+    assert result['disposition'] == 'qualified_revision' and result['completed'], result.get('reason')
+    assert quote_recovered and calls.count('AgentTurn') == 2 and reviews == 5
+    assert {'Adjudication', 'Triage', 'BenchmarkUtility'} <= set(calls)
+    assert result['attempts'] == len(calls)
+    assert sum(name.endswith('.context.json') for name in result['receipt_digests']) == len(calls)
     assert verify(destination, history, result['id']) == result

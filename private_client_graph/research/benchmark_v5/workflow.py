@@ -106,8 +106,10 @@ PROMPTS = {
                    'evidenced construction defect. Extend requires a separately supported documentary reason. '
                'With a construction reflection packet you may inspect with read, submit exact-cited findings for '
                'independent verify, repair independently confirmed targets, or accept if the latest construction '
-               'and independent qualification, criteria and utility are all adequate. On an initial construction-only '
-               'packet, inspect the documentary record and identify any concrete concern yourself. '
+               'and independent qualification, criteria and utility are all adequate. The assessment_artifacts index '
+               'lists retained entries. To read exact proof or dispute details use inspect_assessment with '
+               'assessment_read containing artifact (proofs or disputes) and its zero-based index. An omitted '
+               'record remains available for inspection and absence from the packet is not evidence that it is empty. '
                    'A missed criterion or unresolved judgment alone cannot justify changing the documentary history. '
                    'Preserve genuine uncertainty and stop if no defensible action remains.'),
     'extension': ('Propose one naturally available Source for this same fictional history based on the documentary '
@@ -128,6 +130,16 @@ PROMPTS = {
                             'For a confirmed finding, include a short author_instruction grounded in the affected '
                             'document and its own context. Do not transfer other authors’ private facts, propose '
                             'new substantive relationships, or improve formal proof coverage.'),
+    'audit_construction': ('Audit the documentary construction before reviewing any independent findings. '
+                           'Read every Source and compare it with the dated authoring brief. Check whether each '
+                           'document could plausibly have been produced by its purported author and used for its '
+                           'business purpose. Assess chronology, internal facts and each participant’s knowledge. '
+                           'Look for unfinished material, unnatural construction signals, answer-key cues and '
+                           'weak documentary usefulness, including unexpected forms of defect. '
+                           'Return the IDs of all Sources inspected and one observation for each quality-check area. '
+                           'For concrete findings name the affected Source and cite exact body text. Preserve authentic '
+                           'uncertainty. This is a construction audit; do not assess reference correctness, formal '
+                           'proof coverage, commissioning success or admission.'),
 }
 
 _RELATIONSHIP_DEFINITIONS: dict[RelationshipType, str] = {
@@ -281,7 +293,8 @@ def _round_routes(profile: Qualification, journal: Journal, *, native_evidence=F
 def _task_routes(stage: Stage, route: ModelRoute, journal: Journal) -> list[ModelRoute]:
     limits = journal.limits
     if limits.tool_execution and stage in limits.tool_execution.stages:
-        return [route] * (1 + limits.tool_execution.limits_for(stage).payable_turns(route))
+        turns = limits.tool_execution.limits_for(stage).payable_turns(journal.maximum_input_route(route))
+        return [route] * (1 + turns)
     if limits.remediation and stage in limits.remediation.stages:
         return [route, route]
     return [route] * (1 + int(bool(limits.output_retries and stage in {'author', 'review'})))
@@ -297,7 +310,7 @@ def planned_capacity(profile: Qualification, journal: Journal, request: CaseRequ
         if request.coordination.reflection:
             round_routes.append(profile.adjudicator)
     if revision:
-        return [*round_routes, *([profile.designer] if extension else [])]
+        return [journal.maximum_input_route(route) for route in [*round_routes, *([profile.designer] if extension else [])]]
     routes = [*_task_routes('design', profile.designer, journal), *round_routes]
     if journal.limits.repairs and (request is None or request.coordination or
                                   journal.limits.tool_execution or journal.limits.remediation):
@@ -307,7 +320,7 @@ def planned_capacity(profile: Qualification, journal: Journal, request: CaseRequ
     if request and request.coordination and (reflection := request.coordination.reflection):
         routes += [profile.designer] * reflection.draft_turns
         routes += _task_routes('author', profile.author, journal) * profile.max_sources * reflection.draft_repairs
-    return routes
+    return [journal.maximum_input_route(route) for route in routes]
 
 
 def require_path_capacity(request: CaseRequest, journal: Journal, *,
@@ -535,11 +548,12 @@ def _ask(journal: Journal, slot: str, stage: Stage, payload: dict, route: ModelR
          *, validate: Callable[[T], None] | None = None, native_evidence=False) -> T:
     packet = stage_packet(stage, payload, route, contract)
     if native_evidence:
-        result = contract.model_validate(attempt_evidence(slot, packet, journal.attempt, journal.retain).output)
+        result = contract.model_validate(attempt_evidence(slot, packet, journal.attempt, journal.retain,
+                                                          managed_context=True).output)
         if validate:
             validate(result)
         return result
-    if stage in {'utility', 'coordinate', 'extension', 'reflect', 'verify_construction'}:
+    if stage in {'utility', 'coordinate', 'extension', 'reflect', 'verify_construction', 'audit_construction'}:
         return validate_stage_output(journal.attempt(slot, packet), contract)
     tool_policy = journal.limits.tool_execution
     if tool_policy and stage in tool_policy.stages:

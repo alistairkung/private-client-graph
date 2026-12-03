@@ -8,13 +8,13 @@ from pydantic import BaseModel, ValidationError
 
 from .artifact_tools import AgentTurn, ArtifactTools, RejectedAction, Restore
 from .contracts import ToolTaskLimits
-from .providers import Packet, ProviderResponse, input_fits, packet_wire_input
+from .providers import Packet, ProviderResponse
 from .remediation import (
     Diagnostic, OutputContractFailure, RemediationFailure, _design_validation_error, _scientific, _unwrap,
     portable_schema, validate_stage_output,
 )
 from .storage import (
-    AttemptFailure, DefinitiveConnectionFailure, Journal, JournalIntegrityError, ProviderAuthorityFailure,
+    AttemptFailure, DefinitiveConnectionFailure, InputEnvelopeExceeded, Journal, JournalIntegrityError, ProviderAuthorityFailure,
     RouteCommitmentFailure, read_record,
 )
 
@@ -41,7 +41,7 @@ def execute_tool_task(journal: Journal, slot: str, packet: Packet, contract: typ
     policy = journal.limits.tool_execution
     assert policy is not None and packet.stage in policy.stages
     limits = policy.limits_for(packet.stage)
-    turns = limits.payable_turns(packet.route)
+    turns = limits.payable_turns(journal.maximum_input_route(packet.route))
     tools = ArtifactTools(packet.stage, contract,
                           {source['id']: source['text'] for source in packet.payload.get('sources', ())},
                           policy.reviewer_reconsideration, validate)
@@ -55,6 +55,8 @@ def execute_tool_task(journal: Journal, slot: str, packet: Packet, contract: typ
             return _draft_state({}, connection)
         except (ProviderAuthorityFailure, RouteCommitmentFailure):
             raise
+        except InputEnvelopeExceeded as error:
+            return {'terminal': str(error), 'classification': 'individual_budget'}
         except AttemptFailure as error:
             return {'terminal': str(error), 'classification': 'provider_failure'}
         issue, artifact = tools.assess(response)
@@ -76,7 +78,7 @@ def execute_tool_task(journal: Journal, slot: str, packet: Packet, contract: typ
             state['terminal'] = issue.reason
             state['classification'] = 'provider_failure'
         elif not draft and response.raw_content:
-            state['original_fragment'] = response.raw_content[:2000]
+            state['original_fragment'] = response.raw_content
         return state
 
     def act(state: AgentState) -> AgentState:
@@ -88,13 +90,12 @@ def execute_tool_task(journal: Journal, slot: str, packet: Packet, contract: typ
             return {'terminal': 'Individual task elapsed time exhausted', 'classification': 'individual_budget'}
 
         request = _action_packet(packet, state, turns, limits)
-        if not input_fits(request, *packet_wire_input(request)):
-            return {'terminal': 'Individual task input exceeds its committed token envelope', 'classification': 'individual_budget'}
-
         try:
             reply = journal.attempt(attempt, request)
         except (ProviderAuthorityFailure, RouteCommitmentFailure):
             raise
+        except InputEnvelopeExceeded as error:
+            return {'terminal': str(error), 'classification': 'individual_budget'}
         except DefinitiveConnectionFailure as error:
             feedback = {'status': 'rejected', 'reason': str(error)}
             journal.retain(f'{attempt}.tool.json', {'feedback': feedback, 'draft': state['draft']})
@@ -192,6 +193,8 @@ def _action_packet(packet: Packet, state: AgentState, turns: int, limits: ToolTa
         task = payload['task']
         task['draft_diagnostic'] = task.pop('diagnostic')
         task['latest_rejected_submission'] = state.get('latest_rejected_submission')
+        if task['latest_rejected_submission']:
+            task['feedback'] = {key: value for key, value in state['feedback'].items() if key != 'submission_diagnostic'}
         prompt += (' For restore_structure, artifact_json must encode the MatterPlan object itself. '
                    'Use no draft wrapper. In each Source, received is a list of strings naming '
                    'earlier-listed Sources available on that Source date. The draft_diagnostic describes '

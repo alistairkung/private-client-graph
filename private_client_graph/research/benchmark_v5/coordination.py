@@ -23,8 +23,13 @@ class ConstructionFinding(Contract):
     basis: tuple[Citation, ...] = Field(default=(), max_length=6)
 
 
+class AssessmentRead(Contract):
+    artifact: Literal['proofs', 'disputes']
+    index: int = Field(ge=0)
+
+
 class ConstructionDecision(Contract):
-    action: Literal['inspect', 'investigate', 'verify', 'repair', 'reauthor', 'extend', 'accept', 'stop']
+    action: Literal['inspect', 'inspect_assessment', 'investigate', 'verify', 'repair', 'reauthor', 'extend', 'accept', 'stop']
     rationale: Text
     terms: tuple[Annotated[str, Field(min_length=1, max_length=160, pattern=r'\S')], ...] = Field(
         default=(), max_length=4)
@@ -32,6 +37,7 @@ class ConstructionDecision(Contract):
     findings: tuple[ConstructionFinding, ...] = Field(default=(), max_length=5)
     briefs: tuple[SourceBrief, ...] = Field(default=(), max_length=5)
     targets: tuple[Key, ...] = Field(default=(), max_length=5)
+    assessment_read: AssessmentRead | None = None
 
 
 class VerifiedFinding(ConstructionFinding):
@@ -41,6 +47,22 @@ class VerifiedFinding(ConstructionFinding):
 
 class ConstructionVerification(Contract):
     findings: tuple[VerifiedFinding, ...]
+
+
+AuditArea = Literal['realism_and_purpose', 'chronology_and_coherence', 'participant_knowledge',
+                    'completeness', 'documentary_expression', 'benchmark_utility']
+
+
+class AuditObservation(Contract):
+    area: AuditArea
+    verdict: Literal['concern', 'no_concern_observed']
+    observation: Annotated[str, Field(min_length=1, max_length=600)]
+
+
+class DocumentaryAudit(Contract):
+    inspected_sources: tuple[Key, ...]
+    checks: tuple[AuditObservation, ...]
+    findings: tuple[ConstructionFinding, ...] = Field(default=(), max_length=5)
 
 
 def reflect_draft(request: CaseRequest, journal: Journal, state: State) -> State:
@@ -146,35 +168,35 @@ def coordinate(request: CaseRequest, journal: Journal, state: State) -> State:
     disputes_path = journal.directory / f'disputes-{revision}.json'
     disputes = DisputeReview.model_validate(read_record(disputes_path)) if disputes_path.exists() else None
     documentary = _construction_context(request, state) if policy.reflection else _documentary_input(state)
+    assessments = _assessment_artifacts(reference, disputes)
     context = {**documentary, 'objective': request.objective,
         'criteria': [item.model_dump(mode='json') for item in criteria],
         'graph_relationships': len(reference.graph_edges) if reference else None,
         'formal_targets': len(reference.proofs) if reference else None,
-        'evidence_alternatives': [proof.model_dump(mode='json') for proof in reference.proofs] if reference else [],
         'diagnostic': state['diagnostic'], 'qualification_failure': state.get('qualification_failure'),
-        'disputes': disputes.model_dump(mode='json') if disputes else None,
         'utility': utility.model_dump(mode='json') if utility else None,
         'revisions_remaining': request.limits.repairs - revision,
     }
+    if policy.reflection:
+        context['assessment_artifacts'] = {key: {'entry_count': len(rows)} for key, rows in assessments.items()}
+        if disputes and disputes.assessment.defective_source:
+            context['triage_repair_source'] = disputes.assessment.defective_source
+    else:
+        context.update(evidence_alternatives=assessments['proofs'], disputes=disputes.model_dump(mode='json') if disputes else None)
     feedback: dict = {}
+    if retained:
+        context['construction_audit'] = _audit_construction(request, journal, state)
     investigated = False
     attempted_extension = False
     verification_attempted = False
     verified_repairs: dict[str, str] = {}
-    for turn in range(1, policy.decisions_per_revision + 1):
+    for turn in range(2 if retained else 1, policy.decisions_per_revision + 1):
         slot = f'{prefix}-coordinate-{turn}'
-        self_review = retained and turn == 1
-        view = documentary if self_review else context
-        if policy.reflection and not self_review:
-            view = {**context, 'verified_repair_sources': list(verified_repairs)}
+        view = {**context, 'verified_repair_sources': list(verified_repairs)} if policy.reflection else context
         decision = _decision(request, journal, slot, 'coordinate', {**view, 'feedback': feedback})
         if decision is None:
             feedback = _rejected('The coordinator response did not meet its action contract')
             journal.retain(f'{slot}.decision.json', feedback)
-            continue
-        if self_review and decision.action not in {'inspect', 'investigate', 'verify'}:
-            feedback = _rejected('The construction-only turn precedes the retained independent findings')
-            journal.retain(f'{slot}.decision.json', {**feedback, 'rationale': decision.rationale})
             continue
         if decision.action == 'stop':
             journal.retain(f'{slot}.decision.json', {'status': 'stopped', 'rationale': decision.rationale})
@@ -186,6 +208,8 @@ def coordinate(request: CaseRequest, journal: Journal, state: State) -> State:
             feedback = _rejected('Completion requires a satisfactory independent reference, criteria and utility')
         elif decision.action == 'inspect' and policy.reflection:
             feedback = _observe(state, decision)
+        elif decision.action == 'inspect_assessment' and policy.reflection:
+            feedback = _assessment_entry(assessments, decision.assessment_read)
         elif decision.action == 'investigate' and not investigated and decision.terms:
             investigated = True
             feedback = _observe(state, decision)
@@ -216,6 +240,46 @@ def coordinate(request: CaseRequest, journal: Journal, state: State) -> State:
             feedback = _rejected('This coordination action requires the construction reflection policy')
         journal.retain(f'{slot}.decision.json', {**feedback, 'rationale': decision.rationale})
     return _stop(journal, prefix, utility, 'Bounded construction decisions exhausted without a defensible revision')
+
+
+def _audit_construction(request: CaseRequest, journal: Journal, state: State) -> dict:
+    slot = 'r0-construction-audit'
+    plan = MatterPlan.model_validate(state['matter'])
+    packet = {**_documentary_input(state), 'matter': plan.model_dump(mode='json', include={'setting', 'sources'})}
+    sources = {row['id']: row['text'] for row in state['sources']}
+    try:
+        audit = _ask(journal, slot, 'audit_construction', packet, request.qualification.designer, DocumentaryAudit)
+        expected_checks = {'realism_and_purpose', 'chronology_and_coherence', 'participant_knowledge',
+                           'completeness', 'documentary_expression', 'benchmark_utility'}
+        if (len(audit.inspected_sources) != len(sources) or set(audit.inspected_sources) != set(sources)
+                or len(audit.checks) != len(expected_checks) or {row.area for row in audit.checks} != expected_checks
+                or any(not _exact_basis(row, sources) for row in audit.findings)):
+            result = _rejected('The audit must account for all Sources and quality checks and cite exact findings')
+        else:
+            result = {'status': 'inspected', 'findings': [row.model_dump(mode='json') for row in audit.findings],
+                      'checks': {row.area: row.verdict for row in audit.checks}}
+    except (ValidationError, OutputContractFailure):
+        result = _rejected('The construction audit did not meet its response contract')
+    journal.retain(f'{slot}.audit.json', result)
+    return result
+
+
+def _assessment_artifacts(reference: Reference | None, disputes: DisputeReview | None) -> dict[str, list[dict]]:
+    proofs = [proof.model_dump(mode='json') for proof in reference.proofs] if reference else []
+    rows = []
+    if disputes:
+        judgments = {row.issue_id: row for row in disputes.assessment.dispositions}
+        rows = [{'issue': issue.model_dump(mode='json'), 'disposition': judgments[issue.id].model_dump(mode='json')}
+                for issue in disputes.issues]
+    return {'proofs': proofs, 'disputes': rows}
+
+
+def _assessment_entry(artifacts: dict[str, list[dict]], selection: AssessmentRead | None) -> dict:
+    if selection is None or selection.index >= len(artifacts[selection.artifact]):
+        return _rejected('Supply an assessment artifact and a zero-based index within its entry count')
+    rows = artifacts[selection.artifact]
+    return {'status': 'observed', **selection.model_dump(mode='json'), 'entry_count': len(rows),
+            'entry': rows[selection.index]}
 
 
 def _verify_construction(request: CaseRequest, journal: Journal, state: State, slot: str,
