@@ -2050,6 +2050,6 @@ def _check_bm25_workbench_run(root, experiment_id, frozen, approve, workload):
     stopped = execute(bundle, live=True, provider=exceed_context, max_new_attempts=1)
     assert 'approved provider limits' in stopped['stop_reason']
     assert bundle.attempt_count == 3
-    assert execute(bundle, live=True, provider=lambda _: pytest.fail('Usage breach cannot dispatch'))[
-        'stop_reason'] == stopped['stop_reason']
+    with pytest.raises(ValueError, match='Reported provider usage exceeds'):
+        execute(bundle, live=True, provider=lambda _: pytest.fail('Usage breach cannot dispatch'))
     assert bundle.attempt_count == 3

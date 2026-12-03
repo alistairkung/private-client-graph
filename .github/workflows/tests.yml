@@ -79,6 +79,8 @@ jobs:
             config: playwright.execution.config.ts
           - suite: research-substituted-live
             config: playwright.live.config.ts
+          - suite: research-benchmark-lifecycle
+            config: playwright.benchmark-live.config.ts
     # Each matrix job owns its runner, PostgreSQL service and temporary test state.
     services:
       postgres:
