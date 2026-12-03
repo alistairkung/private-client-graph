@@ -274,10 +274,15 @@ def _provider(path):
 def _interactive(batch):
     schema = CaseCriterion.model_json_schema()
     units = ', '.join(schema['properties']['unit']['enum'])
+    objective_schema = CaseRequest.model_json_schema()['properties']['objective']
+    objectives = ', '.join(objective_schema['enum'])
+    default_objective = objective_schema['default']
+    objective = input(f'Commissioning objective ({objectives}) [{default_objective}]: ').strip() or default_objective
     brief = input('Documentary brief (blank for exploratory): ').strip()
     preferences = input('Generation preferences (optional): ').strip()
     question = input('Research question (optional): ').strip()
-    case = {'documentary_brief': brief or None, 'preferences': [preferences] if preferences else []}
+    case = {'objective': objective, 'documentary_brief': brief or None,
+            'preferences': [preferences] if preferences else []}
     if question:
         case['hypothesis'] = {'question': question, 'capability': input('Capability: ').strip()}
     criteria = input(f'Case criteria as JSON array ({units}) [none]: ').strip()

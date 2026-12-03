@@ -23,6 +23,8 @@ criteria:
 
 Use `interactive --save case.yml` for schema-driven prompts and review. Use `--kind batch` with a YAML request containing `template`, `max_cases` and typed `goals` to count outcomes from the same case workflow. A qualified case can be admitted with a caller criterion unmet.
 
+The commissioning objective defaults to `relationship_coverage`, including in exploratory generation. Set `objective: negative_control` explicitly to commission an absence-of-support contrast. Use the brief and typed criteria to describe its scope. The objective guides construction. Benchmark use follows independent qualification and explicit snapshot selection.
+
 `submit` returns a durable execution ID by default. Use `status`, `result`, `continue`, `cancel` and `verify` with that ID. Supply `--recorded responses.json` to submission and continuation for a provider-free transport fixture. This file maps each generation stage to a typed provider response. Waiting is optional. The root must be owner-only for all operations that retain case material.
 
 ## Snapshot and evaluation
@@ -45,6 +47,7 @@ For live generation or evaluation, review the resolved digest and limits and pro
 - **Autonomous remediation.** Case protocol v5 can preauthorize one conditional corrective provider attempt per selected slot. Validation diagnostics and both attempts are replayable. [Remediation policy and frozen-input pilot](benchmark-v5-autonomous-remediation.md)
 - **Tool-using execution.** Case protocol v6 can commit a bounded draft and tool loop. Rejected actions become feedback for the same role, and each mutation is independently validated. [Execution policy and full feasibility experiment](benchmark-v5-tool-execution.md)
 - **Deterministic task completion.** Case protocol v7 completes a corrected artifact when all validators pass and constructs quotation patches from frozen Source selections. [Policy and retained-pilot findings](benchmark-v5-tool-completion-and-quotations.md)
+- **Designer coverage.** Case protocol v8 gives the Designer the canonical relationship ontology, private-client domain, commissioning objective and criteria. Its private design reflection precedes Source authoring. [Policy and two-Matter feasibility protocol](benchmark-v5-designer-coverage.md)
 - **Comparison control.** Precommit each changed field with its exact before and after values, such as `settings.temperature` from `null` to `0.2`. Comparison verifies those values against the frozen incumbent Run and candidate plan. A design version change can count as one intervention when the registered stages still match.
 - **Semantic Evidence reliability.** V5 uses the [shared pair evaluator](semantic-evidence-pair-v2.md) with its own frozen population and weight. The [integration record](../design/benchmark-v5-semantic-evidence-integration.md) covers custody, compatibility and provider-free verification.
 - **Retained-upstream evaluation.** The [implementation record](../design/benchmark-v5-retained-upstream.md) describes retained lineage, cost reporting and the comparison controls.

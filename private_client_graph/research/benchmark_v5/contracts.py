@@ -164,6 +164,10 @@ class Limits(Contract):
 
 
 class CaseRequest(Contract):
+    objective: Literal['relationship_coverage', 'negative_control'] = Field(
+        default='relationship_coverage',
+        description='Commissioned purpose. Select negative_control explicitly for an absence-of-support contrast.',
+    )
     hypothesis: Hypothesis | None = None
     documentary_brief: str | None = None
     preferences: tuple[Text, ...] = ()
@@ -187,6 +191,7 @@ class MatterPlan(Contract):
     setting: Text
     contribution: Text
     documentary_independence: Text
+    coverage_reflection: str = Field(min_length=1, pattern=r'\S')
     sources: tuple[SourceBrief, ...] = Field(min_length=1)
 
     @model_validator(mode='after')

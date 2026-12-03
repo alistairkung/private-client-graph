@@ -21,6 +21,7 @@ class DocumentaryProvider:
         if packet.stage == "design":
             output = {"cutoff": "2025-03-01", "setting": "family trust review", "contribution": "dated appointment",
                       "documentary_independence": "Uses a signed deed and no correspondence chain.",
+                      "coverage_reflection": "A dated appointment is assessable from ordinary trust records.",
                       "sources": [{"id": "deed", "participant": "Trustees", "date": "2025-01-01",
                                    "purpose": "record appointment", "known_facts": ["appointment"]}]}
         elif packet.stage == "author":
@@ -51,6 +52,84 @@ def test_standalone_case_admits_even_when_caller_criterion_is_unmet(tmp_path):
     assert result.criteria[0].actual == 0
     assert result.criteria[0].met is False
     assert len(result.admission.reference.proofs) == 1
+    assert verify_case(tmp_path, identity) == result
+
+
+@pytest.mark.parametrize('mode, objective', [
+    ('exploratory', 'relationship_coverage'),
+    ('hypothesis_driven', 'relationship_coverage'),
+    ('briefed', 'negative_control'),
+])
+def test_designer_plans_for_ontology_and_criteria_without_leaking_intent(tmp_path, mode, objective):
+    tmp_path.chmod(0o700)
+    hypothesis = ({'question': 'COMMISSION QUESTION', 'capability': 'COMMISSION CAPABILITY'}
+                  if mode == 'hypothesis_driven' else None)
+    brief = 'PRIVATE COMMISSION' if mode == 'briefed' else None
+    criteria = [{'unit': 'relationships', 'predicate': 'beneficiary_of', 'minimum': 0, 'maximum': 0}
+                if objective == 'negative_control' else
+                {'unit': 'formal_targets', 'predicate': 'trustee_of', 'minimum': 1, 'maximum': 2}]
+    private_reflection = 'PLANNING ONLY: trusteeship is assessable at the cutoff, subject to the actual record.'
+    calls = []
+
+    def provider(packet):
+        calls.append(packet.stage)
+        response = DocumentaryProvider()(packet)
+        if packet.stage == 'design':
+            payload = packet.payload
+            assert payload['generation_mode'] == mode
+            assert payload['objective'] == objective
+            assert 'private-client' in payload['documentary_domain']
+            assert 'trust' in payload['documentary_domain']
+            assert payload['criteria'] == criteria
+            assert payload['documentary_brief'] == brief
+            assert payload['preferences'] == ('PRIVATE PREFERENCE',)
+            assert (payload['hypothesis'] or {}).get('question') == (hypothesis or {}).get('question')
+            assert set(payload['ontology']) == {
+                'parent_of', 'sibling_of', 'spouse_of', 'settlor_of', 'trustee_of', 'beneficiary_of',
+            }
+            assert payload['ontology']['parent_of']['definition'] == 'From parent to child.'
+            assert payload['ontology']['trustee_of']['target_type'] == 'trust'
+            assert payload['ontology']['spouse_of']['symmetric']
+            assert 'coverage_reflection' in packet.output_schema['required']
+            assert 'Revise the proposed history' in packet.prompt
+            return response.model_copy(update={'output': {**response.output, 'coverage_reflection': private_reflection}})
+        if packet.stage == 'author':
+            assert set(packet.payload) == {'participant', 'date', 'purpose', 'known_facts', 'received'}
+        if packet.stage == 'review':
+            assert set(packet.payload) == {'sources', 'cutoff', 'ontology'}
+            assert 'trustee_of' in packet.payload['ontology']
+        if packet.stage == 'adjudicate':
+            assert set(packet.payload) == {'sources', 'cutoff', 'ontology', 'propositions'}
+        assert not any(marker in str(packet.payload) for marker in (
+            'PRIVATE PREFERENCE', 'COMMISSION QUESTION', 'COMMISSION CAPABILITY', private_reflection,
+        ))
+        return response
+
+    fields = {'hypothesis': hypothesis, 'criteria': criteria, 'preferences': ['PRIVATE PREFERENCE']}
+    if objective == 'negative_control':
+        fields['objective'] = objective
+    identity = submit_case(tmp_path, preflight_case(request(brief, **fields)), request_key='design-fit')
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'admitted'
+    assert result.criteria[0].met
+    assert len(result.admission.reference.proofs) == 1
+    assert calls[0] == 'design' and calls.count('design') == 1
+    assert verify_case(tmp_path, identity) == result
+
+
+def test_source_authoring_waits_for_a_designer_coverage_reflection(tmp_path):
+    tmp_path.chmod(0o700)
+    identity = submit_case(tmp_path, preflight_case(request()), request_key='missing-coverage-reflection')
+
+    def provider(packet):
+        assert packet.stage == 'design'
+        output = DocumentaryProvider()(packet).output
+        return ProviderResponse(output={key: value for key, value in output.items() if key != 'coverage_reflection'})
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'failed'
+    assert 'coverage_reflection' in result.reason
+    assert result.attempts == 1
     assert verify_case(tmp_path, identity) == result
 
 

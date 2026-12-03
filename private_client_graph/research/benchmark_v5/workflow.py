@@ -11,6 +11,7 @@ from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, Field, TypeAdapter
 
 from private_client_graph.extraction.recovery_search import scan_recovery_sources
+from private_client_graph.graph import ENDPOINT_TYPES, SYMMETRIC_TYPES
 from private_client_graph.models.evaluation_result import SemanticEdge
 from private_client_graph.models.source import Source
 from private_client_graph.models.types import RelationshipType
@@ -28,12 +29,26 @@ from .storage import DefinitiveConnectionFailure, Journal, put_record, read_reco
 
 
 PROMPTS = {
-    'design': ('Design one entirely fictional, realistic private-client documentary history. Follow the brief '
-               'without prescribing relationships or candidate performance. Give each Source a credible business '
+    'design': ('Design one entirely fictional, realistic history in the supplied private-client documentary domain. '
+               'Use the commissioning objective, brief, preferences and typed criteria to choose the situation. '
+               'In exploratory mode, choose a plausible setting without a preset hypothesis. For relationship_coverage, '
+               'plan Sources that plausibly let reviewers assess in-scope family or trust relationships at the cutoff. '
+               'For negative_control, plan a credible contrast testing whether the specified relationship lacks '
+               'sufficient documentary support. This objective must be explicitly commissioned. '
+               'Use the ontology for scope and canonical meaning. Give each Source a credible business '
                'purpose and dated participant-local knowledge. Order prior correspondence before use. Avoid '
                'artificial shortcuts, padding and copies of prior histories. Use documentary_independence to '
                'explain how this history differs from the supplied summaries, including documentary mechanisms '
-               'rather than renamed parties. State when the inventory gives no basis for comparison.'),
+               'rather than renamed parties. State when the inventory gives no basis for comparison. '
+               'Before returning the plan, check the proposed history against the documentary domain, objective '
+               'and each requested criterion. Consider what Sources would realistically be available at the cutoff '
+               'and what they could show. Formal proof targets need complete documentary support. Multi-Source targets '
+               'need complementary information that no single Source supplies on its own. Revise the proposed history '
+               'if its central facts fall outside the ontology or it lacks a plausible way to exercise the brief. '
+               'Record the resulting fit and any remaining limitations concisely in coverage_reflection. '
+               'Keep the commissioning objective, hypotheses and planning conclusions out of participant briefs '
+               'and documents. Treat planned relationships as construction intent. Do not prescribe a reference '
+               'answer, force support for a relationship, or predict candidate performance.'),
     'author': ('Write this fictional Source in the participant’s voice using only the as-of knowledge and '
                'applicable received correspondence. Avoid answer-key cues. Return exactly one JSON object '
                'with two top-level string fields: title (the authentic document title) and text (the full body). '
@@ -75,6 +90,15 @@ PROMPTS = {
                'ordinary documentary ambiguity from defects of construction. Mark a repair only for a specific '
                'independently evidenced construction defect. Cite the defect in exact body text. A disagreement '
                'about the reference is not itself a construction defect.'),
+}
+
+_RELATIONSHIP_DEFINITIONS: dict[RelationshipType, str] = {
+    'parent_of': 'From parent to child.',
+    'sibling_of': 'Between two people who are siblings. Endpoint order is immaterial.',
+    'spouse_of': 'Between two people who are spouses. Endpoint order is immaterial.',
+    'settlor_of': 'From the person who settled the trust to that trust.',
+    'trustee_of': 'From the person serving as trustee at the review cutoff to that trust.',
+    'beneficiary_of': 'From the person who is a beneficiary at the review cutoff to that trust.',
 }
 
 T = TypeVar('T', bound=BaseModel)
@@ -138,16 +162,33 @@ def _design(request: CaseRequest, journal: Journal, state: State) -> State:
         routes = planned_capacity(profile, journal)
         journal.require_capacity(len(routes), sum((route.reservation for route in routes), Decimal(0)))
         journal.commit_qualification_path(len(routes))
-    inputs = {'hypothesis': request.hypothesis.model_dump() if request.hypothesis else None,
-              'documentary_brief': request.documentary_brief, 'preferences': request.preferences,
-              'criteria': [criterion.model_dump() for criterion in request.criteria],
-              'inventory': state['inventory'], 'max_sources': profile.max_sources}
     def validate(plan: MatterPlan) -> None:
         if len(plan.sources) > profile.max_sources:
             raise ArtifactIssue(Diagnostic(kind='structural', reason='Matter plan exceeds the committed Source limit'))
 
+    inputs = _design_input(request, state['inventory'])
     plan = _ask(journal, 'design', 'design', inputs, profile.designer, MatterPlan, validate=validate)
     return {'matter': plan.model_dump(mode='json'), 'authored': {}, 'revision': 0}
+
+
+def _design_input(request: CaseRequest, inventory: list[dict]) -> dict:
+    mode = 'briefed' if request.documentary_brief else 'exploratory'
+    if request.hypothesis:
+        mode = 'hypothesis_driven'
+    ontology = {
+        predicate: {'source_type': source_type, 'target_type': target_type,
+                    'symmetric': predicate in SYMMETRIC_TYPES, 'definition': _RELATIONSHIP_DEFINITIONS[predicate]}
+        for predicate, (source_type, target_type) in ENDPOINT_TYPES.items()
+    }
+    return {
+        'documentary_domain': ('Synthetic private-client legal and advisory files concerning family circumstances, '
+                               'succession or estate planning, and the establishment or administration of trusts.'),
+        'ontology': ontology, 'generation_mode': mode, 'objective': request.objective,
+        'hypothesis': request.hypothesis.model_dump() if request.hypothesis else None,
+        'documentary_brief': request.documentary_brief, 'preferences': request.preferences,
+        'criteria': [criterion.model_dump() for criterion in request.criteria],
+        'inventory': inventory, 'max_sources': request.qualification.max_sources,
+    }
 
 
 def planned_capacity(profile: Qualification, journal: Journal) -> list[ModelRoute]:

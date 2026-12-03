@@ -28,3 +28,17 @@ def test_yaml_preflight_and_recorded_case_use_same_typed_cli(tmp_path):
     assert result['disposition'] == 'admitted'
     assert result['criteria'][0]['met']
     assert command('verify', result['case_id']) == result
+
+
+def test_interactive_cli_saves_explicit_negative_control_without_submitting(tmp_path, monkeypatch, capsys):
+    from private_client_graph.research.benchmark_v5.__main__ import main
+
+    request = tmp_path / 'negative-control.yml'
+    answers = iter(['negative_control', 'The status of a proposed officeholder', '', '', '', '', '', 'n'])
+    monkeypatch.setattr('builtins.input', lambda _prompt: next(answers))
+    main(['--root', str(tmp_path / 'custody'), 'interactive', '--save', str(request)])
+
+    preview = json.loads(capsys.readouterr().out)
+    assert preview['request']['objective'] == 'negative_control'
+    assert 'objective: negative_control' in request.read_text()
+    assert not (tmp_path / 'custody').exists()
