@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { percentMetric } from "../../src/shared/research/presentation";
-import type { ArchitectureBaselineRow, ArchitectureComparison, ArchitectureReferenceRateStage, SemanticScoreBound } from "../shared/contracts";
+import type { ArchitectureBaselineRow, ArchitectureComparison, ArchitectureReferenceRateStage, SemanticScoreBound, SemanticScoreBounds } from "../shared/contracts";
 import { ReadState } from "../shared/presentation";
 import { useRead } from "../shared/useRead";
 import { getArchitectureBaseline } from "./api";
@@ -21,6 +21,9 @@ export function ArchitectureBaseline() {
   return <WorkbenchFrame title="Benchmark v4 architecture baseline" back="#experiments=1"
     summary="Retained, compatible Agent Design results. Qualified Conditions and U8 use separate reference methods.">
     {data.state === "incomplete" && <p role="status">Baseline inventory is incomplete. Available verified Run results are shown below.</p>}
+    {data.characterization && <p role="status">
+      BM25 characterization {data.characterization.state.replaceAll("_", " ")} · Q8 progression {data.characterization.progression}
+    </p>}
     <p className="architecture-baseline-campaign">
       Supplementary semantic campaign: {data.campaign.reserved_attempts}/{data.campaign.maximum_attempts} attempts reserved · conservative incurred-cost bound {usd.format(Number(data.campaign.bound_usd))} · authorized ceiling {usd.format(Number(data.campaign.authorized_usd))}
     </p>
@@ -37,6 +40,7 @@ export function ArchitectureBaseline() {
       </dl>
     </details>
     {data.rows.length === 0 ? <p role="status">No compatible retained Runs are available for this baseline.</p> : <>
+      <Leaderboard rows={data.rows} />
       <div className="architecture-baseline-table-scroll" role="region" aria-label="Architecture baseline comparison" tabIndex={0}>
         <table className="architecture-baseline-table">
           <caption>Compatible Benchmark v4 results, grouped by registered architecture</caption>
@@ -52,6 +56,50 @@ export function ArchitectureBaseline() {
       {data.rows.map((row) => <ArchitectureDetails key={`${row.architecture}:${row.arm}:${row.run_id}:details`} row={row} />)}
     </>}
   </WorkbenchFrame>;
+}
+
+const headlineColumns = [
+  ["evidence_adjusted_f1", "Evidence-Adjusted F1"], ["evidence_support", "Evidence Support"],
+  ["proof_completion", "Proof Completion"], ["multi_source_coverage", "Multi-Source Coverage"],
+] as const;
+
+function Leaderboard({ rows }: { rows: ArchitectureBaselineRow[] }) {
+  const designRows = new Map<string, ArchitectureBaselineRow[]>();
+  for (const row of rows) {
+    const key = `${row.architecture}:${row.version}`;
+    designRows.set(key, [...(designRows.get(key) ?? []), row]);
+  }
+  const designs = [...designRows.entries()].map(([key, arms]) => ({
+    key, label: `${arms[0].label} v${arms[0].version}`,
+    f1: arms.reduce((sum, row) => sum + row.qualified_graph.f1, 0) / arms.length, arms,
+  })).sort((a, b) => b.f1 - a.f1 || a.label.localeCompare(b.label));
+  return <section aria-labelledby="leaderboard-heading">
+    <h2 id="leaderboard-heading">Architecture leaderboard</h2>
+    <div className="architecture-baseline-table-scroll" role="region" aria-label="Architecture leaderboard" tabIndex={0}>
+      <table className="architecture-baseline-table">
+        <caption>Equal-weight means across Arms A and B, sorted by Qualified Graph F1</caption>
+        <thead><tr><th scope="col">Architecture</th><th scope="col" aria-sort="descending">Qualified Graph F1</th>
+          {headlineColumns.map(([key, label]) => <th key={key} scope="col">{label}</th>)}
+        </tr></thead>
+        <tbody>{designs.map((design) => <tr key={design.key}>
+          <th scope="row">{design.label}</th><td>{percentMetric(design.f1)}</td>
+          {headlineColumns.map(([metric]) => <td key={metric}><ScoreBound bound={meanBound(design.arms, metric)} /></td>)}
+        </tr>)}</tbody>
+      </table>
+    </div>
+  </section>;
+}
+
+function meanBound(arms: ArchitectureBaselineRow[], metric: keyof SemanticScoreBounds): SemanticScoreBound {
+  const bounds = arms.map((row) => row.semantic.score_bounds[metric]);
+  if (bounds.some((bound) => bound.lower === null || bound.upper === null)) {
+    return { lower: null, upper: null, determinate: false };
+  }
+  return {
+    lower: bounds.reduce((sum, bound) => sum + (bound.lower ?? 0), 0) / bounds.length,
+    upper: bounds.reduce((sum, bound) => sum + (bound.upper ?? 0), 0) / bounds.length,
+    determinate: bounds.every((bound) => bound.determinate),
+  };
 }
 
 function ArchitectureRow({ row }: { row: ArchitectureBaselineRow }) {

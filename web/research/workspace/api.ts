@@ -20,7 +20,7 @@ import type {
   SemanticComparison,
   SemanticEvidenceReport,
   SemanticRunSummary,
-  ArchitectureBaseline as ArchitectureBaselineContract,
+  ArchitectureLeaderboard as ArchitectureLeaderboardContract,
   WorkspaceDetail,
   WorkspaceHistory,
 } from "../shared/contracts";
@@ -154,4 +154,4 @@ export const compareEvaluations = (left: string, right: string, signal?: AbortSi
   );
 
 export const getArchitectureBaseline = (signal?: AbortSignal) =>
-  request<ArchitectureBaselineContract>("/benchmark-v4/architecture-baseline", undefined, undefined, signal);
+  request<ArchitectureLeaderboardContract>("/benchmark-v4/architecture-baseline", undefined, undefined, signal);

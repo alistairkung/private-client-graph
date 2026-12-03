@@ -36,3 +36,19 @@ publication, separate U8 diagnostics, semantic warnings, and retained graph
 operation costs and judge accounting. Per-Run architecture costs include
 inherited stages. The separate campaign judge cost counts each paid comparison
 once, including unknown-usage slots at their full allowance.
+
+## BM25 characterization in the leaderboard
+
+Set `PCG_BENCHMARK_V4_BM25_CHARACTERIZATION` to the absolute, private
+directory containing `projection.json` and `projection-sha256.json`.
+The projection binds the verified baseline digest and the retained BM25
+graph report. It supplies the two matched BM25 rows and their full-context
+Hybrid controls. One table shows equal-weight arm means, sorted by
+Qualified Graph F1. The arm rows retain U8 and per-Matter detail.
+
+The sealed baseline and its original campaign accounting remain the
+historical source. A completed characterization may supply narrowed
+semantic bounds for affected baseline Runs, along with matching refreshed
+comparisons. Graph results keep their original Run identities.
+Characterization status distinguishes pending judgments, settled bounds,
+and complete headline scores. It preserves the original failed Q8 verdict.

@@ -10,7 +10,9 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from benchmark_v3.evaluation_protocol import Outcome
-from private_client_graph.research.agent_designs import get_agent_design
+from private_client_graph.research.agent_designs import (
+    HYBRID_RECONCILIATION, RETRIEVED_HYBRID_RECONCILIATION, get_agent_design,
+)
 from private_client_graph.research.artifacts import (
     benchmark_v4_scoring_digest, benchmark_v4_scoring_identity, checksum,
 )
@@ -23,6 +25,7 @@ from private_client_graph.research.semantic_evidence.judging import judge_prompt
 from private_client_graph.workbench.semantic_evidence_api import SemanticScoreBounds
 
 BASELINE_ENV = 'PCG_BENCHMARK_V4_ARCHITECTURE_BASELINE'
+CHARACTERIZATION_ENV = 'PCG_BENCHMARK_V4_BM25_CHARACTERIZATION'
 BASELINE_PATH = '/api/research/v2/benchmark-v4/architecture-baseline'
 APPROVED_PROMPT_SHA256 = 'cc36c5937a6a77dfe17d7b28e4f05771998e25f69bd4733e407e72959c1a5f1b'
 # The sealed comparison predates later selectable designs and design versions.
@@ -242,6 +245,25 @@ class ArchitectureBaseline(BaseModel):
     comparisons: list[ArchitectureComparison]
 
 
+class BM25Characterization(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    graph_report_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+    state: Literal['pending_judgments', 'settled_with_bounds', 'complete']
+    progression: Literal['failed']
+
+
+class ArchitectureLeaderboard(ArchitectureBaseline):
+    characterization: BM25Characterization | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+
+
+class _CharacterizationCapsule(BM25Characterization):
+    baseline_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+    rows: tuple[ArchitectureBaselineRow, ArchitectureBaselineRow]
+    comparisons: list[ArchitectureComparison]
+    baseline_semantic_updates: dict[str, ArchitectureSemantic] = Field(default_factory=dict)
+
+
 class _CampaignAuthority(BaseModel):
     model_config = ConfigDict(extra='forbid')
     approval: str = Field(min_length=1)
@@ -252,10 +274,11 @@ class _CampaignAuthority(BaseModel):
 
 def read_architecture_baseline(directory: Path) -> ArchitectureBaseline:
     """Verify and read one operator-selected, sealed consolidated report."""
-    if not directory.is_absolute() or directory.is_symlink() or directory.resolve() != directory:
-        raise ValueError('Architecture baseline capsule path must be absolute and canonical')
-    if not directory.is_dir() or directory.stat().st_mode & 0o077:
-        raise ValueError('Architecture baseline capsule must be a private directory')
+    return _read_sealed_baseline(directory)[0]
+
+
+def _read_sealed_baseline(directory: Path) -> tuple[ArchitectureBaseline, str]:
+    _require_private_directory(directory)
 
     results_path = _private_file(directory, 'consolidated-results.json')
     seal_path = _private_file(directory, 'consolidated-results-sha256.json')
@@ -274,19 +297,107 @@ def read_architecture_baseline(directory: Path) -> ArchitectureBaseline:
 
     _verify_campaign_authority(report, authority)
     _verify_report_compatibility(report)
-    return report
+    return report, sealed_digest
+
+
+def read_architecture_leaderboard(baseline_directory: Path,
+                                  characterization_directory: Path | None) -> ArchitectureLeaderboard:
+    baseline, digest = _read_sealed_baseline(baseline_directory)
+    if characterization_directory is None:
+        return ArchitectureLeaderboard.model_validate(baseline.model_dump())
+    _require_private_directory(characterization_directory)
+    raw = _private_file(characterization_directory, 'projection.json').read_bytes()
+    seal = json.loads(_private_file(characterization_directory, 'projection-sha256.json').read_bytes())
+    if seal != checksum(raw):
+        raise ValueError('BM25 characterization projection seal does not match')
+    capsule = _CharacterizationCapsule.model_validate_json(raw)
+    if capsule.baseline_sha256 != digest:
+        raise ValueError('BM25 characterization does not reference the verified architecture baseline')
+    return _extend_leaderboard(baseline, capsule)
+
+
+def _extend_leaderboard(baseline: ArchitectureBaseline, capsule: _CharacterizationCapsule) -> ArchitectureLeaderboard:
+    original = {row.run_id: row for row in baseline.rows}
+    controls = {row.arm: row for row in baseline.rows if row.architecture == HYBRID_RECONCILIATION}
+    incoming = {row.arm: row for row in capsule.rows}
+    design = get_agent_design(RETRIEVED_HYBRID_RECONCILIATION).label
+    if (set(incoming) != {'A', 'B'} or len({row.run_id for row in capsule.rows}) != 2
+            or any(row.run_id in original or (row.architecture, row.version, row.label)
+                   != (design.id, design.version, design.name) for row in capsule.rows)):
+        raise ValueError('BM25 characterization requires two distinct registered Run rows')
+    for arm, row in incoming.items():
+        expected = {matter.matter: matter.conditions for matter in controls[arm].matters}
+        actual = {matter.matter: matter.conditions for matter in row.matters}
+        if row.qualified_graph.inputs != 34 or len(row.matters) != len(expected) or actual != expected:
+            raise ValueError('BM25 characterization must use the same Matter and Condition scope as its control')
+    for run_id, revised in capsule.baseline_semantic_updates.items():
+        if run_id not in original:
+            raise ValueError('A semantic update must identify an original baseline Run')
+        _verify_refined_bounds(original[run_id].semantic, revised)
+    rows = [row.model_copy(update={'semantic': capsule.baseline_semantic_updates[row.run_id]})
+            if row.run_id in capsule.baseline_semantic_updates else row for row in baseline.rows]
+    rows += list(capsule.rows)
+    comparisons = _leaderboard_comparisons(baseline, capsule, controls, incoming)
+    pending = any(row.semantic.state not in ('complete', 'complete_with_failures') for row in rows)
+    bounded = any(not bound['determinate'] for row in rows
+                  for bound in row.semantic.score_bounds.model_dump().values())
+    state = 'pending_judgments' if pending else 'settled_with_bounds' if bounded else 'complete'
+    if capsule.state != state:
+        raise ValueError('Characterization status differs from the settled state of its headline scores')
+    status = BM25Characterization(graph_report_sha256=capsule.graph_report_sha256, state=capsule.state,
+                                  progression=capsule.progression)
+    return ArchitectureLeaderboard(state=baseline.state, evaluation=baseline.evaluation, roster=baseline.roster,
+                                    campaign=baseline.campaign, rows=rows, comparisons=comparisons,
+                                    characterization=status)
+
+
+def _verify_refined_bounds(previous: ArchitectureSemantic, revised: ArchitectureSemantic) -> None:
+    for name in SemanticScoreBounds.model_fields:
+        before = getattr(previous.score_bounds, name)
+        after = getattr(revised.score_bounds, name)
+        if before.lower is None or before.upper is None:
+            continue
+        if after.lower is None or after.upper is None or after.lower < before.lower or after.upper > before.upper:
+            raise ValueError('A refined score must stay within the sealed baseline bounds')
+
+
+def _leaderboard_comparisons(baseline: ArchitectureBaseline, capsule: _CharacterizationCapsule,
+                             controls: dict[Literal['A', 'B'], ArchitectureBaselineRow],
+                             incoming: dict[Literal['A', 'B'], ArchitectureBaselineRow]) -> list[ArchitectureComparison]:
+    def key(row: ArchitectureComparison) -> tuple[str, str, str, str]:
+        return (row.arm, row.architecture, row.left_run_id, row.right_run_id)
+
+    original = {key(row): row for row in baseline.comparisons}
+    updated = {key(row): row for row in capsule.comparisons}
+    bm25 = {(arm, row.architecture, controls[arm].run_id, row.run_id) for arm, row in incoming.items()}
+    affected = {identity for identity, row in original.items()
+                if {row.left_run_id, row.right_run_id} & capsule.baseline_semantic_updates.keys()}
+    if (len(updated) != len(capsule.comparisons) or set(updated) != bm25 | affected
+            or any(not updated[identity].shared_upstream for identity in bm25)
+            or any(updated[identity].shared_upstream != original[identity].shared_upstream for identity in affected)):
+        raise ValueError('BM25 characterization comparisons must bind each same-arm control and refreshed baseline pair')
+    return [updated.get(identity, row) for identity, row in original.items()] + [
+        updated[identity] for identity in sorted(bm25)]
 
 
 def mount_architecture_baseline(app: FastAPI) -> None:
-    @app.get(BASELINE_PATH, response_model=ArchitectureBaseline)
-    def architecture_baseline() -> ArchitectureBaseline:
+    @app.get(BASELINE_PATH, response_model=ArchitectureLeaderboard)
+    def architecture_baseline() -> ArchitectureLeaderboard:
         directory = os.getenv(BASELINE_ENV)
         if not directory:
             raise HTTPException(404, 'Architecture baseline is not configured.')
         try:
-            return read_architecture_baseline(Path(directory))
+            characterization = os.getenv(CHARACTERIZATION_ENV)
+            return read_architecture_leaderboard(Path(directory), Path(characterization) if characterization else None)
         except (OSError, ValueError):
             raise HTTPException(409, 'Architecture baseline failed commitment verification.') from None
+
+
+def _require_private_directory(directory: Path) -> None:
+    if not directory.is_absolute() or directory.is_symlink() or directory.resolve() != directory:
+        raise ValueError('Architecture capsule path must be absolute and canonical')
+    if not directory.is_dir() or directory.stat().st_mode & 0o077:
+        raise ValueError('Architecture capsule must be a private directory')
 
 
 def _private_file(directory: Path, name: str) -> Path:

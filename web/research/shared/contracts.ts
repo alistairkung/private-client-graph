@@ -92,6 +92,16 @@ export type ArchitectureJudgeOperations = {
   bound_usd: string;
 };
 
+export type ArchitectureLeaderboard = {
+  state: "incomplete" | "complete";
+  evaluation: ArchitectureBaselineEvaluation;
+  roster: ArchitectureBaselineRoster;
+  rows: Array<ArchitectureBaselineRow>;
+  campaign: ArchitectureBaselineCampaign;
+  comparisons: Array<ArchitectureComparison>;
+  characterization?: BM25Characterization | null;
+};
+
 export type ArchitectureMatterObservation = {
   matter: string;
   conditions: number;
@@ -151,6 +161,12 @@ export type AttributionFailure = {
   evidence_id: string;
   source_id: string;
   supporting_text: string;
+};
+
+export type BM25Characterization = {
+  graph_report_sha256: string;
+  state: "pending_judgments" | "settled_with_bounds" | "complete";
+  progression: "failed";
 };
 
 export type Baseline = {
