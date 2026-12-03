@@ -223,7 +223,7 @@ The two retained Hybrid controls carry the current full-context prompt digest. E
 
 ## Grill decision 7 · Retrieval receipts and deterministic replay
 
-**Open.** Recommend sealing a compact deterministic retrieval receipt for each admitted treatment Condition during provider-free Workbench freeze, then independently rederiving it and the exact model request before reservation and on replay. Bind the receipt to the frozen treatment and use the existing Run bundle, execution locks and attempt ledger. A receipt attests to what was derived. Spending authority still comes from the approved Workbench invocation. [Composable execution and custody](composable-agent-architecture.md#agreed-replay-and-continuation) · [Research artifact authority](../adr/0010-keep-research-artifacts-authoritative.md)
+**Agreed.** Seal a compact deterministic retrieval receipt per admitted treatment Condition during provider-free Workbench freeze. Independently rederive it and the exact model request under the shared execution lock before reservation and on replay. Bind the receipt to the frozen treatment and use the existing Run bundle, execution locks and attempt ledger. A receipt attests to what was derived. Spending authority still comes from the approved Workbench invocation. [Composable execution and custody](composable-agent-architecture.md#agreed-replay-and-continuation) · [Research artifact authority](../adr/0010-keep-research-artifacts-authoritative.md)
 
 | Option | Trade-off |
 | --- | --- |
@@ -252,16 +252,54 @@ Use the existing canonical research digest framing with ordered lists. Encode ea
 
 Six provider-free tests passed for existing retained-record tampering, uncertain reservations, lock consistency and retrieval admission. Add treatment fixtures for a same-version substitution, reordered or changed Sources, wrong or altered spans, altered rank or score commitments, and a changed start or completion hash. Exercise interruption before reservation, after reservation, and after response sealing. Check that worker admission failure, worker-envelope overflow, valid empty retrieval and integrity failure keep their distinct records. Run historical full-context and literal replay checks against the existing sealed baselines.
 
-## Decisions for subsequent rounds
+## Grill decision 8 · Paired evaluation and progression
 
-| Decision | Question to settle |
+**Open.** Recommend practical per-arm quality floors and an equal-arm savings hurdle for a development progression decision. Use these practical tolerances to decide whether the architecture warrants another development experiment. The two arms share a frozen development benchmark. Their separate results and equal-weight mean describe this experiment's quality and cost trade-off.
+
+### Primary matched comparison
+
+Compare each treatment to its retained full-context Hybrid control using the same verified Discovery origin, model settings and frozen Sources. Retain all 35 planned Conditions per arm. Qualified analysis uses the 34 original Conditions, the 71 formal Evidence targets and the 30 Multi-Source targets. Report U8 independently, including Graph F1, publication and exact adjudicated citation overlap. Unavailable graphs contribute the existing false-negative and zero-Evidence outcomes. Report per-arm scores and deltas, the mean giving each arm equal weight, and an inventory of every availability transition and graph difference. [Benchmark scopes and scoring](../workflows/benchmark-v4.md#scoring) · [Canonical metric definitions](../evaluation-methodology.md#metric-definitions)
+
+| Retained Hybrid control | Arm A | Arm B |
+| --- | ---: | ---: |
+| Qualified Graph F1 | 91.08% | 81.44% |
+| Evidence-Adjusted F1 | 88.72% | 79.64% |
+| Evidence Support | 81.69% | 81.69% |
+| Proof Completion | 69.01% | 71.83% |
+| Multi-Source Coverage | 59.78% | 66.00–66.67% |
+| Published graphs, all 35 Conditions | 30 | 27 |
+| U8 Graph F1 and exact reference citations matched | 100%, 17/87 | 100%, 15/87 |
+| Reconciliation reservations and attempts with known usage | 30 / 30 | 28 / 27 |
+| Reconciliation input / cached / output tokens with known usage | 218,088 / 43,776 / 10,806 | 197,957 / 72,192 / 8,953 |
+| Known cache-aware reconciliation cost at frozen peak rates | USD 0.065523 | USD 0.048906 |
+| Known uncached reconciliation cost at the same rates | USD 0.078394 | USD 0.070131 |
+
+The sealed architecture baseline used `pcg-semantic-evidence-pair-v2` with `semantic-evidence-reliability-v1` for the qualified scores above. These are paired development results. Verify that the treatment uses model and settings compatible with the retained controls. Both controls requested and received `deepseek-flash`; all 57 completed receipts share one reported provider fingerprint. Record the returned model and fingerprint when supplied. A confirmed serving-model change blocks a context-only interpretation and requires a separately scoped decision about the control. [Current provider model mapping](https://api-docs.deepseek.com/quick_start/pricing/)
+
+Run exact evaluation and reuse compatible sealed semantic judgments first. The pair and wire commitments must agree on the formal target, represented relationship, frozen Source, quotation, occurrence context, benchmark and judge contract. Original target-level judgments are ineligible as pair judgments. Represent any unresolved credit with the existing canonical bounds. A new judgment needs a separately approved immutable inventory and call and dollar ceilings after graph publication. The normal Workbench worker can automatically start Evidence assessment, so the treatment must explicitly block fresh judge reservations under its graph-stage approval. Benchmark references and scorer diagnostics stay evaluator-side. [Pair-v2 reuse and bounds](../workflows/semantic-evidence-pair-v2.md) · [Current Workbench assessment dispatch](../../private_client_graph/workbench/worker.py#L47)
+
+### Resources and retrieval diagnostics
+
+- Keep documentary bytes, total rendered request bytes, input, cached and output tokens, and provider spend distinct. Record reservations, Graph and Evidence Worker usage inherited from each origin, novel judge usage, and treatment indexing, ranking, assembly, verification and end-to-end incremental latency. Report incremental reconciliation cost and complete architecture cost with inherited agent costs, plus the cost of evaluation where incurred. Reused judgments incur zero new provider charges. Use the canonical operations accounting. [Benchmark v4 usage accounting](../../private_client_graph/research/benchmark_v4_operations.py#L51)
+- Report cache-aware cost from observed usage. Show invoice-backed spend when available and identify usage-derived estimates and their tariff basis. For the progression gate, reprice both arms at the same frozen cache-aware peak tariff, using the observed cache split. Also report the uncached scenario with all input priced at the same peak cache-miss rate. The baseline's known cache-hit shares are 20.1% and 36.5%. A change in prefix reuse can outweigh input-token savings. [Provider pricing](https://api-docs.deepseek.com/quick_start/pricing/) · [Provider cache behaviour](https://api-docs.deepseek.com/guides/kv_cache/)
+- All reserved slots enter the cost comparison, including failures. For unknown spend use zero to the verified per-slot approved ceiling and report the interval. Give per-arm percentage savings ranges and their equal-weight mean. The conservative endpoint is `1 - treatment_upper / control_lower`; the optimistic endpoint is `1 - treatment_lower / control_upper` when the control denominator is positive. The input-token gate uses each arm's baseline-known usage slots, fixed before treatment, and requires corresponding verified treatment usage. Keep any missing pairs visible.
+- Score passage coverage offline by finding each reference quote verbatim in its attributed Source and checking that an exact occurrence is fully covered by selected intervals. Report approved proof-member and complete-route coverage for selected excerpts, existing worker quotations, and their union. A complete route requires every member of at least one approved alternative. Evaluate Source-reference coverage where a reference is available, qualification and contradiction coverage where the reference supplies labels, and worker finding coverage as a distinct proxy. Report recovered worker-quote surroundings, candidate and finding-only coverage, Source coverage, empty outcomes, duplicated or overlapping passages, compression, mandatory and supplementary size, budget omissions and ordering-related starvation. These diagnostics stay evaluator-only and add no publication credit.
+
+### Proposed progression gates
+
+| Decision area | Practical requirement |
 | --- | --- |
-| Evaluation and progression | Evaluation diagnostics, practical quality and cost tolerances, integrity and availability gates, and approval boundaries for any novel semantic judgments. |
+| Integrity and availability | Zero provenance or authorization breaches, zero retrieval-only Evidence publication, and zero Conditions newly unavailable where the same-arm control published. Both U8 treatment graphs match the established exact control Graph F1. U8 citation overlap remains a separately reported diagnostic. |
+| Qualified graph correctness | Qualified Graph F1 drops by at most **2 percentage points in each arm**. |
+| Documentary Evidence | Evidence-Adjusted F1 and Evidence Support drop by at most **2 points each**, and Proof Completion and Multi-Source Coverage by at most **3 points each**, in each arm. One completed proof changes Proof Completion by about 1.41 points. |
+| Incremental savings | At least **10% lower reconciliation input tokens** and **10% lower normalized cache-aware reconciliation cost**, each as the equal-weight mean of the two per-arm relative reductions. Normalized cache-aware stage cost must be no higher in either arm. Report whole-pipeline implications independently. |
 
-## Evaluation and delivery to specify
+Use unrounded values. For a bounded semantic metric, the conservative delta is `treatment_lower - control_upper`, and the optimistic delta is `treatment_upper - control_lower`. Advance only when the conservative endpoints clear the gates. A breached hard gate or an optimistic endpoint below its threshold blocks progression. A range spanning a gate is inconclusive. These ranges describe unresolved comparisons or spend. Limit inference to the paired development results. A result of insufficient savings, excessive quality loss or inconclusive evidence ends this experimental iteration unless the owner separately scopes further work.
 
-Use the canonical Benchmark v4 scorer and compatible sealed semantic judgments. Compare each arm to its matched retained Hybrid control and report equal-weight means. Track Qualified Graph F1, Evidence-Adjusted F1, Evidence Support, Proof Completion, Multi-Source Coverage, publication and availability. Identify unresolved semantic bounds as such. Report incremental attempts, input, cached and output tokens, indexing and retrieval latency, stage latency, observed cache-aware cost, uncached cost and full-pipeline implications. Any proof-route or approved-quotation coverage analysis is evaluator-only. [Evaluation methodology](../evaluation-methodology.md) · [Usage accounting](../../private_client_graph/research/benchmark_v4_operations.py#L51)
+### Workbench admission and planning estimate
 
-Proposed delivery order after specification approval is a provider-free contract and request comparison, a provider-free Workbench authorization and replay exercise, then an explicitly approved live stage with a frozen paired inventory. Fixtures should cover exact Unicode spans, missing or tampered bindings, rank determinism, full-context and literal replay, unchanged worker packets, refusal to publish a retrieval-only quotation, and interruptions around receipt and attempt boundaries. Freeze the exact attempt and dollar ceilings before a live graph stage. Novel semantic judgments require a separately approved request inventory and ceiling.
+Provider-free implementation should first prove the request and publication contracts and deterministic replay. Then exercise Workbench freeze, graph-only approval, exact request admission, accounting, interrupted continuation and offline evaluation on fixtures. Freeze one treatment Run per retained origin, with at most 30 and 28 reconciliation slots respectively and all original Conditions in each Run. Live graph execution requires its own authorization against the exact slots, request envelopes, code and rate ceilings, with zero new upstream calls and zero retries. Explicitly separate any subsequent judgment approval.
+
+A provider-free estimate using each admitted Condition's worker-only request envelope under the proposed renderer, the full 50% supplement, 512 bytes of framing and 8,192 output tokens per attempt gives peak uncached ceilings of about USD 0.54 for A and USD 0.50 for B, or **USD 1.04 across at most 58 treatment calls** at the verified reference peak rates. This is a planning estimate. Recompute with exact rendered requests and authoritative rates at freeze and enforce the reviewed ceiling in Workbench. This estimate contains zero judge calls and supplies no paid authority. [DeepSeek peak rates](https://api-docs.deepseek.com/quick_start/pricing/) · [Workbench invocation approval](../../private_client_graph/workbench/approval.py#L11)
 
 The initial investigation verified the 35-Condition workload and both Discovery lineages, reproduced rejection of a same-ID excerpt in the current context strategy, and passed 19 existing reconciliation comparison and response-contract tests. Zero paid provider calls were attempted.
