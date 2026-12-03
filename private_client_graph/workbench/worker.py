@@ -31,7 +31,8 @@ def run(root: Path, identity: str, invocation: str, parent: int) -> None:
             bundle.authorization_id = command.get('authorization_id', invocation)
             from private_client_graph.research.provider import invoke_deepseek
             provider = partial(invoke_deepseek, api_key=os.getenv('DEEPSEEK_API_KEY', ''),
-                               max_output_tokens=stage.agent_output_tokens if stage else None)
+                               max_output_tokens=(2048 if isinstance(bundle.plan, RunPlan) and bundle.plan.is_evidence_recovery
+                                                  else stage.agent_output_tokens if stage else None))
         if not stage or not graph_stage_complete(bundle):
             with workbench_tracing(bundle) as tracing:
                 session = execute(bundle, provider=provider, live=live, tracing=tracing,
@@ -40,7 +41,7 @@ def run(root: Path, identity: str, invocation: str, parent: int) -> None:
             if reason != 'matrix_complete':
                 _finish(root, bundle, 'stopped', reason, invocation)
                 return
-            if stage:
+            if stage or (isinstance(bundle.plan, RunPlan) and bundle.plan.is_evidence_recovery):
                 write_json_once(bundle.path / 'graph-complete.json',
                                 checksum((bundle.path / 'manifest.json').read_bytes()))
         state, message = _evaluate_evidence(root, bundle, invocation, should_stop) if stage else (

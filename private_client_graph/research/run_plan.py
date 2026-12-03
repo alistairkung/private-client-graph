@@ -7,12 +7,14 @@ from private_client_graph.extraction import ExtractorVersion
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerRole
 
 from .agent_designs import (
-    HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT, PARALLEL_DISCOVERY_REFLECTOR,
+    EVIDENCE_RECOVERY, HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT,
+    PARALLEL_DISCOVERY_REFLECTOR,
     AgentDesign, AgentDesignCommitment, get_agent_design, legacy_agent_design,
 )
 from .plan import FiniteExperimentPlan
 from .case_metadata import CaseMetadata
 from .evidence_stage import EvidenceStage
+from .recovery_inputs import RetainedRecoveryLineage, ordered_source_digest
 from .retained_inputs import RetainedDiscoveryLineage, RetainedInputLineage, input_digests
 
 
@@ -42,6 +44,8 @@ class RunPlan(FiniteExperimentPlan):
     case_metadata: dict[str, CaseMetadata] = Field(default_factory=dict)
     retained_input_lineage: RetainedInputLineage | None = None
     retained_discovery_lineage: RetainedDiscoveryLineage | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+    retained_recovery_lineage: RetainedRecoveryLineage | None = Field(
         default=None, exclude_if=lambda value: value is None)
     benchmark_v4_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
     extractor_version: ExtractorVersion = 'v1'
@@ -89,12 +93,15 @@ class RunPlan(FiniteExperimentPlan):
         live = self.execution_mode == 'live'
         if live != (self.kind == 'live_experiment'):
             raise ValueError('Live execution requires an explicit live plan')
-        if live and (not self.task_call_cap or (not self.maximum_attempts and not self.is_reflection)):
+        if live and (not self.task_call_cap or (
+                not self.maximum_attempts and not (self.is_reflection or self.is_evidence_recovery))):
             raise ValueError('Live execution requires a paid matrix and explicit task cap')
         if not live and self.task_call_cap:
             raise ValueError('Offline plans cannot authorize paid calls')
         if bool(self.retained_discovery_lineage) != (self.is_reconciliation or self.is_reflection):
             raise ValueError('Retained review requires its own verified Parallel Discovery parent')
+        if bool(self.retained_recovery_lineage) != self.is_evidence_recovery:
+            raise ValueError('Evidence Recovery requires retained Exact-Edge lineage')
         if self.benchmark_v4_sha256:
             self._validate_benchmark_v4_matrix()
         elif self.agent_design or self.extractor_version == 'v2':
@@ -108,7 +115,7 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Replay requires saved extractions and no resolution')
         if self.resolver == 'none' and self.repetitions != 1:
             raise ValueError('No resolution has one deterministic observation per input')
-        if self.invocation_cap > 38 and not self.is_parallel_discovery:
+        if self.invocation_cap > 38 and not (self.is_parallel_discovery or self.is_evidence_recovery):
             raise ValueError('Invocation cap exceeds the existing limit of 38')
         if self.invocation_cap > self.maximum_attempts or (self.maximum_attempts and not self.invocation_cap):
             raise ValueError('Invocation bound must fit the frozen matrix')
@@ -141,6 +148,9 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Benchmark v4 requires all 35 Source-aware frozen inputs')
         if self.retained_discovery_lineage is not None:
             self._validate_retained_discovery_matrix(design)
+            return
+        if self.retained_recovery_lineage is not None:
+            self._validate_recovery_matrix(design)
             return
         origin = self.retained_input_lineage
         if origin is None:
@@ -176,6 +186,21 @@ class RunPlan(FiniteExperimentPlan):
             elif any((retained.parent_outcome, retained.parent_graph_digest, retained.request_digest)):
                 raise ValueError('Only reflection lineage binds parent graph publication')
 
+    def _validate_recovery_matrix(self, design: AgentDesign) -> None:
+        origin = self.retained_recovery_lineage
+        assert origin is not None
+        if (self.retained_input_lineage is not None or self.settings != design.default_settings()
+                or self.experiment_id != origin.experiment_id or self.run_id == origin.run_id
+                or (self.execution_mode == 'live' and (self.task_call_cap < self.max_calls or self.pricing is None))):
+            raise ValueError('Recovery requires its frozen settings, budget and a verified origin in this Experiment')
+        if set(origin.conditions) != {sample.sample_id for sample in self.inputs}:
+            raise ValueError('Reflector lineage must cover every frozen Condition')
+        for sample in self.inputs:
+            assert sample.sources is not None
+            condition = origin.conditions[sample.sample_id]
+            if condition.source_digest != ordered_source_digest(sample.sources):
+                raise ValueError('Retained Reflector lineage differs from the frozen Sources')
+
     def benchmark_design(self) -> AgentDesign:
         if self.agent_design is not None:
             return get_agent_design(self.agent_design.id, version=self.agent_design.version)
@@ -198,7 +223,13 @@ class RunPlan(FiniteExperimentPlan):
         return self.agent_design is not None and self.agent_design.id == PARALLEL_DISCOVERY_REFLECTOR
 
     @property
+    def is_evidence_recovery(self) -> bool:
+        return self.agent_design is not None and self.agent_design.id == EVIDENCE_RECOVERY
+
+    @property
     def maximum_attempts(self) -> int:
+        if self.retained_recovery_lineage is not None:
+            return self.retained_recovery_lineage.flag_count * 2
         if self.retained_discovery_lineage is not None:
             return self.retained_discovery_lineage.eligible_count
         extractions = len(self.inputs) * self.fresh_extractions if self.input_mode == 'fresh' else 0
@@ -211,7 +242,8 @@ class RunPlan(FiniteExperimentPlan):
         for template in self.inputs:
             eligible = (self.retained_discovery_lineage is not None
                         and self.retained_discovery_lineage.conditions[template.sample_id].packet_digest is not None)
-            if self.benchmark_v4_sha256 and (self.retained_input_lineage or self.retained_discovery_lineage):
+            if self.benchmark_v4_sha256 and (self.retained_input_lineage or self.retained_discovery_lineage
+                                             or self.retained_recovery_lineage):
                 sample_ids = [f'{template.sample_id}_fresh_01']
             elif self.input_mode == 'fresh':
                 sample_ids = [f'{template.sample_id}_fresh_{index:02d}' for index in range(1, self.fresh_extractions + 1)]

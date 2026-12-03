@@ -41,6 +41,9 @@ retrieval.
 
 ## Scoring
 
+The [evaluation methodology](../evaluation-methodology.md) defines the five
+headline metrics, matching contracts, failure denominators, and comparison rules.
+
 Each Run uses the same ordered roster, common relationship ontology,
 canonicalisation and semantic-edge scorer. Graph delivery reports use the
 following pooled counts across planned inputs.

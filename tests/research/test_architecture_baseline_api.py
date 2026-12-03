@@ -8,10 +8,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from private_client_graph.research.artifacts import benchmark_v4_scoring_digest, benchmark_v4_scoring_identity
-from private_client_graph.research.agent_designs import agent_design_catalogue
+from private_client_graph.research.agent_designs import EVIDENCE_RECOVERY, agent_design_catalogue, get_agent_design
 from private_client_graph.research.benchmark_v4 import load_roster
 from private_client_graph.research.evidence_stage import PAIR_EVIDENCE_CONTRACT, RELIABILITY_POLICY
-from private_client_graph.workbench.architecture_baseline_api import APPROVED_PROMPT_SHA256
+from private_client_graph.workbench.architecture_baseline_api import APPROVED_PROMPT_SHA256, BASELINE_DESIGNS
 from private_client_graph.workbench.api import create_app
 from private_client_graph.workbench.architecture_baseline_api import read_architecture_baseline
 
@@ -181,6 +181,16 @@ def test_private_route_serves_typed_sealed_architecture_baseline(monkeypatch, tm
     assert report['rows'][0]['matters'][0]['worst_failure_conditions'][0]['outcome'] == 'validation_failure'
 
 
+def test_sealed_architecture_baseline_survives_new_selectable_designs(tmp_path):
+    assert EVIDENCE_RECOVERY in {design.id for design in agent_design_catalogue()}
+    capsule = tmp_path / 'capsule'
+    _capsule(capsule)
+
+    report = read_architecture_baseline(capsule)
+    assert len(report.rows) == 14
+    assert all(row.architecture != EVIDENCE_RECOVERY for row in report.rows)
+
+
 def test_route_is_private_and_returns_not_found_without_operator_capsule(monkeypatch, tmp_path):
     client = _app_for(monkeypatch, tmp_path, None)
 
@@ -252,9 +262,10 @@ def _base_report() -> dict:
 
 
 def _rows() -> list[dict]:
+    designs = [get_agent_design(identity, version=version).label for identity, version in BASELINE_DESIGNS]
     return [
         _row(f'{design.id}-{arm}', arm, design.id, design.name, design.version)
-        for design in agent_design_catalogue()
+        for design in designs
         for arm in ('A', 'B')
     ]
 

@@ -293,8 +293,10 @@ function RunComparisonPanel({
           {data.benchmark_v4.left.state === "complete" && data.benchmark_v4.right.state === "complete"
             ? <PCGEvaluationComparison left={left} right={right} scope={graphScope} benchmark={data.benchmark_v4} />
             : <p>The metric comparison becomes available after both Benchmark Runs finish.</p>}
-          {data.benchmark_v4.shared_extraction_run_id && (
-            <p>{data.benchmark_v4.reflection
+          {(data.benchmark_v4.recovery || data.benchmark_v4.shared_extraction_run_id) && (
+            <p>{data.benchmark_v4.recovery
+              ? "Paired Exact-Edge Reflector → Evidence Recovery comparison."
+              : data.benchmark_v4.reflection
               ? "Verified Parallel Discovery parent and retained worker outputs."
               : data.benchmark_v4.reconciliation
               ? "Verified shared Parallel Discovery worker outputs."
@@ -302,6 +304,8 @@ function RunComparisonPanel({
           )}
           <details>
             <summary>Graph delivery and pipeline diagnostics</summary>
+            {data.benchmark_v4.recovery && <ReconciliationComparisonSummary
+              comparison={data.benchmark_v4.recovery} recovery />}
             {data.benchmark_v4.reflection && <ReconciliationComparisonSummary
               comparison={data.benchmark_v4.reflection} reflector />}
             {data.benchmark_v4.reconciliation && <ReconciliationComparisonSummary
@@ -498,9 +502,10 @@ function BenchmarkRunInspection({
 export function ReconciliationComparisonSummary({
   comparison,
   reflector = false,
-}: { comparison: ReconciliationComparison; reflector?: boolean }) {
+  recovery = false,
+}: { comparison: ReconciliationComparison; reflector?: boolean; recovery?: boolean }) {
   const attachments = comparison.verified_attachments;
-  const heading = reflector ? "Paired Reflector outcomes" : "Paired reconciliation outcomes";
+  const heading = recovery ? "Paired recovery outcomes" : reflector ? "Paired Reflector outcomes" : "Paired reconciliation outcomes";
   return <section aria-label={heading}>
     <h4>{heading}</h4>
     {reflector && <p>Pruning and flag classifications use the qualified Conditions.</p>}

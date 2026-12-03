@@ -1,6 +1,6 @@
 """Versioned Benchmark v4 execution strategies and their stage commitments."""
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -8,7 +8,11 @@ from private_client_graph.extraction import ExtractorVersion
 from private_client_graph.extraction.final_supported_relationships import final_supported_prompt_for_commitment
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES
 
-from .provider import ModelSettings
+from .provider import ModelSettings, RECOVERY_STAGES, recovery_response_schema
+
+from private_client_graph.extraction.evidence_recovery import (
+    RecoveryPlanningVersion, RecoveryReassessmentVersion, recovery_planning_prompt, recovery_reassessment_prompt,
+)
 
 if TYPE_CHECKING:
     from .runner import MatrixExecutor
@@ -60,10 +64,16 @@ def _reflection(*args, **kwargs):
     return execute_reflection(*args, **kwargs)
 
 
+def _evidence_recovery(*args, **kwargs):
+    from .recovery_run import execute_recovery
+    return execute_recovery(*args, **kwargs)
+
+
 REASONED_RECONCILIATION = 'reasoned-reconciliation'
 HYBRID_RECONCILIATION = 'hybrid-reconciliation'
 PARALLEL_DISCOVERY = 'parallel-discovery'
 PARALLEL_DISCOVERY_REFLECTOR = 'parallel-discovery-reflector'
+EVIDENCE_RECOVERY = 'parallel-discovery-reflector-evidence-recovery'
 PARALLEL_DISCOVERY_ATTEMPT_LIMIT = 70
 
 
@@ -194,6 +204,52 @@ _REFLECTOR_NO_ECHO = replace(_DESIGNS[PARALLEL_DISCOVERY_REFLECTOR],
     prompt_hashes=(*_PARALLEL_PROMPTS, ('reflection', '4659843d760d066977e4f3111e35b51d9224442ef6f9a09701723b4eb52c7216')),
     response_schema_sha256=_REFLECTOR_SCHEMA_HASH)
 
+CURRENT_RECOVERY_DESIGN_VERSION: Final = 3
+
+
+def recovery_stage_versions(design_version: int) -> tuple[RecoveryPlanningVersion, RecoveryReassessmentVersion]:
+    if design_version not in (1, 2, 3):
+        raise ValueError('Unknown Evidence Recovery design version')
+    return (1 if design_version == 1 else 2, 2 if design_version == 3 else 1)
+
+
+def recovery_prompts(version: int) -> dict[str, str]:
+    planning, reassessment = recovery_stage_versions(version)
+    return {'recovery_planning': recovery_planning_prompt(planning),
+            'recovery_reassessment': recovery_reassessment_prompt(reassessment)}
+
+
+def recovery_schema_digest() -> str:
+    from .retained_inputs import value_digest
+
+    return value_digest({stage: recovery_response_schema(stage).model_json_schema() for stage in RECOVERY_STAGES})
+
+
+_RECOVERY_V1 = AgentDesign(
+    AgentDesignLabel(id=EVIDENCE_RECOVERY, version=1, name='Parallel Discovery + Reflector + Evidence Recovery',
+        description='Investigates unresolved Exact-Edge flags using bounded search of the frozen Sources.',
+        reuse_extraction_from=PARALLEL_DISCOVERY_REFLECTOR),
+    'v1', 'none', _evidence_recovery, 'parallel-discovery-reflector-evidence-recovery-v1',
+    (*RECOVERY_STAGES, 'canonical_graph'),
+    (('recovery_planning', 'ecf2b1ba76f128f5ba1ac7b190f95b4c1ad71d7b356c02b89957080a84e061f1'),
+     ('recovery_reassessment', '989018c99eb4a76c57ce504c921760e5dd2c60adae1e4177b0d178df2a0a0aa1')),
+    response_schema_sha256='c9bf9042bc5764c5cab32acaf98d7bfdd0f43d746dbf9a49ff2aa402b39fc15d', selectable=False,
+)
+_RECOVERY_V2 = replace(_RECOVERY_V1,
+    label=_RECOVERY_V1.label.model_copy(update={'version': 2}),
+    implementation='parallel-discovery-reflector-evidence-recovery-v2',
+    prompt_hashes=(('recovery_planning', 'f88e36f735345f775592f968bc8e675c49623cee0a50aa51febe2e8aed3914b3'),
+                   _RECOVERY_V1.prompt_hashes[1]))
+_DESIGNS[EVIDENCE_RECOVERY] = replace(_RECOVERY_V2,
+    label=_RECOVERY_V2.label.model_copy(update={
+        'version': CURRENT_RECOVERY_DESIGN_VERSION,
+        'description': 'Experimental investigation of unresolved Exact-Edge flags using bounded frozen Source search.',
+    }),
+    implementation='parallel-discovery-reflector-evidence-recovery-v3',
+    prompt_hashes=(_RECOVERY_V2.prompt_hashes[0],
+                   ('recovery_reassessment', '85a9eb1ca4c539f30735a0c7daf7eba3a0fa8a0338b4f12f9baee14712436b78')),
+    selectable=True)
+
 
 def get_agent_design(identity: str, *, selectable_only: bool = False, version: int | None = None) -> AgentDesign:
     design = _DESIGNS.get(identity)
@@ -202,6 +258,11 @@ def get_agent_design(identity: str, *, selectable_only: bool = False, version: i
             design = _REFLECTOR_V1
         elif version == 3:
             design = _REFLECTOR_NO_ECHO
+    elif identity == EVIDENCE_RECOVERY:
+        if version == 1:
+            design = _RECOVERY_V1
+        elif version == 2:
+            design = _RECOVERY_V2
     if (design is None or (version is not None and version != design.label.version)
             or (selectable_only and not design.selectable)):
         raise ValueError(f'Agent Design is unavailable: {identity}')
@@ -210,6 +271,10 @@ def get_agent_design(identity: str, *, selectable_only: bool = False, version: i
 
 def executable_reflector_contract(commitment: AgentDesignCommitment | None) -> bool:
     return commitment == _DESIGNS[PARALLEL_DISCOVERY_REFLECTOR].commit()
+
+
+def executable_recovery_contract(commitment: AgentDesignCommitment | None) -> bool:
+    return commitment == _DESIGNS[EVIDENCE_RECOVERY].commit()
 
 
 def agent_design_catalogue() -> list[AgentDesignLabel]:

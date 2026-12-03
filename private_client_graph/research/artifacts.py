@@ -99,6 +99,7 @@ _RELIABILITY_SPRINT_SCORING_DIGEST = '0ee436fa563507fac0153a35429801fb6727781275
 _REFLECTOR_SCORING_DIGEST = '0de0d63d09b80bdb0df912572dd766a1cd6d872e4bd005bdbf0ef3cd822c15b4'
 _EXACT_EDGE_REFLECTOR_SCORING_DIGEST = '07751cef80e4d7fd18657fc3cbfd7e638a59c9ea6b20ef0dec6b8bee2646cf15'
 _NO_ECHO_PILOT_SCORING_DIGEST = '4c09e011a370c7a31910725494cf78bb5e094febfffc88815ef0d3fdf7f5f1b2'
+_RECOVERY_SCORING_DIGEST = 'fbadf9743e15a732badef55ee0cb5f543c4b33ea68bbac79927babf6db4c93ce'
 
 
 def benchmark_v4_scoring_identity(digest: str) -> str:
@@ -107,7 +108,7 @@ def benchmark_v4_scoring_identity(digest: str) -> str:
                   _UNIFIED_RUN_SCORING_DIGEST, _PARALLEL_DISCOVERY_SCORING_DIGEST,
                   _REASONED_RECONCILIATION_SCORING_DIGEST, _HYBRID_RECONCILIATION_SCORING_DIGEST,
                   _RELIABILITY_SPRINT_SCORING_DIGEST, _REFLECTOR_SCORING_DIGEST, _EXACT_EDGE_REFLECTOR_SCORING_DIGEST,
-                  _NO_ECHO_PILOT_SCORING_DIGEST):
+                  _NO_ECHO_PILOT_SCORING_DIGEST, _RECOVERY_SCORING_DIGEST):
         return _LEGACY_V4_SCORING_DIGEST
     return digest
 
@@ -164,6 +165,26 @@ def _require_reflector_contract(plan: RunPlan) -> str:
     return prompt
 
 
+def _recovery_provenance(plan: RunPlan) -> dict[str, Any]:
+    from .agent_designs import recovery_prompts, recovery_schema_digest
+    from .recovery_inputs import recovery_execution_commitment
+
+    design = plan.benchmark_design()
+    prompts = recovery_prompts(design.label.version)
+    prompt_hashes = {stage: checksum(prompt.encode()) for stage, prompt in prompts.items()}
+    schema_hash = recovery_schema_digest()
+    if prompt_hashes != dict(design.prompt_hashes) or schema_hash != design.response_schema_sha256:
+        raise ValueError('Recovery prompts or schemas differ from their versioned design')
+    return {'prompts': prompts, 'prompt_hashes': prompt_hashes,
+            'response_schema_sha256': schema_hash,
+            'recovery_execution': recovery_execution_commitment()}
+
+
+def _verify_recovery_commitment(plan: RunPlan, provenance: dict[str, Any]) -> None:
+    if any(provenance.get(key) != value for key, value in _recovery_provenance(plan).items()):
+        raise ValueError('Recovery implementation differs from its frozen prompts, schema or execution commitment')
+
+
 class Bundle:
     """One experiment's immutable manifest and persistent attempt ledger."""
     def __init__(self, path: Path, manifest: dict[str, Any]):
@@ -191,12 +212,14 @@ class Bundle:
                 if (manifest['provenance'].get('response_schema_sha256')
                         != self.plan.benchmark_design().response_schema_sha256):
                     raise ValueError('Reflection response schema differs from the frozen Agent Design commitment')
+            if self.plan.is_evidence_recovery:
+                _verify_recovery_commitment(self.plan, manifest['provenance'])
         self.task_ledger = Path(manifest['task_ledger'])
         self.authorization_id: str | None = None
 
     @classmethod
     def create(cls, path: Path, plan: ExperimentPlan, *, task_ledger: Path | None = None) -> "Bundle":
-        from .agent_designs import executable_reflector_contract
+        from .agent_designs import executable_recovery_contract, executable_reflector_contract
         from .provider import reconciliation_prompt
 
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256 and plan.agent_design is None:
@@ -204,6 +227,9 @@ class Bundle:
         if (isinstance(plan, RunPlan) and plan.is_hybrid_reconciliation
                 and plan.agent_design != plan.benchmark_design().commit()):
             raise ValueError('New Hybrid Runs require the current prompt commitment')
+        if (isinstance(plan, RunPlan) and plan.is_evidence_recovery
+                and not executable_recovery_contract(plan.agent_design)):
+            raise ValueError('New Evidence Recovery Runs require the current planning contract')
         reconciliation = (reconciliation_prompt(hybrid=plan.is_hybrid_reconciliation)
                           if isinstance(plan, RunPlan) and plan.is_reconciliation else None)
         reflection = None
@@ -223,6 +249,8 @@ class Bundle:
             manifest['provenance']['benchmark_v4_scoring_sha256'] = benchmark_v4_scoring_digest()
             if plan.is_hybrid_reconciliation or plan.is_reflection:
                 manifest['provenance']['response_schema_sha256'] = plan.benchmark_design().response_schema_sha256
+            if plan.is_evidence_recovery:
+                manifest['provenance'].update(_recovery_provenance(plan))
         write_json_once(path / 'manifest.json', manifest)
         write_json_once(path / 'manifest-checksum.json', checksum((path / 'manifest.json').read_bytes()))
         return cls(path, manifest)

@@ -9,9 +9,12 @@ export function ReviewSummary({
   frozen?: boolean;
 }) {
   const configuration = preview.proposal;
+  const recovery = preview.recovery_flag_count != null;
   const reflection = preview.reflection_call_maximum != null;
   const reconciliation = preview.reconciliation_call_maximum != null;
-  const stageAttempts = reflection ? `${preview.reflection_call_maximum} Reflector`
+  const stageAttempts = recovery
+    ? `${preview.recovery_planning_call_maximum} recovery planning · ${preview.recovery_reassessment_call_maximum} conditional reassessment`
+    : reflection ? `${preview.reflection_call_maximum} Reflector`
     : reconciliation ? `${preview.reconciliation_call_maximum} reconciliation`
     : `${preview.resolution_call_maximum} resolver`;
   return (
@@ -27,7 +30,8 @@ export function ReviewSummary({
       <dl className="review-summary">
         <dt>Pipeline</dt>
         <dd>
-          {reflection ? "Reflect on published parent graph → Build graph"
+          {recovery ? "Plan missing fact → Search frozen Sources → Reassess exact target → Build graph"
+            : reflection ? "Reflect on published parent graph → Build graph"
             : reconciliation ? "Reconcile retained worker outputs → Build graph"
             : configuration.resolver === "generative"
             ? "Generative Resolver → Build graph"
@@ -35,7 +39,8 @@ export function ReviewSummary({
         </dd>
         <dt>Inputs</dt>
         <dd>
-          {reflection ? "Verified Parallel Discovery parent Run and frozen Sources"
+          {recovery ? "Verified Exact-Edge v2 parent Run and frozen Sources"
+            : reflection ? "Verified Parallel Discovery parent Run and frozen Sources"
             : reconciliation ? "Verified Parallel Discovery worker outputs"
             : configuration.input_mode === "saved"
             ? configuration.benchmark_v4_sha256 ? "Verified candidates inherited from the selected Run" : "Saved extractions"
@@ -47,7 +52,7 @@ export function ReviewSummary({
             <dt>Agent Design</dt>
             <dd>{preview.agent_design.name}</dd>
           </>}
-          {(reflection || reconciliation) && configuration.retained_run_id && <>
+          {(recovery || reflection || reconciliation) && configuration.retained_run_id && <>
             <dt>Verified parent Run</dt>
             <dd><code>{configuration.retained_run_id}</code></dd>
           </>}
@@ -57,8 +62,9 @@ export function ReviewSummary({
             <dt>Task allowance</dt>
             <dd>{preview.task_paid_usage} used · cap {preview.task_paid_allowance} → {configuration.task_call_cap}</dd>
             <dt>Per-call token ceilings</dt>
-            <dd>Agent input/output {preview.agent_token_limits?.join(" / ")} · Judge input/output {preview.evidence_token_limits?.join(" / ")}</dd>
+            <dd>Agent input/output {preview.agent_token_limits?.join(" / ")}{preview.evidence_token_limits && ` · Judge input/output ${preview.evidence_token_limits.join(" / ")}`}</dd>
           </>}
+          {recovery && <><dt>Original unresolved flags</dt><dd>{preview.recovery_flag_count} · Exact-only evaluation</dd></>}
           <dt>Provider attempt maxima</dt>
           <dd>{preview.extraction_call_maximum} extraction · {stageAttempts}
             {preview.evidence_call_maximum != null && ` · ${preview.evidence_call_maximum} evidence judge`}

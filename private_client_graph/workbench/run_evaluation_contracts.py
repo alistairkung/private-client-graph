@@ -263,6 +263,8 @@ class BenchmarkV4Comparison(BaseModel):
     shared_extraction_run_id: str | None = None
     reconciliation: ReconciliationComparison | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
+    recovery: ReconciliationComparison | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
     reflection: ReconciliationComparison | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     left_quality: EvidenceQuality | None = Field(default=None, json_schema_extra={'x-typescript-optional': True})

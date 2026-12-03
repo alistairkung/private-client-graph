@@ -281,6 +281,7 @@ export type BenchmarkV4Comparison = {
   right_usage: BenchmarkV4Operations | null;
   shared_extraction_run_id: string | null;
   reconciliation?: ReconciliationComparison | null;
+  recovery?: ReconciliationComparison | null;
   reflection?: ReconciliationComparison | null;
   left_quality?: EvidenceQuality | null;
   right_quality?: EvidenceQuality | null;
@@ -294,6 +295,8 @@ export type BenchmarkV4Operations = {
   evidence_assessment?: BenchmarkStageUsage | null;
   reconciliation?: BenchmarkStageUsage | null;
   reflection?: BenchmarkStageUsage | null;
+  recovery_planning?: BenchmarkStageUsage | null;
+  recovery_reassessment?: BenchmarkStageUsage | null;
   discovery?: BenchmarkStageUsage | null;
   parallel_pair_seconds?: number | null;
   full_pipeline: BenchmarkStageUsage;
@@ -966,6 +969,9 @@ export type Preview = {
   reflection_call_maximum?: number | null;
   eligible_reflection_inputs?: number | null;
   eligible_resolution_inputs?: number | null;
+  recovery_flag_count?: number | null;
+  recovery_planning_call_maximum?: number | null;
+  recovery_reassessment_call_maximum?: number | null;
   matrix_call_maximum: number;
   evidence_judge_model?: string | null;
   evidence_call_maximum?: number | null;
@@ -1174,6 +1180,163 @@ export type ReconciliationRelationshipEvidence = {
   added: Array<ReconciliationQuotation>;
 };
 
+export type RecoveryAttachment = {
+  passage_id: string;
+  quotation: string;
+  explanation: string;
+};
+
+export type RecoveryAttemptAudit = {
+  attempt_id: string;
+  status: "completed" | "provider_error" | "uncertain" | "invalid" | "envelope_exceeded";
+  request_sha256: string;
+  receipt_sha256: string | null;
+  failure_detail: string | null;
+  usage: TokenUsage | null;
+  provider_seconds: number | null;
+  returned_model: string | null;
+};
+
+export type RecoveryAudit = {
+  parent_run_id: string;
+  discovery_run_id: string;
+  status: "fully_recovered" | "partially_recovered" | "unchanged" | "fallback" | "no_flags" | "inherited_unavailable";
+  flags: Array<RecoveryFlagAudit>;
+  remaining_flag_ids: Array<string>;
+  failure_detail: string | null;
+};
+
+export type RecoveryConfirm = {
+  flag_id: string;
+  status: "confirm";
+  rationale: string;
+  passage_ids: Array<string>;
+  attachments: Array<RecoveryAttachment>;
+};
+
+export type RecoveryFlag = {
+  flag_id: string;
+  relationship: ReconciledRelationship;
+  rationale: string;
+  citations: Array<RecoveryQuotation>;
+  existing_evidence: Array<RecoveryQuotation>;
+};
+
+export type RecoveryFlagAudit = {
+  flag: RecoveryFlag;
+  planning: RecoveryAttemptAudit;
+  plan: RecoveryPlanningResponse | null;
+  search: RecoverySearchRecord | null;
+  reassessment: RecoveryAttemptAudit | null;
+  decision: RecoveryReassessmentResponse | null;
+  applied: boolean;
+  diagnostic: string | null;
+  proposed_attachments: Array<ValidatedRecoveryAttachment>;
+  added_attachments: Array<ValidatedRecoveryAttachment>;
+};
+
+export type RecoveryHint = {
+  id: string;
+  kind: "name" | "alias" | "document_reference" | "clause_identifier" | "phrase";
+  text: string;
+};
+
+export type RecoveryHit = {
+  hint_id: string;
+  match_type: "literal" | "partial_reference";
+  start: number;
+  end: number;
+};
+
+export type RecoveryInspection = {
+  parent_run_id: string;
+  discovery_run_id: string;
+  status: "fully_recovered" | "partially_recovered" | "unchanged" | "fallback" | "no_flags" | "inherited_unavailable";
+  flags: Array<RecoveryFlagAudit>;
+  remaining_flag_ids: Array<string>;
+  failure_detail: string | null;
+  responses: Record<string, RecoveryProviderResponse>;
+};
+
+export type RecoveryPassage = {
+  id: string;
+  source_id: string;
+  start: number;
+  end: number;
+  text: string;
+  hits: Array<RecoveryHit>;
+};
+
+export type RecoveryPlanningResponse = {
+  decision: RecoverySearchPlan | RecoverySkipPlan;
+};
+
+export type RecoveryProviderResponse = {
+  payload: Record<string, unknown> | null;
+  raw_response: Record<string, unknown> | null;
+  error_type: string | null;
+};
+
+export type RecoveryQuotation = {
+  source_id: string;
+  quotation: string;
+};
+
+export type RecoveryReassessmentResponse = {
+  decision: RecoveryConfirm | RecoveryRemove | RecoveryUnresolved;
+};
+
+export type RecoveryRemove = {
+  flag_id: string;
+  status: "remove";
+  rationale: string;
+  passage_ids: Array<string>;
+};
+
+export type RecoverySearchPlan = {
+  flag_id: string;
+  status: "search";
+  missing_fact: string;
+  hints: Array<RecoveryHint>;
+};
+
+export type RecoverySearchRecord = {
+  version: 1;
+  flag_id: string;
+  source_ids: Array<string>;
+  source_hashes: Record<string, string>;
+  context_characters: 400;
+  window_characters: 960;
+  passages_per_source: 3;
+  passages_per_flag: 12;
+  passages: Array<RecoveryPassage>;
+  coverage: Array<RecoverySourceCoverage>;
+  hints_with_passages: Array<string>;
+};
+
+export type RecoverySkipPlan = {
+  flag_id: string;
+  status: "skip";
+  reason: "no_specific_fact" | "rationale_mismatch";
+  explanation: string;
+};
+
+export type RecoverySourceCoverage = {
+  source_id: string;
+  eligible_hits: number;
+  covered_hits: number;
+  omitted_source_cap: number;
+  omitted_flag_cap: number;
+};
+
+export type RecoveryUnresolved = {
+  flag_id: string;
+  status: "unresolved";
+  rationale: string;
+  reason: "no_passages" | "irrelevant_passages" | "insufficient_passages" | "unresolved_conflict";
+  passage_ids: Array<string>;
+};
+
 export type ReferenceCostEstimate = {
   total: number;
   currency: string;
@@ -1272,6 +1435,7 @@ export type ResearchResult = {
   parallel_discovery?: ParallelDiscoveryAudit | null;
   reconciliation?: ReconciliationAudit | null;
   reflection?: ReflectionAudit | null;
+  recovery?: RecoveryAudit | null;
 };
 
 export type RunAggregate = {
@@ -1409,6 +1573,7 @@ export type RunObservation = {
   parallel_discovery?: ParallelDiscoveryInspection | null;
   reconciliation?: ReconciliationInspection | null;
   reflection?: ReflectionInspection | null;
+  recovery?: RecoveryInspection | null;
 };
 
 export type RunStatus = {
@@ -1744,6 +1909,19 @@ export type UnresolvedIssue = {
   anchor_refs: Array<string>;
   evidence_refs: Array<string>;
   rationale: string;
+};
+
+export type ValidatedRecoveryAttachment = {
+  flag_id: string;
+  missing_fact: string;
+  passage_id: string;
+  source_id: string;
+  quotation: string;
+  start: number;
+  end: number;
+  explanation: string;
+  receipt_id: string;
+  already_attached: boolean;
 };
 
 export type VerifiedAttachmentChanges = {

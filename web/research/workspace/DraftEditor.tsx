@@ -15,7 +15,7 @@ import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
 import { CasePicker } from "./CasePicker";
 import { AgentDesignSelect } from "./AgentDesignSelect";
-import { benchmarkConfiguration, compatibleExtractionRuns, usesRetainedWorkers } from "./run-configuration";
+import { benchmarkConfiguration, compatibleExtractionRuns, retainedOriginLabel, usesRecoveryOrigin, usesRetainedWorkers } from "./run-configuration";
 import { authorizeReviewedRun, freezeDraft, getRun, previewDraft, saveDraft } from "./api";
 import "../configuration/configuration.css";
 
@@ -61,8 +61,9 @@ export function DraftEditor({
   const origins = compatibleExtractionRuns(extractorRuns, design, capabilities.live_task?.task_id, benchmark);
   const designAvailable = designs.some(item => item.id === design?.id);
   const reconciliation = usesRetainedWorkers(design);
-  const originLabel = reconciliation ? "Verified Parallel Discovery origin" : "Verified extraction origin";
-  const originMissing = reconciliation
+  const recovery = usesRecoveryOrigin(design);
+  const originLabel = retainedOriginLabel(design);
+  const originMissing = (reconciliation || recovery)
     ? !origins.some(origin => origin.id === configuration.retained_run_id)
     : !configuration.retained_run_id;
   const needsOrigin = !!(isBenchmark && design?.reuse_extraction_from && originMissing);
@@ -101,7 +102,7 @@ export function DraftEditor({
     setError("");
     setState("Checking draft…");
     if (blockedByDesign) {
-      setState(needsOrigin ? `Select a ${reconciliation ? "verified Parallel Discovery origin" : "verified extraction origin"}` : "Choose an available Agent Design");
+      setState(needsOrigin ? `Select a ${recovery ? "verified Exact-Edge v2 origin" : reconciliation ? "verified Parallel Discovery origin" : "verified extraction origin"}` : "Choose an available Agent Design");
       saving(false);
       return;
     }
@@ -145,7 +146,7 @@ export function DraftEditor({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [configuration, id, blockedByDesign, needsOrigin, reconciliation, retry]); // saved is a notification, not an input to persistence.
+  }, [configuration, id, blockedByDesign, needsOrigin, reconciliation, recovery, retry]); // saved is a notification, not an input to persistence.
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (state !== "Saved") {
@@ -284,7 +285,9 @@ export function DraftEditor({
   const freezeButton = <button type="button" disabled={busy} onClick={() => void freeze()}>
     {working ? unified ? "Starting…" : "Freezing…" : unified ? "Authorize and Run" : "Freeze Run"}
   </button>;
-  const freezeNote = unified
+  const freezeNote = recovery
+    ? "One approval covers recovery planning and conditional reassessment. No new evidence judge calls."
+    : unified
     ? "One approval covers the Agent Design and the evidence assessment."
     : "Freezing saves the configuration for this Run. You start execution separately.";
   const configurationFields = (
@@ -315,7 +318,7 @@ export function DraftEditor({
               {originLabel}
               <select value={originMissing ? "" : configuration.retained_run_id ?? ""} disabled={busy}
                 onChange={event => selectDesign(design, event.target.value)}>
-                {reconciliation && originMissing && <option value="">Choose a Run</option>}
+                {(reconciliation || recovery) && originMissing && <option value="">Choose a Run</option>}
                 {origins.map(run => (
                   <option key={run.id} value={run.id}>
                     Run {runNumbers?.[run.id] ?? runIds.indexOf(run.id) + 1} · {run.agent_design?.name}
@@ -323,7 +326,7 @@ export function DraftEditor({
                 ))}
               </select>
             </label>
-          ) : <p>Use a compatible completed {reconciliation ? "Parallel Discovery" : "extraction"} Run in this Experiment.</p>)}
+          ) : <p>Use a compatible completed {recovery ? "Exact-Edge v2" : reconciliation ? "Parallel Discovery" : "extraction"} Run in this Experiment.</p>)}
         </>
       ) : configuration.retained_run_id ? (
         <p>

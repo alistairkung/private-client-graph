@@ -65,6 +65,9 @@ reliability unmeasured on this panel.
 
 ## Current Run contract
 
+The separately runnable [Evidence Recovery design](reflector-led-evidence-recovery.md)
+can reuse a verified Exact-Edge v2 Run as its immutable origin.
+
 New Runs use the Exact-Edge arm’s frozen prompt and response schema from the
 diagnostic at `3c4f47fb`. A removal must echo the canonical source and target
 names, relationship type and direction for its parent relationship ID, give a

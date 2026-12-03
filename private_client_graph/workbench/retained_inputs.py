@@ -13,6 +13,7 @@ from private_client_graph.research.benchmark_v4_discovery_origin import (
 from private_client_graph.research.benchmark_v4_origin import load_extraction_origin
 from private_client_graph.research.provider import ModelSettings
 from private_client_graph.research.inputs import ResearchInput
+from private_client_graph.research.recovery_inputs import RecoveryOrigin
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.retained_inputs import (
     RetainedInputLineage, RetainedSampleLineage, input_digests,
@@ -120,3 +121,17 @@ def _verify_sample(path: Path, sample: ResearchInput, template: ResearchInput, a
             for candidate in sample.sourced_extraction.relationships]})
         if projection != sample.extraction:
             raise ValueError('Retained legacy projection differs from the sourced provider output')
+
+
+def load_benchmark_v4_recovery_origin(root: Path, experiment: str, run: str, workload: BenchmarkWorkload) -> RecoveryOrigin:
+    """Admit only replay-verified Exact-Edge origins in the selected Experiment."""
+    from private_client_graph.research.recovery_origin import load_recovery_origin
+
+    if run not in read_experiment(root, experiment).run_ids:
+        raise ValueError('Recovery origin must belong to this Experiment')
+    _verify_execution_binding(root / run)
+    origin = load_recovery_origin(root, experiment, run, workload)
+    membership = read_record(experiment_path(root, experiment) / 'runs' / f'{run}.json')
+    if membership['plan_digest'] != origin.lineage.plan_digest:
+        raise ValueError('Recovery origin differs from its Run membership')
+    return origin
