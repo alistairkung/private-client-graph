@@ -58,11 +58,19 @@ The provider-free analysis loaded the verified roster and Sources through `load_
 
 Across all Conditions there are 323 Source instances and 235 distinct bodies. The median distinct body is 89 units. The 90th and 95th percentiles are approximately 220 and 258. Every distinct body contains a blank-line separator. The largest body contains a 694-unit paragraph by that separator rule. A 256-unit cap would split 13 distinct bodies across 16 qualified Conditions and U8. A 512-unit cap in the same units would split one distinct body in U8.
 
-The unaffected prompt content limits possible total savings. In the two verified arms, the `sources` array accounts for about 27% and 28% of median qualified packet JSON bytes and 58% and 59% for U8. These figures exclude the system prompt and describe serialized bytes. Measure actual provider input tokens and cache usage separately. The retained controls' known cache-adjusted incremental estimates were USD 0.065523 for A and USD 0.048906 for B at the frozen baseline rates. B has one attempt with unknown usage. Pricing and experiment ceilings must be frozen for the treatment before an approval.
+Unchanged worker outputs materially limit achievable context savings. In the two verified arms, the `sources` array accounts for about 27% and 28% of median qualified packet JSON bytes and 58% and 59% for U8. These figures exclude the system prompt and describe serialized bytes. Measure actual provider input tokens and cache usage separately. The retained controls' known cache-adjusted incremental estimates were USD 0.065523 for A and USD 0.048906 for B at the frozen baseline rates. B has one attempt with unknown usage. Pricing and experiment ceilings must be frozen for the treatment before an approval.
 
 ## Grill decision 1 · Retrieval unit and chunking
 
-**Open.** Proposed starting point: preserve Sources up to 256 whitespace-delimited units whole. Split larger Sources into exact contiguous spans at paragraph boundaries where practical, then line and whitespace boundaries as needed to enforce the 256-unit cap. Use a 32-unit overlap between consecutive chunks of the same oversized Source. Keep original Source IDs and zero-based half-open Unicode code-point offsets. Never join across Source boundaries. Apply the same rule to every Source. Chunk size controls retrieval granularity. The model input budget is a separate decision.
+**Agreed.** Use an independently configurable, deterministic chunker. It takes an ordered sequence of frozen Sources and a versioned chunking configuration and produces spans in Source and offset order. Dense, lexical and hybrid backends can use the same span construction. This experiment uses one predeclared configuration with a cap of 256 units and an overlap of 32 units. Benchmark v4 outcomes will be used for evaluation, with any future configuration evaluated in a separate experiment.
+
+1. Count each maximal run of non-whitespace Unicode code points as one unit, using Python's `str.split()` whitespace semantics. A nonempty Source with at most 256 units yields its full span, including all leading and trailing whitespace. An empty body has no characters to cover and yields no spans.
+2. Start the first chunk at offset zero. While more than 256 units remain from the current start, consider gaps following units 128 through 256 of that chunk, inclusive. The lower bound is half the cap rounded up, or the overlap plus one if larger. This keeps the latest useful structural break eligible while guaranteeing that the next chunk advances.
+3. Choose the latest eligible paragraph gap. Otherwise choose the latest eligible line gap, then the latest eligible whitespace gap. A gap containing at least two line breaks is a paragraph gap. CRLF counts as one break. LF and lone CR also count as breaks, Unicode line separator counts as a line break, and Unicode paragraph separator makes a paragraph gap. Set the end to the start offset of the first unit after that gap, so the span includes the whitespace preceding that unit.
+4. Start the next chunk at the beginning of the last 32 units of the preceding chunk. Each nonfinal chunk advances by at least 96 units under the frozen configuration. Once the remaining units fit, end the final chunk at the original text length. The chunks therefore cover every code point, from leading indentation to trailing whitespace. All spans stay within one Source.
+5. Preserve the original Source ID and exact zero-based, half-open Unicode code-point offsets. The passage body is the original `source.text[start:end]` slice. Preserve its case, whitespace, punctuation and Unicode representation. Validate that every nonempty Source is fully covered, every span fits the unit cap, and every consecutive pair of split chunks shares exactly 32 units.
+
+The chunking unit sets passage size. The BM25 lexical tokenizer determines term statistics from a derived view. Provider billing tokens apply to the rendered reconciliation request.
 
 | Option | Trade-off |
 | --- | --- |
@@ -71,13 +79,31 @@ The unaffected prompt content limits possible total savings. In the two verified
 | Fixed windows with overlap | Predictable size and simple replay. Boundaries routinely cut sentences or clauses, and short Sources can be fragmented with small windows. |
 | Structure-aware splitting of oversized Sources | Keeps short correspondence and notes intact and narrows retrieval within long Sources. Structural boundaries and overlap soften local cuts. Cross-Source references and distant qualifications still depend on query coverage and context assembly. |
 
-Use a single predeclared baseline. The size proposal uses the observed distribution as a feasibility check. Its retrieval quality and cost effects remain to be measured. Source spans may surround an exact Evidence quotation. Span selection does not establish the admissibility of a new quote or relationship. [BM25 and document length normalization](https://doi.org/10.1561/1500000019)
+Source spans may surround an exact Evidence quotation. Publication authority remains with the verified worker anchors. The corpus measurements describe retrieval granularity and leave the quality–cost outcome open.
+
+## Grill decision 2 · BM25 indexing and ranking
+
+**Open.** Recommend a small in-memory Python implementation using standard library term counts and one specified BM25 formula. The approved chunking rule gives a conservative upper bound of 25 chunks per qualified Condition and 77 in U8. PCG currently has no declared BM25 or NumPy dependency. A local index and a scan of per-chunk term counts are a defensible starting point at this scale. [Current dependencies](../../pyproject.toml) · [Injected retrieval boundary](../../private_client_graph/research/retrieval.py#L13)
+
+| Option | Trade-off |
+| --- | --- |
+| Standard library implementation | Keeps tokenization, scores and tie-breaking visible and versionable. PCG owns formula correctness, fixture tests and numeric reproducibility. |
+| Established Python library | Reuses existing scoring code. `rank_bm25` adds NumPy and its default Okapi variant adjusts negative IDF using the corpus mean. BM25S offers a Lucene-style variant and efficient sparse indexes, with a NumPy dependency. Both need PCG's tokenizer, provenance and tie policy. [Rank-BM25 source](https://github.com/dorianbrown/rank_bm25/blob/master/rank_bm25.py) · [BM25S](https://github.com/xhluca/bm25s) |
+| SQLite FTS5 | In-process and available in the inspected Python environment. It couples replay to SQLite's build, tokenizer and BM25 variant, and adds query encoding. [FTS5 ranking](https://www.sqlite.org/fts5.html#the_bm25_function) |
+
+### Proposed configuration
+
+- Build one ephemeral index over exact chunks from the current Condition's frozen ordered Sources. Use each chunk with at least one lexical token as one document. Reuse that index across every query for the Condition and rebuild it for replay. Cross-Matter indexing would make each Matter's scores depend on other Matters, even if final results were filtered to the intended Matter.
+- Apply the same versioned tokenizer to passage bodies and queries. Use Unicode NFKC followed by case folding on a derived string. Take runs of Unicode letters and numbers with attached combining marks. Punctuation, hyphens and slashes separate terms, so `Anne-Marie`, `12/03/2024` and `TR-42` retain searchable components. Keep digits, accents and stop words. Start with body text alone and keep Source titles and IDs as attribution metadata. Full-phrase matching, title boosts, stemming and synonym expansion add experimental variables. Freeze the Unicode database version for replay.
+- Set `k1 = 1.2` and `b = 0.75`. Use `log1p((N - df + 0.5) / (df + 0.5))` for positive inverse document frequency, where `N` counts indexed chunks and `df` counts chunks containing the term. Score each distinct query term once using `idf * tf * (k1 + 1) / (tf + k1 * (1 - b + b * length / avg_length))`. Use lexical token counts for `length` and `avg_length`. Sum query-term contributions in Unicode code-point order in the bound runtime. Positive IDF gives matching terms a positive contribution even in small corpora. [Lucene parameters and IDF](https://lucene.apache.org/core/9_12_1/core/org/apache/lucene/search/similarities/BM25Similarity.html) · [BM25 derivation](https://doi.org/10.1561/1500000019)
+- Return only lexical matches. Rank by descending score, then by frozen Source order, start offset and end offset. Return an empty ranking for an empty or unmatched query or an empty index. Result limits and merging across queries belong to context assembly.
+
+Keep the score and tokenizer version under trusted execution authority. Agree the exact receipt serialization and numeric replay checks in the replay round.
 
 ## Decisions for subsequent rounds
 
 | Decision | Question to settle |
 | --- | --- |
-| BM25 indexing and ranking | Per-Matter corpus scope, implementation and version, lexical tokenizer, parameters, stable ties and rebuild policy. |
 | Query construction | How verified candidates, findings, worker quotes and Source references drive deterministic queries and surface competing or qualifying documentary material. |
 | Evidence anchors | Whether nearby Source context is mandatory and how to handle repeated occurrences and anchor budget pressure. |
 | Context assembly and budget | Query result merging, deduplication, ordering, coverage, global budget, empty matches and explicit fallback policy. |
