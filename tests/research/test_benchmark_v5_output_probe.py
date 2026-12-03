@@ -101,3 +101,51 @@ def test_reviewer_retest_precommits_both_full_panels_over_original_inputs(tmp_pa
     assert all(trial.packet.stage == 'review' and trial.packet.payload == original[trial.original_case]
                for trial in plan.trials)
     assert not (root / 'live-task.json').exists()
+
+
+def test_remediation_probe_accounts_for_corrections_and_replays(tmp_path, monkeypatch):
+    root = tmp_path / 'history'
+    for _, case in output_probe._RETESTS:
+        directory = case_dir(root, case)
+        frozen = {'cutoff': '2000-01-01', 'sources': [{'id': 'letter', 'title': 'Letter', 'text': case}]}
+        receipts = {}
+        for slot in output_probe._READERS:
+            request = {'stage': 'review', 'payload': {**frozen, 'ontology': ['spouse_of']},
+                       'route': ModelRoute(output_limit=8192).model_dump(mode='json')}
+            path = directory / 'attempts' / f'{slot}.start.json'
+            put_record(path, {'request': request, 'request_digest': value_digest(request)})
+            receipts[path.name] = checksum(path.read_bytes())
+        put_record(directory / 'sources-0.json', frozen)
+        put_record(directory / 'result.json', {'receipt_digests': receipts})
+
+    plan = output_probe.prepare_probe(root, study='reviewer-remediation')
+    assert len(plan.trials) == 10
+    assert (plan.limits.attempts, plan.limits.max_usd) == (20, Decimal('2.211840'))
+    assert plan.limits.remediation.reviewer_reconsideration
+    assert not (root / 'live-task.json').exists()
+
+    execution = tmp_path / 'execution'
+    execution.mkdir(mode=0o700)
+    task = initialize_task(execution, 'remediation probe fixture')
+    calls = []
+    empty_review = {'relationships': [], 'unresolved': [], 'contradictions': []}
+
+    def fake_call(self, packet):
+        calls.append(packet)
+        if len(calls) == 1:
+            return ProviderResponse(output={}, finish_reason='length', usd=Decimal('0.02'))
+        if 'remediation' in packet.payload:
+            return ProviderResponse(output={'action': 'resubmit_artifact', 'reflection': 'Complete the JSON.',
+                                            'artifact': empty_review}, usd=Decimal('0.001'))
+        return ProviderResponse(output=empty_review, usd=Decimal('0.001'))
+
+    monkeypatch.setattr(OpenRouter, '__call__', fake_call)
+    authority = LiveAuthority(plan_digest=plan.digest, approval_reference='fixture', task_cap=20)
+    result = output_probe.run_probe(execution, plan, 'remediation-fixture', authority, OpenRouter('unused-fixture'))
+    assert result['passed'] is True
+    assert result['attempts'] == task_state(Path(task['ledger']))['used'] == 11
+    assert result['remediation_summary']['initial_valid'] == 9
+    assert result['remediation_summary']['successful_remediations'] == 1
+    assert result['remediation_summary']['incremental_reported_usd'] == '0.001'
+    assert output_probe.verify_probe(execution, result['probe_id']) == result
+    assert not (execution / 'v5-cases').exists()

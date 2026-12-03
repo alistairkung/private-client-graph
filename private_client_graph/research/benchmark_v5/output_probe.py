@@ -1,5 +1,6 @@
 """Stage-only probes over retained V5 authoring and documentary inputs."""
 import argparse
+from collections import Counter
 from decimal import Decimal
 import json
 import os
@@ -12,14 +13,15 @@ from private_client_graph.research.artifacts import BudgetExceeded, checksum
 from private_client_graph.research.retained_inputs import value_digest
 
 from .case import preflight_case
-from .contracts import AUTHOR_OUTPUT_LIMIT, REVIEW_OUTPUT_LIMIT, CaseRequest, Contract, DocumentaryText, Key, Limits, ModelRoute
+from .contracts import AUTHOR_OUTPUT_LIMIT, REVIEW_OUTPUT_LIMIT, CaseRequest, Contract, DocumentaryText, Key, Limits, ModelRoute, RemediationPolicy
 from .providers import OpenRouter, Packet, resolve_route
 from .reviewer import ReviewerContractError, ReviewerResponse, canonicalize_review
 from .storage import (
-    AttemptFailure, Journal, LiveAuthority, RouteCommitmentFailure, bind_live_authority,
+    AttemptFailure, Journal, LiveAuthority, ProviderAuthorityFailure, RouteCommitmentFailure, bind_live_authority,
     case_dir, locked, private_root, put_record, read_record,
 )
-from .workflow import OutputContractFailure, stage_packet, validate_stage_output
+from .remediation import OutputContractFailure, RemediationFailure, execute_task
+from .workflow import stage_packet, validate_stage_output
 
 
 _KIND = 'v5-output-probe'
@@ -31,7 +33,7 @@ _RETESTS = (
     ('exploratory', '42cc00556377ff6ed6511638c11ff3a4'),
     ('hypothesis', '20732a1fec2909283d1edbd5424d811f'),
 )
-Study = Literal['original-output', 'reviewer-canonicalisation']
+Study = Literal['original-output', 'reviewer-canonicalisation', 'reviewer-remediation']
 
 
 class Trial(Contract):
@@ -42,7 +44,7 @@ class Trial(Contract):
 
 
 class ProbePlan(Contract):
-    version: Literal['pcg-v5-output-probe-v2'] = 'pcg-v5-output-probe-v2'
+    version: Literal['pcg-v5-output-probe-v3'] = 'pcg-v5-output-probe-v3'
     study: Study = 'original-output'
     execution_contract: str
     frozen_sources: str
@@ -50,9 +52,12 @@ class ProbePlan(Contract):
 
     @property
     def limits(self) -> Limits:
-        return Limits(attempts=len(self.trials), max_usd=sum(
-            (trial.packet.route.reservation for trial in self.trials), Decimal(0)),
-            output_retries=0, repairs=0, parallelism=1, seconds=900)
+        remediation = (RemediationPolicy(stages=('review',), reviewer_reconsideration=True)
+                       if self.study == 'reviewer-remediation' else None)
+        multiplier = 2 if remediation else 1
+        budget = multiplier * sum((trial.packet.route.reservation for trial in self.trials), Decimal(0))
+        return Limits(attempts=len(self.trials) * multiplier, max_usd=budget, remediation=remediation,
+                      output_retries=0, repairs=0, parallelism=1, seconds=1800 if remediation else 900)
 
     @property
     def digest(self) -> str:
@@ -60,8 +65,8 @@ class ProbePlan(Contract):
 
 
 def prepare_probe(historical_root: Path, *, study: Study = 'original-output') -> ProbePlan:
-    if study == 'reviewer-canonicalisation':
-        return _prepare_reviewer_retest(historical_root)
+    if study != 'original-output':
+        return _prepare_reviewer_retest(historical_root, study)
     exploratory = case_dir(historical_root, _EXPLORATORY)
     hypothesis = case_dir(historical_root, _HYPOTHESIS)
     frozen = read_record(hypothesis / 'sources-0.json')
@@ -71,7 +76,7 @@ def prepare_probe(historical_root: Path, *, study: Study = 'original-output') ->
     return ProbePlan(execution_contract=_execution_contract(), frozen_sources=value_digest(frozen), trials=trials)
 
 
-def _prepare_reviewer_retest(historical_root: Path) -> ProbePlan:
+def _prepare_reviewer_retest(historical_root: Path, study: Study) -> ProbePlan:
     trials: list[Trial] = []
     frozen_commitments: dict[str, str] = {}
     for label, identity in _RETESTS:
@@ -81,7 +86,7 @@ def _prepare_reviewer_retest(historical_root: Path) -> ProbePlan:
         _require_frozen_review_inputs(seats, frozen)
         trials.extend(seats)
         frozen_commitments[identity] = value_digest(frozen)
-    return ProbePlan(study='reviewer-canonicalisation', execution_contract=_execution_contract(),
+    return ProbePlan(study=study, execution_contract=_execution_contract(),
                      frozen_sources=value_digest(frozen_commitments), trials=tuple(trials))
 
 
@@ -154,28 +159,70 @@ def _assess(plan: ProbePlan, journal: Journal) -> dict:
     stop = None
     for trial in plan.trials:
         try:
-            response = journal.attempt(trial.slot, trial.packet)
-            if trial.packet.stage == 'author':
-                validate_stage_output(response, DocumentaryText)
-            else:
-                observations = validate_stage_output(response, ReviewerResponse)
-                source_ids = (source['id'] for source in trial.packet.payload['sources'])
-                canonicalize_review(observations, source_ids=source_ids)
-        except (BudgetExceeded, RouteCommitmentFailure) as error:
+            _run_trial(journal, trial)
+        except (BudgetExceeded, RouteCommitmentFailure, ProviderAuthorityFailure) as error:
             stop = str(error)
             dispositions[trial.slot] = 'stopped'
             break
         except AttemptFailure:
             dispositions[trial.slot] = 'operational_failure'
+        except RemediationFailure as error:
+            dispositions[trial.slot] = {'invalid_output': str(error)}
+            if error.hard_stop:
+                stop = str(error)
+                break
         except (OutputContractFailure, ReviewerContractError) as error:
             dispositions[trial.slot] = {'invalid_output': str(error)}
         else:
             dispositions[trial.slot] = 'valid'
     attempts, reserved, reported = journal.usage()
-    return {'probe_id': journal.directory.name, 'plan_digest': plan.digest, 'dispositions': dispositions,
+    result = {'probe_id': journal.directory.name, 'plan_digest': plan.digest, 'dispositions': dispositions,
             'passed': stop is None and all(value == 'valid' for value in dispositions.values()), 'stop': stop,
             'attempts': attempts, 'reserved_usd': str(reserved),
             'reported_usd': None if reported is None else str(reported), 'receipt_digests': journal.digests()}
+
+    if journal.limits.remediation:
+        result['remediation_summary'] = _remediation_summary(journal, dispositions)
+    return result
+
+
+def _run_trial(journal: Journal, trial: Trial) -> None:
+    if trial.packet.stage == 'author':
+        validate_stage_output(journal.attempt(trial.slot, trial.packet), DocumentaryText)
+        return
+    source_ids = tuple(source['id'] for source in trial.packet.payload['sources'])
+
+    def validate(observations: ReviewerResponse) -> None:
+        canonicalize_review(observations, source_ids=source_ids)
+
+    if journal.limits.remediation:
+        execute_task(journal, trial.slot, trial.packet, ReviewerResponse, validate=validate)
+    else:
+        validate(validate_stage_output(journal.attempt(trial.slot, trial.packet), ReviewerResponse))
+
+
+def _remediation_summary(journal: Journal, dispositions: dict) -> dict:
+    directory = journal.directory / 'attempts'
+    actions = {path.name.removesuffix('.remediation.json'): read_record(path)['action']
+               for path in directory.glob('*.remediation.json')}
+    corrections = list(directory.glob('correct-*.start.json'))
+    reported = []
+    latency = []
+    for start in corrections:
+        result = start.with_name(start.name.replace('.start.json', '.result.json'))
+        retained = read_record(result) if result.exists() else {}
+        reported.append((retained.get('response') or {}).get('usd'))
+        if 'latency_seconds' in retained:
+            latency.append(retained['latency_seconds'])
+    return {
+        'initial_valid': sum(status == 'valid' and slot not in actions for slot, status in dispositions.items()),
+        'successful_remediations': sum(status == 'valid' and slot in actions for slot, status in dispositions.items()),
+        'action_counts': dict(Counter(actions.values())),
+        'incremental_attempts': len(corrections),
+        'incremental_reported_usd': (str(sum((Decimal(price) for price in reported if price is not None), Decimal(0)))
+                                     if all(price is not None for price in reported) else None),
+        'incremental_provider_latency_seconds': sum(sorted(latency)),
+    }
 
 
 def verify_probe(root: Path, identity: str) -> dict:
@@ -199,7 +246,7 @@ def main() -> None:
     prepare = commands.add_parser('prepare')
     prepare.add_argument('historical_root', type=Path)
     prepare.add_argument('plan', type=Path)
-    prepare.add_argument('--study', choices=('original-output', 'reviewer-canonicalisation'), default='original-output')
+    prepare.add_argument('--study', choices=('original-output', 'reviewer-canonicalisation', 'reviewer-remediation'), default='original-output')
     run = commands.add_parser('run')
     run.add_argument('root', type=Path)
     run.add_argument('plan', type=Path)

@@ -8,7 +8,7 @@ from typing import Annotated, Any, TypedDict, TypeVar
 
 from benchmark_v3.exploratory_consensus import Citation, Position, Review
 from langgraph.graph import END, START, StateGraph
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from pydantic import BaseModel, Field, TypeAdapter
 
 from private_client_graph.extraction.recovery_search import scan_recovery_sources
 from private_client_graph.models.evaluation_result import SemanticEdge
@@ -17,10 +17,12 @@ from private_client_graph.models.types import RelationshipType
 from private_client_graph.research.retained_inputs import value_digest
 
 from .contracts import (Adjudication, CaseRequest, Contract, Dispute, DisputeKind, DisputeReview, DocumentaryText, MatterPlan,
-                        ModelRoute, Reference, Stage, Triage)
-from .providers import Packet, ProviderResponse
+                        ModelRoute, Qualification, Reference, Stage, Triage)
+from .providers import Packet
 from .qualification import adjudication_input, exact, qualify, votes
 from .reviewer import ReviewerResponse, canonicalize_review
+from .remediation import (ArtifactIssue, Diagnostic, OutputContractFailure, RemediationFailure,
+                          execute_task, portable_schema, validate_stage_output as validate_stage_output)
 from .storage import DefinitiveConnectionFailure, Journal, put_record, read_record, retry_slot
 
 
@@ -132,21 +134,37 @@ def case_graph(request: CaseRequest, journal: Journal, checkpointer=None):
 def _design(request: CaseRequest, journal: Journal, state: State) -> State:
     profile = request.qualification
     if not journal.has_attempt('design'):
-        stage_routes = [*([profile.author] * profile.max_sources), *[seat.route for seat in profile.seats]]
-        routes = [profile.designer, *(stage_routes * (1 + request.limits.output_retries)),
-                  profile.adjudicator, profile.adjudicator]
-        if profile.search_followup:
-            routes.append(profile.adjudicator)
+        routes = planned_capacity(profile, journal)
         journal.require_capacity(len(routes), sum((route.reservation for route in routes), Decimal(0)))
         journal.commit_qualification_path(len(routes))
     inputs = {'hypothesis': request.hypothesis.model_dump() if request.hypothesis else None,
               'documentary_brief': request.documentary_brief, 'preferences': request.preferences,
               'criteria': [criterion.model_dump() for criterion in request.criteria],
               'inventory': state['inventory'], 'max_sources': profile.max_sources}
-    plan = _ask(journal, 'design', 'design', inputs, profile.designer, MatterPlan)
-    if len(plan.sources) > profile.max_sources:
-        raise ValueError('Matter plan exceeds the committed Source limit')
+    def validate(plan: MatterPlan) -> None:
+        if len(plan.sources) > profile.max_sources:
+            raise ArtifactIssue(Diagnostic(kind='structural', reason='Matter plan exceeds the committed Source limit'))
+
+    plan = _ask(journal, 'design', 'design', inputs, profile.designer, MatterPlan, validate=validate)
     return {'matter': plan.model_dump(mode='json'), 'authored': {}, 'revision': 0}
+
+
+def planned_capacity(profile: Qualification, journal: Journal) -> list[ModelRoute]:
+    limits = journal.limits
+    stages: list[tuple[Stage, ModelRoute]] = [
+        ('design', profile.designer), *(('author', profile.author) for _ in range(profile.max_sources)),
+        *(('review', seat.route) for seat in profile.seats),
+        ('adjudicate', profile.adjudicator), ('triage', profile.adjudicator),
+    ]
+    if profile.search_followup:
+        stages.append(('search_plan', profile.adjudicator))
+    if limits.remediation:
+        paths = [*stages, *(stages[1:] if limits.repairs else [])]
+        routes = [route for _, route in paths]
+        routes.extend(route for stage, route in paths if stage in limits.remediation.stages)
+        return routes
+    return [*(route for _, route in stages),
+            *(route for stage, route in stages if limits.output_retries and stage in {'author', 'review'})]
 
 
 def _authors(request: CaseRequest, journal: Journal, state: State) -> State:
@@ -171,7 +189,7 @@ def _authors(request: CaseRequest, journal: Journal, state: State) -> State:
 
     while len(outputs) != len(plan.sources):
         ready = [brief for brief in plan.sources if brief.id not in outputs and set(brief.received) <= outputs.keys()]
-        outputs.update(_parallel(ready, request.limits.parallelism, author))
+        outputs.update(_parallel(ready, request.limits.parallelism, author, stop_new_work=bool(request.limits.remediation)))
     return {'authored': outputs}
 
 
@@ -197,12 +215,27 @@ def _review(request: CaseRequest, journal: Journal, state: State) -> State:
     documentary = _documentary_input(state)
     source_ids = tuple(source['id'] for source in documentary['sources'])
 
+    def validate(response: ReviewerResponse) -> None:
+        canonicalize_review(response, source_ids=source_ids)
+
+    errors = []
+
     def read(seat):
-        response = _ask(journal, f'r{state["revision"]}-review-{seat.id}', 'review',
-                        documentary, seat.route, ReviewerResponse)
+        try:
+            response = _ask(journal, f'r{state["revision"]}-review-{seat.id}', 'review',
+                            documentary, seat.route, ReviewerResponse, validate=validate)
+        except RemediationFailure as error:
+            if error.hard_stop:
+                raise
+            errors.append(error)
+            return seat.id, {}
         review = canonicalize_review(response, source_ids=source_ids)
         return seat.id, review.model_dump(mode='json')
-    results = _parallel(request.qualification.seats, request.limits.parallelism, read)
+
+    results = _parallel(request.qualification.seats, request.limits.parallelism, read,
+                        stop_new_work=bool(request.limits.remediation))
+    if errors:
+        raise errors[0]
     return {'reviews': dict(results)}
 
 
@@ -216,8 +249,14 @@ def _adjudicate(request: CaseRequest, journal: Journal, state: State) -> State:
         terms = _ask(journal, f'{prefix}-search', 'search_plan', inputs, profile.adjudicator, SearchTerms)
         search = EvidenceSearch(tuple(PhraseHint(f'h{index}', term) for index, term in enumerate(terms.terms, 1)))
         inputs['search'] = scan_recovery_sources(search, sources).model_dump(mode='json')
-    ruling = _ask(journal, f'{prefix}-adjudicate', 'adjudicate', inputs, profile.adjudicator, Adjudication)
-    reference = qualify(sources, date.fromisoformat(state['matter']['cutoff']), reviews, profile.threshold, ruling)
+    cutoff = date.fromisoformat(state['matter']['cutoff'])
+
+    def validate(ruling: Adjudication) -> None:
+        qualify(sources, cutoff, reviews, profile.threshold, ruling)
+
+    ruling = _ask(journal, f'{prefix}-adjudicate', 'adjudicate', inputs, profile.adjudicator, Adjudication,
+                  validate=validate)
+    reference = qualify(sources, cutoff, reviews, profile.threshold, ruling)
     return {'reference': reference.model_dump(mode='json')}
 
 
@@ -227,17 +266,19 @@ def _triage(request: CaseRequest, journal: Journal, state: State) -> State:
     if not issues:
         return {'repair_source': None, 'diagnostic': False}
     inputs = {**_documentary_input(state), 'issues': [issue.model_dump(mode='json') for issue in issues]}
+    def validate(triage: Triage) -> None:
+        if (len(triage.dispositions) != len(issues)
+                or {row.issue_id for row in triage.dispositions} != {issue.id for issue in issues}):
+            raise ValueError('Qualification requires exactly one disposition per issue')
+        sources = {source.id: source.text for source in reference.sources}
+        marks_defect = any(row.decision == 'construction_defect' for row in triage.dispositions)
+        if marks_defect != bool(triage.defective_source) or (marks_defect and (
+                triage.defective_source not in sources or not triage.defect or not triage.documentary_basis
+                or any(not exact(member, sources) for member in triage.documentary_basis))):
+            raise ValueError('Construction repairs require exact defect evidence and an identified Source')
     triage = _ask(journal, f'r{state["revision"]}-triage', 'triage', inputs,
-                  request.qualification.adjudicator, Triage)
-    if (len(triage.dispositions) != len(issues)
-            or {row.issue_id for row in triage.dispositions} != {issue.id for issue in issues}):
-        raise ValueError('Qualification requires exactly one disposition per issue')
-    sources = {source.id: source.text for source in reference.sources}
+                  request.qualification.adjudicator, Triage, validate=validate)
     marks_defect = any(row.decision == 'construction_defect' for row in triage.dispositions)
-    if marks_defect != bool(triage.defective_source) or (marks_defect and (
-            triage.defective_source not in sources or not triage.defect or not triage.documentary_basis
-            or any(not exact(member, sources) for member in triage.documentary_basis))):
-        raise ValueError('Construction repairs require exact defect evidence and an identified Source')
 
     report = DisputeReview(revision=state['revision'], issues=issues, assessment=triage)
     path = journal.directory / f'disputes-{state["revision"]}.json'
@@ -285,60 +326,40 @@ def _disputes(reference: Reference, threshold: int) -> tuple[Dispute, ...]:
     return tuple(issue for _, issue in sorted(issues.items()))
 
 
-class OutputContractFailure(ValueError):
-    def __init__(self, reason: str, *, retryable: bool):
-        super().__init__(reason)
-        self.retryable = retryable
-
-
 def stage_packet(stage: Stage, payload: dict, route: ModelRoute, contract: type[BaseModel]) -> Packet:
     schema = contract.model_json_schema()
     native = stage in {'author', 'review'}
     if native:
-        _portable_schema(schema)
+        portable_schema(schema)
     return Packet(stage=stage, route=route, prompt=PROMPTS[stage], payload=payload, output_schema=schema,
                   response_mode='json_schema' if native else 'json_object')
 
 
-def _portable_schema(schema: dict) -> None:
-    # Use the structural common subset on the wire. Full constraints still apply locally.
-    for keyword in ('title', 'minLength', 'minItems', 'pattern'):
-        schema.pop(keyword, None)
-    for children in (schema.get('properties', {}), schema.get('$defs', {})):
-        for child in children.values():
-            _portable_schema(child)
-    if 'items' in schema:
-        _portable_schema(schema['items'])
-
-
-def validate_stage_output(response: ProviderResponse, contract: type[T]) -> T:
-    if response.finish_reason not in {None, 'stop'}:
-        raise OutputContractFailure(f'Provider completion ended with {response.finish_reason}',
-                                    retryable=response.finish_reason == 'length')
-    if response.output_error:
-        raise OutputContractFailure(f'Provider response violates JSON output contract: {response.output_error}',
-                                    retryable=response.output_error != 'duplicate_json_key')
-    try:
-        return contract.model_validate(response.output)
-    except ValidationError as error:
-        # Model validators reject invalid identities or conflicting/duplicate canonical positions.
-        # Re-sampling those replies could select a different substantive judgment.
-        retryable = all(item['type'] != 'value_error' for item in error.errors(include_url=False))
-        raise OutputContractFailure(str(error), retryable=retryable) from error
-
-
-def _ask(journal: Journal, slot: str, stage: Stage, payload: dict, route: ModelRoute, contract: type[T]) -> T:
+def _ask(journal: Journal, slot: str, stage: Stage, payload: dict, route: ModelRoute, contract: type[T],
+         *, validate: Callable[[T], None] | None = None) -> T:
     packet = stage_packet(stage, payload, route, contract)
-    if packet.response_mode != 'json_schema':
-        return contract.model_validate(journal.attempt(slot, packet).output)
-    try:
-        return validate_stage_output(journal.attempt(slot, packet), contract)
-    except (DefinitiveConnectionFailure, OutputContractFailure) as error:
-        if not journal.limits.output_retries or (isinstance(error, OutputContractFailure) and not error.retryable):
-            raise
-    return validate_stage_output(journal.attempt(retry_slot(slot), packet), contract)
+    policy = journal.limits.remediation
+    if policy and stage in policy.stages:
+        return execute_task(journal, slot, packet, contract, validate=validate)
+    if packet.response_mode == 'json_schema':
+        try:
+            result = validate_stage_output(journal.attempt(slot, packet), contract)
+        except (DefinitiveConnectionFailure, OutputContractFailure) as error:
+            if not journal.limits.output_retries or (isinstance(error, OutputContractFailure) and not error.retryable):
+                raise
+            result = validate_stage_output(journal.attempt(retry_slot(slot), packet), contract)
+    else:
+        result = contract.model_validate(journal.attempt(slot, packet).output)
+    if validate:
+        validate(result)
+    return result
 
 
-def _parallel(items: Iterable[Item], limit: int, call: Callable[[Item], Result]) -> list[Result]:
+
+def _parallel(items: Iterable[Item], limit: int, call: Callable[[Item], Result], *,
+              stop_new_work: bool = False) -> list[Result]:
+    # Remediation observes hard stops before starting work for the next isolated worker.
+    if stop_new_work:
+        return [call(item) for item in items]
     with ThreadPoolExecutor(max_workers=limit) as executor:
         return list(executor.map(call, items))

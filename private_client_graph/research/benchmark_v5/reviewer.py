@@ -20,9 +20,10 @@ class ReviewerResponse(Contract):
 
 
 class ReviewerContractError(ValueError):
-    def __init__(self, code: Rejection, reason: str):
+    def __init__(self, code: Rejection, reason: str, *, edge: SemanticEdge | None = None):
         super().__init__(reason)
         self.code = code
+        self.edge = edge
 
 
 def canonicalize_review(response: ReviewerResponse, *, source_ids: Iterable[str]) -> Review:
@@ -34,7 +35,7 @@ def canonicalize_review(response: ReviewerResponse, *, source_ids: Iterable[str]
         edge = opinion.edge
         for label, kind in zip((edge[0], edge[2]), ENDPOINT_TYPES[edge[1]], strict=True):
             if label.casefold() in source_labels:
-                raise ReviewerContractError('source_id_endpoint', f'Relationship endpoint {label!r} is a frozen Source ID')
+                raise ReviewerContractError('source_id_endpoint', f'Relationship endpoint {label!r} is a frozen Source ID', edge=edge)
             if entity_types.setdefault(label, kind) != kind:
                 raise ReviewerContractError('inconsistent_entity_type',
                                             f'Reviewer assigned incompatible entity types to {label!r}')
@@ -46,9 +47,9 @@ def canonicalize_review(response: ReviewerResponse, *, source_ids: Iterable[str]
 def _one_opinion(edge: SemanticEdge, observations: list[Opinion]) -> Opinion:
     first = observations[0]
     if any(item.position != first.position for item in observations):
-        raise ReviewerContractError('conflicting_position', f'Reviewer gave conflicting positions on {edge}')
+        raise ReviewerContractError('conflicting_position', f'Reviewer gave conflicting positions on {edge}', edge=edge)
     if any(item.timing != first.timing for item in observations):
-        raise ReviewerContractError('conflicting_timing', f'Reviewer gave different timing assertions on {edge}')
+        raise ReviewerContractError('conflicting_timing', f'Reviewer gave different timing assertions on {edge}', edge=edge)
     confidence_order = ('low', 'medium', 'high')
     return first.model_copy(update={
         'source': edge[0], 'target': edge[2],

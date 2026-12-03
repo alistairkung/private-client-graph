@@ -98,19 +98,9 @@ class OpenRouter:
         route = packet.route
         if resolve_route(route) != route:
             raise ValueError('OpenRouter call does not use the committed price policy')
-        user_input = {'documentary_input': packet.payload}
-        response_format: dict[str, Any] = {'type': packet.response_mode}
+        data, response_format = packet_wire_input(packet)
         native_schema = packet.response_mode == 'json_schema'
-        if native_schema:
-            response_format['json_schema'] = {
-                'name': f'pcg_case_{packet.stage}', 'strict': True, 'schema': packet.output_schema,
-            }
-        else:
-            user_input['required_json_schema'] = packet.output_schema
-        data = json.dumps(user_input, ensure_ascii=False)
-        schema_bytes = len(json.dumps(response_format, ensure_ascii=False).encode())
-        # A byte budget with protocol headroom bounds ordinary textual inputs conservatively.
-        if len((packet.prompt + data).encode()) + schema_bytes + 512 > route.input_limit:
+        if not input_fits(packet, data, response_format):
             raise ValueError('Case request exceeds its authorized input envelope')
         body = {
             'model': route.model,
@@ -147,6 +137,26 @@ class OpenRouter:
         )
         _verify_observation(route, observation)
         return observation
+
+
+def packet_wire_input(packet: Packet) -> tuple[str, dict[str, Any]]:
+    user_input = {'documentary_input': packet.payload}
+    response_format: dict[str, Any] = {'type': packet.response_mode}
+    native_schema = packet.response_mode == 'json_schema'
+    if native_schema:
+        response_format['json_schema'] = {
+            'name': f'pcg_case_{packet.stage}', 'strict': True, 'schema': packet.output_schema,
+        }
+    else:
+        user_input['required_json_schema'] = packet.output_schema
+    data = json.dumps(user_input, ensure_ascii=False)
+    return data, response_format
+
+
+def input_fits(packet: Packet, data: str, response_format: dict) -> bool:
+    # Include the structural schema and protocol headroom in the text budget.
+    format_bytes = len(json.dumps(response_format, ensure_ascii=False).encode())
+    return len((packet.prompt + data).encode()) + format_bytes + 512 <= packet.route.input_limit
 
 
 class _DuplicateKey(ValueError):

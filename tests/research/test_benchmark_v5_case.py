@@ -459,3 +459,229 @@ def test_schema_failure_stops_after_authorized_attempts(tmp_path, retries):
     assert result.disposition == 'failed'
     assert result.attempts == 2 + retries
     assert verify_case(tmp_path, identity) == result
+
+
+def test_author_recovers_with_isolated_reflection_and_replays(tmp_path):
+    tmp_path.chmod(0o700)
+    request_plan = preflight_case(request(limits={'remediation': {'stages': ['author']}}))
+    identity = submit_case(tmp_path, request_plan, request_key='author-reflection')
+    baseline = DocumentaryProvider()
+    corrective_calls = []
+
+    def provider(packet):
+        if packet.stage != 'author':
+            return baseline(packet)
+        if 'remediation' not in packet.payload:
+            return ProviderResponse(output={'title': 'Appointment'})
+        corrective_calls.append(packet)
+        context = packet.payload['remediation']
+        assert context['diagnostic']['kind'] == 'structural'
+        assert context['previous_output'] == {'title': 'Appointment'}
+        assert 'PRIVATE COMMISSION' not in str(packet.payload)
+        return ProviderResponse(output={
+            'reflection': 'The document body was absent. Use the original participant-local facts.',
+            'action': 'resubmit_artifact',
+            'artifact': {'title': 'Appointment', 'text': 'Marta Bell is trustee of Alder Trust.'},
+        })
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'admitted'
+    assert len(corrective_calls) == 1
+    assert any(name.endswith('.remediation.json') for name in result.receipt_digests)
+    assert verify_case(tmp_path, identity) == result
+
+
+@pytest.mark.parametrize(('failure', 'expected_action'), [
+    ('duplicate', None),
+    ('endpoint', 'reconsider_own_review'),
+    ('conflict', 'reconsider_own_review'),
+    ('truncated', 'resubmit_artifact'),
+])
+def test_review_remediation_is_slot_local_and_keeps_one_vote(tmp_path, failure, expected_action):
+    tmp_path.chmod(0o700)
+    plan = preflight_case(request(limits={'remediation': {'stages': ['review'], 'reviewer_reconsideration': True}}))
+    identity = submit_case(tmp_path, plan, request_key=failure)
+    baseline = DocumentaryProvider()
+    calls = []
+    corrections = []
+
+    def provider(packet):
+        response = baseline(packet)
+        if packet.stage != 'review':
+            return response
+        if 'remediation' in packet.payload:
+            corrections.append(packet)
+            first = calls[0]
+            assert packet.route == first.route
+            assert packet.payload['original_input'] == first.payload
+            assert set(first.payload) == {'sources', 'cutoff', 'ontology'}
+            assert packet.payload['remediation']['authorized_action'] == expected_action
+            return ProviderResponse(output={
+                'action': expected_action, 'reflection': 'The deed names the individual and establishes the relationship.',
+                'artifact': response.output,
+            })
+        calls.append(packet)
+        if len(calls) != 1:
+            return response
+        opinion = response.output['relationships'][0]
+        if failure == 'truncated':
+            return ProviderResponse(output={}, raw_content='{"relationships":[', finish_reason='length')
+        rows = {
+            'duplicate': [opinion, {**opinion, 'reason': 'A second observation on the same proposition.'}],
+            'endpoint': [{**opinion, 'source': 'deed'}],
+            'conflict': [opinion, {**opinion, 'position': 'uncertain'}],
+        }
+        return ProviderResponse(output={**response.output, 'relationships': rows[failure]})
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'admitted'
+    assert len(calls) == 5 and len(corrections) == (expected_action is not None)
+    assert result.panels[0].votes[0].counts == {'support': 5, 'reject': 0, 'uncertain': 0, 'omitted': 0}
+    assert verify_case(tmp_path, identity) == result
+
+
+def test_conflicting_review_requires_explicit_reconsideration_authority(tmp_path):
+    tmp_path.chmod(0o700)
+    plan = preflight_case(request(limits={'remediation': {'stages': ['review']}}))
+    identity = submit_case(tmp_path, plan, request_key='no-authority')
+    baseline = DocumentaryProvider()
+
+    def provider(packet):
+        assert 'remediation' not in packet.payload
+        response = baseline(packet)
+        if packet.stage == 'review':
+            opinion = response.output['relationships'][0]
+            return ProviderResponse(output={**response.output,
+                                            'relationships': [opinion, {**opinion, 'position': 'uncertain'}]})
+        return response
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'diagnostic_only'
+    assert result.attempts == 7
+    assert verify_case(tmp_path, identity) == result
+
+
+@pytest.mark.parametrize('change_ruling', [False, True])
+def test_evidence_correction_can_repair_quote_but_cannot_change_ruling(tmp_path, change_ruling):
+    tmp_path.chmod(0o700)
+    plan = preflight_case(request(limits={'remediation': {'stages': ['adjudicate']}}))
+    identity = submit_case(tmp_path, plan, request_key='quote-guard')
+    baseline = DocumentaryProvider()
+
+    def provider(packet):
+        response = baseline(packet)
+        if packet.stage != 'adjudicate':
+            return response
+        ruling = response.output['rulings'][0]
+        if 'remediation' not in packet.payload:
+            ruling['support'][0] = {'source_id': 'deed', 'quote': 'A misquoted appointment'}
+            return response
+        assert packet.payload['remediation']['diagnostic']['kind'] == 'quotation'
+        if change_ruling:
+            ruling['decision'] = 'unresolved'
+        return ProviderResponse(output={'action': 'correct_quotations', 'reflection': 'Quote the body exactly.',
+                                        'artifact': response.output})
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == ('failed' if change_ruling else 'admitted')
+    if change_ruling:
+        assert 'outside the authorized citations' in result.reason
+    else:
+        assert len(result.admission.reference.proofs) == 1
+    assert verify_case(tmp_path, identity) == result
+
+
+def test_exact_author_wrapper_is_removed_without_a_provider_correction(tmp_path):
+    tmp_path.chmod(0o700)
+    plan = preflight_case(request(limits={'remediation': {'stages': ['author']}}))
+    identity = submit_case(tmp_path, plan, request_key='exact-wrapper')
+    baseline = DocumentaryProvider()
+
+    def provider(packet):
+        assert 'remediation' not in packet.payload
+        response = baseline(packet)
+        if packet.stage == 'author':
+            return ProviderResponse(output={'type': 'json_object', 'json_object': response.output})
+        return response
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'admitted'
+    assert result.attempts == 8
+    assert verify_case(tmp_path, identity) == result
+
+
+def test_uncertain_corrective_attempt_is_never_reissued(tmp_path):
+    tmp_path.chmod(0o700)
+    plan = preflight_case(request(limits={'remediation': {'stages': ['author']}}))
+    identity = submit_case(tmp_path, plan, request_key='interrupted-correction')
+    baseline = DocumentaryProvider()
+
+    class DeliveryInterrupted(BaseException):
+        pass
+
+    def provider(packet):
+        if 'remediation' in packet.payload:
+            raise DeliveryInterrupted()
+        if packet.stage == 'author':
+            return ProviderResponse(output={'title': 'Appointment'})
+        return baseline(packet)
+
+    with pytest.raises(DeliveryInterrupted):
+        continue_case(tmp_path, identity, provider)
+    result = continue_case(tmp_path, identity, lambda _: pytest.fail('Reserved attempts cannot be issued again'))
+    assert result.disposition == 'failed'
+    assert 'uncertain' in result.reason
+    assert result.attempts == 3
+    assert verify_case(tmp_path, identity) == result
+
+
+def test_prohibited_review_action_stops_before_dispatching_other_seats(tmp_path):
+    tmp_path.chmod(0o700)
+    plan = preflight_case(request(limits={'remediation': {'stages': ['review']}}))
+    identity = submit_case(tmp_path, plan, request_key='prohibited-action')
+    baseline = DocumentaryProvider()
+
+    def provider(packet):
+        if packet.stage != 'review':
+            return baseline(packet)
+        if 'remediation' not in packet.payload:
+            return ProviderResponse(output={}, output_error='invalid_json', raw_content='truncated fragment ')
+        return ProviderResponse(output={'action': 'weaken_threshold', 'reflection': 'It would make admission easier.',
+                                        'artifact': baseline(packet).output})
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'failed'
+    assert result.attempts == 4
+    assert result.reason == 'Proposed remediation action was not authorized'
+    assert list(result.panels[0].seats.values()).count('not_dispatched') == 4
+    assert verify_case(tmp_path, identity) == result
+
+
+def test_valid_uncertainty_is_not_a_remediation_trigger(tmp_path):
+    tmp_path.chmod(0o700)
+    plan = preflight_case(request(limits={'remediation': {'stages': ['review'], 'reviewer_reconsideration': True}}))
+    identity = submit_case(tmp_path, plan, request_key='valid-uncertainty')
+    baseline = DocumentaryProvider()
+    seats = 0
+
+    def provider(packet):
+        nonlocal seats
+        assert 'remediation' not in packet.payload
+        if packet.stage == 'triage':
+            return ProviderResponse(output={
+                'dispositions': [{'issue_id': row['id'], 'decision': 'unresolved', 'reason': 'Credible as written.'}
+                                 for row in packet.payload['issues']],
+                'reason': 'Documentary uncertainty remains.',
+            })
+        response = baseline(packet)
+        if packet.stage == 'review':
+            seats += 1
+            if seats == 1:
+                response.output['relationships'][0]['position'] = 'uncertain'
+        return response
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'diagnostic_only'
+    assert seats == 5
+    assert result.panels[0].votes[0].counts['uncertain'] == 1
+    assert verify_case(tmp_path, identity) == result

@@ -110,13 +110,34 @@ def preferred_qualification() -> Qualification:
     )
 
 
+class RemediationPolicy(Contract):
+    version: Literal['pcg-v5-remediation-v1'] = 'pcg-v5-remediation-v1'
+    stages: tuple[Stage, ...] = Field(min_length=1)
+    reviewer_reconsideration: bool = False
+
+    @model_validator(mode='after')
+    def valid_scope(self):
+        if len(set(self.stages)) != len(self.stages):
+            raise ValueError('Remediation stages must be unique')
+        if self.reviewer_reconsideration and 'review' not in self.stages:
+            raise ValueError('Reviewer reconsideration requires reviewer remediation')
+        return self
+
+
 class Limits(Contract):
     attempts: int = Field(default=40, gt=0)
     max_usd: Decimal = Field(default=Decimal('4'), ge=0)
     repairs: int = Field(default=1, ge=0, le=1)
     output_retries: Literal[0, 1] = 0
+    remediation: RemediationPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
     parallelism: int = Field(default=5, gt=0, le=32)
     seconds: int = Field(default=2700, gt=0)
+
+    @model_validator(mode='after')
+    def one_correction_policy(self):
+        if self.remediation and self.output_retries:
+            raise ValueError('Choose remediation or legacy output retries, not both')
+        return self
 
 
 class CaseRequest(Contract):

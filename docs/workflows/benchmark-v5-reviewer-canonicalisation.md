@@ -1,5 +1,7 @@
 # Benchmark v5 reviewer canonicalisation
 
+The frozen reviewer contract continues in Case protocol v5. See the [autonomous remediation policy](benchmark-v5-autonomous-remediation.md) for the optional correction path.
+
 ## Contract and replay
 
 Case protocol `pcg-v5-case-v4` commits `pcg-v5-reviewer-v1` in its qualification profile. Raw reviewer observations remain in their provider receipts. The canonical review is a deterministic projection for the V5 vote, Evidence and dispute stages. Historical profiles without a reviewer commitment retain their serialized shape. Replay each historical execution using its retained revision. The U8 review contract and its strict one-opinion validator retain their existing behavior.

@@ -27,7 +27,19 @@ class DefinitiveConnectionFailure(AttemptFailure):
     pass
 
 
+class UncertainAttempt(AttemptFailure):
+    pass
+
+
 class RouteCommitmentFailure(AttemptFailure):
+    pass
+
+
+class ProviderAuthorityFailure(AttemptFailure):
+    pass
+
+
+class JournalIntegrityError(ValueError):
     pass
 
 
@@ -151,21 +163,21 @@ class Journal:
             if start_path.is_file():
                 start = read_record(start_path)
                 if start['request'] != request or start['request_digest'] != value_digest(request):
-                    raise ValueError('Retained case request differs from its execution commitment')
+                    raise JournalIntegrityError('Retained case request differs from its execution commitment')
                 if outcome.is_file():
                     return self._response(read_record(outcome))
-                raise AttemptFailure('Provider attempt is uncertain and cannot be reissued')
+                raise UncertainAttempt('Provider attempt is uncertain and cannot be reissued')
             if stopped.exists():
                 reason = read_record(stopped)
                 if reason['request_digest'] != value_digest(request):
-                    raise ValueError('Stopped request differs from retained plan')
+                    raise JournalIntegrityError('Stopped request differs from retained plan')
                 if reason['kind'] == 'cancelled':
                     if not (self.directory / 'cancel.json').exists():
-                        raise ValueError('Stopped request is missing its cancellation')
+                        raise JournalIntegrityError('Stopped request is missing its cancellation')
                     raise Cancelled(reason['reason'])
                 raise BudgetExceeded(reason['reason'])
             if self.replay:
-                raise ValueError('Required provider attempt is missing')
+                raise JournalIntegrityError('Required provider attempt is missing')
             try:
                 if (self.directory / 'cancel.json').exists():
                     raise Cancelled('Case execution was cancelled')
@@ -195,6 +207,9 @@ class Journal:
             record = {'response': error.response.model_dump(mode='json'), 'failure': str(error)}
         except (httpx2.ConnectError, httpx2.ConnectTimeout) as error:
             record = {'response': None, 'failure': type(error).__name__, 'definitive_connection_failure': True}
+        except httpx2.HTTPStatusError as error:
+            status = error.response.status_code
+            record = {'response': None, 'failure': f'Provider HTTP {status}', 'authorization_failure': status in {401, 403}}
         except Exception as error:
             record = {'response': None, 'failure': type(error).__name__}
         record['latency_seconds'] = time.perf_counter() - started
@@ -207,7 +222,7 @@ class Journal:
         binding = read_record(self.directory / 'submission.json')
         authority = binding.get('authority')
         if authority is None or authority['plan_digest'] != binding['plan_digest']:
-            raise ValueError('Live case requires authority for its exact resolved plan')
+            raise JournalIntegrityError('Live case requires authority for its exact resolved plan')
         root = self.directory.parent.parent
         ledger = Path(read_task(root)['ledger'])
         identity = f'v5-{self.directory.name}'
@@ -215,10 +230,10 @@ class Journal:
             state = task_state(ledger)
             approval = read_record(ledger / 'authorizations' / f'{identity}.json')
             if approval != {**authority, 'task_id': state['task_id'], 'kind': self.kind}:
-                raise ValueError('Case authority differs from the task ledger')
+                raise JournalIntegrityError('Case authority differs from the task ledger')
             path = ledger / 'reservations' / f'{identity}-{slot}.json'
             if path.exists():
-                raise AttemptFailure('Paid reservation is uncertain and cannot be reissued')
+                raise UncertainAttempt('Paid reservation is uncertain and cannot be reissued')
             if state['used'] >= authority['task_cap']:
                 raise BudgetExceeded('Shared task cap reached')
             write_json_once(path, {**start, 'authorization': identity, 'attempt_id': slot,
@@ -228,6 +243,8 @@ class Journal:
     def _response(record: dict) -> ProviderResponse:
         if record.get('definitive_connection_failure') is True:
             raise DefinitiveConnectionFailure(record['failure'])
+        if record.get('authorization_failure') is True:
+            raise ProviderAuthorityFailure(record['failure'])
         if record['failure']:
             failure = RouteCommitmentFailure if record['response'] is not None else AttemptFailure
             raise failure(record['failure'])

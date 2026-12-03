@@ -18,6 +18,7 @@ from .contracts import (Admission, CaseRequest, CaseResult, Contract, Dispositio
                         PanelDiagnostics, Qualification, Reference)
 from .providers import PRICE_POLICY, CaseProvider, OpenRouter, ProviderResponse, resolve_qualification
 from .qualification import criteria_results, votes
+from .remediation import RemediationFailure
 from .reviewer import REVIEWER_CONTRACT, ReviewerResponse, canonicalize_review
 from .storage import (AttemptFailure, Cancelled, Journal, LiveAuthority, bind_live_authority, case_dir, locked,
                       private_root, put_record, read_record, retry_slot)
@@ -25,7 +26,7 @@ from .workflow import PROMPTS, case_graph, validate_stage_output
 
 
 class CasePlan(Contract):
-    version: Literal['pcg-v5-case-v4'] = 'pcg-v5-case-v4'
+    version: Literal['pcg-v5-case-v5'] = 'pcg-v5-case-v5'
     pricing_policy: str = PRICE_POLICY
     request: CaseRequest
     prompt_digest: str
@@ -41,7 +42,7 @@ def preflight_case(request: CaseRequest) -> CasePlan:
     for criterion in request.criteria:
         if criterion.unit == 'sources' and criterion.minimum > request.qualification.max_sources:
             raise ValueError('Minimum Source count exceeds the qualification configuration')
-    case_files = ('case.py', 'contracts.py', 'providers.py', 'qualification.py', 'reviewer.py', 'storage.py', 'workflow.py')
+    case_files = ('case.py', 'contracts.py', 'providers.py', 'qualification.py', 'remediation.py', 'reviewer.py', 'storage.py', 'workflow.py')
     shared_files = ('benchmark_v3/exploratory_consensus.py', 'private_client_graph/evaluation.py',
                     'private_client_graph/graph.py', 'private_client_graph/extraction/recovery_search.py',
                     'pyproject.toml', 'uv.lock')
@@ -224,6 +225,8 @@ def _execute(root, identity, plan, journal, saver=None) -> CaseResult:
         disposition, reason, admission = 'cancelled', str(error), None
     except BudgetExceeded as error:
         disposition, reason, admission = 'limits_reached', str(error), None
+    except RemediationFailure as error:
+        disposition, reason, admission = ('diagnostic_only' if error.diagnostic else 'failed'), str(error), None
     except (AttemptFailure, ValueError) as error:
         disposition, reason, admission = 'failed', str(error), None
     attempts, reserved, reported = journal.usage()
@@ -248,6 +251,15 @@ def _panels(journal: Journal, profile: Qualification) -> tuple[PanelDiagnostics,
             slot = f'r{revision}-review-{seat.id}'
             if journal.has_attempt(retry_slot(slot)):
                 slot = retry_slot(slot)
+            terminal = directory / f'{slot}.terminal.json'
+            if terminal.exists():
+                corrected = read_record(terminal).get('artifact')
+                if corrected is None:
+                    statuses[seat.id] = 'malformed'
+                else:
+                    valid[seat.id] = canonicalize_review(ReviewerResponse.model_validate(corrected), source_ids=source_ids)
+                    statuses[seat.id] = 'valid'
+                continue
             receipt = directory / f'{slot}.result.json'
             if not receipt.exists():
                 statuses[seat.id] = 'uncertain' if journal.has_attempt(slot) else 'not_dispatched'
