@@ -28,6 +28,7 @@ from private_client_graph.research.recovery_inputs import (
 )
 from private_client_graph.research.recovery_envelopes import reassessment_envelope
 from private_client_graph.research.recovery_origin import _flags
+from private_client_graph.research.retrieval import RetrievalTool
 
 
 def _condition(rationale='The register does not establish the operative date.'):
@@ -83,16 +84,15 @@ def test_empty_search_uses_one_conditional_reassessment_and_no_retry(monkeypatch
     condition = _condition()
     calls = []
     scanner_inputs = []
-    from private_client_graph.research import recovery, benchmark_v4
+    from private_client_graph.research import benchmark_v4
 
     monkeypatch.setattr(benchmark_v4, 'load_workload', lambda *_: pytest.fail('Executor accessed evaluation custody'))
-    scan = recovery.scan_recovery_sources
 
-    def capture_scan(plan, sources, **kwargs):
+    def capture_scan(plan, sources):
         scanner_inputs.append((plan, sources))
-        return scan(plan, sources, **kwargs)
+        return scan_recovery_sources(plan, sources)
 
-    monkeypatch.setattr(recovery, 'scan_recovery_sources', capture_scan)
+    retrieval = RetrievalTool('fixture-captured-literal-v1', capture_scan)
     flag_id = condition.flags[0].flag_id
     for key in ('expected_relationships', 'approved_routes', 'reviewer_decisions', 'evaluation_labels'):
         with pytest.raises(ValidationError, match='Extra inputs'):
@@ -121,9 +121,10 @@ def test_empty_search_uses_one_conditional_reassessment_and_no_retry(monkeypatch
             response = invoke_deepseek(request, api_key='offline-only', http_client=http_client)
             return _receipt(identity, request, 'completed', response=response.model_dump(mode='json'))
 
-        result = recover_observation(condition, ModelSettings(), observe, parent_run_id='parent', discovery_run_id='upstream')
+        result = recover_observation(condition, ModelSettings(), observe, parent_run_id='parent', discovery_run_id='upstream',
+                                     retrieval=retrieval)
     assert len(calls) == 2 and len(scanner_inputs) == 1
-    assert scanner_inputs[0][1] == condition.sources
+    assert list(scanner_inputs[0][1]) == condition.sources
     assert result.audit.flags[0].decision.decision.reason == 'no_passages'
     assert result.state == condition.state
 
