@@ -1761,12 +1761,14 @@ export type SemanticPairAssessment = {
   quotation_id: string;
   id: string;
   exact_context: boolean;
-  status: "judged" | "invalid_judgment" | "request_over_limit" | "deterministic_delivery_failure" | "no_eligible_comparison" | "unattempted" | "awaiting_receipt" | "interrupted" | "provider_failed";
+  status: "judged" | "invalid_judgment" | "request_over_limit" | "deterministic_delivery_failure" | "no_eligible_comparison" | "unattempted" | "awaiting_receipt" | "interrupted" | "provider_failed" | "recovered_presentation_length" | "recovered_exact_context_non_scoring";
   request_sha256: string | null;
   error: string | null;
   invalid_response: string | null;
   provider: SemanticProvider | null;
   reuse: SemanticReuse | null;
+  carried_failure?: SemanticReuse | null;
+  recovery?: Record<string, unknown> | null;
 };
 
 export type SemanticProvider = {

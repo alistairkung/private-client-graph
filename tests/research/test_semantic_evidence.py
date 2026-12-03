@@ -881,6 +881,15 @@ def test_workbench_returns_reliability_bounds_warnings_and_campaign_status(tmp_p
         }],
         'campaign_stop': 'Provider endpoint is unavailable.',
     })
+    origin = {'origin_run': 'a' * 32, 'origin_plan_sha256': 'b' * 64,
+              'origin_request_sha256': 'c' * 64, 'origin_receipt_sha256': 'd' * 64}
+    recovery = {'rule': 'exact-context-surplus-decision-v1', 'receipt_sha256': origin['origin_receipt_sha256']}
+    report['targets'][0]['assessments'] = [
+        {'id': 'recovered-context', 'member_id': 'M1', 'quotation_id': 'Q1', 'exact_context': True,
+         'status': 'recovered_exact_context_non_scoring', 'reuse': origin, 'recovery': recovery},
+        {'id': 'carried-failure', 'member_id': 'M1', 'quotation_id': 'Q2', 'exact_context': False,
+         'status': 'provider_failed', 'carried_failure': origin},
+    ]
     comparison = {
         'methodology': report['methodology'], 'scope_note': report['scope_note'], 'evaluator': None,
         'formal_targets': 71, 'comparable': True, 'paired_valid_targets': 70,
@@ -901,6 +910,11 @@ def test_workbench_returns_reliability_bounds_warnings_and_campaign_status(tmp_p
         paired = client.get(f'{base}/comparison?left=left&right=right').raise_for_status().json()
 
     assert full['score_bounds']['evidence_support']['upper'] == 0.6
+    recovered, carried = full['targets'][0]['assessments']
+    assert recovered['status'] == 'recovered_exact_context_non_scoring'
+    assert recovered['reuse'] == origin and recovered['recovery'] == recovery
+    assert carried['status'] == 'provider_failed' and carried['carried_failure'] == origin
+    assert 'recovery' not in carried
     assert summary['reliability_policy'] == 'semantic-evidence-reliability-v1'
     assert summary['warnings'][0]['recovery']['receipt_sha256'] == 'receipt'
     assert paired['comparable'] and paired['campaign_stop'] == 'Provider endpoint is unavailable.'
