@@ -1,5 +1,5 @@
 """Shared execution lock, attempt admission, checkpoints and session accounting."""
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
@@ -20,6 +20,12 @@ class Execution:
 
     def checkpoint(self) -> None:
         _checkpoint(self.should_stop)
+
+    def reserve_pair(self, requests: Mapping[str, ModelRequest]) -> bool:
+        if (self.max_new_attempts is not None
+                and self.bundle.attempt_count - self.initial_count + len(requests) > self.max_new_attempts):
+            raise BudgetExceeded('Requested checkpoint reached; inspect artifacts before continuing')
+        return self.bundle.reserve_pair({identity: request.model_dump(mode='json') for identity, request in requests.items()})
 
     def observe(self, identity: str, request: ModelRequest, *, commitment: dict[str, Any] | None = None) -> dict:
         _observe(self.bundle, identity, request, self.provider, self.initial_count,
