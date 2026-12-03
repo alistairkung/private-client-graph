@@ -190,6 +190,9 @@ def _reserve(bundle: 'Bundle', entries: list[tuple[Path, dict]]) -> bool:
             raise BudgetExceeded('Frozen matrix allowance exhausted')
         state = task_state(bundle.task_ledger)
         records = [json.loads(p.read_text()) for p in reservations.glob('*.json')]
+        for _, _, record in pending:
+            if record.get('request', {}).get('reliability_policy'):
+                _require_fresh_evidence(records, {record['attempt_id'].removeprefix('evidence-')})
         invocation_used = sum(r['authorization'] == authority['authorization'] for r in records)
         if invocation_used + batch_size > authority['invocation_cap']:
             raise BudgetExceeded('Approved invocation allowance exhausted; explicit continuation required')
@@ -229,7 +232,8 @@ def authorize_external_invocation(root: Path, *, purpose: str, task_cap: int,
         return record
 
 
-def reserve_external_attempt(root: Path, *, authorization: str, attempt_id: str) -> bool:
+def reserve_external_attempt(root: Path, *, authorization: str, attempt_id: str,
+                             unique_evidence: bool = False) -> bool:
     """Reserve before application smoke dispatch; False forbids reissuing an attempt."""
     _validate_external_identity(authorization, attempt_id)
     task = read_task(root)
@@ -249,6 +253,8 @@ def reserve_external_attempt(root: Path, *, authorization: str, attempt_id: str)
                 write_json_once(local, json.loads(shared.read_text()))
             return False
         records = [json.loads(path.read_text()) for path in (ledger / 'reservations').glob('*.json')]
+        if unique_evidence:
+            _require_fresh_evidence(records, {attempt_id})
         if sum(record['authorization'] == authorization for record in records) >= authority['invocation_cap']:
             raise BudgetExceeded('External invocation allowance exhausted')
         if state['used'] >= authority['task_cap']:
@@ -258,6 +264,22 @@ def reserve_external_attempt(root: Path, *, authorization: str, attempt_id: str)
         write_json_once(shared, record)
         write_json_once(local, record)
         return True
+
+
+def verify_fresh_evidence(ledger: Path, comparisons: set[str]) -> None:
+    with task_lock(ledger):
+        records = [json.loads(path.read_text()) for path in (ledger / 'reservations').glob('*.json')]
+        _require_fresh_evidence(records, comparisons)
+
+
+def _require_fresh_evidence(records: list[dict], comparisons: set[str]) -> None:
+    from .evidence_stage import PAIR_EVIDENCE_CONTRACT
+
+    if any((record.get('purpose', '').startswith(f'{PAIR_EVIDENCE_CONTRACT} ')
+            and record['attempt_id'] in comparisons)
+           or (record.get('request', {}).get('stage') == 'evidence_equivalence'
+               and record['attempt_id'].removeprefix('evidence-') in comparisons) for record in records):
+        raise ValueError('This pair comparison was previously reserved in the same task.')
 
 
 def finish_external_attempt(root: Path, *, authorization: str, attempt_id: str,

@@ -1497,6 +1497,9 @@ export type SemanticComparison = {
   left: SemanticRunSummary;
   right: SemanticRunSummary;
   transitions: Array<SemanticTransition>;
+  reliability_policy?: "semantic-evidence-reliability-v1" | null;
+  paired_bounds?: SemanticScoreBounds | null;
+  campaign_stop?: string | null;
 };
 
 export type SemanticContextFinding = {
@@ -1523,6 +1526,10 @@ export type SemanticEvidenceReport = {
   target_summary: SemanticSummary;
   operations: SemanticOperations | null;
   proof_population: ProofPopulation | null;
+  reliability_policy?: "semantic-evidence-reliability-v1" | null;
+  score_bounds?: SemanticScoreBounds | null;
+  warnings?: Array<SemanticReliabilityWarning> | null;
+  campaign_stop?: string | null;
   methodology: string;
   scope_note: string;
   evaluator: SemanticEvaluator;
@@ -1572,6 +1579,19 @@ export type SemanticOutcome = {
   reused: boolean;
 };
 
+export type SemanticPairAssessment = {
+  member_id: string;
+  quotation_id: string;
+  id: string;
+  exact_context: boolean;
+  status: "judged" | "invalid_judgment" | "request_over_limit" | "deterministic_delivery_failure" | "no_eligible_comparison" | "unattempted" | "awaiting_receipt" | "interrupted" | "provider_failed";
+  request_sha256: string | null;
+  error: string | null;
+  invalid_response: string | null;
+  provider: SemanticProvider | null;
+  reuse: SemanticReuse | null;
+};
+
 export type SemanticProvider = {
   latency_seconds: number;
   estimated_peak_usd: number | null;
@@ -1586,6 +1606,14 @@ export type SemanticQuotation = {
   source: string;
   text: string;
   source_id: string;
+};
+
+export type SemanticReliabilityWarning = {
+  comparison_id: string;
+  condition: string;
+  status: string;
+  message: string;
+  recovery: Record<string, unknown> | null;
 };
 
 export type SemanticReuse = {
@@ -1610,6 +1638,23 @@ export type SemanticRunSummary = {
   target_summary: SemanticSummary;
   operations: SemanticOperations | null;
   proof_population?: ProofPopulation | null;
+  reliability_policy?: "semantic-evidence-reliability-v1" | null;
+  score_bounds?: SemanticScoreBounds | null;
+  warnings?: Array<SemanticReliabilityWarning> | null;
+  campaign_stop?: string | null;
+};
+
+export type SemanticScoreBound = {
+  lower: number | null;
+  upper: number | null;
+  determinate: boolean;
+};
+
+export type SemanticScoreBounds = {
+  evidence_support: SemanticScoreBound;
+  proof_completion: SemanticScoreBound;
+  multi_source_coverage: SemanticScoreBound;
+  evidence_adjusted_f1: SemanticScoreBound;
 };
 
 export type SemanticSummary = {
@@ -1640,6 +1685,7 @@ export type SemanticTarget = {
   routes: Array<SemanticRoute>;
   candidate_pairs: Array<CandidatePair>;
   decisions: Array<PairDecision>;
+  assessments?: Array<SemanticPairAssessment> | null;
   context_occurrences?: Record<string, Array<QuotationOccurrence>>;
   context_findings?: Array<SemanticContextFinding>;
   exact_context_reviews?: Array<SemanticExactContextReview>;

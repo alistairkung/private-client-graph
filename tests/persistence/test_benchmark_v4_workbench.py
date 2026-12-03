@@ -115,10 +115,10 @@ def test_exact_v4_workbench_freezes_authorizes_starts_and_indexes(database, tmp_
 
         command = {'request_id': 'approve', 'plan_digest': plan['digest']}
         approval = {**command, 'approved': True, 'task_id': task['task_id'], 'expected_task_usage': 0,
-                    'expected_task_cap': 0, 'task_cap': 106}
+                    'expected_task_cap': 0, 'task_cap': plan['preview']['proposal']['task_call_cap']}
         assert client.post(f'{run_url}/authorize', json=approval).status_code == 409
         assert children == []
-        assert plan['preview']['total_call_maximum'] == 106
+        assert plan['preview']['total_call_maximum'] == 227
         assert plan['preview']['maximum_cost_usd'] > 35
         response = client.post(f'{run_url}/authorize-and-start', json=approval)
         assert response.status_code == 200
@@ -163,7 +163,7 @@ def test_exact_v4_workbench_freezes_authorizes_starts_and_indexes(database, tmp_
 
         command = {'request_id': 'resolve', 'plan_digest': paired['digest']}
         approval = {**command, 'approved': True, 'task_id': task['task_id'], 'expected_task_usage': 35,
-                    'expected_task_cap': 106, 'task_cap': 141}
+                    'expected_task_cap': approval['task_cap'], 'task_cap': paired['preview']['proposal']['task_call_cap']}
         client.post(f'{paired_url}/authorize-and-start', json=approval).raise_for_status()
         assert children[-1].wait(timeout=30) == 0
         stopped = client.get(paired_url).json()

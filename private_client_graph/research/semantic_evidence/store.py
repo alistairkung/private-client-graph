@@ -1,12 +1,13 @@
-"""Locate one assessment per Run alongside the private Workbench artifacts."""
+"""Locate original and supplementary assessments beside private Run artifacts."""
 import json
 import re
 from pathlib import Path
 
-from private_client_graph.research.artifacts import Bundle, checksum, write_json_once
+from private_client_graph.research.artifacts import Bundle, write_json_once
 from private_client_graph.research.live_accounting import initialize_task, read_task, task_lock
 
-from .assessment import open_plan
+from .assessment import RELIABLE_SUPPLEMENTARY_DIRECTORY, SUPPLEMENTARY_DIRECTORY, open_plan
+from .inputs import verify_run_manifest
 
 TASK_LABEL = 'Semantic Evidence provider accounting'
 
@@ -44,26 +45,31 @@ def _recover_task_registration(directory: Path, candidates: list[Path]) -> dict:
     return read_task(directory)
 
 
-def entry(root: Path, run_id: str) -> Path:
+def entry(root: Path, run_id: str, *, supplementary: bool = False, reliability: bool = False) -> Path:
     if not re.fullmatch(r'[a-f0-9]{32}', run_id):
         raise ValueError('Invalid Benchmark v4 Run ID')
-    return task_root(root) / run_id
+    directory = task_root(root)
+    if supplementary:
+        directory /= RELIABLE_SUPPLEMENTARY_DIRECTORY if reliability else SUPPLEMENTARY_DIRECTORY
+    return directory / run_id
 
 
-def find(root: Path, run_id: str) -> Path | None:
-    directory = entry(root, run_id)
+def find(root: Path, run_id: str, *, supplementary: bool = False, legacy_pair: bool = False) -> Path | None:
+    directory = entry(root, run_id, supplementary=supplementary, reliability=not legacy_pair)
+    if supplementary and not legacy_pair and not directory.exists():
+        directory = entry(root, run_id, supplementary=True)
     if not (directory / 'plan.json').is_file() or not (directory / 'plan-sha256.json').is_file():
         return None
     plan, _, _ = open_plan(directory)
-    bundle = Bundle.open(root / run_id)
-    if (plan.inputs.extractor_run != run_id
-            or plan.inputs.extractor_manifest_sha256 != checksum((bundle.path / 'manifest.json').read_bytes())):
-        raise ValueError('Semantic Evidence is bound to a different Benchmark v4 Run')
+    run = root / run_id
+    if not (plan.matched_prompt_sha256 or plan.historical_plan_sha256):
+        Bundle.open(run)
+    verify_run_manifest(run, plan.inputs)
     return directory
 
 
-def require(root: Path, run_id: str) -> Path:
-    path = find(root, run_id)
+def require(root: Path, run_id: str, *, supplementary: bool = False) -> Path:
+    path = find(root, run_id, supplementary=supplementary)
     if path is None:
         raise ValueError(f'No Semantic Evidence assessment for Run {run_id}')
     return path
