@@ -302,12 +302,27 @@ class Bundle:
         return cls(path, manifest)
 
     @contextmanager
-    def execution_lock(self) -> Iterator[None]:
-        with (self.path / '.execution.lock').open('a') as stream:
+    def execution_lock(self, *, read_only: bool = False) -> Iterator[None]:
+        path = self.path / '.execution.lock'
+        busy = 'Another process is executing this experiment'
+        try:
+            stream = path.open('r' if read_only else 'a')
+        except FileNotFoundError:
+            if not read_only:
+                raise
+            # An unstarted Run may have no lock. Reject a snapshot that raced its first execution.
             try:
-                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                yield
+            finally:
+                if path.exists():
+                    raise ValueError(busy) from None
+            return
+        mode = fcntl.LOCK_SH if read_only else fcntl.LOCK_EX
+        with stream:
+            try:
+                fcntl.flock(stream, mode | fcntl.LOCK_NB)
             except BlockingIOError as error:
-                raise ValueError('Another process is executing this experiment') from error
+                raise ValueError(busy) from error
             try:
                 yield
             finally:
