@@ -13,10 +13,10 @@ from .agent_designs import AgentDesign
 from .artifacts import BudgetExceeded, Bundle, _safe_id, write_json_once
 from .digests import value_digest
 from .hybrid_origin import HybridCondition, HybridOrigin
-from .provider import ModelRequest, ModelSettings, request_messages
+from .provider import ModelRequest, ModelResponse, ModelSettings, request_messages
 from .results import ResearchResult
 from .retained_graph_plan import GraphConditionPlan, GraphOutcome, GraphStep, RetainedGraphPlan
-from .runner import Provider, _checkpoint, _observe, validate_environment
+from .runner import validate_environment
 
 
 @dataclass(frozen=True)
@@ -43,11 +43,16 @@ class Terminate:
 
 GraphAction = ModelCall | ToolCall | Publish | Terminate
 Records = Mapping[str, dict[str, Any]]
+RecordedResponses = dict[str, ModelResponse | None]
 
 
 class GraphCapability(Protocol):
     @property
     def name(self) -> str: ...
+    def next_action(self, condition: HybridCondition, outcomes: Records, settings: ModelSettings) -> GraphAction: ...
+
+
+class GraphAuthority(GraphCapability, Protocol):
     @property
     def design(self) -> AgentDesign: ...
     @property
@@ -56,7 +61,6 @@ class GraphCapability(Protocol):
     def requires_workers(self) -> bool: ...
 
     def steps(self, condition: HybridCondition, settings: ModelSettings) -> tuple[GraphStep, ...]: ...
-    def next_action(self, condition: HybridCondition, outcomes: Records, settings: ModelSettings) -> GraphAction: ...
     def request(self, step: GraphStep, condition: HybridCondition, predecessors: Records,
                 settings: ModelSettings) -> ModelRequest: ...
     def tool(self, step: GraphStep, condition: HybridCondition, predecessors: Records) -> tuple[Any, Any]: ...
@@ -67,13 +71,22 @@ def request_digest(request: ModelRequest) -> str:
     return value_digest({'request': request.model_dump(mode='json'), 'messages': request_messages(request)})
 
 
+@dataclass(frozen=True)
+class _BoundGraph:
+    selector: GraphCapability
+    authority: GraphAuthority
+
+
 def freeze_graph_plan(origin: HybridOrigin, capability: GraphCapability) -> RetainedGraphPlan:
-    settings = capability.design.default_settings()
+    from .hybrid_children import graph_authority
+
+    authority = graph_authority(capability.name)
+    settings = authority.design.default_settings()
     conditions = tuple(GraphConditionPlan(id=row.id, projection_digest=row.commitment,
-                                         steps=capability.steps(row, settings.model_copy(deep=True)))
+                                         steps=authority.steps(row, settings.model_copy(deep=True)))
                        for row in origin.conditions)
     return RetainedGraphPlan(parent_run_id=origin.run_id, parent_manifest_digest=origin.manifest_digest,
-        capability=capability.name, design_contract=capability.design.commit(), settings=settings,
+        capability=capability.name, design_contract=authority.design.commit(), settings=settings,
         conditions=conditions, max_calls=sum(step.kind == 'model' for row in conditions for step in row.steps))
 
 
@@ -90,27 +103,34 @@ class GraphExecution:
 
 
 def execute_graph(bundle: Bundle, origin: HybridOrigin, capability: GraphCapability, *,
-                  provider: Provider | None = None, max_new_attempts: int | None = None,
+                  recorded: RecordedResponses | None = None, max_new_attempts: int | None = None,
                   should_stop: Callable[[], bool] = lambda: False) -> GraphExecution:
-    """Verify retained records, then optionally continue with a recorded provider."""
+    """Verify retained records, then optionally continue with explicit response fixtures."""
+    from .hybrid_children import graph_authority
+
     plan = freeze_graph_plan(origin, capability)
+    graph = _BoundGraph(capability, graph_authority(capability.name))
     if bundle.plan != plan:
         raise ValueError('Verified parent inputs or capability differ from the frozen retained-graph plan')
-    if provider is None:
-        return GraphExecution(_verify_records(bundle, plan, origin, capability), 'replay')
+    if recorded is None:
+        return GraphExecution(_verify_records(bundle, plan, origin, graph), 'replay')
 
+    if type(recorded) is not dict or any(type(key) is not str or
+            (value is not None and type(value) is not ModelResponse) for key, value in recorded.items()):
+        raise TypeError('Recorded execution requires a dict of response fixtures by attempt ID')
+    fixtures = deepcopy(recorded)
     validate_environment(bundle)
     with bundle.execution_lock():
-        _verify_records(bundle, plan, origin, capability)
-        dispatch = _Dispatch(bundle, provider, bundle.attempt_count, max_new_attempts, should_stop)
+        _verify_records(bundle, plan, origin, graph)
+        dispatch = _Dispatch(bundle, fixtures, bundle.attempt_count, max_new_attempts, should_stop)
         records = _Records.read(bundle)
         reason = 'matrix_complete'
         try:
             for condition, frozen in zip(origin.conditions, plan.conditions, strict=True):
-                _condition_result(capability, condition, frozen, plan.settings, records, dispatch)
+                _condition_result(graph, condition, frozen, plan.settings, records, dispatch)
         except BudgetExceeded as error:
             reason = str(error)
-        return GraphExecution(_verify_records(bundle, plan, origin, capability), reason)
+        return GraphExecution(_verify_records(bundle, plan, origin, graph), reason)
 
 
 @dataclass
@@ -121,20 +141,38 @@ class _Records:
 
     @classmethod
     def read(cls, bundle: Bundle) -> '_Records':
-        attempts = {row['attempt_id']: row for row in bundle.attempts()}
         paths = bundle.path / 'attempts'
-        started = {path.name.removesuffix('.started.json') for path in paths.glob('*.started.json')}
-        finished = {path.name.removesuffix('.finished.json') for path in paths.glob('*.finished.json')}
-        if started != attempts.keys() or not finished <= started:
-            raise ValueError('Retained model receipts do not match their reservation identities')
-        for identity in finished:
-            reservation = json.loads((paths / f'{identity}.started.json').read_bytes())
-            if (reservation['attempt_id'] != identity or reservation['request'] != attempts[identity]['request']
-                    or reservation.get('commitment') != attempts[identity].get('commitment')
-                    or attempts[identity]['status'] not in ('completed', 'provider_error')
-                    or not attempts[identity].get('finished_at')):
-                raise ValueError('Sealed receipt differs from its model reservation')
+        reservations = {path.name.removesuffix('.started.json'): json.loads(path.read_bytes())
+                        for path in paths.glob('*.started.json')}
+        completions = {path.name.removesuffix('.finished.json'): json.loads(path.read_bytes())
+                       for path in paths.glob('*.finished.json')}
+        if completions.keys() - reservations.keys():
+            raise ValueError('Retained completion is missing its model reservation')
+        attempts = {identity: _verified_attempt(identity, start, completions.get(identity))
+                    for identity, start in reservations.items()}
         return cls(attempts, _read_rows(bundle.path / 'tools'), _read_rows(bundle.path / 'results'))
+
+
+def _verified_attempt(identity: str, start: dict, finish: dict | None) -> dict:
+    if (start.keys() != {'attempt_id', 'started_at', 'request', 'status', 'commitment'}
+            or start['attempt_id'] != identity or start['status'] != 'uncertain'
+            or not start['started_at'] or not isinstance(start['request'], dict)
+            or not isinstance(start['commitment'], dict)):
+        raise ValueError('Invalid retained model reservation')
+    if finish is None:
+        return start
+    status = finish.get('status')
+    payload = {'response'} if status == 'completed' else {'error_type'}
+    if (status not in ('completed', 'provider_error')
+            or finish.keys() != {'attempt_id', 'finished_at', 'status', 'commitment', 'provider_seconds'} | payload
+            or finish['attempt_id'] != identity or not finish['finished_at']
+            or finish['commitment'] != start['commitment']):
+        raise ValueError('Sealed receipt differs from its model reservation')
+    if status == 'completed':
+        ModelResponse.model_validate(finish['response'])
+    elif not isinstance(finish['error_type'], str):
+        raise ValueError('Sealed provider failure requires a recorded error type')
+    return {**start, **finish}
 
 
 def _read_rows(directory: Path) -> dict[str, dict]:
@@ -144,18 +182,39 @@ def _read_rows(directory: Path) -> dict[str, dict]:
 @dataclass(frozen=True)
 class _Dispatch:
     bundle: Bundle
-    provider: Provider
+    recorded: RecordedResponses
     initial_count: int
     limit: int | None
     should_stop: Callable[[], bool]
 
+    def checkpoint(self) -> None:
+        if self.should_stop():
+            raise BudgetExceeded('Stopped after the current attempt; explicit continuation required')
+
+    def observe(self, identity: str, request: ModelRequest, commitment: dict) -> dict:
+        self.checkpoint()
+        if self.limit is not None and self.bundle.attempt_count - self.initial_count >= self.limit:
+            raise BudgetExceeded('Requested checkpoint reached; inspect artifacts before continuing')
+        if identity not in self.recorded:
+            raise ValueError(f'Missing recorded response fixture for {identity}')
+        if not self.bundle.reserve(identity, request.model_dump(mode='json'), commitment=commitment):
+            raise ValueError('Recorded fixtures cannot recover a live reservation')
+        fixture = self.recorded[identity]
+        if fixture is None:
+            raise KeyboardInterrupt  # This fixture explicitly leaves an uncertain reservation.
+        self.bundle.complete(identity, {'status': 'completed', 'response': fixture.model_dump(mode='json'),
+                                        'provider_seconds': 0.0, 'commitment': commitment})
+        attempt = self.bundle.attempt(identity)
+        assert attempt is not None
+        return attempt
+
 
 def _verify_records(bundle: Bundle, plan: RetainedGraphPlan, origin: HybridOrigin,
-                    capability: GraphCapability) -> tuple[RetainedGraphResult, ...]:
+                    graph: _BoundGraph) -> tuple[RetainedGraphResult, ...]:
     records = _Records.read(bundle)
     results = []
     for condition, frozen in zip(origin.conditions, plan.conditions, strict=True):
-        result = _condition_result(capability, condition, frozen, plan.settings, records, None)
+        result = _condition_result(graph, condition, frozen, plan.settings, records, None)
         if result is not None:
             results.append(result)
     if records.attempts or records.tools or records.results:
@@ -163,14 +222,17 @@ def _verify_records(bundle: Bundle, plan: RetainedGraphPlan, origin: HybridOrigi
     return tuple(results)
 
 
-def _condition_result(capability: GraphCapability, condition: HybridCondition, frozen: GraphConditionPlan,
+def _condition_result(graph: _BoundGraph, condition: HybridCondition, frozen: GraphConditionPlan,
                       settings: ModelSettings, records: _Records, dispatch: _Dispatch | None) -> RetainedGraphResult | None:
     outcomes: dict[str, dict] = {}
     steps = {step.id: step for step in frozen.steps}
     while True:
-        action = capability.next_action(condition, deepcopy(outcomes), settings.model_copy(deep=True))
+        action = graph.selector.next_action(condition, deepcopy(outcomes), settings.model_copy(deep=True))
         if isinstance(action, (Publish, Terminate)):
-            return _finish_condition(capability, condition, frozen, action, outcomes, records, dispatch)
+            expected = graph.authority.next_action(condition, deepcopy(outcomes), settings.model_copy(deep=True))
+            if action != expected:
+                raise ValueError('Terminal action differs from the trusted publication contract')
+            return _finish_condition(graph.authority, condition, frozen, action, outcomes, records, dispatch)
         step = steps.get(action.step)
         kind = 'model' if isinstance(action, ModelCall) else 'tool'
         if step is None or step.kind != kind or step.id in outcomes:
@@ -179,9 +241,9 @@ def _condition_result(capability: GraphCapability, condition: HybridCondition, f
         commitment = {'projection': frozen.projection_digest, 'rule': step.rule, 'sequence': len(outcomes),
                       'predecessors': {key: value_digest(value) for key, value in predecessors.items()}}
         identity = _safe_id(f'{condition.id}-{step.id}')
-        observed = (_model_record(capability, step, condition, predecessors, settings, identity,
+        observed = (_model_record(graph.authority, step, condition, predecessors, settings, identity,
                                   commitment, records, dispatch) if kind == 'model' else
-                    _tool_record(capability, step, condition, predecessors, identity, commitment, records, dispatch))
+                    _tool_record(graph.authority, step, condition, predecessors, identity, commitment, records, dispatch))
         if observed is None:
             return None
         outcomes[step.id] = observed
@@ -197,7 +259,7 @@ def _required_outcomes(step: GraphStep, outcomes: Records) -> dict[str, dict]:
     return required
 
 
-def _model_record(capability: GraphCapability, step: GraphStep, condition: HybridCondition, predecessors: Records,
+def _model_record(capability: GraphAuthority, step: GraphStep, condition: HybridCondition, predecessors: Records,
                   settings: ModelSettings, identity: str, commitment: dict, records: _Records,
                   dispatch: _Dispatch | None) -> dict | None:
     request = capability.request(step, condition, deepcopy(predecessors), settings.model_copy(deep=True))
@@ -208,23 +270,21 @@ def _model_record(capability: GraphCapability, step: GraphStep, condition: Hybri
     commitment = {**commitment, 'request_digest': digest}
     receipt = records.attempts.pop(identity, None)
     if receipt is None and dispatch is not None:
-        _observe(dispatch.bundle, identity, request, dispatch.provider, dispatch.initial_count,
-                 dispatch.limit, dispatch.should_stop, commitment=commitment)
-        receipt = dispatch.bundle.attempt(identity)
+        receipt = dispatch.observe(identity, request, commitment)
     if receipt is not None and (receipt.get('commitment') != commitment
                                 or receipt['request'] != request.model_dump(mode='json')):
         raise ValueError('Retained receipt differs from the derived request or its predecessors')
     return receipt
 
 
-def _tool_record(capability: GraphCapability, step: GraphStep, condition: HybridCondition, predecessors: Records,
+def _tool_record(capability: GraphAuthority, step: GraphStep, condition: HybridCondition, predecessors: Records,
                  identity: str, commitment: dict, records: _Records, dispatch: _Dispatch | None) -> dict | None:
     retained = records.tools.pop(identity, None)
     if retained is None and dispatch is None:
         return None
     if retained is None:
         assert dispatch is not None
-        _checkpoint(dispatch.should_stop)
+        dispatch.checkpoint()
     inputs, output = capability.tool(step, condition, deepcopy(predecessors))
     expected = {'operation_id': identity, 'status': 'completed', 'commitment': commitment,
                 'input': inputs, 'output': output}
@@ -236,7 +296,7 @@ def _tool_record(capability: GraphCapability, step: GraphStep, condition: Hybrid
     return expected
 
 
-def _finish_condition(capability: GraphCapability, condition: HybridCondition, frozen: GraphConditionPlan,
+def _finish_condition(capability: GraphAuthority, condition: HybridCondition, frozen: GraphConditionPlan,
                       action: Publish | Terminate, outcomes: Records, records: _Records,
                       dispatch: _Dispatch | None) -> RetainedGraphResult | None:
     retained = records.results.pop(condition.id, None)
@@ -244,7 +304,7 @@ def _finish_condition(capability: GraphCapability, condition: HybridCondition, f
         return None
     if retained is None:
         assert dispatch is not None
-        _checkpoint(dispatch.should_stop)
+        dispatch.checkpoint()
     if isinstance(action, Publish):
         if action.projection_digest != frozen.projection_digest or type(action.changes) is not capability.mutation:
             raise ValueError('Publication exceeds the capability mutation authority or changes its parent binding')
