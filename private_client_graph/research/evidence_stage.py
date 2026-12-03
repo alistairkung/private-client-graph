@@ -37,7 +37,8 @@ class EvidenceStage(BaseModel):
     reference_sha256: str
     settings: ModelSettings
     pricing: Pricing
-    judge_calls: Literal[71, 192] = JUDGE_CALL_LIMIT
+    reference_kind: Literal['snapshot'] | None = Field(default=None, exclude_if=lambda value: value is None)
+    judge_calls: int = Field(default=JUDGE_CALL_LIMIT, ge=0, le=10000)
     judge_input_tokens: Literal[12000] = JUDGE_INPUT_LIMIT
     judge_output_tokens: Literal[4000] = JUDGE_OUTPUT_LIMIT
     agent_input_tokens: Literal[1048576] = AGENT_INPUT_LIMIT
@@ -47,7 +48,9 @@ class EvidenceStage(BaseModel):
     @model_validator(mode='after')
     def check_judge_calls(self) -> 'EvidenceStage':
         expected = PAIR_JUDGE_CALL_LIMIT if self.scorer == PAIR_EVIDENCE_CONTRACT else JUDGE_CALL_LIMIT
-        if self.judge_calls != expected:
+        if self.reference_kind == 'snapshot' and self.reliability_policy != RELIABILITY_POLICY:
+            raise ValueError('Snapshot Evidence requires the pair reliability policy')
+        if self.reference_kind is None and self.judge_calls != expected:
             raise ValueError('Evidence stage call ceiling differs from the scorer contract')
         if self.reliability_policy and self.scorer != PAIR_EVIDENCE_CONTRACT:
             raise ValueError('The reliability policy requires the pair evaluator')

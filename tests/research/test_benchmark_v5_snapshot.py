@@ -54,7 +54,7 @@ def test_authorized_native_run_verifies_semantic_receipts_without_dispatch_on_re
     )
     from private_client_graph.research.benchmark_v5.storage import LiveAuthority
     from private_client_graph.research.live_accounting import initialize_task
-    from private_client_graph.research.provider import ModelResponse
+    from private_client_graph.research.provider import ModelResponse, TokenUsage
 
     class TwoWordings(DocumentaryProvider):
         def __call__(self, packet):
@@ -70,7 +70,7 @@ def test_authorized_native_run_verifies_semantic_receipts_without_dispatch_on_re
     continue_case(tmp_path, case, TwoWordings())
     snapshot = publish_snapshot(tmp_path, SnapshotSelection(case_ids=[case], rationale='Semantic receipt fixture'))
     plan = preflight_evaluation(tmp_path, EvaluationRequest(snapshot=snapshot.digest, execution_mode='live',
-                                                            max_usd=1, task_cap=2))
+                                                            max_usd=1, task_cap=2, judge_calls=1))
     with pytest.raises(ValueError, match='explicit authority'):
         submit_evaluation(tmp_path, plan, request_key='run')
     run = submit_evaluation(tmp_path, plan, request_key='run',
@@ -84,7 +84,8 @@ def test_authorized_native_run_verifies_semantic_receipts_without_dispatch_on_re
     def judge(packet):
         pair, = packet.pairs
         occurrence, = packet.occurrences[pair.quotation_id]
-        return ModelResponse(raw_response={'response_metadata': {'finish_reason': 'stop'}, 'content': json.dumps({
+        return ModelResponse(returned_model='deepseek-v4-pro', usage=TokenUsage(input_tokens=100, output_tokens=30),
+                             raw_response={'response_metadata': {'finish_reason': 'stop'}, 'content': json.dumps({
             'decisions': [{**pair.model_dump(), 'verdict': 'Equivalent', 'reason': 'Both state current office',
                            'material_differences': [], 'occurrences': [{'id': occurrence.id, 'basis': 'standalone',
                                                                          'citations': []}]}],
@@ -94,6 +95,11 @@ def test_authorized_native_run_verifies_semantic_receipts_without_dispatch_on_re
     result = continue_evaluation(tmp_path, run, candidate, judge)
     assert result.proof_completion == 1.0
     assert result.operations['attempts'] == 2
+    assert result.assessment['assessment'] == 'pcg-semantic-evidence-pair-v2'
+    assert result.assessment['reliability_policy'] == 'semantic-evidence-reliability-v1'
+    assert result.assessment['score_bounds']['proof_completion'] == {
+        'lower': 1.0, 'upper': 1.0, 'determinate': True,
+    }
     assert verify_evaluation(tmp_path, run) == result
 
 

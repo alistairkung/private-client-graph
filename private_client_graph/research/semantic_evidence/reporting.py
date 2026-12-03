@@ -16,7 +16,7 @@ from private_client_graph.research.evidence_stage import (
 from .assessment import (
     SETTINGS, SYSTEM_PROMPT, AssessmentRequest, Plan, Receipt, ReservationSnapshot, ReusedJudgment, exceeded_envelope,
     dispatch_outcome, execution_active, frozen_rates, open_plan, read_receipt, recover_pair_response,
-    reservation_snapshot, upper_cost, validate_judge_response, verify_bound_receipt,
+    reservation_snapshot, upper_cost, validate_population, validate_judge_response, verify_bound_receipt,
 )
 from .campaign import campaign_stop
 from .inputs import VERSION, AssessmentInputs, Item, extract_inputs
@@ -51,6 +51,20 @@ def report_run(root: Path, run_id: str, *, supplementary: bool = False, legacy_p
 def exact_report(inputs: AssessmentInputs) -> dict[str, Any]:
     """Read a completed Run's exact baseline without freezing a plan or spending."""
     return _baseline(inputs, 'exact_only')
+
+
+def snapshot_exact_report(inputs: AssessmentInputs) -> dict[str, Any]:
+    """Project exact credit and unresolved semantic possibilities for a recorded snapshot Run."""
+    if inputs.population is None:
+        raise ValueError('Expected a frozen snapshot population')
+    validate_population(inputs)
+    targets = [_row(item, {'status': _initial_status(item)}) for item in inputs.targets]
+    pending = any(row['candidate_pairs'] for row in targets)
+    data = _report(inputs, targets, state='exact_only' if pending else 'complete', version=PAIR_EVIDENCE_CONTRACT)
+    for row in targets:
+        row['possible_semantic_members'] = sorted({pair['member_id'] for pair in row['candidate_pairs']})
+    _add_reliability_metrics(data, inputs, RELIABILITY_POLICY)
+    return data
 
 
 def _baseline(inputs: AssessmentInputs, state: EvaluationState, *, prompt_sha256: str | None = None,
@@ -141,9 +155,15 @@ def _add_reliability_metrics(data: dict[str, Any], inputs: AssessmentInputs, pol
     upper = _report(inputs, upper_targets, state='complete', version=data['assessment'])
     original, possible = _headline_scores(data), _headline_scores(upper)
     data['score_bounds'] = {
-        key: {'lower': lower, 'upper': possible[key], 'determinate': lower == possible[key]}
+        key: {'lower': lower, 'upper': possible[key],
+              'determinate': lower == possible[key] if inputs.population is None else lower is not None and lower == possible[key]}
         for key, lower in original.items()
     }
+    if inputs.population is not None:
+        for row, upper_row in zip(targets, upper_targets, strict=True):
+            lower, upper_coverage = _best_coverage(row, exact_only=False), _best_coverage(upper_row, exact_only=False)
+            row['coverage_bounds'] = {'lower': float(lower), 'upper': float(upper_coverage),
+                                      'determinate': lower == upper_coverage}
 
 
 def _headline_scores(data: dict[str, Any]) -> dict[str, float | None]:
@@ -186,6 +206,7 @@ def _report(inputs: AssessmentInputs, targets: list[dict[str, Any]], *, state: E
             digest: str | None = None, operations: dict[str, Any] | None = None,
             prompt_sha256: str | None = None, version: EvidenceContract = VERSION) -> dict[str, Any]:
     quality = inputs.evidence_quality
+    population = inputs.population
     qualified = quality.qualified_graph
     exact_only = state == 'exact_only' or (state == 'pending' and version == VERSION)
     evidence = _target_summary(targets, exact_only=exact_only)
@@ -194,10 +215,12 @@ def _report(inputs: AssessmentInputs, targets: list[dict[str, Any]], *, state: E
         qualified.counts,
         incomplete_recovered_proofs=recovered - evidence['proof_completion']['count'],
         proofs_completed_by_equivalence=0 if exact_only else evidence['newly_completed_proofs'],
-    ) if qualified else None
+        weight=(population.formal_targets, population.expected_relationships) if population else None,
+    ) if qualified and (population is None or population.formal_targets) else None
     return {
         'assessment': version,
-        'methodology': METHODOLOGY,
+        'methodology': 'Consensus-aligned formal Evidence evaluation' if population else METHODOLOGY,
+        **({'population': population.model_dump(mode='json')} if population else {}),
         'state': state,
         'scope_note': SCOPE_NOTE,
         'plan_sha256': digest,
@@ -232,16 +255,19 @@ def _report(inputs: AssessmentInputs, targets: list[dict[str, Any]], *, state: E
 
 
 def _evidence_adjusted_f1(counts: GraphCounts, *, incomplete_recovered_proofs: int,
-                          proofs_completed_by_equivalence: int) -> dict[str, int | float]:
+                          proofs_completed_by_equivalence: int,
+                          weight: tuple[int, int] | None = None) -> dict[str, int | float]:
     numerator = 2 * counts.tp
-    penalty = EVIDENCE_PENALTY_WEIGHT * incomplete_recovered_proofs
+    if weight is None:
+        weight = EVIDENCE_PENALTY_WEIGHT.numerator, EVIDENCE_PENALTY_WEIGHT.denominator
+    penalty = Fraction(*weight) * incomplete_recovered_proofs
     denominator = numerator + counts.fp + counts.fn + penalty
     return {
         'f1': float(numerator / denominator) if denominator else 0.0,
         'incomplete_recovered_proofs': incomplete_recovered_proofs,
         'penalty_units': float(penalty),
-        'weight_numerator': EVIDENCE_PENALTY_WEIGHT.numerator,
-        'weight_denominator': EVIDENCE_PENALTY_WEIGHT.denominator,
+        'weight_numerator': weight[0],
+        'weight_denominator': weight[1],
         'proofs_completed_by_equivalence': proofs_completed_by_equivalence,
     }
 
@@ -290,6 +316,8 @@ def _row(item: Item, outcome: dict[str, Any]) -> dict[str, Any]:
         'family': item.family,
         'edge': item.edge,
         'deterministic': item.baseline.model_dump(mode='json'),
+        **({'multi_source_qualification': item.multi_source_qualification}
+           if item.multi_source_qualification is not None else {}),
         'members': [_attributed(quote, item) for quote in item.members],
         'quotations': [_attributed(quote, item) for quote in item.quotations],
         'exact_matches': item.exact,
@@ -477,6 +505,7 @@ def _operations(plan: Plan, rows: list[dict[str, Any]], reservations: frozenset[
         'reserved_attempts': len(reservations),
         'completed_attempts': len(providers),
         'reused_judgments': len(plan.reused),
+        **({'carried_failures': len(plan.carried_failures)} if plan.inputs.population else {}),
         'usd_ceiling': str(plan.max_usd),
         'maximum_estimated_peak_usd': str(upper_cost(plan, frozen_rates(plan))),
         'known_estimated_peak_usd': sum(costs) if costs else None,

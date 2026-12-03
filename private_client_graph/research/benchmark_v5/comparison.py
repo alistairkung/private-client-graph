@@ -5,6 +5,7 @@ from typing import Any, Literal
 from pydantic import Field, TypeAdapter
 
 from private_client_graph.research.retained_inputs import value_digest
+from private_client_graph.research.semantic_evidence.comparison import compare_reports
 
 from .contracts import Contract, Key, Text
 from .evaluation import EvaluationPlan, _open_verified, verify_evaluation
@@ -72,17 +73,28 @@ def compare_runs(root: Path, incumbent: str, candidate: str, *, owner_reference:
             result['classification'] = plan.comparison_kind
         else:
             result['withheld'].append('Incumbent differs from the precommitted comparison')
-    if first.state != 'complete' or second.state != 'complete':
+    if first.graph_state != 'complete' or second.graph_state != 'complete':
         result['withheld'].append('At least one graph stage is unfinished')
         return result
     result['deltas']['graph_f1'] = second.graph_f1 - first.graph_f1
-    if first.evidence_state != 'complete' or second.evidence_state != 'complete':
-        result['withheld'].append('Semantic Evidence requires completed assessments without warnings')
+    if first.state != 'complete' or second.state != 'complete':
+        result['withheld'].append('Semantic Evidence assessment was stopped or cancelled')
         return result
-    for name in ('evidence_adjusted_f1', 'evidence_support', 'proof_completion', 'multi_source_coverage'):
-        left, right = getattr(first, name), getattr(second, name)
-        if left is not None and right is not None:
-            result['deltas'][name] = right - left
+    if 'pending' in (first.evidence_state, second.evidence_state):
+        result['withheld'].append('Semantic Evidence assessment is pending')
+        return result
+    if baseline.run.execution_mode != treatment.run.execution_mode:
+        result['withheld'].append('Semantic Evidence requires the same observation origin')
+        return result
+    evidence = compare_reports(first.assessment, second.assessment)
+    bounds = evidence.get('paired_bounds')
+    result['evidence'] = evidence
+    if not evidence['comparable'] or bounds is None:
+        result['withheld'].append('Semantic Evidence requires compatible settled assessments')
+        return result
+    for metric, bound in bounds.items():
+        if bound['determinate'] and bound['lower'] is not None:
+            result['deltas'][metric] = bound['lower']
     return result
 
 

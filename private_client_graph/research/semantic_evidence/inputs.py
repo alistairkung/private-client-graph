@@ -52,6 +52,8 @@ class Item(Contract):
     quotations: tuple[Quotation, ...]
     alternatives: tuple[tuple[str, ...], ...]
     occurrences: dict[str, tuple[QuotationOccurrence, ...]]
+    multi_source_qualification: Literal['qualified', 'single_source_alternative', 'check_incomplete'] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
 
     @property
     def packet(self) -> JudgePacket | None:
@@ -85,6 +87,10 @@ class Item(Contract):
         exact = set(self.exact)
         coverage = max(Fraction(len(exact.intersection(route)), len(route)) for route in self.alternatives)
         multi_source = all(len({members[identity].source for identity in route}) > 1 for route in self.alternatives)
+        if self.multi_source_qualification is not None:
+            if self.multi_source_qualification == 'qualified' and not multi_source:
+                raise ValueError('A qualified Multi-Source target cannot have a single-Source alternative')
+            multi_source = self.multi_source_qualification == 'qualified'
         outcome = self.baseline.exact_outcome
         if (float(coverage) != self.baseline.best_exact_pair_coverage or self.baseline.joint_only != multi_source
                 or (outcome == 'complete') != (coverage == 1)
@@ -99,11 +105,19 @@ def _ordered_occurrences(quote_id: str, occurrences: tuple[QuotationOccurrence, 
         occurrence.id == f'{quote_id}.{number}' for number, occurrence in enumerate(occurrences, 1))
 
 
+class SnapshotPopulation(Contract):
+    scoring_contract: Literal['pcg-v5-scoring-v1']
+    formal_targets: int = Field(ge=0)
+    multi_source_targets: int = Field(ge=0)
+    expected_relationships: int = Field(ge=0)
+
+
 class AssessmentInputs(Contract):
     extractor_run: str = Field(pattern=r'^[a-f0-9]{32}$')
     extractor_manifest_sha256: str
     evidence_quality: EvidenceQuality
     targets: tuple[Item, ...]
+    population: SnapshotPopulation | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @property
     def dispatchable(self) -> tuple[Item, ...]:
@@ -156,7 +170,7 @@ def archived_inputs(inputs: AssessmentInputs, workload: BenchmarkWorkload) -> As
             actual = {(item.source_ids[quote.source], quote.text) for quote in item.quotations}
             proof = replace(proof, routes=tuple(
                 replace(route, matched=frozenset(actual.intersection(route.required))) for route in proof.routes))
-            restored = _retained_item(condition.family, saved.condition,
+            restored = build_assessment_item(condition.family, saved.condition,
                 actual if item.quotations else None, condition.frozen.sources, proof,
                 has_graph=item.baseline.exact_outcome != 'unavailable_graph', include_commitments=True)
             if restored != item.model_copy(update={'source_commitments': restored.source_commitments}):
@@ -178,15 +192,17 @@ def _retained_targets(workload: BenchmarkWorkload, retained: VerifiedV4Run, vers
             raise ValueError('Retained graph availability differs from the verified proof result')
         attached = _attached_evidence(state) if state is not None else {}
         for proof in match_proof_routes(saved, state):
-            targets.append(_retained_item(condition.family, saved.condition, attached.get(proof.edge),
+            targets.append(build_assessment_item(condition.family, saved.condition, attached.get(proof.edge),
                            condition.frozen.sources, proof, has_graph=state is not None,
                            include_commitments=version == PAIR_EVIDENCE_CONTRACT))
     return targets
 
 
-def _retained_item(family: str, condition: str, pairs: set[EvidencePair] | None,
+def build_assessment_item(family: str, condition: str, pairs: set[EvidencePair] | None,
                    sources: Sequence[Source], proof: ProofMatch, *, has_graph: bool,
-                   include_commitments: bool = False) -> Item:
+                   include_commitments: bool = False,
+                   multi_source_qualification: Literal[
+                       'qualified', 'single_source_alternative', 'check_incomplete'] | None = None) -> Item:
     required = {pair for route in proof.routes for pair in route.required}
     actual = pairs if pairs is not None else set()
     source_texts = _verify_quotations(required | actual, sources)
@@ -204,6 +220,7 @@ def _retained_item(family: str, condition: str, pairs: set[EvidencePair] | None,
     return Item(
         id=checksum(json.dumps((condition, proof.edge), ensure_ascii=False, separators=(',', ':')).encode()),
         edge=proof.edge, family=family, condition=condition,
+        multi_source_qualification=multi_source_qualification,
         baseline=Baseline(exact_outcome=outcome, best_exact_pair_coverage=float(proof.coverage),
                           joint_only=proof.joint_only),
         source_ids=source_ids,

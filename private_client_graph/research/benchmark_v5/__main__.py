@@ -17,7 +17,7 @@ from .contracts import CaseCriterion, CaseRequest, Qualification, preferred_qual
 from .comparison import ComparisonPlan, compare_runs, freeze_comparison
 from .evaluation import (
     EvaluationRequest, cancel_evaluation, continue_evaluation, discover_designs, evaluation_result,
-    evaluation_status, preflight_evaluation, run_authorized_evaluation, submit_evaluation,
+    evaluation_status, preflight_evaluation, run_authorized_evaluation, submit_evaluation, _open_verified,
 )
 from .evaluation_interface import V4Plan, preflight_benchmark, submit_v4, verify_benchmark_evaluation
 from .providers import OpenRouter, ProviderResponse
@@ -174,6 +174,9 @@ def _evaluation(args):
     if args.action == 'evaluation-continue':
         if args.recorded:
             from private_client_graph.research.provider import ModelResponse
+            _, plan, _ = _open_verified(args.root, args.identity, owner_reference=args.owner_reference)
+            if plan.request.execution_mode != 'recorded':
+                raise ValueError('Recorded CLI transport requires a recorded evaluation Run')
             data = json.loads(args.recorded.read_text())
             return continue_evaluation(args.root, args.identity,
                                        lambda packet: ModelResponse.model_validate(data[packet.stage]),

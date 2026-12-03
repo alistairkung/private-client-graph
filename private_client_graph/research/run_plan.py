@@ -116,10 +116,13 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Invocation cap exceeds the existing limit of 38')
         if self.invocation_cap > self.maximum_attempts or (self.maximum_attempts and not self.invocation_cap):
             raise ValueError('Invocation bound must fit the frozen matrix')
-        if self.evidence_stage and (not self.benchmark_v4_sha256 or not live
-                                    or self.invocation_cap != self.maximum_attempts
-                                    or self.task_call_cap < self.max_calls):
-            raise ValueError('Unified evaluation requires a fully bounded live Benchmark v4 Run')
+        if self.evidence_stage:
+            snapshot_stage = self.evidence_stage.reference_kind == 'snapshot'
+            reference = self.benchmark_v5_sha256 if snapshot_stage else self.benchmark_v4_sha256
+            if (not reference or reference != self.evidence_stage.reference_sha256 or not live
+                    or self.invocation_cap != self.maximum_attempts or self.task_call_cap < self.max_calls
+                    or self.v5_evidence_calls):
+                raise ValueError('Unified evaluation requires a fully bounded live Run and matching reference')
         if self.v5_evidence_calls and not self.benchmark_v5_sha256:
             raise ValueError('V5 Evidence attempts require a v5 snapshot')
         judge_calls = self.evidence_stage.judge_calls if self.evidence_stage else self.v5_evidence_calls
