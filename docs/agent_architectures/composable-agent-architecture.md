@@ -1,6 +1,6 @@
 # Composable Agent Architecture
 
-**Design proposal. The execution interface is pending a decision.**
+**Design proposal. Capability control flow is agreed. The publication input is open.**
 
 Start two independent research Runs from the same verified Hybrid
 Reconciliation Run in each retained arm. Each child injects one capability
@@ -39,14 +39,33 @@ matching sealed receipts. Uncertain reservations stay counted and are never
 automatically reissued. Replay uses the same deterministic validation and
 publication path with provider access disabled.
 
-Under the proposed split, the capability owns eligibility, versioned request
-content, conditional request derivation, response validation and publication
-policy. It returns a publication or an explicit outcome for the runner to
-retain. The existing canonical constructor and evaluator remain the authorities
-for graph construction and scoring. The design is scoped to research and uses
-explicit injection for the two capabilities. A registry, generalized workflow
-engine and runtime wiring are outside this proposal. See [ADRs 0009](../adr/0009-share-one-fixed-configurable-analysis-pipeline.md)
-and [0010](../adr/0010-keep-research-artifacts-authoritative.md).
+### Agreed control flow
+
+The injected capability owns its internal control flow. It derives one typed
+next action from the frozen plan, verified Condition inputs and the ordered
+history of verified operation outcomes, including sealed receipts. Its
+decisions cover eligibility, request content, conditional steps, response
+validation and publication policy. Capabilities return actions as values.
+The runner validates and executes each permitted action using the frozen
+execution contract. Capability-specific branching stays inside the capability.
+
+| Next action | Runner responsibility |
+| --- | --- |
+| Invoke model | Verify the request commitment, authorization, attempt slot and budget. Reserve before dispatch and retain the authoritative receipt. |
+| Execute deterministic tool | Check that the operation is permitted and its inputs are bound to this Condition. Execute the approved tool and verify its retained output on replay. |
+| Publish | Check the parent binding and apply the deterministic publication path. Canonical graph construction and mutation invariants govern the result before it can become authoritative. |
+| Terminate | Validate and retain the explicit Condition outcome under the frozen contract. |
+
+At every replay step, the same capability version, frozen plan, verified inputs
+and sealed receipts must produce the same typed action and payload. Deterministic
+tool outputs are reproduced and checked before they inform later actions. Replay
+uses sealed model receipts and preserves the original outcome of uncertain
+reservations. The existing evaluator remains authoritative for scoring.
+
+The design is scoped to research and uses explicit injection for the two
+capabilities. A registry, generalized workflow engine and runtime wiring are
+outside this proposal. See [ADR 0009](../adr/0009-share-one-fixed-configurable-analysis-pipeline.md)
+and [ADR 0010](../adr/0010-keep-research-artifacts-authoritative.md).
 
 | Capability | Verified inputs | Publication policy |
 | --- | --- | --- |
@@ -80,6 +99,9 @@ The closeout already established request formation with existing builders for
 all 57 published graphs across the two Hybrid arms. After design approval,
 use those graphs for offline input and request checks, then use fixtures to
 exercise child publication, unavailable parents and interrupted execution.
+For each new capability, compare typed action sequences and payloads during
+replay, including skipped actions. Verify that the runner rejects a request
+outside the frozen authorization or a tool input from a different Condition.
 Use the retained baseline to demonstrate compatibility for existing paths.
 The Hybrid children have no historical treatment outcomes to compare. Any
 later paid experiment needs its own approval.
@@ -90,16 +112,18 @@ experimental with zero headline metric gain. Evidence Completeness remains
 experimental and retains the failed documentary-quality verdict. See the
 [supplementary evaluation](../../research/results/benchmark-v4-semantic-reliability/supplementary-results.md).
 
-## Open decision
+## Open decision on publication input
 
-Who decides the next step for a Condition when a sealed planning receipt
-may lead to deterministic search and a conditional selection request?
+Should a `Publish` action submit typed changes relative to the verified parent
+or a complete proposed child graph for deterministic comparison and validation?
 
-- **Recommended. Let the injected capability derive the next request or
-  publication from verified inputs and receipts.** The runner enforces
-  frozen slots, ceilings and receipt rules. Pruning's one-pass flow and
-  Completeness's conditional flow live with their respective contracts.
-- **Have the runner encode both stage sequences.** The runner chooses
-  which capability method to call at each step. The capability still builds
-  and validates the stage requests and results. The runner then carries the
-  branching rules for both sequences.
+- **Recommended. Submit typed, parent-bound changes.** Pruning identifies
+  relationships to remove and records flags for relationships it retains.
+  Evidence Completeness identifies the exact Source quotations to attach to
+  existing relationships. The publication path checks that the requested
+  changes are allowed, constructs the Canonical Graph from verified inputs,
+  and checks preservation and provenance before committing the result.
+- **Submit a complete proposed child graph.** The publication path compares
+  the proposed state with the parent, derives the changes and checks them
+  against the same capability-specific invariants. It must still rebuild and
+  verify the authoritative graph and preserve the provenance of each change.
