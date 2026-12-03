@@ -11,7 +11,7 @@ from private_client_graph.research.retrieval_contracts import FrozenRetrievalPla
 from private_client_graph.research.artifacts import Bundle, checksum, write_json_once
 from .benchmark_v4 import load_private_workload, workload_metadata, run_pricing
 from .case_catalog import repository_inputs, frozen_case_metadata
-from private_client_graph.research.provider import ModelSettings, RECOVERY_OUTPUT_LIMIT
+from private_client_graph.research.provider import ModelSettings, RECOVERY_INPUT_LIMIT, RECOVERY_OUTPUT_LIMIT
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.inputs import ResearchInput
 from private_client_graph.research.plan import Pricing
@@ -22,7 +22,7 @@ from private_client_graph.research.evidence_stage import (
 from private_client_graph.research.case_metadata import CaseMetadata
 from private_client_graph.research.recovery_inputs import RetainedRecoveryLineage
 from private_client_graph.research.retained_inputs import RetainedCompletenessLineage, RetainedDiscoveryLineage, RetainedInputLineage
-from private_client_graph.extraction.evidence_completeness import COMPLETENESS_OUTPUT_LIMIT
+from private_client_graph.extraction.evidence_completeness import COMPLETENESS_INPUT_LIMIT, COMPLETENESS_OUTPUT_LIMIT
 from .execution_contracts import FrozenPlan, InputChoice, Preview
 from .planning import publish_plan, require_live
 from .workspace_contracts import CopyRunDraft, DraftUpdate, FreezeRun, RunConfiguration, RunDraft
@@ -113,6 +113,8 @@ def _planned_run(configuration: RunConfiguration, root: Path, *, run_id: str = '
         reviewed.cost_reason = 'Pricing is unavailable; live attempt costs remain explicitly unpriced.'
     plan = _run_plan(configuration, reviewed.task_id or 'offline-preview',
                      maximum, inputs, metadata, lineage, settings, stage, pricing, retrieval=retrieval, run_id=run_id)
+    if recovery or completeness:
+        reviewed.graph_request_input_limit_bytes = RECOVERY_INPUT_LIMIT if recovery else COMPLETENESS_INPUT_LIMIT
     if stage and stage.derivation_version:
         graph_output = plan.graph_output_tokens
         reviewed.graph_maximum_usd = str(stage.graph_max_usd(maximum, graph_output))
@@ -142,6 +144,10 @@ def _planned_run(configuration: RunConfiguration, root: Path, *, run_id: str = '
         reviewed.cost_reason = 'Exact-only diagnostic. This approval has zero judge attempts.'
     elif plan.pricing:
         reviewed.cost_reason = f'Cost uses frozen {plan.pricing.currency} pricing and returned token usage.'
+    if plan.evaluation_mode == 'exact_only':
+        if reviewed.graph_maximum_usd is None:
+            reviewed.graph_maximum_usd = str(plan.reconciliation_usd_ceiling)
+        reviewed.judge_maximum_usd = '0'
     return reviewed, plan
 
 

@@ -145,7 +145,9 @@ the [execution workflow](persistent-research-workspaces.md).
 
 The CLI uses the same planner, approval and worker. Freeze the Experiment's
 Benchmark draft with `python -m private_client_graph.research plan-benchmark ROOT EXPERIMENT --request-id REQUEST --expected-revision REVISION`.
-Use `--exact-only` for the diagnostic. Review the printed proposal and use its
+Use `--agent-design DESIGN` to select a design from the CLI, with
+`--retained-run-id RUN_ID` for a retained origin. Use `--exact-only` for the
+diagnostic. Review the printed proposal and use its
 exact digest with `python -m private_client_graph.research authorize-benchmark BUNDLE --approve-plan-sha256 DIGEST --invocation INVOCATION --task-used USED --task-cap CURRENT_CAP`.
 The last two values come from the task accounting before approval. The frozen
 proposal carries both new stage ceilings.

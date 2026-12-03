@@ -65,8 +65,7 @@ def run_execution(bundle: Bundle, *, provider: Provider, max_new_attempts: int |
             verify()
         stop_reason = 'matrix_complete'
         try:
-            if isinstance(bundle.plan, (RunPlan, RetainedGraphPlan)) and bundle.plan.evidence_stage and (
-                    bundle.plan.evidence_stage.derivation_version):
+            if isinstance(bundle.plan, (RunPlan, RetainedGraphPlan)):
                 for row in bundle.attempts():
                     if is_graph_attempt(row):
                         require_graph_usage_within_approval(bundle.plan, row)

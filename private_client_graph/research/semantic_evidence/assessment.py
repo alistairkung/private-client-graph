@@ -203,15 +203,20 @@ def plan_retained_run(run_directory: Path, directory: Path, *, task_root: Path, 
         raise ValueError('Set PCG_BENCHMARK_V4_CUSTODY to the verified private custody root')
     workload = load_workload(custody)
     historical = None
+    system_prompt = SYSTEM_PROMPT
     if historical_plan_sha256 is None:
         inputs = extract_inputs(run_directory.resolve(), workload)
+        source = Bundle.open(run_directory.resolve()).plan
+        stage = source.evidence_stage if isinstance(source, (RunPlan, RetainedGraphPlan)) else None
+        if stage and stage.derivation_version:
+            system_prompt = judge_prompt_for_commitment(stage.prompt_sha256)
     else:
         historical = _historical_assessment(run_directory.resolve(), directory.resolve(), task_root.resolve(),
                                             historical_plan_sha256)
         inputs = archived_inputs(historical.inputs, workload)
     return _build_plan(directory, inputs, task_root=task_root, task_call_ceiling=task_call_ceiling,
                        donors=donors, pricing=pricing, max_usd=max_usd, run=None, version=PAIR_EVIDENCE_CONTRACT,
-                       system_prompt=historical.system_prompt if historical else SYSTEM_PROMPT,
+                       system_prompt=historical.system_prompt if historical else system_prompt,
                        historical_plan_sha256=historical_plan_sha256, reliability_policy=reliability_policy)
 
 
@@ -531,9 +536,12 @@ def execute_for_run(run: Bundle, directory: Path, *, api_key: str,
                 raise ValueError('Retained donor receipts differ from the frozen semantic assessment')
         reservations = reservation_snapshot(plan, digest, task)
         _require_within_envelope(directory, plan, reservations)
-        if plan.derivation_version and any(
-                row['status'] == 'uncertain' for row in run.attempts()):
-            raise ValueError('Uncertain reservations remain charged. Inspect the retained outcomes.')
+        if plan.derivation_version:
+            graph, issues = retained_run_attempts(run)
+            if (issues or any(row['status'] == 'uncertain' for row in graph)
+                    or any(read_receipt(directory, plan, item, reservations) is None
+                           for item in plan.payable if item.id in reservations.ids)):
+                raise ValueError('Uncertain reservations remain charged. Inspect the retained outcomes.')
         with dispatch_session(plan, digest, task) as faults:
             _verify_pending_slots(plan, reservations, task)
             return _dispatch_remaining(plan, reservations, faults,
@@ -809,7 +817,12 @@ def read_receipt(directory: Path, plan: Plan, item: AssessmentRequest, snapshot:
         return None
     path = _receipt_path(directory, item)
     if snapshot.run_attempts is not None:
-        completion = snapshot.run_attempts[item.id]
+        if plan.derivation_version:
+            run = _bound_run(plan)
+            sealed = run.path / 'attempts' / f'evidence-{item.id}.finished.json'
+            completion = json.loads(sealed.read_text()) if sealed.is_file() else {}
+        else:
+            completion = snapshot.run_attempts[item.id]
     else:
         sealed = (plan.ledger_root / 'external-invocations' / str(snapshot.authorization)
                   / 'attempts' / f'{item.id}.finished.json')

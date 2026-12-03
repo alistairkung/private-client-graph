@@ -477,6 +477,7 @@ def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_
     monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
     monkeypatch.setattr(benchmark_v4, 'load_workload', lambda _: workload)
     monkeypatch.setattr(workbench, 'load_workload', lambda _: workload)
+    monkeypatch.setattr('private_client_graph.research.semantic_evidence.reporting.load_workload', lambda _: workload)
     initialize_task(tmp_path, 'Substituted boundary test')
     draft = workbench.default_benchmark_draft(tmp_path)
     experiment = create_experiment(tmp_path, CreateExperiment(request_id='new', name='Tests'), initial_draft=draft)
@@ -532,6 +533,7 @@ def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_
     research_cli(['inspect', str(bundle.path)])
     cli_json = json.loads(capsys.readouterr().out)
     assert cli_json['quality'] == retained.quality.model_dump(mode='json')
+    assert cli_json['canonical_evaluation']['state'] == 'pending'
     assert 'joint_only_targets' not in cli_json
     research_cli(['inspect', str(bundle.path), '--include-proof-members'])
     private_json = json.loads(capsys.readouterr().out)
@@ -2045,6 +2047,9 @@ def _check_bm25_workbench_run(root, experiment_id, frozen, approve, workload):
         response = reconcile(request)
         return response.model_copy(update={'usage': TokenUsage(input_tokens=1_048_571, output_tokens=6)})
 
-    with pytest.raises(ValueError, match='Reported provider usage exceeds'):
-        execute(bundle, live=True, provider=exceed_context, max_new_attempts=1)
+    stopped = execute(bundle, live=True, provider=exceed_context, max_new_attempts=1)
+    assert 'approved provider limits' in stopped['stop_reason']
+    assert bundle.attempt_count == 3
+    assert execute(bundle, live=True, provider=lambda _: pytest.fail('Usage breach cannot dispatch'))[
+        'stop_reason'] == stopped['stop_reason']
     assert bundle.attempt_count == 3

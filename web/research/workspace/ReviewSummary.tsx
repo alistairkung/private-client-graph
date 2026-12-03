@@ -60,6 +60,8 @@ export function ReviewSummary({
             <dt>Verified parent Run</dt>
             <dd><code>{configuration.retained_run_id}</code></dd>
           </>}
+          {preview.graph_request_input_limit_bytes != null && <><dt>Graph request envelope</dt>
+            <dd>{preview.graph_request_input_limit_bytes.toLocaleString()} bytes</dd></>}
           {configuration.evaluation_mode && <>
             <dt>Evaluation</dt><dd>{configuration.evaluation_mode === "semantic" ? "Canonical semantic evaluation" : "Exact-only diagnostic"}</dd>
           </>}

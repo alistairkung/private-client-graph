@@ -1060,6 +1060,7 @@ export type Preview = {
   evidence_judge_model?: string | null;
   evidence_call_maximum?: number | null;
   total_call_maximum?: number | null;
+  graph_request_input_limit_bytes?: number | null;
   graph_maximum_usd?: string | null;
   judge_maximum_usd?: string | null;
   judge_provider_context_tokens?: number | null;

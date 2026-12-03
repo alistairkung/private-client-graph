@@ -5,7 +5,7 @@ from pathlib import Path
 from private_client_graph.research.artifacts import Bundle, utc_now, write_json_once
 from private_client_graph.research.evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT
 from private_client_graph.research.live_accounting import (
-    reconciliation_grant, task_lock, task_state, unified_benchmark_grant,
+    benchmark_stage_grant, reconciliation_grant, task_lock, task_state,
 )
 from private_client_graph.research.retained_graph_plan import RetainedGraphPlan
 from private_client_graph.research.run_plan import RunPlan
@@ -20,12 +20,9 @@ def authorize(bundle: Bundle, plan: FrozenPlan, approval: LiveApproval, origin: 
         raise ValueError('Approval does not match the frozen task identity and proposed cap')
     from .replay_gate import require_replay_control
     replay_gate_digest = require_replay_control(bundle, approval.request_id)
-    grant_details = {}
-    stage = bundle.plan.evidence_stage if isinstance(bundle.plan, (RunPlan, RetainedGraphPlan)) else None
-    versioned = bool(stage and stage.derivation_version)
+    grant_details = benchmark_stage_grant(bundle.plan)
+    versioned = bool(grant_details)
     if versioned:
-        assert isinstance(bundle.plan, (RunPlan, RetainedGraphPlan))
-        grant_details = unified_benchmark_grant(bundle.plan)
         if (grant_details['graph_usd_ceiling'] != plan.preview.graph_maximum_usd
                 or grant_details['judge_usd_ceiling'] != plan.preview.judge_maximum_usd
                 or grant_details['graph_attempt_cap'] != plan.preview.matrix_call_maximum
@@ -68,7 +65,7 @@ def authorize(bundle: Bundle, plan: FrozenPlan, approval: LiveApproval, origin: 
                 raise ValueError('Task budget changed; refresh status and review a new approval')
             if approval.task_cap < state['cap']:
                 raise ValueError('Task cap cannot be reduced; freeze a new plan')
-            if approval.task_cap <= state['used']:
+            if total_calls and approval.task_cap <= state['used']:
                 raise ValueError('Task allowance exhausted; freeze and explicitly approve a larger cap')
             invocation_cap = plan.preview.invocation_cap
             if unified:

@@ -40,6 +40,8 @@ def main(argv: list[str] | None = None) -> None:
     benchmark.add_argument('experiment_id')
     benchmark.add_argument('--request-id', required=True)
     benchmark.add_argument('--expected-revision', type=int, required=True)
+    benchmark.add_argument('--agent-design', help='Select a registered Benchmark v4 Agent Design')
+    benchmark.add_argument('--retained-run-id', help='Select a verified origin in the Experiment')
     benchmark.add_argument('--exact-only', action='store_true', help='Select the graph-only diagnostic')
     benchmark.add_argument('--judge-attempt-limit', type=int)
     benchmark.add_argument('--judge-prompt-sha256')
@@ -162,10 +164,26 @@ def _plan_benchmark(args: argparse.Namespace) -> None:
     root = args.artifact_root.resolve()
     workspace = read_experiment(root, args.experiment_id)
     draft = workspace.draft
-    if draft is None or not draft.configuration.benchmark_v4_sha256:
-        raise ValueError('Select Benchmark v4 in the Experiment draft before freezing')
     revision = args.expected_revision
     updates: dict[str, str | int | None] = {}
+    if not draft.configuration.benchmark_v4_sha256:
+        if not args.agent_design:
+            raise ValueError('Select Benchmark v4 in the draft or specify --agent-design')
+        from private_client_graph.workbench.benchmark_v4 import default_benchmark_draft
+
+        benchmark_draft = default_benchmark_draft(root)
+        if benchmark_draft is None:
+            raise ValueError('Benchmark v4 private custody is unavailable')
+        draft = benchmark_draft
+    if args.agent_design:
+        updates['agent_design_id'] = args.agent_design
+        updates['agent_design_version'] = None
+        updates['completeness_mode'] = None
+        updates['completeness_input_ids'] = None
+        updates['retained_run_id'] = args.retained_run_id
+        updates['retained_experiment_id'] = args.experiment_id if args.retained_run_id else None
+    elif args.retained_run_id:
+        updates.update(retained_run_id=args.retained_run_id, retained_experiment_id=args.experiment_id)
     if args.exact_only:
         updates.update(evaluation_mode='exact_only', judge_attempt_limit=None, judge_prompt_sha256=None)
     if args.judge_attempt_limit is not None:

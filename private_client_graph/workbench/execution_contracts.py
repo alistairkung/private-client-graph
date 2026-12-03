@@ -127,6 +127,8 @@ class Preview(BaseModel):
         json_schema_extra={'x-typescript-optional': True})
     total_call_maximum: int | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
+    graph_request_input_limit_bytes: int | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
     graph_maximum_usd: str | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     judge_maximum_usd: str | None = Field(default=None, exclude_if=lambda value: value is None,

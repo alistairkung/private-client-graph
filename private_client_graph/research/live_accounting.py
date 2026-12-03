@@ -13,7 +13,7 @@ from typing import Any, Iterator, Literal, TYPE_CHECKING
 from uuid import uuid4
 
 from .artifacts import BudgetExceeded, checksum, utc_now, write_json_once
-from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, exceeds_provider_limits
+from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, exceeds_provider_limits, flash_peak_pricing
 from .provider import ModelRequest, TokenUsage, json_request_envelope, model_request_digest
 from .retained_graph_plan import GraphModelAllowance, RetainedGraphPlan
 from .run_plan import RunPlan
@@ -125,22 +125,31 @@ def read_run_authorization(bundle: 'Bundle', invocation: str) -> dict:
     if record != json.loads((bundle.path / 'authorizations' / f'{invocation}.json').read_text()):
         raise ValueError('Approval publication is incomplete')
     plan = bundle.plan
-    if isinstance(plan, (RunPlan, RetainedGraphPlan)) and plan.evidence_stage and plan.evidence_stage.derivation_version:
-        if any(record.get(key) != value for key, value in unified_benchmark_grant(plan).items()):
-            raise ValueError('Approved graph or semantic ceiling differs from the frozen Run')
+    grant = benchmark_stage_grant(plan)
+    if any(record.get(key) != value for key, value in grant.items()):
+        raise ValueError('Approved graph or semantic ceiling differs from the frozen Run')
     if isinstance(plan, RetainedGraphPlan):
         _hybrid_phase_slots(plan, record)
-    elif isinstance(plan, RunPlan) and plan.is_retrieved_reconciliation and not plan.evidence_stage:
+    elif isinstance(plan, RunPlan) and plan.is_retrieved_reconciliation and not grant:
         if (record.get('invocation_cap') != plan.maximum_attempts
                 or any(record.get(key) != value for key, value in reconciliation_grant(plan).items())):
             raise ValueError('Approved reconciliation attempt or dollar ceiling differs from the frozen Run')
     return record
 
 
-def unified_benchmark_grant(plan: RunPlan | RetainedGraphPlan) -> dict[str, Any]:
+def benchmark_stage_grant(plan: RunPlan | RetainedGraphPlan | object) -> dict[str, Any]:
+    if not isinstance(plan, (RunPlan, RetainedGraphPlan)):
+        return {}
+    if isinstance(plan, RunPlan) and plan.evaluation_mode == 'exact_only':
+        return {'invocation_cap': plan.maximum_attempts, 'evaluation_derivation': 'exact_only',
+                'graph_attempt_cap': plan.maximum_attempts,
+                'graph_usd_ceiling': str(flash_peak_pricing(plan.pricing).maximum_context_usd(
+                    AGENT_INPUT_LIMIT, plan.graph_output_tokens, plan.maximum_attempts)),
+                'graph_provider_context_tokens': AGENT_INPUT_LIMIT, 'graph_output_tokens': plan.graph_output_tokens,
+                'judge_attempt_cap': 0, 'judge_usd_ceiling': '0'}
     stage = plan.evidence_stage
     if stage is None or stage.derivation_version is None:
-        raise ValueError('A versioned benchmark grant requires a frozen semantic allowance')
+        return {}
     limit = plan.admission.output_tokens if isinstance(plan, RetainedGraphPlan) and plan.admission else (
         plan.graph_output_tokens if isinstance(plan, RunPlan) else AGENT_OUTPUT_LIMIT)
     return {'invocation_cap': plan.maximum_attempts + stage.judge_calls,
@@ -154,12 +163,14 @@ def unified_benchmark_grant(plan: RunPlan | RetainedGraphPlan) -> dict[str, Any]
 
 def require_graph_usage_within_approval(plan: RunPlan | RetainedGraphPlan, row: Mapping[str, Any]) -> None:
     stage = plan.evidence_stage
-    if not stage or not stage.derivation_version or not row.get('response'):
+    has_contract = (stage is not None and stage.derivation_version is not None
+                    or isinstance(plan, RunPlan) and plan.evaluation_mode == 'exact_only')
+    if not has_contract or not row.get('response'):
         return
     usage = TokenUsage.model_validate(row['response']['usage'])
     output = plan.admission.output_tokens if isinstance(plan, RetainedGraphPlan) and plan.admission else (
         plan.graph_output_tokens if isinstance(plan, RunPlan) else AGENT_OUTPUT_LIMIT)
-    if (exceeds_provider_limits(usage, stage.agent_input_tokens, output)
+    if (exceeds_provider_limits(usage, AGENT_INPUT_LIMIT, output)
             or any(value is not None and value < 0
                    for value in (usage.input_tokens, usage.output_tokens, usage.cached_tokens))
             or (usage.input_tokens is not None and (usage.cached_tokens or 0) > usage.input_tokens)):

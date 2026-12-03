@@ -101,7 +101,8 @@ class RunPlan(FiniteExperimentPlan):
         live = self.execution_mode == 'live'
         if live != (self.kind == 'live_experiment'):
             raise ValueError('Live execution requires an explicit live plan')
-        if live and (not self.task_call_cap or (
+        zero_cost_diagnostic = self.evaluation_mode == 'exact_only' and self.max_calls == 0
+        if live and not zero_cost_diagnostic and (not self.task_call_cap or (
                 not self.maximum_attempts and not (self.is_reflection or self.is_evidence_recovery
                                                    or self.is_completeness or self.is_retrieved_reconciliation))):
             raise ValueError('Live execution requires a paid matrix and explicit task cap')
