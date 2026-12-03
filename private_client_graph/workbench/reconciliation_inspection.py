@@ -76,7 +76,7 @@ def project_reconciliation_inspection(plan: RunPlan, origin: DiscoveryOrigin, sl
                 role=ref.role, item_reference=ref.input_reference, attempt_id=attempt_ids[ref.role],
                 quotation_index=ref.quotation_index) for ref in item.occurrences]) for item in packet.evidence]
     return ReconciliationInspection(**audit.model_dump(), inputs=inputs, evidence=evidence, raw_response=raw,
-        deterministic_processing=_hybrid_processing(packet, audit, retained) if plan.is_hybrid_reconciliation else None)
+        deterministic_processing=_hybrid_processing(packet, audit, retained) if plan.uses_final_supported_response else None)
 
 
 def _hybrid_processing(packet: ReconciliationPacket | None, audit: ReconciliationAudit,

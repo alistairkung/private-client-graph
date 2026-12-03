@@ -35,7 +35,8 @@ def reconciliation_input_envelope(request: ModelRequest) -> int:
 
 
 def build_reconciliation_result(plan: RunPlan, origin: DiscoveryOrigin, slot: ObservationSlot,
-                                attempt: Mapping[str, Any] | None) -> ResearchResult | None:
+                                attempt: Mapping[str, Any] | None, *, verified_request: ModelRequest | None = None
+                                ) -> ResearchResult | None:
     packet = origin.packets.get(slot.sample_id)
     audit = ReconciliationAudit(status='not_attempted', attempt_id=slot.reconciliation_attempt_id)
     result = ResearchResult(sample_id=slot.sample_id, case_id=slot.case_id, cohort='fresh',
@@ -52,10 +53,20 @@ def build_reconciliation_result(plan: RunPlan, origin: DiscoveryOrigin, slot: Ob
         audit.status = 'worker_admission_failure'
         audit.failure_detail = failure.error_type or failure.outcome
         return result
+    receipt = plan.retrieval.conditions[slot.sample_id.removesuffix('_fresh_01')].receipt if plan.retrieval is not None else None
+    if receipt is not None and receipt.disposition == 'request_envelope_overflow':
+        if verified_request is not None or attempt is not None or slot.reconciliation_attempt_id is not None:
+            raise ValueError('An oversized mandatory packet has a reconciliation attempt')
+        result.status, result.error_type = 'unavailable', 'ReconciliationRequestEnvelopeOverflow'
+        audit.status, audit.failure_detail = 'request_envelope_overflow', 'The mandatory worker packet exceeds the request envelope.'
+        return result
     if attempt is None:
         return None
 
-    request = reconciliation_request(packet, plan.settings, hybrid=plan.is_hybrid_reconciliation)
+    request = verified_request if receipt is not None else reconciliation_request(
+        packet, plan.settings, hybrid=plan.is_hybrid_reconciliation)
+    if request is None:
+        raise ValueError('Retrieved reconciliation requires an independently verified model request')
     if attempt.get('attempt_id') != slot.reconciliation_attempt_id or attempt.get('request') != request.model_dump(mode='json'):
         raise ValueError('Retained reconciliation attempt differs from its frozen packet')
     audit.receipt_sha256 = value_digest(dict(attempt))
@@ -75,10 +86,13 @@ def build_reconciliation_result(plan: RunPlan, origin: DiscoveryOrigin, slot: Ob
     response = ModelResponse.model_validate(attempt['response'])
     result.usage = response.usage
     result.incremental_cost = estimate_cost(response.usage, plan.pricing)
-    if ((response.usage.input_tokens or 0) > AGENT_INPUT_LIMIT
+    input_limit = receipt.input_envelope if receipt is not None else AGENT_INPUT_LIMIT
+    if input_limit is None:
+        raise ValueError('A retrieved reconciliation attempt lacks an input ceiling')
+    if ((response.usage.input_tokens or 0) > input_limit
             or (response.usage.output_tokens or 0) > AGENT_OUTPUT_LIMIT):
         raise ValueError('Reconciliation usage exceeded the frozen token envelope')
-    schema = FinalSupportedResponse if plan.is_hybrid_reconciliation else ReconciliationResult
+    schema = FinalSupportedResponse if plan.uses_final_supported_response else ReconciliationResult
     try:
         parsed = schema.model_validate(response.payload)
     except ValidationError:
@@ -86,7 +100,7 @@ def build_reconciliation_result(plan: RunPlan, origin: DiscoveryOrigin, slot: Ob
         result.error_type = response.error_type or 'InvalidReconciliationResponse'
         audit.status = 'parse_error'
         audit.failure_detail = ('The response does not match the final-supported relationships schema.'
-                                if plan.is_hybrid_reconciliation else
+                                if plan.uses_final_supported_response else
                                 'The response does not match the reconciliation decision schema.')
         return result
 

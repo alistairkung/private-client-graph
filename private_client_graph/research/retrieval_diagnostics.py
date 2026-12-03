@@ -1,0 +1,118 @@
+"""Evaluator-only documentary coverage over a replayed BM25 Condition."""
+import argparse
+import json
+from collections.abc import Sequence, Set
+from dataclasses import asdict
+from pathlib import Path
+from typing import Any
+
+from benchmark_v3.replay_evidence import EvidencePair
+from private_client_graph.models.source import Source
+
+from .artifacts import Bundle
+from .benchmark_v4 import BenchmarkWorkload, configured_custody, load_workload
+from .evidence_quality import ProofMatch, match_proof_routes
+from .retrieval_run import inspect_retrieval
+from .source_passages import SourceInterval
+
+
+def quotation_locations(source: Source, quote: str) -> tuple[SourceInterval, ...]:
+    if not quote:
+        return ()
+    occurrences = []
+    offset = source.text.find(quote)
+    while offset >= 0:
+        occurrences.append(SourceInterval(source.id, offset, offset + len(quote)))
+        offset = source.text.find(quote, offset + 1)
+    return tuple(occurrences)
+
+
+def covered_members(sources: Sequence[Source], intervals: Sequence[SourceInterval],
+                    members: Set[EvidencePair]) -> set[EvidencePair]:
+    by_id = {source.id: source for source in sources}
+    return {member for member in members if member[0] in by_id and any(
+        _contains(interval, match) for match in quotation_locations(by_id[member[0]], member[1])
+        for interval in intervals)}
+
+
+def diagnose_condition(bundle: Bundle, workload: BenchmarkWorkload, condition_id: str) -> dict:
+    derived = inspect_retrieval(bundle, workload, condition_id)
+    receipt = derived.receipt
+    trace, prepared = derived.trace, derived.prepared
+    report: dict[str, Any] = {'receipt': receipt.model_dump(mode='json'), 'receipt_sha256': receipt.digest}
+    if trace is None or prepared is None:
+        return report
+    projection = prepared.request.retrieved_reconciliation
+    assert projection is not None
+    sources = prepared.authoritative_sources
+    by_id = {source.id: source for source in sources}
+    selected = tuple(SourceInterval(span.source_id, span.start, span.end) for span in receipt.intervals)
+    worker_quotes = {(q.source_id, q.supporting_text) for q in projection.evidence}
+    quote_refs = {q.reference: (q.source_id, q.supporting_text) for q in projection.evidence}
+    findings = [row for worker in projection.workers.values() for row in worker.findings]
+    retrieved_finding_refs = {row.reference for row in findings if covered_members(sources, selected,
+        {quote_refs[ref] for ref in row.evidence_references if ref is not None})}
+    matched_sources = {span.source_id for span in selected}
+    query_keys = {origin.relationship for query in trace.queries for origin in query.origins}
+    covered_keys = {origin.relationship for ranked in trace.rankings for origin in ranked.query.origins
+                    if any(_contains(span, hit.interval) for hit in ranked.passages for span in selected)}
+    rank_intervals = [hit.interval for ranked in trace.rankings for hit in ranked.passages]
+    report.update(queries=[asdict(query) for query in trace.queries],
+        rankings=[{'query_id': row.query.id, 'hits': [dict(interval=asdict(hit.interval), score=hit.score.hex())
+                    for hit in row.passages]} for row in trace.rankings],
+        decisions=[asdict(decision) for decision in trace.assembly.decisions],
+        source_count=len(sources), selected_source_count=len(matched_sources),
+        relationships_with_queries=len(query_keys), relationships_with_selected_hits=len(covered_keys),
+        findings_with_selected_quotations=sorted(retrieved_finding_refs),
+        ranked_passage_repetitions=len(rank_intervals) - len(set(rank_intervals)),
+        worker_quotes_with_surroundings=sum(any(_contains(span, occurrence) and span != occurrence
+            for occurrence in quotation_locations(by_id[source_id], quote) for span in selected)
+            for source_id, quote in worker_quotes),
+        retrieval_timings=_recorded_timing(bundle, condition_id))
+    qualified_by_sample = dict(zip((item.sample_id for item in workload.roster.inputs[:-1]), workload.qualified, strict=True))
+    if condition_id in qualified_by_sample:
+        proofs = match_proof_routes(qualified_by_sample[condition_id].frozen.saved, None)
+        report['proof_retrieval'] = _proof_coverage(proofs, sources, selected, worker_quotes)
+    else:
+        adjudicated = {(member.source_id, member.quote) for relationship in workload.consensus.relationships
+                       for route in relationship.routes if route.approved for member in route.members}
+        report['u8_reference_quotes_in_selected_passages'] = len(covered_members(sources, selected, adjudicated))
+    return report
+
+
+def _proof_coverage(proofs: Sequence[ProofMatch], sources: Sequence[Source], selected: Sequence[SourceInterval],
+                    worker_quotes: set[EvidencePair]) -> dict:
+    members = {item for proof in proofs for route in proof.routes for item in route.required}
+    retrieved = covered_members(sources, selected, members)
+    covered = {'excerpt': retrieved, 'worker': members & worker_quotes, 'union': retrieved | (members & worker_quotes)}
+    return {'targets': len(proofs), 'distinct_required_members': len(members),
+            'selected_required_sources': len({source_id for source_id, _ in members}
+                                              & {span.source_id for span in selected}),
+            'coverage': {label: {'members': len(pairs), 'complete_targets': sum(
+                any(pairs.issuperset(route.required) for route in proof.routes) for proof in proofs)}
+                         for label, pairs in covered.items()}}
+
+
+def _contains(outer: SourceInterval, inner: SourceInterval) -> bool:
+    return outer.source_id == inner.source_id and outer.start <= inner.start and outer.end >= inner.end
+
+
+def _recorded_timing(bundle: Bundle, condition_id: str) -> dict | None:
+    path = bundle.path / 'retrieval-timings' / f'{condition_id}_fresh_01.json'
+    return json.loads(path.read_text()) if path.is_file() else None
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('run', type=Path)
+    parser.add_argument('condition', help='Frozen sample ID, such as v4_a0')
+    args = parser.parse_args()
+    custody = configured_custody()
+    if custody is None:
+        parser.error('Configure the private Benchmark v4 custody before inspecting retrieval')
+    print(json.dumps(diagnose_condition(Bundle.open(args.run), load_workload(custody), args.condition),
+                     indent=2, ensure_ascii=False, allow_nan=False))
+
+
+if __name__ == '__main__':
+    main()
