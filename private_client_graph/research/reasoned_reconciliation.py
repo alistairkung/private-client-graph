@@ -58,17 +58,18 @@ def execute_reconciliation(bundle: Bundle, *, behaviour: ReconciliationBehaviour
         raise ValueError('Reconciliation entry point does not match the frozen Agent Design')
     if plan.is_hybrid_reconciliation and plan.agent_design != plan.benchmark_design().commit():
         raise ValueError('Live Hybrid execution requires the current prompt commitment')
+    trusted = HYBRID if plan.is_hybrid_reconciliation else REASONED
 
     def review(slot: ObservationSlot, execution: Execution) -> ResearchResult:
         attempt = None
         if slot.reconciliation_attempt_id is not None:
             packet = origin.packets[slot.sample_id]
-            request = behaviour.request(packet, plan.settings)
-            expected = reconciliation_request(packet, plan.settings, hybrid=plan.is_hybrid_reconciliation)
+            expected = trusted.request(packet, plan.settings)
+            request = behaviour.request(packet.model_copy(deep=True), plan.settings.model_copy(deep=True))
             if (request.model_dump(mode='json') != expected.model_dump(mode='json')
                     or request_messages(request) != request_messages(expected)):
                 raise ValueError('Model request differs from the frozen reconciliation request')
-            attempt = execution.observe(slot.reconciliation_attempt_id, request)
+            attempt = execution.observe(slot.reconciliation_attempt_id, expected)
         started = perf_counter()
         result = build_reconciliation_result(plan, origin, slot, attempt)
         assert result is not None
@@ -76,6 +77,6 @@ def execute_reconciliation(bundle: Bundle, *, behaviour: ReconciliationBehaviour
             result.graph_seconds = result.downstream_seconds = perf_counter() - started
         return result
 
-    verify = retained_review_verification(bundle, lambda: behaviour.require_envelopes(origin.packets.values()))
+    verify = retained_review_verification(bundle, lambda: trusted.require_envelopes(origin.packets.values()))
     return execute_retained_conditions(bundle, plan, provider=provider, max_new_attempts=max_new_attempts,
                                        should_stop=should_stop, review=review, verify=verify)
