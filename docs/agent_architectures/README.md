@@ -2,7 +2,10 @@
 
 Each Agent Design delivers one canonical graph per successful Benchmark v4
 Condition. The [Workbench workflow](../workflows/agent-designs.md) lists the
-selectable designs and the shared approval sequence.
+selectable designs and the shared approval sequence. The
+[Composable Agent Architecture](composable-agent-architecture.md) describes the
+shared execution contracts, supported capability compositions and context and
+retrieval interfaces.
 
 | Agent Design | Architecture |
 | --- | --- |
