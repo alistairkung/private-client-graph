@@ -136,6 +136,10 @@ export function Sidebar({
           if (saving) event.preventDefault();
           else if (narrow) close();
         }}>Experiments</a>
+        <a href="#architecture-baseline=1" onClick={(event) => {
+          if (saving) event.preventDefault();
+          else if (narrow) close();
+        }}>Benchmark v4 architecture baseline</a>
         {benchmarkAvailable && (
           <a href="#benchmark=v4" aria-current={benchmarkSelected ? "page" : undefined}
             onClick={(event) => {

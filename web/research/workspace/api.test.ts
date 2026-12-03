@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { authorizeRun, controlRun, copyDraft, getRun, saveDraft } from "./api";
+import { authorizeRun, controlRun, copyDraft, getArchitectureBaseline, getRun, saveDraft } from "./api";
 afterEach(() => vi.unstubAllGlobals());
 it("uses v2 read/copy commands and keeps authorization separate from start with the same invocation identity", async () => {
   const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
@@ -57,4 +57,13 @@ it("surfaces backend conflicts without dispatching or retrying", async () => {
     controlRun("e", "r", "start", { request_id: "i", plan_digest: "d" }),
   ).rejects.toThrow("Another Run is active");
   expect(fetch).toHaveBeenCalledTimes(1);
+});
+
+it("reads the consolidated Benchmark v4 architecture baseline without dispatching work", async () => {
+  const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ state: "incomplete", rows: [] }) });
+  vi.stubGlobal("fetch", fetch);
+  const signal = new AbortController().signal;
+  await getArchitectureBaseline(signal);
+  expect(fetch).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledWith("/api/research/v2/benchmark-v4/architecture-baseline", { signal });
 });

@@ -13,6 +13,139 @@ export type AnchoredCorrection = {
   final: [string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string];
 };
 
+export type ArchitectureBaseline = {
+  state: "incomplete" | "complete";
+  evaluation: ArchitectureBaselineEvaluation;
+  roster: ArchitectureBaselineRoster;
+  rows: Array<ArchitectureBaselineRow>;
+  campaign: ArchitectureBaselineCampaign;
+  comparisons: Array<ArchitectureComparison>;
+};
+
+export type ArchitectureBaselineCampaign = {
+  reserved_attempts: number;
+  maximum_attempts: number;
+  bound_usd: string;
+  authorized_usd: string;
+  stop: string | null;
+  matrix_sha256: string;
+  unique_reused_prior: number;
+  retained_unresolved_prior: number;
+  upstream_attempts: 0;
+  automatic_retries: 0;
+};
+
+export type ArchitectureBaselineEvaluation = {
+  contract: "pcg-semantic-evidence-pair-v2";
+  policy: "semantic-evidence-reliability-v1";
+  prompt_sha256: string;
+  roster_sha256: string;
+  qualified_reference_sha256: string;
+  scorer_sha256: string;
+};
+
+export type ArchitectureBaselineOperations = {
+  graph: BenchmarkV4Operations;
+  judge: ArchitectureJudgeOperations;
+  reference_rate_cost: ArchitectureReferenceRateCost;
+};
+
+export type ArchitectureBaselineRoster = {
+  qualified_conditions: 34;
+  formal_targets: 71;
+  multi_source_targets: 30;
+  u8: "U8";
+};
+
+export type ArchitectureBaselineRow = {
+  architecture: string;
+  label: string;
+  version: number;
+  arm: "A" | "B";
+  run_id: string;
+  qualified_graph: DeliveredGraphMetrics;
+  u8: ArchitectureU8;
+  semantic: ArchitectureSemantic;
+  operations: ArchitectureBaselineOperations;
+  matters: Array<ArchitectureMatterObservation>;
+};
+
+export type ArchitectureComparison = {
+  arm: "A" | "B";
+  architecture: string;
+  left_run_id: string;
+  right_run_id: string;
+  shared_upstream: boolean;
+  comparable: boolean;
+  paired_bounds?: SemanticScoreBounds | null;
+};
+
+export type ArchitectureJudgeOperations = {
+  reserved_attempts: number;
+  sealed_attempts: number;
+  valid_outcomes?: number | null;
+  unknown_usage: number;
+  tokens: TokenUsage;
+  provider_seconds: number;
+  estimated_peak_usd: string;
+  known_uncached_peak_usd: string;
+  bound_usd: string;
+};
+
+export type ArchitectureMatterObservation = {
+  matter: string;
+  conditions: number;
+  published: number;
+  graph_f1: number;
+  graph_f1_delta?: number | null;
+  publication_delta?: number | null;
+  worst_failure_conditions: Array<ArchitectureWorstFailure>;
+};
+
+export type ArchitectureReferenceRateCost = {
+  incremental: ArchitectureReferenceRateStage;
+  inherited: ArchitectureReferenceRateStage | null;
+};
+
+export type ArchitectureReferenceRateStage = {
+  known_estimated_usd: number;
+  usage_unknown: Array<ArchitectureUnknownUsage>;
+  additional_unknown_usage_peak_bound_usd?: string | null;
+};
+
+export type ArchitectureSemantic = {
+  state: "exact_only" | "pending" | "complete" | "complete_with_failures";
+  score_bounds: SemanticScoreBounds;
+  warnings: Array<ArchitectureSemanticWarning>;
+  campaign_stop?: string | null;
+};
+
+export type ArchitectureSemanticWarning = {
+  comparison_id: string;
+  condition: string;
+  status: string;
+  message: string;
+  recovery?: Record<string, unknown> | null;
+};
+
+export type ArchitectureU8 = {
+  outcome: "provider_failure" | "parse_failure" | "uncertain" | "not_attempted" | "validation_failure" | "scored";
+  f1: number | null;
+  matched_citations: number | null;
+  reference_citations: number;
+};
+
+export type ArchitectureUnknownUsage = {
+  attempt_id: string;
+  stage: string;
+  status: string;
+};
+
+export type ArchitectureWorstFailure = {
+  condition: string;
+  outcome: "provider_failure" | "parse_failure" | "uncertain" | "not_attempted" | "validation_failure" | "scored";
+};
+
 export type AttributionFailure = {
   edge: [string, "parent_of" | "sibling_of" | "spouse_of" | "settlor_of" | "trustee_of" | "beneficiary_of", string];
   evidence_id: string;
