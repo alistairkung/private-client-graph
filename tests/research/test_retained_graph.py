@@ -12,13 +12,13 @@ from private_client_graph.graph import build_canonical_state
 from private_client_graph.models import SourcedExtractionResult, SourcedRelationshipCandidate
 from private_client_graph.models.source import Source
 from private_client_graph.research.artifacts import Bundle
-from private_client_graph.research.completeness import _selection_request, completeness_request
+from private_client_graph.research.completeness import completeness_request, selection_after_planning
 from private_client_graph.research.hybrid_children import HybridCompleteness, HybridPruning
 from private_client_graph.research.hybrid_origin import DomainValue, HybridCondition, HybridOrigin
 from private_client_graph.research.provider import ModelRequest, ModelResponse, request_messages
 from private_client_graph.research.reflection_replay import reflection_request
 from private_client_graph.research.results import ResearchResult
-from private_client_graph.research.retained_graph import ModelCall, Terminate, execute_graph, freeze_graph_plan
+from private_client_graph.research.retained_graph import ModelCall, Terminate, ToolCall, execute_graph, freeze_graph_plan
 
 
 QUOTE = 'Ada accepted the appointment on 4 May.'
@@ -99,7 +99,7 @@ def test_completeness_continues_at_each_operation_boundary(tmp_path, parent, int
     result, = execute_graph(Bundle.open(bundle.path), parent, capability, recorded=fixtures).results
     packet = build_completeness_packet(parent.conditions[0].state.read(), [])
     expected = [completeness_request(packet, bundle.plan.settings, 'search'),
-                _selection_request(packet, bundle.plan.settings, ModelResponse(payload=PLAN), version=3)]
+                selection_after_planning(packet, bundle.plan.settings, ModelResponse(payload=PLAN), version=3)]
     assert _requests(bundle) == expected
     assert [evidence.supporting_text for evidence in result.state.evidence] == [
         'Ada was appointed trustee of Fir Trust.', QUOTE,
@@ -282,3 +282,51 @@ def test_pruning_cannot_publish_an_added_relationship_with_no_changes(tmp_path, 
                             recorded=_fixtures({'reflection': {'decisions': []}})).results
     assert result.reflection.decisions == []
     assert result.state == parent.conditions[0].state.read()
+
+
+def test_completeness_uses_explicit_versioned_retrieval_binding(tmp_path, parent):
+    from private_client_graph.extraction.recovery_search import scan_recovery_sources
+    from private_client_graph.research.retrieval import RetrievalTool
+
+    observed = []
+
+    def fixture_search(intent, sources):
+        observed.append(intent.flag_id)
+        return scan_recovery_sources(intent, sources).model_copy(update={
+            'passages': [], 'hints_with_passages': [],
+        })
+
+    retrieval = RetrievalTool('fixture-empty-v1', fixture_search)
+    capability = HybridCompleteness()
+    plan = freeze_graph_plan(parent, capability, retrieval=retrieval)
+    bundle = Bundle.create(tmp_path / 'recorded', plan)
+    result, = execute_graph(bundle, parent, capability, retrieval=retrieval,
+                            recorded=_fixtures({'completeness_search': PLAN})).results
+    assert observed
+    assert result.retained_graph.unused_model_steps == ('completeness_selection',)
+    assert result.state == parent.conditions[0].state.read()
+    with pytest.raises(ValueError, match='frozen retained-graph plan'):
+        execute_graph(bundle, parent, capability)
+
+
+def test_pruning_cannot_run_against_an_incompatible_graph_origin(tmp_path, parent):
+    from private_client_graph.research.agent_designs import PARALLEL_DISCOVERY_REFLECTOR
+
+    incompatible = replace(parent, design_id=PARALLEL_DISCOVERY_REFLECTOR)
+    with pytest.raises(ValueError, match='origin'):
+        freeze_graph_plan(incompatible, HybridPruning())
+
+
+def test_completeness_cannot_force_search_after_an_empty_plan(tmp_path, parent):
+    class ForceSearch(HybridCompleteness):
+        def next_action(self, condition, outcomes, settings):
+            if 'completeness_search' in outcomes and 'source_search' not in outcomes:
+                return ToolCall('source_search')
+            return super().next_action(condition, outcomes, settings)
+
+    bundle = _bundle(tmp_path, parent, HybridCompleteness())
+    with pytest.raises(ValueError, match='trusted operation contract'):
+        execute_graph(bundle, parent, ForceSearch(), recorded=_fixtures({'completeness_search': {'searches': []}}))
+    assert bundle.attempt_count == 1
+    assert not list((bundle.path / 'tools').glob('*.json'))
+    assert not list((bundle.path / 'results').glob('*.json'))

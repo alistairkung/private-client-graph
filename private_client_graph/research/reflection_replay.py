@@ -7,6 +7,8 @@ from pydantic import ValidationError
 from private_client_graph.canonical_state import reconstruct_graph
 from private_client_graph.extraction.reflector import ReflectionPacket, VerifiedReflectionDecision, construct_reflected_graph
 from private_client_graph.extraction.reflector_exact_edge import reflection_schema_for_version, verify_reflection_decisions
+from private_client_graph.models import SourcedExtractionResult
+from private_client_graph.models.canonical_state import CanonicalState
 
 from .benchmark_v4_discovery_origin import ReflectionOrigin
 from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT
@@ -59,8 +61,14 @@ def build_reflection_result(plan: RunPlan, origin: ReflectionOrigin, slot: Obser
     if decisions is None:
         return result
     assert parent.state is not None and parent.sourced_extraction is not None
+    return publish_pruning(result, audit, parent.state, parent.sourced_extraction, decisions)
+
+
+def publish_pruning(result: ResearchResult, audit: ReflectionAudit, parent: CanonicalState,
+                    candidates: SourcedExtractionResult, decisions: list[VerifiedReflectionDecision]) -> ResearchResult:
+    """Apply only the verified removals, preserving all other parent attachments."""
     try:
-        extraction, state = construct_reflected_graph(parent.state, parent.sourced_extraction, decisions)
+        extraction, state = construct_reflected_graph(parent, candidates, decisions)
         graph = reconstruct_graph(state)
     except ValueError as error:
         result.status, result.stage, result.error_type = 'graph_error', 'graph', type(error).__name__

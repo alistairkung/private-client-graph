@@ -1,5 +1,5 @@
 """Source-only completeness requests and additive canonical publication."""
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Annotated, Literal, get_args
 
@@ -269,11 +269,13 @@ def completeness_search_packet(packet: CompletenessPacket) -> CompletenessSearch
 
 
 def build_completeness_selection(response: CompletenessSearchResponse, sources: Sequence[Source],
-                                 relationship_ids: set[str]) -> list[RecoverySearchRecord]:
+                                 relationship_ids: set[str], *,
+                                 search: Callable[[RecoverySearchPlan, Sequence[Source]], RecoverySearchRecord]
+                                 = scan_recovery_sources) -> list[RecoverySearchRecord]:
     ids = [query.flag_id for query in response.searches]
     if len(ids) != len(set(ids)) or any(identity not in relationship_ids for identity in ids):
         raise ValueError('Searches must bind to distinct existing relationships')
-    return [scan_recovery_sources(query, sources) for query in response.searches]
+    return [search(query, sources) for query in response.searches]
 
 
 def require_searched_quotes(response: CompletenessResponse, records: Sequence[RecoverySearchRecord]) -> None:

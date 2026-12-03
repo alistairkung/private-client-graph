@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from .agent_designs import AgentDesignCommitment
+from .agent_designs import AgentDesignCommitment, HYBRID_RECONCILIATION
 from .inputs import ResearchInput
 from .plan import ExperimentPlan
 
@@ -51,6 +51,7 @@ class RetainedGraphPlan(ExperimentPlan):
     max_calls: int = Field(ge=0)
     parent_run_id: str = Field(pattern=r'^[a-f0-9]{32}$')
     parent_manifest_digest: str
+    parent_design: str = Field(default=HYBRID_RECONCILIATION, exclude_if=lambda value: value == HYBRID_RECONCILIATION)
     projection_version: Literal[1] = 1
     capability: str
     capability_version: Literal[1] = 1

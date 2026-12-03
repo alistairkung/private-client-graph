@@ -206,3 +206,24 @@ def _run(identity: str, design: str, rows: list[RunObservation], origin: str | N
         authorized_invocations=[], attempts=[], agent_design=get_agent_design(design).label,
         pipeline_usage=BenchmarkV4Operations(origin_run_id=origin, incremental=usage, inherited_extraction=None,
                                              full_pipeline=usage, full_pipeline_seconds=None))
+
+
+def test_hybrid_reconciliation_accepts_an_explicit_context_strategy_for_preflight():
+    from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerOutput
+    from private_client_graph.extraction.reasoned_reconciliation import build_reconciliation_packet
+    from private_client_graph.models.source import Source
+    from private_client_graph.research.provider import ModelSettings
+    from private_client_graph.research.reasoned_reconciliation import HYBRID, ReconciliationContextStrategy
+
+    sources = [Source(id='kept', title='Kept', text='Trust deed.'),
+               Source(id='omitted', title='Omitted', text='Cover letter.')]
+    workers = {role: WorkerOutput(relationships=[], findings=[]) for role in WORKER_ROLES}
+    packet = build_reconciliation_packet(sources, workers)
+    fixture = ReconciliationContextStrategy('fixture-subset-v1', lambda admitted: admitted.sources[:1])
+
+    prepared = HYBRID.prepare(packet, ModelSettings(), context=fixture)
+    assert prepared.context_version == 'fixture-subset-v1'
+    assert prepared.request.reconciliation.sources == sources[:1]
+    assert prepared.request.reconciliation.workers == packet.workers
+    assert prepared.request.reconciliation.evidence == packet.evidence
+    assert prepared.authoritative_sources == tuple(sources)
