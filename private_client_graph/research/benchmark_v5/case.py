@@ -15,7 +15,8 @@ from private_client_graph.research.fixtures import ROOT
 from private_client_graph.research.retained_inputs import value_digest
 
 from .contracts import (Admission, CaseRequest, CaseResult, Contract, Disposition, DisputeReview, Key, MatterPlan,
-                        PanelDiagnostics, Qualification, Reference)
+                        ObjectiveOutcome, PanelDiagnostics, Qualification, Reference)
+from .evidence_resources import CaseOpenRouter, native_evidence_route
 from .providers import PRICE_POLICY, CaseProvider, OpenRouter, ProviderResponse, resolve_qualification
 from .qualification import criteria_results, votes
 from .remediation import RemediationFailure
@@ -26,7 +27,7 @@ from .workflow import PROMPTS, case_graph, validate_stage_output
 
 
 class CasePlan(Contract):
-    version: Literal['pcg-v5-case-v8'] = 'pcg-v5-case-v8'
+    version: Literal['pcg-v5-case-v9'] = 'pcg-v5-case-v9'
     pricing_policy: str = PRICE_POLICY
     request: CaseRequest
     prompt_digest: str
@@ -39,10 +40,12 @@ class CasePlan(Contract):
 
 
 def preflight_case(request: CaseRequest) -> CasePlan:
+    _check_coordination(request)
     for criterion in request.criteria:
         if criterion.unit == 'sources' and criterion.minimum > request.qualification.max_sources:
             raise ValueError('Minimum Source count exceeds the qualification configuration')
-    case_files = ('agent_execution.py', 'artifact_tools.py', 'case.py', 'contracts.py', 'providers.py',
+    case_files = ('agent_execution.py', 'artifact_tools.py', 'case.py', 'contracts.py', 'coordination.py',
+                  'evidence_resources.py', 'providers.py',
                   'qualification.py', 'remediation.py', 'reviewer.py', 'storage.py', 'workflow.py')
     shared_files = ('benchmark_v3/exploratory_consensus.py', 'private_client_graph/evaluation.py',
                     'private_client_graph/graph.py', 'private_client_graph/extraction/recovery_search.py',
@@ -56,6 +59,22 @@ def preflight_case(request: CaseRequest) -> CasePlan:
     packages = ('pydantic', 'pydantic-core', 'httpx2', 'langgraph', 'langgraph-checkpoint-sqlite')
     return CasePlan(request=request, prompt_digest=value_digest(PROMPTS), protocol_files=protocol,
                     dependencies={'python': python_version(), **{name: version(name) for name in packages}})
+
+
+def _check_coordination(request: CaseRequest) -> None:
+    if not request.coordination:
+        return
+    profile = request.qualification
+    limits = request.limits
+    if (request.visibility != 'development' or not native_evidence_route(profile.adjudicator)
+            or profile.adjudicator.family in {profile.designer.family, profile.author.family,
+                                              *(seat.route.family for seat in profile.seats)}):
+        raise ValueError('Objective coordination requires a development Case and independent native Evidence route')
+    if limits.total_input_tokens is None or limits.total_output_tokens is None:
+        raise ValueError('Objective coordination requires aggregate token ceilings')
+    for correction in (limits.tool_execution, limits.remediation):
+        if correction and {'utility', 'coordinate', 'extension'}.intersection(correction.stages):
+            raise ValueError('Objective roles use their own bounded action contract')
 
 
 def submit_case(root: Path, plan: CasePlan, *, request_key: str,
@@ -104,6 +123,8 @@ def continue_case(root: Path, identity: str, provider: CaseProvider, *,
             return case_result(root, identity, owner_reference=owner_reference)
         if isinstance(provider, OpenRouter) and not read_record(directory / 'submission.json')['authority']:
             raise ValueError('Authorized live execution is required before dispatch')
+        if type(provider) is OpenRouter and native_evidence_route(plan.request.qualification.adjudicator):
+            provider = CaseOpenRouter(provider._api_key)
         journal = Journal(directory, plan.request.limits, provider)
         journal.reconcile_live()
         with SqliteSaver.from_conn_string(str(directory / 'checkpoint.sqlite')) as saver:
@@ -216,6 +237,7 @@ def _execute(root, identity, plan, journal, saver=None) -> CaseResult:
     payload = ({'inventory': read_record(journal.directory / 'inventory.json')['matters']}
                if not saved or not saved.values else None)
     disposition: Disposition
+    state: dict = {}
     try:
         state = graph.invoke(payload, config=config) if not saved or saved.next or payload else saved.values
         if state['diagnostic']:
@@ -231,9 +253,25 @@ def _execute(root, identity, plan, journal, saver=None) -> CaseResult:
     except (AttemptFailure, ValueError) as error:
         disposition, reason, admission = 'failed', str(error), None
     attempts, reserved, reported = journal.usage()
+    criteria = criteria_results(plan.request.criteria, admission.reference if admission else None)
+    panels = _panels(journal, plan.request.qualification)
+    objective = None
+    if plan.request.coordination:
+        decision = state.get('objective_decision', {})
+        criteria_met = admission is not None and all(row.met for row in criteria)
+        completed = bool(criteria_met and decision.get('ready'))
+        reserved_inputs, reserved_outputs = journal.reserved_tokens()
+        objective = ObjectiveOutcome(
+            status='completed' if completed else 'incomplete',
+            reason=decision.get('reason', reason) if disposition in {'admitted', 'diagnostic_only'} else reason,
+            scientific_admission=admission is not None, criteria_met=criteria_met,
+            utility=decision.get('utility'),
+            qualification_rounds=sum(any(seat != 'not_dispatched' for seat in panel.seats.values())
+                                     for panel in panels),
+            reserved_input_tokens=reserved_inputs, reserved_output_tokens=reserved_outputs,
+        )
     return CaseResult(case_id=identity, disposition=disposition, reason=reason, admission=admission,
-                      criteria=criteria_results(plan.request.criteria, admission.reference if admission else None),
-                      panels=_panels(journal, plan.request.qualification),
+                      criteria=criteria, panels=panels, objective_outcome=objective,
                       disputes=tuple(DisputeReview.model_validate(read_record(path))
                                      for path in sorted(journal.directory.glob('disputes-*.json'))),
                       attempts=attempts, reserved_usd=reserved, reported_usd=reported,

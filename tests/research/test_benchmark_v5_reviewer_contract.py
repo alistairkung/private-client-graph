@@ -90,4 +90,4 @@ def test_legacy_qualification_serialization_omits_the_new_reviewer_commitment():
     assert Qualification.model_validate(legacy).model_dump(mode='json') == legacy
     plan = preflight_case(CaseRequest(qualification=Qualification.model_validate(legacy)))
     assert plan.request.qualification.reviewer_contract == REVIEWER_CONTRACT
-    assert plan.version == 'pcg-v5-case-v8'
+    assert plan.version == 'pcg-v5-case-v9'

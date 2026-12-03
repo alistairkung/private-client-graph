@@ -217,6 +217,8 @@ def _goals(plan: BatchPlan, outcomes: list[CaseResult]) -> tuple[GoalResult, ...
 
 
 def _count(goal: BatchGoal, row: CaseResult) -> int:
+    if row.objective_outcome and row.objective_outcome.status != 'completed':
+        return 0
     if not row.admission or not all(result.met for result in criteria_results(goal.eligibility, row.admission.reference)):
         return 0
     if goal.unit == 'matters':

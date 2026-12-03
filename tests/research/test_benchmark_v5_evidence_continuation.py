@@ -164,7 +164,7 @@ def test_native_transport_commits_reasoning_and_receipts(monkeypatch, donor):
         assert not json['provider']['allow_fallbacks'] and json['provider']['require_parameters']
         return Response()
 
-    monkeypatch.setattr('private_client_graph.research.benchmark_v5.evidence_continuation.httpx2.post', send)
+    monkeypatch.setattr('private_client_graph.research.benchmark_v5.evidence_resources.httpx2.post', send)
     provider = EvidenceOpenRouter('unused')
     assert provider(packet).reasoning_tokens == 55
     assert provider(packet).native_finish_reason == 'STOP'

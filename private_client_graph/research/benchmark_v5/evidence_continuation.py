@@ -1,6 +1,5 @@
 """Bounded native adjudication of a previously completed development panel and search."""
 import argparse
-from copy import deepcopy
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
@@ -9,7 +8,6 @@ import os
 from pathlib import Path
 from typing import Literal
 
-import httpx2
 from pydantic import TypeAdapter
 
 from private_client_graph.models.source import Source
@@ -18,32 +16,20 @@ from private_client_graph.research.retained_inputs import value_digest
 
 from . import diagnostic_continuation as diagnostic
 from .case import preflight_case
-from .contracts import Adjudication, CaseRequest, Contract, Key, Limits, ModelRoute, Triage
-from .providers import (
-    CaseProvider, OpenRouter, Packet, ProviderResponse, _parse_content, _verify_observation, input_fits,
-    packet_wire_input, resolve_route,
-)
+from .contracts import Adjudication, CaseRequest, Contract, Key, Limits, ModelRoute
+from .providers import CaseProvider, OpenRouter, Packet, ProviderResponse
 from .qualification import adjudication_input, qualify, votes
-from .remediation import OutputContractFailure, portable_schema, validate_stage_output
+from .remediation import OutputContractFailure
+from .evidence_resources import (EVIDENCE_POLICY as _POLICY, MODEL as _MODEL, PROVIDER as _PROVIDER,
+                                 EvidenceOpenRouter, EvidencePacket as EvidencePacket, EvidenceResourcePolicy,
+                                 _truncated, attempt_evidence)
 from .reviewer import ReviewerResponse, canonicalize_review
 from .storage import AttemptFailure, Cancelled, Journal, LiveAuthority, bind_live_authority, locked, private_root
 from .storage import put_record, read_record
 from .workflow import State, _triage
 
 _KIND = 'v5-evidence-continuation'
-_MODEL = 'google/gemini-3.8-flash'
-_PROVIDER = 'google-ai-studio'
 _LIMITS = Limits(attempts=4, max_usd=Decimal('1.302528'), seconds=2700, repairs=0, parallelism=1)
-
-
-class EvidenceResourcePolicy(Contract):
-    version: Literal['pcg-v5-evidence-resources-v1'] = 'pcg-v5-evidence-resources-v1'
-    reasoning_effort: Literal['low'] = 'low'
-    adjudication: tuple[int, int] = (32_768, 65_536)
-    triage: tuple[int, int] = (16_384, 32_768)
-
-
-_POLICY = EvidenceResourcePolicy()
 
 
 class Capability(Contract):
@@ -81,53 +67,6 @@ def _check_capability(capability: Capability) -> None:
             or capability.context_length < 98_304 or capability.input_price_per_million > Decimal('1.5')
             or max(capability.output_price_per_million, capability.reasoning_price_per_million) > Decimal('7.5')):
         raise ValueError('The endpoint does not support the authorized capacity, parameters or price envelope')
-
-
-class EvidencePacket(Packet):
-    reasoning_effort: Literal['low']
-
-
-class EvidenceOpenRouter(OpenRouter):
-    """Use the versioned native wire format without changing archived Case packets."""
-
-    def __call__(self, packet: Packet) -> ProviderResponse:
-        if (not isinstance(packet, EvidencePacket) or packet.stage not in {'adjudicate', 'triage'}
-                or packet.response_mode != 'json_schema' or packet.route.model != _MODEL
-                or packet.route.provider != _PROVIDER or resolve_route(packet.route) != packet.route):
-            raise ValueError('A native Evidence packet on the committed Gemini route is required')
-        route = packet.route
-        content, format_ = packet_wire_input(packet)
-        if not input_fits(packet, content, format_):
-            raise ValueError('Evidence request exceeds its committed input envelope')
-        payload = {
-            'model': route.model,
-            'provider': {'only': [route.provider], 'allow_fallbacks': False, 'require_parameters': True,
-                         'max_price': {'prompt': float(route.input_usd_per_million),
-                                       'completion': float(route.output_usd_per_million), 'request': 0}},
-            'messages': [{'role': 'system', 'content': packet.prompt}, {'role': 'user', 'content': content}],
-            'response_format': format_, 'max_tokens': route.output_limit,
-            'reasoning': {'effort': packet.reasoning_effort, 'exclude': True},
-            'plugins': [{'id': 'response-healing', 'enabled': False}, {'id': 'web', 'enabled': False}],
-        }
-        if route.temperature is not None:
-            payload['temperature'] = route.temperature
-        response = httpx2.post('https://openrouter.ai/api/v1/chat/completions', json=payload,
-                               headers={'Authorization': f'Bearer {self._api_key}'}, timeout=route.timeout_seconds)
-        response.raise_for_status()
-        result = response.json()
-        usage = result.get('usage') or {}
-        choice = (result.get('choices') or [{}])[0]
-        raw = (choice.get('message') or {}).get('content')
-        output, error = _parse_content(raw, unique_keys=True)
-        observation = ProviderResponse(
-            output=output, output_error=error, raw_content=raw if isinstance(raw, str) else None,
-            model=result.get('model'), provider=result.get('provider'), generation_id=result.get('id'),
-            prompt_tokens=usage.get('prompt_tokens'), completion_tokens=usage.get('completion_tokens'),
-            reasoning_tokens=(usage.get('completion_tokens_details') or {}).get('reasoning_tokens'),
-            usd=usage.get('cost'), finish_reason=choice.get('finish_reason'), native_finish_reason=choice.get('native_finish_reason'),
-        )
-        _verify_observation(route, observation)
-        return observation
 
 
 class EvidencePlan(Contract):
@@ -206,42 +145,9 @@ def _verified_donor(history: Path, assessment: Path, identity: str, capability: 
     return _Donor(plan, parent, packet, reviews)
 
 
-def _truncated(response: ProviderResponse) -> bool:
-    return (response.finish_reason == 'length'
-            or response.finish_reason in {None, 'stop'} and response.native_finish_reason == 'MAX_TOKENS')
-
-
 class _EvidenceJournal(Journal):
     def attempt(self, slot: str, packet: Packet) -> ProviderResponse:
-        contract: type[Adjudication | Triage]
-        if packet.stage == 'adjudicate':
-            contract, caps = Adjudication, _POLICY.adjudication
-        elif packet.stage == 'triage':
-            contract, caps = Triage, _POLICY.triage
-        else:
-            raise ValueError('Only adjudication and triage may dispatch in Evidence continuation')
-        schema = deepcopy(contract.model_json_schema())
-        portable_schema(schema, explicit_fields=True)
-        prompt = packet.prompt + '\nReturn the required JSON object directly. Use concise reasons and preserve all required judgments and evidence.'
-        for index, output_limit in enumerate(caps, 1):
-            route = packet.route.model_copy(update={'output_limit': output_limit})
-            native = EvidencePacket(stage=packet.stage, prompt=prompt, payload=packet.payload,
-                                    output_schema=schema, route=route, response_mode='json_schema',
-                                    reasoning_effort=_POLICY.reasoning_effort)
-            if not input_fits(native, *packet_wire_input(native)):
-                raise OutputContractFailure('Evidence packet exceeds the committed input envelope', retryable=False)
-            attempt = f'{slot}-tier-{index}'
-            response = super().attempt(attempt, native)
-            truncated = _truncated(response)
-            self.retain(f'{attempt}.resource-decision.json', {
-                'output_limit': output_limit, 'finish_reason': response.finish_reason,
-                'native_finish_reason': response.native_finish_reason, 'truncated': truncated,
-                'next_output_limit': caps[index] if truncated and index < len(caps) else None,
-            })
-            if not truncated:
-                validate_stage_output(response, contract)
-                return response
-        raise OutputContractFailure(f'{packet.stage} exceeded the final committed output tier', retryable=False)
+        return attempt_evidence(slot, packet, super().attempt, self.retain)
 
 
 def _assess(donor: _Donor, journal: Journal) -> dict:

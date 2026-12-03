@@ -126,10 +126,21 @@ class Journal:
         else:
             put_record(path, value)
 
-    def require_capacity(self, count: int, amount: Decimal) -> None:
+    def require_capacity(self, count: int, amount: Decimal, *, input_tokens: int = 0, output_tokens: int = 0) -> None:
         attempts, reserved, _ = self.usage()
         if attempts + count > self.limits.attempts or reserved + amount > self.limits.max_usd:
             raise BudgetExceeded('Insufficient authorization to complete the planned qualification')
+        if self.limits.total_input_tokens or self.limits.total_output_tokens:
+            reserved_inputs, reserved_outputs = self.reserved_tokens()
+            for ceiling, planned in ((self.limits.total_input_tokens, reserved_inputs + input_tokens),
+                                     (self.limits.total_output_tokens, reserved_outputs + output_tokens)):
+                if ceiling is not None and planned > ceiling:
+                    raise BudgetExceeded('Insufficient token authorization for the committed work')
+
+    def reserved_tokens(self) -> tuple[int, int]:
+        routes = [read_record(path)['request']['route']
+                  for path in (self.directory / 'attempts').glob('*.start.json')]
+        return (sum(route['input_limit'] for route in routes), sum(route['output_limit'] for route in routes))
 
     def commit_qualification_path(self, count: int) -> None:
         record_path = self.directory / 'readiness.json'
@@ -202,7 +213,8 @@ class Journal:
                     raise Cancelled('Case execution was cancelled')
                 if self.started is not None and time.time() - self.started >= self.limits.seconds:
                     raise BudgetExceeded('Case execution time limit reached')
-                self.require_capacity(1, packet.route.reservation)
+                self.require_capacity(1, packet.route.reservation, input_tokens=packet.route.input_limit,
+                                      output_tokens=packet.route.output_limit)
             except (Cancelled, BudgetExceeded) as error:
                 put_record(stopped, {'kind': 'cancelled' if isinstance(error, Cancelled) else 'limits',
                                      'reason': str(error), 'request_digest': value_digest(request)})

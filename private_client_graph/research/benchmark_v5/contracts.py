@@ -18,7 +18,8 @@ Text = Annotated[str, Field(min_length=1)]
 Key = Annotated[str, Field(pattern=r'^[a-zA-Z0-9_-]{1,80}$')]
 Disposition = Literal['admitted', 'diagnostic_only', 'rejected', 'failed', 'limits_reached', 'cancelled']
 MultiSource = Literal['qualified', 'single_source_alternative', 'check_incomplete']
-Stage = Literal['design', 'author', 'review', 'adjudicate', 'search_plan', 'triage']
+Stage = Literal['design', 'author', 'review', 'adjudicate', 'search_plan', 'triage',
+                'utility', 'coordinate', 'extension']
 
 
 class Contract(BaseModel):
@@ -155,12 +156,21 @@ class Limits(Contract):
     remediation: RemediationPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
     parallelism: int = Field(default=5, gt=0, le=32)
     seconds: int = Field(default=2700, gt=0)
+    total_input_tokens: int | None = Field(default=None, gt=0, exclude_if=lambda value: value is None)
+    total_output_tokens: int | None = Field(default=None, gt=0, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def one_correction_policy(self):
         if sum(bool(policy) for policy in (self.remediation, self.output_retries, self.tool_execution)) > 1:
             raise ValueError('Choose one correction policy')
         return self
+
+
+class CoordinationPolicy(Contract):
+    version: Literal['pcg-v5-objective-v1'] = 'pcg-v5-objective-v1'
+    decisions_per_revision: int = Field(default=3, ge=1, le=4)
+    allow_source_extension: bool = False
+    allow_documentary_reauthoring: bool = False
 
 
 class CaseRequest(Contract):
@@ -175,6 +185,7 @@ class CaseRequest(Contract):
     qualification: Qualification = Field(default_factory=Qualification)
     limits: Limits = Field(default_factory=Limits)
     visibility: Literal['development', 'untouched'] = 'development'
+    coordination: CoordinationPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class SourceBrief(Contract):
@@ -313,6 +324,28 @@ class PanelDiagnostics(Contract):
     votes: tuple[Vote, ...]
 
 
+class BenchmarkUtility(Contract):
+    documentary_realism: Literal['adequate', 'concern']
+    natural_evidence: Literal['adequate', 'concern']
+    ontology_fit: Literal['adequate', 'concern']
+    history_independence: Literal['adequate', 'concern', 'not_assessed']
+    portfolio_contribution: Literal['adequate', 'concern']
+    rationale: Text
+    extension_basis: tuple[Citation, ...] = ()
+    extension_reason: Text | None = None
+
+
+class ObjectiveOutcome(Contract):
+    status: Literal['completed', 'incomplete']
+    reason: Text
+    scientific_admission: bool
+    criteria_met: bool
+    utility: BenchmarkUtility | None = None
+    qualification_rounds: int = Field(ge=0)
+    reserved_input_tokens: int = Field(ge=0)
+    reserved_output_tokens: int = Field(ge=0)
+
+
 class CaseResult(Contract):
     case_id: Key
     disposition: Disposition
@@ -325,3 +358,4 @@ class CaseResult(Contract):
     reserved_usd: Decimal = Decimal(0)
     reported_usd: Decimal | None = None
     receipt_digests: dict[str, str] = Field(default_factory=dict)
+    objective_outcome: ObjectiveOutcome | None = Field(default=None, exclude_if=lambda value: value is None)

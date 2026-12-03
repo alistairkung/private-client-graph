@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Any, TypedDict, TypeVar
+from typing import Annotated, Any, Literal, TypedDict, TypeVar
 
 from benchmark_v3.exploratory_consensus import Citation, Position, Review
 from langgraph.graph import END, START, StateGraph
@@ -20,6 +20,7 @@ from private_client_graph.research.retained_inputs import value_digest
 from .agent_execution import execute_tool_task
 from .contracts import (Adjudication, CaseRequest, Contract, Dispute, DisputeKind, DisputeReview, DocumentaryText, MatterPlan,
                         ModelRoute, Qualification, Reference, Stage, Triage)
+from .evidence_resources import EVIDENCE_POLICY, attempt_evidence, native_evidence_route
 from .providers import Packet
 from .qualification import adjudication_input, exact, qualify, votes
 from .reviewer import ReviewerResponse, canonicalize_review
@@ -50,7 +51,8 @@ PROMPTS = {
                'and documents. Treat planned relationships as construction intent. Do not prescribe a reference '
                'answer, force support for a relationship, or predict candidate performance.'),
     'author': ('Write this fictional Source in the participant’s voice using only the as-of knowledge and '
-               'applicable received correspondence. Avoid answer-key cues. Return exactly one JSON object '
+               'applicable received correspondence. For an authorized documentary repair, preserve the unrelated '
+               'content of any supplied prior version. Avoid answer-key cues. Return exactly one JSON object '
                'with two top-level string fields: title (the authentic document title) and text (the full body). '
                'Use escaped newlines inside JSON strings. Do not return the schema, a wrapper, code fences, or '
                'commentary. Generic example of the output format only: '
@@ -90,6 +92,24 @@ PROMPTS = {
                'ordinary documentary ambiguity from defects of construction. Mark a repair only for a specific '
                'independently evidenced construction defect. Cite the defect in exact body text. A disagreement '
                'about the reference is not itself a construction defect.'),
+    'utility': ('Independently assess this frozen private-client documentary history for the declared objective. '
+                'Assess documentary realism, natural evidence without artificial cues, fit to the PCG ontology, '
+                'independence from the supplied portfolio and evaluation contribution. Use not_assessed for '
+                'history independence only if the inventory is empty. A deliberately commissioned negative control '
+                'can be useful if the absence of support is natural. Explain the basis and limits of your assessment. '
+                'Propose an extension basis only for a genuine documentary construction gap grounded in exact '
+                'quotations. Preserve ordinary uncertainty and never suggest adding proof merely to settle dissent or '
+                'hit a coverage quota.'),
+    'coordinate': ('Assess one independent qualification outcome within the committed commissioning objective. '
+                   'Choose stop, investigate, repair, reauthor or extend and explain why. Investigate means supply '
+                   'literal search terms to inspect existing frozen Sources. Repair and reauthor require an independently '
+                   'evidenced construction defect. Extend requires a separately supported documentary reason. '
+                   'A missed criterion or unresolved judgment alone cannot justify changing the documentary history. '
+                   'Preserve genuine uncertainty and stop if no defensible action remains.'),
+    'extension': ('Propose one naturally available Source for this same fictional history based on the documentary '
+                  'construction need. Keep the existing participants, facts and cutoff. Use only dated knowledge '
+                  'available to the author. Add a plausible independent business purpose, with dependencies referring '
+                  'only to applicable previous correspondence. Do not prescribe a reference answer.'),
 }
 
 _RELATIONSHIP_DEFINITIONS: dict[RelationshipType, str] = {
@@ -134,6 +154,10 @@ class State(TypedDict, total=False):
     repair_source: str | None
     defect: str | None
     diagnostic: bool
+    native_evidence: bool
+    qualification_failure: str | None
+    objective_route: Literal['authors', 'stop']
+    objective_decision: dict
 
 
 def case_graph(request: CaseRequest, journal: Journal, checkpointer=None):
@@ -141,34 +165,44 @@ def case_graph(request: CaseRequest, journal: Journal, checkpointer=None):
     builder.add_node('design', lambda state: _design(request, journal, state))
     builder.add_node('authors', lambda state: _authors(request, journal, state))
     builder.add_node('freeze', lambda state: _freeze(journal, state))
-    builder.add_node('review', lambda state: _review(request, journal, state))
+    builder.add_node('review', lambda state: _review_round(request, journal, state))
     builder.add_node('adjudicate', lambda state: _adjudicate(request, journal, state))
     builder.add_node('triage', lambda state: _triage(request, journal, state))
     builder.add_edge(START, 'design')
     builder.add_edge('design', 'authors')
     builder.add_edge('authors', 'freeze')
-    builder.add_edge('freeze', 'review')
-    builder.add_edge('review', 'adjudicate')
+    if request.coordination:
+        from .coordination import coordinate
+
+        builder.add_node('coordinate', lambda state: coordinate(request, journal, state))
+        builder.add_conditional_edges('freeze', lambda state: END if state.get('objective_route') == 'stop' else 'review')
+        builder.add_conditional_edges('review', lambda state: 'coordinate' if state.get('qualification_failure')
+                                      else 'adjudicate')
+        builder.add_edge('triage', 'coordinate')
+        builder.add_conditional_edges('coordinate', lambda state: 'authors' if state['objective_route'] == 'authors'
+                                      else END)
+    else:
+        builder.add_edge('freeze', 'review')
+        builder.add_edge('review', 'adjudicate')
+        builder.add_conditional_edges('triage', lambda state: (
+            'authors' if state['repair_source'] and state['revision'] <= request.limits.repairs else END
+        ))
     builder.add_edge('adjudicate', 'triage')
-    builder.add_conditional_edges('triage', lambda state: (
-        'authors' if state['repair_source'] and state['revision'] <= request.limits.repairs else END
-    ))
     return builder.compile(checkpointer=checkpointer)
 
 
 def _design(request: CaseRequest, journal: Journal, state: State) -> State:
     profile = request.qualification
     if not journal.has_attempt('design'):
-        routes = planned_capacity(profile, journal)
-        journal.require_capacity(len(routes), sum((route.reservation for route in routes), Decimal(0)))
-        journal.commit_qualification_path(len(routes))
+        require_path_capacity(request, journal)
     def validate(plan: MatterPlan) -> None:
         if len(plan.sources) > profile.max_sources:
             raise ArtifactIssue(Diagnostic(kind='structural', reason='Matter plan exceeds the committed Source limit'))
 
     inputs = _design_input(request, state['inventory'])
     plan = _ask(journal, 'design', 'design', inputs, profile.designer, MatterPlan, validate=validate)
-    return {'matter': plan.model_dump(mode='json'), 'authored': {}, 'revision': 0}
+    return {'matter': plan.model_dump(mode='json'), 'authored': {}, 'revision': 0,
+            'native_evidence': native_evidence_route(profile.adjudicator)}
 
 
 def _design_input(request: CaseRequest, inventory: list[dict]) -> dict:
@@ -191,27 +225,67 @@ def _design_input(request: CaseRequest, inventory: list[dict]) -> dict:
     }
 
 
-def planned_capacity(profile: Qualification, journal: Journal) -> list[ModelRoute]:
+def _round_routes(profile: Qualification, journal: Journal, *, native_evidence=False) -> list[ModelRoute]:
     limits = journal.limits
     stages: list[tuple[Stage, ModelRoute]] = [
-        ('design', profile.designer), *(('author', profile.author) for _ in range(profile.max_sources)),
+        *(('author', profile.author) for _ in range(profile.max_sources)),
         *(('review', seat.route) for seat in profile.seats),
         ('adjudicate', profile.adjudicator), ('triage', profile.adjudicator),
     ]
     if profile.search_followup:
         stages.append(('search_plan', profile.adjudicator))
-    if limits.tool_execution:
-        tool_policy = limits.tool_execution
-        paths = [*stages, *(stages[1:] if limits.repairs else [])]
-        return [route for stage, route in paths
-                for _ in range(1 + (tool_policy.payable_turns(route) if stage in tool_policy.stages else 0))]
-    if limits.remediation:
-        paths = [*stages, *(stages[1:] if limits.repairs else [])]
-        routes = [route for _, route in paths]
-        routes.extend(route for stage, route in paths if stage in limits.remediation.stages)
-        return routes
-    return [*(route for _, route in stages),
-            *(route for stage, route in stages if limits.output_retries and stage in {'author', 'review'})]
+    routes: list[ModelRoute] = []
+    for stage, route in stages:
+        if native_evidence and stage in {'adjudicate', 'triage'}:
+            caps = EVIDENCE_POLICY.adjudication if stage == 'adjudicate' else EVIDENCE_POLICY.triage
+            routes.extend(route.model_copy(update={'output_limit': cap}) for cap in caps)
+        else:
+            routes.extend(_task_routes(stage, route, journal))
+    return routes
+
+
+def _task_routes(stage: Stage, route: ModelRoute, journal: Journal) -> list[ModelRoute]:
+    limits = journal.limits
+    if limits.tool_execution and stage in limits.tool_execution.stages:
+        return [route] * (1 + limits.tool_execution.payable_turns(route))
+    if limits.remediation and stage in limits.remediation.stages:
+        return [route, route]
+    return [route] * (1 + int(bool(limits.output_retries and stage in {'author', 'review'})))
+
+
+def planned_capacity(profile: Qualification, journal: Journal, request: CaseRequest | None = None,
+                     *, revision=False, extension=False) -> list[ModelRoute]:
+    round_routes = _round_routes(profile, journal, native_evidence=bool(
+        request and native_evidence_route(profile.adjudicator)))
+    if request and request.coordination:
+        round_routes += [profile.adjudicator.model_copy(update={'output_limit': 8192}),
+                         *([profile.designer] * request.coordination.decisions_per_revision)]
+    if revision:
+        return [*round_routes, *([profile.designer] if extension else [])]
+    routes = [*_task_routes('design', profile.designer, journal), *round_routes]
+    if journal.limits.repairs and (request is None or request.coordination or
+                                  journal.limits.tool_execution or journal.limits.remediation):
+        routes += round_routes
+        if request and request.coordination and request.coordination.allow_source_extension:
+            routes.append(profile.designer)
+    return routes
+
+
+def require_path_capacity(request: CaseRequest, journal: Journal, *,
+                          revision_slot: str | None = None, extension=False) -> None:
+    routes = planned_capacity(request.qualification, journal, request, revision=bool(revision_slot), extension=extension)
+    amount = sum((route.reservation for route in routes), Decimal(0))
+    inputs = sum(route.input_limit for route in routes)
+    outputs = sum(route.output_limit for route in routes)
+    if revision_slot:
+        record = f'{revision_slot}.revision-capacity.json'
+        if not journal.replay and not (journal.directory / 'attempts' / record).exists():
+            journal.require_capacity(len(routes), amount, input_tokens=inputs, output_tokens=outputs)
+        journal.retain(record, {'attempts': len(routes), 'reserved_usd': str(amount),
+                                'input_tokens': inputs, 'output_tokens': outputs})
+        return
+    journal.require_capacity(len(routes), amount, input_tokens=inputs, output_tokens=outputs)
+    journal.commit_qualification_path(len(routes))
 
 
 def _authors(request: CaseRequest, journal: Journal, state: State) -> State:
@@ -230,6 +304,8 @@ def _authors(request: CaseRequest, journal: Journal, state: State) -> State:
                    'known_facts': brief.known_facts, 'received': [outputs[key] for key in brief.received]}
         if brief.id == state.get('repair_source'):
             payload['documentary_defect'] = state['defect']
+            if request.coordination and brief.id in state['authored']:
+                payload['prior_version'] = state['authored'][brief.id]
         answer = _ask(journal, f'r{revision}-author-{brief.id}', 'author', payload,
                       request.qualification.author, DocumentaryText)
         return brief.id, answer.model_dump()
@@ -251,12 +327,30 @@ def _freeze(journal: Journal, state: State) -> State:
             raise ValueError('Frozen Sources differ from the author receipts')
     else:
         put_record(path, record)
+    if state.get('objective_route') == 'authors':
+        previous = read_record(journal.directory / f'sources-{state["revision"] - 1}.json')
+        journal.retain(f'r{state["revision"]}.freeze.json',
+                       {'previous': value_digest(previous), 'current': value_digest(record)})
+        if record == previous:
+            decision = {'ready': False, 'reason': 'The proposed revision left the frozen record unchanged',
+                        'utility': None}
+            return {'sources': sources, 'revision': state['revision'] - 1,
+                    'objective_route': 'stop', 'objective_decision': decision}
     return {'sources': sources}
 
 
 def _documentary_input(state: State) -> dict:
     return {'sources': state['sources'], 'cutoff': state['matter']['cutoff'],
             'ontology': TypeAdapter(RelationshipType).json_schema()['enum']}
+
+
+def _review_round(request: CaseRequest, journal: Journal, state: State) -> State:
+    try:
+        return {**_review(request, journal, state), 'qualification_failure': None}
+    except RemediationFailure as error:
+        if not request.coordination or error.hard_stop or not error.diagnostic:
+            raise
+        return {'reference': {}, 'diagnostic': True, 'qualification_failure': str(error)}
 
 
 def _review(request: CaseRequest, journal: Journal, state: State) -> State:
@@ -303,7 +397,7 @@ def _adjudicate(request: CaseRequest, journal: Journal, state: State) -> State:
         qualify(sources, cutoff, reviews, profile.threshold, ruling)
 
     ruling = _ask(journal, f'{prefix}-adjudicate', 'adjudicate', inputs, profile.adjudicator, Adjudication,
-                  validate=validate)
+                  validate=validate, native_evidence=state.get('native_evidence', False))
     reference = qualify(sources, cutoff, reviews, profile.threshold, ruling)
     return {'reference': reference.model_dump(mode='json')}
 
@@ -325,7 +419,8 @@ def _triage(request: CaseRequest, journal: Journal, state: State) -> State:
                 or any(not exact(member, sources) for member in triage.documentary_basis))):
             raise ValueError('Construction repairs require exact defect evidence and an identified Source')
     triage = _ask(journal, f'r{state["revision"]}-triage', 'triage', inputs,
-                  request.qualification.adjudicator, Triage, validate=validate)
+                  request.qualification.adjudicator, Triage, validate=validate,
+                  native_evidence=state.get('native_evidence', False))
     marks_defect = any(row.decision == 'construction_defect' for row in triage.dispositions)
 
     report = DisputeReview(revision=state['revision'], issues=issues, assessment=triage)
@@ -336,7 +431,7 @@ def _triage(request: CaseRequest, journal: Journal, state: State) -> State:
             raise ValueError('Retained dispute dispositions differ from replay')
     else:
         put_record(path, record)
-    if triage.defective_source and state['revision'] < request.limits.repairs:
+    if not request.coordination and triage.defective_source and state['revision'] < request.limits.repairs:
         return {'repair_source': triage.defective_source, 'defect': triage.defect,
                 'revision': state['revision'] + 1, 'diagnostic': True}
     diagnostic = (marks_defect or any(issue.kind == 'unresolved_ruling' for issue in issues)
@@ -384,8 +479,15 @@ def stage_packet(stage: Stage, payload: dict, route: ModelRoute, contract: type[
 
 
 def _ask(journal: Journal, slot: str, stage: Stage, payload: dict, route: ModelRoute, contract: type[T],
-         *, validate: Callable[[T], None] | None = None) -> T:
+         *, validate: Callable[[T], None] | None = None, native_evidence=False) -> T:
     packet = stage_packet(stage, payload, route, contract)
+    if native_evidence:
+        result = contract.model_validate(attempt_evidence(slot, packet, journal.attempt, journal.retain).output)
+        if validate:
+            validate(result)
+        return result
+    if stage in {'utility', 'coordinate', 'extension'}:
+        return validate_stage_output(journal.attempt(slot, packet), contract)
     tool_policy = journal.limits.tool_execution
     if tool_policy and stage in tool_policy.stages:
         return execute_tool_task(journal, slot, packet, contract, validate=validate)
