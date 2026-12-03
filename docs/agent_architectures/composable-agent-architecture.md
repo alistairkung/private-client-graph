@@ -1,6 +1,6 @@
 # Composable Agent Architecture
 
-**Design proposal. Control flow and publication are agreed. Conditional slot commitments are open.**
+**Design proposal. Control flow, publication and conditional slots are agreed. Replay records are open.**
 
 Start two independent research Runs from the same verified Hybrid
 Reconciliation Run in each retained arm. Each child injects one capability
@@ -62,6 +62,27 @@ tool outputs are reproduced and checked before they inform later actions. Replay
 uses sealed model receipts and preserves the original outcome of uncertain
 reservations. The existing evaluator remains authoritative for scoring.
 
+### Agreed conditional attempt slots
+
+When constructing the plan, the capability declares the required predecessor
+operation identities and versioned request derivation rule for each conditional
+model slot. The frozen plan fixes those dependencies and the scope of execution
+authority. The runner enforces the declarations uniformly across capabilities.
+
+Before reserving a conditional attempt, the runner verifies that all required
+predecessor outcomes are sealed and valid and belong to the same authorized
+Condition and lineage. It verifies the exact request using the frozen
+derivation rule and checks the requested slot, model settings and remaining
+budget against the approved authority. The execution receipt binds the actual
+predecessor output hashes and derived request digest. The capability may only
+use the declared prerequisites and slots within the frozen authority.
+
+Completeness selection binds the planning receipt and deterministic search
+output. A valid branch with no further invocation leaves the conditional slot
+unused. Retain the skip outcome for replay.
+
+### Scope and inputs
+
 The design is scoped to research and uses explicit injection for the two
 capabilities. A registry, generalized workflow engine and runtime wiring are
 outside this proposal. See [ADR 0009](../adr/0009-share-one-fixed-configurable-analysis-pipeline.md)
@@ -118,6 +139,9 @@ exercise child publication, unavailable parents and interrupted execution.
 For each new capability, compare typed action sequences and payloads during
 replay, including skipped actions. Verify that the runner rejects a request
 outside the frozen authorization or a tool input from a different Condition.
+Exercise missing, invalid and substituted predecessor outcomes, a mismatched
+derived request and an undeclared slot. Verify rejection before reservation and
+check that a recorded skip leaves the slot unused on continuation and replay.
 Exercise empty publication, incorrect parent, Condition or capability
 bindings, and claims outside the capability's mutation authority. Verify that
 rejected changes and construction failures yield the existing capability-specific
@@ -132,25 +156,19 @@ experimental with zero headline metric gain. Evidence Completeness remains
 experimental and retains the failed documentary-quality verdict. See the
 [supplementary evaluation](../../research/results/benchmark-v4-semantic-reliability/supplementary-results.md).
 
-## Open decision on conditional slot commitments
+## Open decision on replay records
 
-The initial model request can be frozen byte for byte. A Completeness selection
-request depends on the sealed planning receipt and the deterministic search
-result. Its exact body becomes available only after those operations.
+Should the runner reconstruct the typed action sequence from the frozen plan
+and retained execution records, or also write an ordered action journal?
 
-Should each conditional model slot freeze its required predecessors and the
-versioned rule that derives the request, or should the capability identify the
-predecessors at execution time within the slot's frozen request type and limits?
-
-- **Recommended. Freeze the predecessors and derivation rule per slot.** For
-  Completeness selection, bind the named slot to a verified planning receipt
-  and search result for the same Condition. Use the versioned derivation to
-  verify the exact request before reserving the attempt and bind its digest to
-  the receipt. A scan with no passages leaves the slot unused. The capability
-  supplies the ordering and derivation rules, which the runner enforces through
-  the frozen contract.
-- **Let the capability identify predecessors during execution.** Freeze its
-  version, allowed request type, slot and ceilings. Retain the actual verified
-  predecessor bindings and request digest when the capability requests the
-  slot. The frozen plan then authorizes an envelope for the operation, and the
-  execution record supplies the specific derivation inputs.
+- **Recommended. Reconstruct from the retained records.** Use reservations,
+  sealed model receipts, deterministic tool outcomes, recorded skips and the
+  committed Condition outcome as evidence. Replay derives each action in order
+  and checks its commitments against those records. A reservation without a
+  sealed completion stays uncertain. A committed publication is verified on
+  replay. These records also support continuation after an interruption between
+  search and selection.
+- **Also retain an ordered action journal.** Record each proposed action and
+  payload commitment before handling it, including actions that do not produce
+  an operation outcome. This gives replay a separate record of each decision
+  and introduces another durable record to reconcile after interruption.
