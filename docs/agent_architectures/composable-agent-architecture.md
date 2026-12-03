@@ -1,6 +1,8 @@
 # Composable Agent Architecture
 
-**Design proposal. The architecture-wide objective and M1 scope are agreed. The migration roadmap is proposed.**
+**Architecture closeout.** M1–M6 implement the agreed composition across the
+nine existing Workbench Agent Designs. The two Hybrid child compositions are
+available for recorded execution.
 
 ## Architecture-wide objective
 
@@ -23,10 +25,12 @@ its place.
 
 ## M1 · Independent Hybrid children
 
-Start two independent research Runs from the same verified Hybrid
-Reconciliation Run in each retained arm. Each child injects one capability
-into a retained-graph runner. This gives Pruning and Evidence Completeness
-the same starting graph and makes each intervention measurable on its own.
+The recorded entry point can freeze two independent research Runs from the
+same verified Hybrid Reconciliation Run in each retained arm. Each child injects
+one capability into the retained-graph runner. The children share a control
+graph and evaluate one intervention each. See the
+[proposed Hybrid child experiments](hybrid-child-experiments.md) for the paid
+execution prerequisite, the frozen matrix, and the progression criteria.
 
 ```text
 Verified Discovery worker outputs → Verified Hybrid Reconciliation Run
@@ -43,17 +47,21 @@ ordering, publication and failure propagation.
 ## Retained-graph runner
 
 The caller supplies a verified parent Run and one explicit, versioned
-capability. Before freezing a child and on continuation or replay, the runner
-checks the parent commitment against the authoritative Run Artifacts. It binds
+capability selector. The trusted composition root binds that capability’s
+versioned request derivation, tool and publication authority independently.
+Before freezing, continuing or replaying a child, the runner checks the parent
+commitment against the authoritative Run Artifacts. It binds
 the parent Experiment, Run, plan and version, the ordered Conditions and frozen
 Sources, and each published graph or unavailable outcome. It also binds the
 specific ancestral artifacts needed by the capability.
 
-The runner owns the execution lock, attempt reservation and budget checks,
-provider dispatch under a separately authorized frozen plan, receipt custody,
-and replay. Reuse the existing artifact and accounting primitives. The child
-plan freezes the capability version, initial request commitments, conditional
-derivation rules, eligible slots and ceilings. Before each dispatch the runner
+The recorded runner owns the execution lock, attempt reservations and ceiling
+checks, receipt custody, and replay. It accepts inert response fixtures.
+Provider dispatch for the existing Workbench designs uses the shared execution
+session, durable Workbench approval, and the task ledger. A live Hybrid child
+requires its own authorized Workbench binding. The child plan freezes the
+capability version, initial request commitments, conditional derivation rules,
+eligible slots and ceilings. Before each dispatch the runner
 checks the slot, request commitment and remaining authority. Continuation reuses
 matching sealed receipts. Uncertain reservations stay counted and are never
 automatically reissued. Replay uses the same deterministic validation and
@@ -64,14 +72,14 @@ publication path with provider access disabled.
 The injected capability owns its internal control flow. It derives one typed
 next action from the frozen plan, verified Condition inputs and the ordered
 history of verified operation outcomes, including sealed receipts. Its
-decisions cover eligibility, request content, conditional steps, response
-validation and publication policy. Capabilities return actions as values.
-The runner validates and executes each permitted action using the frozen
-execution contract. Capability-specific branching stays inside the capability.
+decisions cover eligibility, conditional steps and terminal policy. It
+returns actions as values. The runner checks actions and their payloads against
+the independently bound authority and the frozen execution contract.
+Capability-specific branching stays inside the capability.
 
 | Next action | Runner responsibility |
 | --- | --- |
-| Invoke model | Verify the request commitment, authorization, attempt slot and budget. Reserve before dispatch and retain the authoritative receipt. |
+| Invoke model | Verify the derived request, attempt slot and ceiling. Recorded execution reserves the slot and seals the fixture. Current live Workbench executions reserve under their approved invocation and seal the provider receipt. |
 | Execute deterministic tool | Check that the operation is permitted and its inputs are bound to this Condition. Execute the approved tool and verify its retained output on replay. |
 | Publish | Verify the parent graph commitment, Condition identity and capability version. Apply the permitted typed changes through deterministic publication. |
 | Terminate | Validate and retain the explicit Condition outcome under the frozen contract. |
@@ -100,7 +108,7 @@ unused. Retain the skip outcome for replay.
 Reconstruct the typed action sequence from the frozen plan and authoritative
 retained execution records. At each step, the same capability version,
 verified inputs and retained operation outcomes must produce the same action
-and payload. Verify the reconstructed actions against:
+and payload. Replay checks the reconstructed actions against the following records.
 
 - Attempt reservations and sealed model receipts.
 - Deterministic tool inputs and reproduced outputs.
@@ -110,11 +118,12 @@ and payload. Verify the reconstructed actions against:
 Those records carry the operation identities, ordering and payload commitments
 needed to detect unexpected, missing or substituted operations. An action that
 cannot be reconstructed or independently verified against the authoritative
-records is a contract failure. The execution records are the sole durable
-account of the sequence.
+records is a contract failure. A write-once completion digest in the existing
+session records seals the final outcomes. Shared replay locking gives the
+reader a coherent view of receipts, results and closure.
 
-A valid interrupted Run can continue from its last verified outcome under its
-existing authority. A reservation without a sealed completion stays uncertain
+A valid interrupted recorded Run can continue from its last verified outcome
+under its frozen plan. A reservation without a sealed completion stays uncertain
 and is never automatically reissued. Replay verifies committed results and
 uses no provider access. The existing evaluator remains authoritative for
 scoring.
@@ -146,16 +155,20 @@ interface. Compose the research designs through explicit injection and their
 own stage sequences. See [ADR 0009](../adr/0009-share-one-fixed-configurable-analysis-pipeline.md)
 and [ADR 0010](../adr/0010-keep-research-artifacts-authoritative.md).
 
-| Capability | Verified inputs | Publication policy |
+| Capability | Supported parent and path | Ordering and publication |
 | --- | --- | --- |
-| **Pruning** | Hybrid's actual published graph, frozen Sources and exact Evidence, and both sealed Discovery worker outputs from Hybrid's verified ancestry. The graph defines the relationship IDs in scope. | Apply the existing Exact-Edge validation and removal rules to those relationships. Preserve surviving Evidence, retain unresolved flags with the decisions, and record publication failures as unavailable. |
-| **Evidence Completeness** | The same Hybrid graph, frozen Sources and exact Evidence. Use the existing shared literal Source scanner. | Reuse planning, deterministic scan and conditional selection. Admit exact quotations returned for the nominated relationship and Source. Publish valid additions atomically, preserving relationship identity and original Evidence. Retain the parent under the existing fallback rules. |
+| **Pruning** | Recorded Exact-Edge v2 over Hybrid or Discovery. Live Workbench Exact-Edge over verified Discovery. Both require both sealed Discovery worker outputs. | Critique the parent’s published relationships, then apply typed removals and uncertainty annotations. Preserve surviving attachments. A failed Pruning result can be unavailable. |
+| **Evidence Completeness** | Recorded v4 over Hybrid or published Exact-Edge Reflector. Live Workbench over its verified Reflector origin. The parent supplies the graph, frozen Sources, exact Evidence and applicable Reflector flags. | Seal the plan, scan the frozen Sources, then reserve selection only if the admitted search returned passages. Apply verified Evidence additions atomically and retain the parent on fallback. |
+| **Evidence Recovery** | Workbench and replay over the verified Exact-Edge Reflector contract in [ADR 0012](../adr/0012-bind-evidence-recovery-to-verified-reflection.md). | Plan, scan and reassess each eligible unresolved Reflector flag. Preserve the original per-flag attempt identities, Source commitments and publication rules. |
 
-Hybrid's unresolved claims and Reflector flags retain their distinct semantics.
-The initial Hybrid-based Completeness request has no Reflector flags. The
-existing Reflector-based Completeness and Recovery paths retain their original
-verified origins, inputs and flag semantics. [ADR 0012](../adr/0012-bind-evidence-recovery-to-verified-reflection.md)
-continues to govern Recovery.
+Both recorded Hybrid children use the actual Hybrid graph. Pruning also uses
+Hybrid’s ancestral worker outputs. Hybrid’s unresolved claims have their own
+semantics. A Hybrid-based Completeness packet starts without Reflector flags.
+The historical Completeness readers preserve their original full-context and
+search formats. The two Hybrid children freeze independently. Capability
+chaining, including
+feeding a recorded Pruning result into Completeness, requires a separate
+ordering and provenance contract.
 
 ### Agreed publication contract
 
@@ -173,21 +186,43 @@ and verifies preservation and provenance before committing the result
 atomically. The capability continues to own its publication policy, including
 its existing failure and fallback outcomes.
 
-## Proposed migration roadmap
+## Context and deterministic retrieval interfaces
 
-| Milestone | Agent Designs and work |
+- [ReconciliationContextStrategy](../../private_client_graph/research/reasoned_reconciliation.py)
+  selects exact Sources from a verified Discovery worker packet. The selection
+  is checked against the frozen Sources, and the full authoritative Source
+  inventory stays available for deterministic graph construction. Both current
+  Workbench Reconciliation designs use `full-source-v1`. A fixture can supply a
+  different strategy in request preparation. Live admission of a different
+  strategy requires a new frozen design commitment and replay binding.
+- [RetrievalTool and RecordedRetrieval](../../private_client_graph/research/retrieval.py)
+  accept a typed search intent and ordered Sources and return attributed Source
+  spans. `literal-source-search-v1` wraps the existing scanner. The recorded
+  runner admits that registered tool and content-committed inert alternate
+  fixtures. The tool result is verified against exact Source order, hashes,
+  spans and limits. A new live tool requires a registered version, reproducible
+  scoring and ordering rules, and a frozen provenance and replay contract.
+- [Retained graph action selection](../../private_client_graph/research/retained_graph.py)
+  receives detached domain values from the verified parent projection. The
+  runner dispatches model, tool, publication and termination actions without
+  capability-specific branches. Workbench adapters preserve existing slot IDs,
+  accounting and result formats. Both paths call the shared Pruning and
+  Completeness decisions and publication operations.
+
+## Implemented migration
+
+| Milestone | Shipped scope |
 | --- | --- |
-| **M1 · Validate the seam** | Build only the two Hybrid children, one for Pruning and one for Evidence Completeness. Use verified retained parents and deterministic fixtures to exercise plan freeze, execution, publication, interruption and replay. Keep the current execution and replay paths as compatibility controls. |
-| **M2 · Migrate the Reflector family** | Move Parallel Discovery + Reflector, Parallel Discovery + Reflector + Evidence Completeness, and Parallel Discovery + Reflector + Evidence Recovery onto shared retained-graph execution in separate equivalence-checked steps. Preserve each origin contract, Reflector versions, Completeness context modes, and Recovery's per-flag planning and reassessment rules. Reuse the existing literal Source scanner where applicable. |
-| **M3 · Migrate reconciliation** | Move Reasoned Reconciliation and Hybrid Reconciliation to injected reconciliation behaviours over the verified Discovery worker context. Share worker admission and request execution where the contracts align. Preserve Reasoned's disposition ledger and Hybrid's final-relationship selection and candidate accounting. |
-| **M4 · Migrate Discovery** | Move Parallel Discovery to reusable worker execution over frozen ordered Sources. Preserve the independent Graph and Evidence Worker requests, role-specific validation, deterministic merge, and the retained worker contract consumed by reconciliation and the Reflector family. |
-| **M5 · Migrate extraction and name resolution** | Move Hackathon Baseline and Evidence-Focused Extraction to the shared extraction infrastructure while keeping their frozen extraction contracts. Move Extraction + Name Resolution to an injected bounded resolution behaviour over a verified retained extraction. Preserve the fixed Shared Analysis Pipeline, graph construction and the existing retained extraction contract. |
-| **M6 · Consolidate execution** | Remove superseded execution paths and duplicate mechanics once every current caller has migrated and the equivalence gate confirms their removal is safe. Keep historical readers, versioned replay adapters and any specialized implementation still required to interpret original commitments or continue supported frozen Runs. |
+| [M1](https://github.com/alistairkung/private-client-graph/pull/259) | Recorded Pruning and Evidence Completeness children with verified Hybrid parents, fixture execution and replay. |
+| [M2](https://github.com/alistairkung/private-client-graph/pull/260) | Reflector family shares the Run execution session. Shared Pruning and Completeness decisions and publication work across the compatible origins. Recovery retains its specialized per-flag behaviour for execution and replay. |
+| [M3](https://github.com/alistairkung/private-client-graph/pull/261) | Explicit Reasoned and Hybrid Reconciliation behaviours over verified worker context. Workbench request authorization checks the exact frozen request before reservation. |
+| [M4](https://github.com/alistairkung/private-client-graph/pull/262) | Parallel Discovery shares execution admission and keeps independent worker requests and deterministic merge. |
+| [M5](https://github.com/alistairkung/private-client-graph/pull/263) | Hackathon Baseline and Evidence-Focused Extraction share extraction execution. Extraction + Name Resolution adds bounded resolution over the verified retained extraction. |
+| [M6](https://github.com/alistairkung/private-client-graph/pull/264) | Shared attempt handling and versioned operations replace duplicated dispatch and review logic. Historical readers and adapters preserve sealed formats and supported earlier design versions. |
 
-Validate M1 before migrating existing designs. The later milestones can land
-in smaller PRs. Each migrated path must pass the equivalence gate before
-callers switch. The roadmap is design-only. Implementation and any paid
-execution use their own approvals.
+The six implementation PRs merged in milestone order. The resulting `main`
+tree at `5fe6fab1` is identical to independently reviewed `b24ab1e6`.
+[Implementation merge](https://github.com/alistairkung/private-client-graph/commit/5fe6fab1bff70ee7f3455fc9e8df4338f0557334)
 
 ## Provider-free equivalence gate
 
@@ -210,11 +245,11 @@ and Condition or attempt level as applicable.
 | Search | Exact ordered Source hashes, query and passage IDs, Unicode spans, ordering, coverage and omissions. Verify byte-identical deterministic search records. |
 | Evaluation | Canonical Benchmark v4 scores and bounds for Qualified Graph F1, Evidence-Adjusted F1, Evidence Support, Proof Completion and Multi-Source Coverage. Match per-Condition outcomes, denominators, U8 reporting and compatible sealed judgment reuse. |
 
-The closeout already established request formation with existing builders for
-all 57 published graphs across the two Hybrid arms. After implementation
-approval, use those graphs for offline input and request checks, then use
-fixtures to exercise child publication, unavailable parents and interrupted
-execution.
+The implementation closeout exercised all nine Workbench designs with 35
+Conditions each, matched the 12 retained projections and the sealed 14-Run
+baseline, and formed both existing child requests for all 57 published graphs
+across the two Hybrid arms. The fixture runs verified cross-origin composition,
+publication, unavailable parents and interrupted execution.
 Verify projection reconstruction, deeply immutable nested inputs and explicit
 unavailable and empty graph outcomes. Reject substituted parent or worker
 artifacts and mismatched projection commitments. Check that the capability
@@ -234,9 +269,8 @@ Exercise empty publication, incorrect parent, Condition or capability
 bindings, and claims outside the capability's mutation authority. Verify that
 rejected changes and construction failures yield the existing capability-specific
 outcome without partial publication.
-Use the retained baseline to demonstrate compatibility for existing paths.
-The Hybrid children have no historical treatment outcomes to compare. Any
-later paid experiment needs its own approval.
+The retained baseline establishes compatibility for existing paths. New Hybrid
+child outcomes require a separately approved experiment.
 
 The private closeout report is retained under
 `runs/reflector-benchmark-v4-integration-2026-12-03`. Recovery remains
