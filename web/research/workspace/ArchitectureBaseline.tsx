@@ -3,7 +3,7 @@ import { percentMetric } from "../../src/shared/research/presentation";
 import type { ArchitectureBaselineRow, ArchitectureComparison, ArchitectureReferenceRateStage, SemanticScoreBound } from "../shared/contracts";
 import { ReadState } from "../shared/presentation";
 import { useRead } from "../shared/useRead";
-import { getArchitectureBaseline } from "./api";
+import { getArchitectureBaseline, getHybridStudy } from "./api";
 import { WorkbenchFrame } from "./WorkbenchFrame";
 import "./architecture-baseline.css";
 
@@ -16,6 +16,7 @@ export function ArchitectureBaseline() {
 
   if (!data) return <WorkbenchFrame title="Benchmark v4 architecture baseline" back="#experiments=1">
     <ReadState error={error} retry={retry} />
+    {error && <HybridReflectionResults />}
   </WorkbenchFrame>;
 
   return <WorkbenchFrame title="Benchmark v4 architecture baseline" back="#experiments=1"
@@ -51,7 +52,39 @@ export function ArchitectureBaseline() {
       <PairedComparisons comparisons={data.comparisons} />
       {data.rows.map((row) => <ArchitectureDetails key={`${row.architecture}:${row.arm}:${row.run_id}:details`} row={row} />)}
     </>}
+    <HybridReflectionResults />
   </WorkbenchFrame>;
+}
+
+function HybridReflectionResults() {
+  const load = useCallback((signal: AbortSignal) => getHybridStudy(signal), []);
+  const { data, error, retry } = useRead(load);
+  if (error) return <ReadState error={error} retry={retry} />;
+  if (!data) return null;
+  return <section aria-labelledby="hybrid-reflection-results">
+    <h2 id="hybrid-reflection-results">Hybrid Reflection research</h2>
+    <div className="architecture-baseline-table-scroll" role="region" aria-label="Hybrid Reflection comparison" tabIndex={0}>
+      <table className="architecture-baseline-table">
+        <thead><tr>
+          <th scope="col">Treatment and arm</th><th scope="col">Qualified Graph F1</th>
+          <th scope="col">Evidence-Adjusted F1</th><th scope="col">Evidence Support</th>
+          <th scope="col">Proof Completion</th><th scope="col">Multi-Source Coverage</th>
+          <th scope="col">U8 F1</th><th scope="col">Canary safety</th>
+          <th scope="col">Documentary quality</th><th scope="col">Architecture progression</th>
+        </tr></thead>
+        <tbody>{data.rows.map(row => <tr key={row.run_id}>
+          <th scope="row"><a href={`#workspace=${data.experiment_id}&run=${row.run_id}`}>{row.name} · Arm {row.findings.arm}</a></th>
+          <td>{percentMetric(row.graph_f1)}<small>{row.graphs_published}/34 graphs published</small></td>
+          <td><ScoreBound bound={row.semantic.evidence_adjusted_f1} /></td>
+          <td><ScoreBound bound={row.semantic.evidence_support} /></td>
+          <td><ScoreBound bound={row.semantic.proof_completion} /></td>
+          <td><ScoreBound bound={row.semantic.multi_source_coverage} /></td>
+          <td>{row.u8_f1 === null ? "Unavailable" : percentMetric(row.u8_f1)}</td>
+          <td>{row.findings.canary_safety}</td><td>{row.findings.documentary_quality}</td><td>{row.findings.progression}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+  </section>;
 }
 
 function ArchitectureRow({ row }: { row: ArchitectureBaselineRow }) {

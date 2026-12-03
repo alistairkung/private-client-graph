@@ -128,12 +128,17 @@ class SemanticExactContextReview(CandidatePair):
 class SemanticPairAssessment(CandidatePair):
     id: str
     exact_context: bool
-    status: SemanticStatus
+    status: Literal[SemanticStatus, 'recovered_presentation_length', 'recovered_exact_context_non_scoring']
     request_sha256: str | None = None
     error: str | None = None
     invalid_response: str | None = None
     provider: SemanticProvider | None = None
     reuse: SemanticReuse | None = None
+
+    carried_failure: SemanticReuse | None = Field(default=None, exclude_if=lambda value: value is None,
+                                                json_schema_extra={'x-typescript-optional': True})
+    recovery: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None,
+                                           json_schema_extra={'x-typescript-optional': True})
 
 
 class SemanticTarget(BaseModel):
@@ -252,11 +257,20 @@ class SemanticComparison(BaseModel):
 _AssessmentProjection = TypeVar('_AssessmentProjection', bound=SemanticRunSummary)
 
 
+def _report_for_workbench(root: Path, run_id: str, *, supplementary: bool, legacy_pair: bool) -> dict:
+    if not supplementary and not legacy_pair:
+        from .hybrid_study import find_hybrid_semantic
+        hybrid = find_hybrid_semantic(root, run_id)
+        if hybrid is not None:
+            return hybrid
+    return report_run(root, run_id, supplementary=supplementary, legacy_pair=legacy_pair)
+
+
 def _read_assessment(root: Path, run_id: str, projection: type[_AssessmentProjection], *,
                      supplementary: bool, legacy_pair_v2: bool) -> _AssessmentProjection:
     _check_selection(supplementary, legacy_pair_v2)
     try:
-        return projection.model_validate(report_run(root, run_id, supplementary=supplementary,
+        return projection.model_validate(_report_for_workbench(root, run_id, supplementary=supplementary,
                                                     legacy_pair=legacy_pair_v2))
     except (ValueError, OSError, KeyError):
         raise HTTPException(409, 'The retained PCG Evaluation could not be verified.') from None
@@ -287,7 +301,7 @@ def mount_semantic_evidence(app: FastAPI, root: Path, prefix: str) -> None:
             raise HTTPException(422, 'Select two distinct Benchmark v4 Runs.')
         try:
             return SemanticComparison.model_validate(compare_reports(
-                *(report_run(root, run_id, supplementary=supplementary, legacy_pair=legacy_pair_v2)
+                *(_report_for_workbench(root, run_id, supplementary=supplementary, legacy_pair=legacy_pair_v2)
                   for run_id in (left, right))))
         except (ValueError, OSError, KeyError):
             raise HTTPException(409, 'PCG Evaluation comparison requires verified Runs with the same frozen target and scoring scope.') from None

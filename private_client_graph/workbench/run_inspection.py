@@ -69,6 +69,14 @@ class ReferenceCostEstimate(BaseModel):
     retrieved_at: str
 
 
+class HybridResearchFindings(BaseModel):
+    parent_run_id: str
+    arm: int
+    canary_safety: str
+    documentary_quality: str
+    progression: str
+
+
 class RunDetail(BaseModel):
     api_version: Literal['2'] = '2'
     id: str
@@ -96,6 +104,8 @@ class RunDetail(BaseModel):
     authorized_invocations: list[str]
     attempts: list[dict[str, Any]]
     pricing: dict[str, Any] | None = None
+    hybrid_research: HybridResearchFindings | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
     agent_design: AgentDesignLabel | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
 
@@ -109,6 +119,9 @@ def read_run(root: Path, experiment_id: str, identity: str) -> RunDetail:
         from .workspaces import read_record
         membership = read_record(membership_path)
         if membership.get('read_only_import'):
+            if membership.get('import_kind') == 'hybrid-research':
+                from .hybrid_study import read_imported_hybrid
+                return read_imported_hybrid(root, experiment_id, identity, membership)
             from .benchmark_v3_import import read_imported_run
             return read_imported_run(root, experiment_id, identity)
     path = root / identity

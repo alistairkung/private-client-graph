@@ -44,11 +44,11 @@ def _history_item(root: Path, identity: str) -> WorkspaceHistoryItem:
             reason='Authoritative workspace artifacts are missing or invalid; restore retained records.')
     item = WorkspaceHistoryItem.model_validate(workspace.model_dump())
     if workspace.read_only_import:
-        from .benchmark_v3_import import read_imported_run
+        from .run_inspection import read_run
 
         try:
             for run_id in workspace.run_ids:
-                read_imported_run(root, identity, run_id)
+                read_run(root, identity, run_id)
         except (OSError, ValueError, KeyError, TypeError) as error:
             item.integrity = 'missing' if isinstance(error, FileNotFoundError) else 'corrupt'
             item.reason = 'Imported Benchmark custody is unavailable or failed verification.'
