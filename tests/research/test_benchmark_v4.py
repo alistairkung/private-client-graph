@@ -19,7 +19,7 @@ from private_client_graph.models.source import Source
 from private_client_graph.models.sourced_extraction import SourcedRelationshipCandidate
 from private_client_graph.research import benchmark_v4
 from private_client_graph.research.agent_designs import get_agent_design
-from private_client_graph.research.artifacts import Bundle, benchmark_v4_scoring_digest, checksum
+from private_client_graph.research.artifacts import Bundle, benchmark_v4_scoring_digest, checksum, write_json_once
 from private_client_graph.research.benchmark_v4 import BenchmarkWorkload, load_roster, load_workload
 from private_client_graph.research.benchmark_v4_run import evaluate_retained_run, require_frozen_plan
 from private_client_graph.research.benchmark_v4_scoring import evaluate_benchmark_v4
@@ -1416,6 +1416,7 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
 
     receipt_path.write_bytes(original_worker_receipt)
     assert execute(child_bundle, live=True, provider=reconcile)['stop_reason'] == 'matrix_complete'
+    write_json_once(child_bundle.path / 'graph-complete.json', checksum((child_bundle.path / 'manifest.json').read_bytes()))
     event(child_bundle, 'complete', 'Provider-free fixture complete', 'approve-child')
     assert read_run(tmp_path, workspace.id, child.id).benchmark_v4.state == 'complete'
     if hybrid:
