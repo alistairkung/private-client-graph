@@ -1,6 +1,6 @@
 # Composable Agent Architecture
 
-**Design proposal. Control flow, publication and conditional slots are agreed. Replay records are open.**
+**Design proposal. Execution and replay contracts are agreed. Verified input delivery is open.**
 
 Start two independent research Runs from the same verified Hybrid
 Reconciliation Run in each retained arm. Each child injects one capability
@@ -56,12 +56,6 @@ execution contract. Capability-specific branching stays inside the capability.
 | Publish | Verify the parent graph commitment, Condition identity and capability version. Apply the permitted typed changes through deterministic publication. |
 | Terminate | Validate and retain the explicit Condition outcome under the frozen contract. |
 
-At every replay step, the same capability version, frozen plan, verified inputs
-and sealed receipts must produce the same typed action and payload. Deterministic
-tool outputs are reproduced and checked before they inform later actions. Replay
-uses sealed model receipts and preserves the original outcome of uncertain
-reservations. The existing evaluator remains authoritative for scoring.
-
 ### Agreed conditional attempt slots
 
 When constructing the plan, the capability declares the required predecessor
@@ -80,6 +74,30 @@ use the declared prerequisites and slots within the frozen authority.
 Completeness selection binds the planning receipt and deterministic search
 output. A valid branch with no further invocation leaves the conditional slot
 unused. Retain the skip outcome for replay.
+
+### Agreed replay and continuation
+
+Reconstruct the typed action sequence from the frozen plan and authoritative
+retained execution records. At each step, the same capability version,
+verified inputs and retained operation outcomes must produce the same action
+and payload. Verify the reconstructed actions against:
+
+- Attempt reservations and sealed model receipts.
+- Deterministic tool inputs and reproduced outputs.
+- Recorded skips and unused conditional slots.
+- Committed publication and termination outcomes.
+
+Those records carry the operation identities, ordering and payload commitments
+needed to detect unexpected, missing or substituted operations. An action that
+cannot be reconstructed or independently verified against the authoritative
+records is a contract failure. The execution records are the sole durable
+account of the sequence.
+
+A valid interrupted Run can continue from its last verified outcome under its
+existing authority. A reservation without a sealed completion stays uncertain
+and is never automatically reissued. Replay verifies committed results and
+uses no provider access. The existing evaluator remains authoritative for
+scoring.
 
 ### Scope and inputs
 
@@ -139,6 +157,11 @@ exercise child publication, unavailable parents and interrupted execution.
 For each new capability, compare typed action sequences and payloads during
 replay, including skipped actions. Verify that the runner rejects a request
 outside the frozen authorization or a tool input from a different Condition.
+Interrupt and continue at every operation boundary, especially between
+planning, search, selection and publication. Include interruptions after
+reservation and before receipt sealing, and after a terminal outcome commits.
+Verify that the uncertain attempt stays counted, the committed outcome remains
+authoritative and an inconsistent record fails verification.
 Exercise missing, invalid and substituted predecessor outcomes, a mismatched
 derived request and an undeclared slot. Verify rejection before reservation and
 check that a recorded skip leaves the slot unused on continuation and replay.
@@ -156,19 +179,21 @@ experimental with zero headline metric gain. Evidence Completeness remains
 experimental and retains the failed documentary-quality verdict. See the
 [supplementary evaluation](../../research/results/benchmark-v4-semantic-reliability/supplementary-results.md).
 
-## Open decision on replay records
+## Open decision on delivery of verified inputs
 
-Should the runner reconstruct the typed action sequence from the frozen plan
-and retained execution records, or also write an ordered action journal?
+Should the runner assemble a typed input projection for each capability and
+Condition before freezing the child plan, or resolve the already-committed
+artifact references as each operation needs them?
 
-- **Recommended. Reconstruct from the retained records.** Use reservations,
-  sealed model receipts, deterministic tool outcomes, recorded skips and the
-  committed Condition outcome as evidence. Replay derives each action in order
-  and checks its commitments against those records. A reservation without a
-  sealed completion stays uncertain. A committed publication is verified on
-  replay. These records also support continuation after an interruption between
-  search and selection.
-- **Also retain an ordered action journal.** Record each proposed action and
-  payload commitment before handling it, including actions that do not produce
-  an operation outcome. This gives replay a separate record of each decision
-  and introduces another durable record to reconcile after interruption.
+- **Recommended. Assemble a typed, read-only projection before freeze.** Both
+  capabilities receive Hybrid's published graph, frozen Sources and exact
+  Evidence. Pruning also receives the verified Discovery worker outputs for
+  that Condition. Freeze the projection's origin commitments and reconstruct
+  it from the same authoritative Artifacts on continuation and replay. This
+  gives the capability a complete input and keeps lineage verification in the
+  runner.
+- **Resolve committed references on demand.** Freeze the same origin
+  commitments up front. The runner resolves and verifies the declared inputs
+  needed for each operation before handing them to the capability. This can
+  defer reads for unused inputs, and spreads input assembly across the
+  execution path.
