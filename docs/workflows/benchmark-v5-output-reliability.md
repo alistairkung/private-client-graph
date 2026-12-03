@@ -1,5 +1,7 @@
 # Benchmark v5 output reliability investigation
 
+This investigation and seven-attempt probe describe Case protocol v3. Use revision `45839cb7` to verify the original stage probe. The [versioned reviewer canonicalisation contract](benchmark-v5-reviewer-canonicalisation.md) records the subsequent feasibility retest investigation and its follow-up.
+
 ## Findings from the original feasibility pilot
 
 The seven failed responses were checked against their exact retained request, route, prompt and schema. Input and completion counts below are the serving provider's native usage, including reasoning where applicable. Finish reasons and reasoning counts were independently retrieved by generation ID through OpenRouter's read-only metadata endpoint. The original adapter sent JSON object mode for every call and placed the full Pydantic schema in the user message. The two author requests expected top-level `title` and `text` strings. All five reviewer requests used the same frozen four Sources, cutoff and ontology. The two DeepSeek seats sent identical requests to one another, as did the two GPT-5 Mini seats. [OpenRouter generation metadata](https://openrouter.ai/docs/api/api-reference/generations/get-generation)

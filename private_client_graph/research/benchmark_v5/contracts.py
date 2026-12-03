@@ -11,6 +11,8 @@ from private_client_graph.models.evaluation_result import SemanticEdge
 from private_client_graph.models.source import Source
 from private_client_graph.models.types import RelationshipType
 
+from .reviewer import ReviewerContractVersion
+
 
 Text = Annotated[str, Field(min_length=1)]
 Key = Annotated[str, Field(pattern=r'^[a-zA-Z0-9_-]{1,80}$')]
@@ -73,6 +75,7 @@ class ReviewerSeat(Contract):
 
 class Qualification(Contract):
     version: Literal['pcg-v5-qualification-v2'] = 'pcg-v5-qualification-v2'
+    reviewer_contract: ReviewerContractVersion | None = Field(default=None, exclude_if=lambda value: value is None)
     seats: tuple[ReviewerSeat, ...] = Field(
         default_factory=lambda: tuple(ReviewerSeat(id=f'r{i}') for i in range(1, 6)), min_length=1)
     threshold: int = Field(default=3, gt=0)

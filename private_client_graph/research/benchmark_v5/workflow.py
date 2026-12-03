@@ -20,6 +20,7 @@ from .contracts import (Adjudication, CaseRequest, Contract, Dispute, DisputeKin
                         ModelRoute, Reference, Stage, Triage)
 from .providers import Packet, ProviderResponse
 from .qualification import adjudication_input, exact, qualify, votes
+from .reviewer import ReviewerResponse, canonicalize_review
 from .storage import DefinitiveConnectionFailure, Journal, put_record, read_record, retry_slot
 
 
@@ -37,11 +38,15 @@ PROMPTS = {
                'commentary. Generic example of the output format only: '
                '{"title":"Delivery confirmation","text":"I received the signed copy on Tuesday."}'),
     'review': ('Independently infer in-scope relationships at the cutoff from the documentary Sources. Use exact '
-               'endpoint names. For parent_of put parent first and child second. For settlor_of, trustee_of and '
+               'documentary person or trust labels consistently, including their spelling and punctuation. The '
+               'source and target fields name the first and second entity. Use documentary Source IDs only in '
+               'citation source_id fields. If a label is ambiguous, record the uncertainty instead of guessing '
+               'which entity it identifies. For parent_of put parent first and child second. For settlor_of, trustee_of and '
                'beneficiary_of put the person first and the trust second. For symmetric spouse_of and sibling_of '
                'put the endpoint names in ascending order and treat the reverse order as the same proposition. '
                'Give exactly one opinion per canonical (source, predicate, target), including across documents, '
-               'dates and evidence routes. Decide one position at the cutoff: support, reject or uncertain. '
+               'dates and evidence routes. Keep one timing assertion about the relationship at the cutoff and '
+               'explain distinct dated events in the rationale. Decide one position at the cutoff: support, reject or uncertain. '
                'Explain evidence for and against a position in its reason or the unresolved/contradictions lists; '
                'omit propositions you did not assess. Cite exact Source body text and keep distinct routes as '
                'separate objects in the same opinion. Use empty lists when appropriate. Return exactly one JSON '
@@ -189,10 +194,14 @@ def _documentary_input(state: State) -> dict:
 
 
 def _review(request: CaseRequest, journal: Journal, state: State) -> State:
+    documentary = _documentary_input(state)
+    source_ids = tuple(source['id'] for source in documentary['sources'])
+
     def read(seat):
         response = _ask(journal, f'r{state["revision"]}-review-{seat.id}', 'review',
-                        _documentary_input(state), seat.route, Review)
-        return seat.id, response.model_dump(mode='json')
+                        documentary, seat.route, ReviewerResponse)
+        review = canonicalize_review(response, source_ids=source_ids)
+        return seat.id, review.model_dump(mode='json')
     results = _parallel(request.qualification.seats, request.limits.parallelism, read)
     return {'reviews': dict(results)}
 

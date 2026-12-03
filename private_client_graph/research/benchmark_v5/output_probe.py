@@ -1,4 +1,4 @@
-"""One-off reliability probe for the seven failed V5 pilot output contracts."""
+"""Stage-only probes over retained V5 authoring and documentary inputs."""
 import argparse
 from decimal import Decimal
 import json
@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from benchmark_v3.exploratory_consensus import Review
 from pydantic import TypeAdapter
 
 from private_client_graph.research.artifacts import BudgetExceeded, checksum
@@ -15,6 +14,7 @@ from private_client_graph.research.retained_inputs import value_digest
 from .case import preflight_case
 from .contracts import AUTHOR_OUTPUT_LIMIT, REVIEW_OUTPUT_LIMIT, CaseRequest, Contract, DocumentaryText, Key, Limits, ModelRoute
 from .providers import OpenRouter, Packet, resolve_route
+from .reviewer import ReviewerContractError, ReviewerResponse, canonicalize_review
 from .storage import (
     AttemptFailure, Journal, LiveAuthority, RouteCommitmentFailure, bind_live_authority,
     case_dir, locked, private_root, put_record, read_record,
@@ -27,6 +27,11 @@ _EXPLORATORY = 'e443ddbdb4119d7913862495b8654520'
 _HYPOTHESIS = '7feb4afaca9e5198a6739afc47275458'
 _AUTHORS = ('r0-author-DURANT_1915_LOG', 'r0-author-THOMPSON_1989_CONSIGN')
 _READERS = tuple(f'r0-review-r{index}' for index in range(1, 6))
+_RETESTS = (
+    ('exploratory', '42cc00556377ff6ed6511638c11ff3a4'),
+    ('hypothesis', '20732a1fec2909283d1edbd5424d811f'),
+)
+Study = Literal['original-output', 'reviewer-canonicalisation']
 
 
 class Trial(Contract):
@@ -37,7 +42,8 @@ class Trial(Contract):
 
 
 class ProbePlan(Contract):
-    version: Literal['pcg-v5-output-probe-v1'] = 'pcg-v5-output-probe-v1'
+    version: Literal['pcg-v5-output-probe-v2'] = 'pcg-v5-output-probe-v2'
+    study: Study = 'original-output'
     execution_contract: str
     frozen_sources: str
     trials: tuple[Trial, ...]
@@ -53,19 +59,42 @@ class ProbePlan(Contract):
         return value_digest(self.model_dump(mode='json'))
 
 
-def prepare_probe(historical_root: Path) -> ProbePlan:
+def prepare_probe(historical_root: Path, *, study: Study = 'original-output') -> ProbePlan:
+    if study == 'reviewer-canonicalisation':
+        return _prepare_reviewer_retest(historical_root)
     exploratory = case_dir(historical_root, _EXPLORATORY)
     hypothesis = case_dir(historical_root, _HYPOTHESIS)
     frozen = read_record(hypothesis / 'sources-0.json')
-    trials = tuple(_trial(exploratory, slot, 'author') for slot in _AUTHORS) + tuple(
-        _trial(hypothesis, slot, 'review') for slot in _READERS)
-    for trial in trials[len(_AUTHORS):]:
-        if any(trial.packet.payload.get(field) != frozen[field] for field in ('cutoff', 'sources')):
-            raise ValueError('Review request differs from the retained frozen Sources')
+    trials = tuple(_trial(exploratory, slot, 'author', output_limit=AUTHOR_OUTPUT_LIMIT) for slot in _AUTHORS) + tuple(
+        _trial(hypothesis, slot, 'review', output_limit=REVIEW_OUTPUT_LIMIT) for slot in _READERS)
+    _require_frozen_review_inputs(trials[len(_AUTHORS):], frozen)
     return ProbePlan(execution_contract=_execution_contract(), frozen_sources=value_digest(frozen), trials=trials)
 
 
-def _trial(directory: Path, slot: str, stage: Literal['author', 'review']) -> Trial:
+def _prepare_reviewer_retest(historical_root: Path) -> ProbePlan:
+    trials: list[Trial] = []
+    frozen_commitments: dict[str, str] = {}
+    for label, identity in _RETESTS:
+        directory = case_dir(historical_root, identity)
+        frozen = read_record(directory / 'sources-0.json')
+        seats = tuple(_trial(directory, slot, 'review', probe_slot=f'{label}-{slot}') for slot in _READERS)
+        _require_frozen_review_inputs(seats, frozen)
+        trials.extend(seats)
+        frozen_commitments[identity] = value_digest(frozen)
+    return ProbePlan(study='reviewer-canonicalisation', execution_contract=_execution_contract(),
+                     frozen_sources=value_digest(frozen_commitments), trials=tuple(trials))
+
+
+def _require_frozen_review_inputs(trials: tuple[Trial, ...], frozen: dict) -> None:
+    for trial in trials:
+        payload = trial.packet.payload
+        if set(payload) != {'cutoff', 'sources', 'ontology'} or any(
+                payload[field] != frozen[field] for field in ('cutoff', 'sources')):
+            raise ValueError('Review request differs from the retained frozen Sources')
+
+
+def _trial(directory: Path, slot: str, stage: Literal['author', 'review'], *,
+           probe_slot: str | None = None, output_limit: int | None = None) -> Trial:
     receipt = f'{slot}.start.json'
     artifact = directory / 'attempts' / receipt
     digest = checksum(artifact.read_bytes())
@@ -75,10 +104,13 @@ def _trial(directory: Path, slot: str, stage: Literal['author', 'review']) -> Tr
     request = original['request']
     if original['request_digest'] != value_digest(request) or request['stage'] != stage:
         raise ValueError('Invalid original stage request commitment')
-    contract = DocumentaryText if stage == 'author' else Review
-    output_limit = AUTHOR_OUTPUT_LIMIT if stage == 'author' else REVIEW_OUTPUT_LIMIT
-    route = resolve_route(ModelRoute.model_validate(request['route']).model_copy(update={'output_limit': output_limit}))
-    return Trial(slot=slot, original_case=directory.name, original_request_receipt=digest,
+    contract = DocumentaryText if stage == 'author' else ReviewerResponse
+    route = ModelRoute.model_validate(request['route'])
+    if output_limit is not None:
+        route = route.model_copy(update={'output_limit': output_limit})
+    if route != resolve_route(route):
+        raise ValueError('Original stage price commitments differ from the approved route policy')
+    return Trial(slot=probe_slot or slot, original_case=directory.name, original_request_receipt=digest,
                  packet=stage_packet(stage, request['payload'], route, contract))
 
 
@@ -91,9 +123,9 @@ def _directory(root: Path, identity: str) -> Path:
 
 
 def run_probe(root: Path, plan: ProbePlan, request_key: str, authority: LiveAuthority, provider: OpenRouter) -> dict:
-    if (authority.plan_digest != plan.digest or authority.task_cap != len(_AUTHORS) + len(_READERS)
+    if (authority.plan_digest != plan.digest or authority.task_cap != plan.limits.attempts
             or not authority.approval_reference.strip()):
-        raise ValueError('Stage-only authorization must bind the exact plan and seven-attempt cap')
+        raise ValueError('Stage-only authorization must bind the exact plan and attempt cap')
     _check_plan(plan)
     identity = value_digest([_KIND, TypeAdapter(Key).validate_python(request_key)])[:32]
     directory = _directory(root, identity)
@@ -111,8 +143,9 @@ def run_probe(root: Path, plan: ProbePlan, request_key: str, authority: LiveAuth
 
 
 def _check_plan(plan: ProbePlan) -> None:
-    if (plan.execution_contract != _execution_contract()
-            or tuple(trial.slot for trial in plan.trials) != (*_AUTHORS, *_READERS)):
+    expected = (*_AUTHORS, *_READERS) if plan.study == 'original-output' else tuple(
+        f'{label}-{slot}' for label, _ in _RETESTS for slot in _READERS)
+    if plan.execution_contract != _execution_contract() or tuple(trial.slot for trial in plan.trials) != expected:
         raise ValueError('Probe execution contract differs from the committed protocol')
 
 
@@ -120,16 +153,21 @@ def _assess(plan: ProbePlan, journal: Journal) -> dict:
     dispositions: dict[str, str | dict[str, str]] = {}
     stop = None
     for trial in plan.trials:
-        contract = DocumentaryText if trial.packet.stage == 'author' else Review
         try:
-            validate_stage_output(journal.attempt(trial.slot, trial.packet), contract)
+            response = journal.attempt(trial.slot, trial.packet)
+            if trial.packet.stage == 'author':
+                validate_stage_output(response, DocumentaryText)
+            else:
+                observations = validate_stage_output(response, ReviewerResponse)
+                source_ids = (source['id'] for source in trial.packet.payload['sources'])
+                canonicalize_review(observations, source_ids=source_ids)
         except (BudgetExceeded, RouteCommitmentFailure) as error:
             stop = str(error)
             dispositions[trial.slot] = 'stopped'
             break
         except AttemptFailure:
             dispositions[trial.slot] = 'operational_failure'
-        except OutputContractFailure as error:
+        except (OutputContractFailure, ReviewerContractError) as error:
             dispositions[trial.slot] = {'invalid_output': str(error)}
         else:
             dispositions[trial.slot] = 'valid'
@@ -161,6 +199,7 @@ def main() -> None:
     prepare = commands.add_parser('prepare')
     prepare.add_argument('historical_root', type=Path)
     prepare.add_argument('plan', type=Path)
+    prepare.add_argument('--study', choices=('original-output', 'reviewer-canonicalisation'), default='original-output')
     run = commands.add_parser('run')
     run.add_argument('root', type=Path)
     run.add_argument('plan', type=Path)
@@ -173,13 +212,13 @@ def main() -> None:
     args = parser.parse_args()
     if args.action == 'prepare':
         private_root(args.plan.parent)
-        plan = prepare_probe(args.historical_root)
+        plan = prepare_probe(args.historical_root, study=args.study)
         put_record(args.plan, plan.model_dump(mode='json'))
         result = {'digest': plan.digest, 'attempts': plan.limits.attempts, 'max_usd': str(plan.limits.max_usd)}
     elif args.action == 'run':
         plan = ProbePlan.model_validate(read_record(args.plan))
         authority = LiveAuthority(plan_digest=args.approved_digest, approval_reference=args.approval_reference,
-                                  task_cap=7)
+                                  task_cap=plan.limits.attempts)
         result = run_probe(args.root, plan, args.request_key, authority,
                            OpenRouter(os.environ.get('OPENROUTER_API_KEY', '')))
     else:

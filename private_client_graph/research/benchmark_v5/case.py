@@ -7,7 +7,6 @@ from platform import python_version
 import subprocess
 from typing import Literal
 
-from benchmark_v3.exploratory_consensus import Review
 from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import TypeAdapter
 
@@ -19,13 +18,14 @@ from .contracts import (Admission, CaseRequest, CaseResult, Contract, Dispositio
                         PanelDiagnostics, Qualification, Reference)
 from .providers import PRICE_POLICY, CaseProvider, OpenRouter, ProviderResponse, resolve_qualification
 from .qualification import criteria_results, votes
+from .reviewer import REVIEWER_CONTRACT, ReviewerResponse, canonicalize_review
 from .storage import (AttemptFailure, Cancelled, Journal, LiveAuthority, bind_live_authority, case_dir, locked,
                       private_root, put_record, read_record, retry_slot)
 from .workflow import PROMPTS, case_graph, validate_stage_output
 
 
 class CasePlan(Contract):
-    version: Literal['pcg-v5-case-v3'] = 'pcg-v5-case-v3'
+    version: Literal['pcg-v5-case-v4'] = 'pcg-v5-case-v4'
     pricing_policy: str = PRICE_POLICY
     request: CaseRequest
     prompt_digest: str
@@ -41,7 +41,7 @@ def preflight_case(request: CaseRequest) -> CasePlan:
     for criterion in request.criteria:
         if criterion.unit == 'sources' and criterion.minimum > request.qualification.max_sources:
             raise ValueError('Minimum Source count exceeds the qualification configuration')
-    case_files = ('case.py', 'contracts.py', 'providers.py', 'qualification.py', 'storage.py', 'workflow.py')
+    case_files = ('case.py', 'contracts.py', 'providers.py', 'qualification.py', 'reviewer.py', 'storage.py', 'workflow.py')
     shared_files = ('benchmark_v3/exploratory_consensus.py', 'private_client_graph/evaluation.py',
                     'private_client_graph/graph.py', 'private_client_graph/extraction/recovery_search.py',
                     'pyproject.toml', 'uv.lock')
@@ -49,7 +49,8 @@ def preflight_case(request: CaseRequest) -> CasePlan:
     files.extend(ROOT / name for name in shared_files)
     files.extend(sorted((ROOT / 'private_client_graph/models').rglob('*.py')))
     protocol = {path.relative_to(ROOT).as_posix(): checksum(path.read_bytes()) for path in files}
-    request = request.model_copy(update={'qualification': resolve_qualification(request.qualification)})
+    profile = resolve_qualification(request.qualification).model_copy(update={'reviewer_contract': REVIEWER_CONTRACT})
+    request = request.model_copy(update={'qualification': profile})
     packages = ('pydantic', 'pydantic-core', 'httpx2', 'langgraph', 'langgraph-checkpoint-sqlite')
     return CasePlan(request=request, prompt_digest=value_digest(PROMPTS), protocol_files=protocol,
                     dependencies={'python': python_version(), **{name: version(name) for name in packages}})
@@ -242,6 +243,7 @@ def _panels(journal: Journal, profile: Qualification) -> tuple[PanelDiagnostics,
         revision = int(frozen.stem.removeprefix('sources-'))
         statuses = {}
         valid = {}
+        source_ids = tuple(source['id'] for source in read_record(frozen)['sources'])
         for seat in profile.seats:
             slot = f'r{revision}-review-{seat.id}'
             if journal.has_attempt(retry_slot(slot)):
@@ -256,7 +258,8 @@ def _panels(journal: Journal, profile: Qualification) -> tuple[PanelDiagnostics,
                 continue
             try:
                 response = ProviderResponse.model_validate(retained['response'])
-                valid[seat.id] = validate_stage_output(response, Review)
+                observations = validate_stage_output(response, ReviewerResponse)
+                valid[seat.id] = canonicalize_review(observations, source_ids=source_ids)
             except ValueError:
                 statuses[seat.id] = 'malformed'
             else:

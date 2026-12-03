@@ -328,6 +328,7 @@ def test_uncommitted_openrouter_observation_retains_usage_and_fails_closed(tmp_p
     ('review', 'markdown_and_prose'),
     ('review', 'identical_duplicate'),
     ('review', 'conflicting_positions'),
+    ('review', 'source_id_endpoint'),
     ('review', 'connect_error'),
     ('review', 'read_timeout'),
 ])
@@ -355,6 +356,8 @@ def test_output_failure_retries_are_bounded_and_replayable(tmp_path, stage, kind
         if kind == 'read_timeout':
             raise httpx2.ReadTimeout('dispatch outcome unknown')
         opinion = response.output['relationships'][0]
+        if kind == 'source_id_endpoint':
+            return ProviderResponse(output={**response.output, 'relationships': [{**opinion, 'source': 'deed'}]})
         repeated = opinion if kind == 'identical_duplicate' else {**opinion, 'position': 'uncertain'}
         return ProviderResponse(output={**response.output, 'relationships': [opinion, repeated]})
 
@@ -372,10 +375,10 @@ def test_output_failure_retries_are_bounded_and_replayable(tmp_path, stage, kind
     plan = preflight_case(request(limits={'output_retries': 1}))
     identity = submit_case(tmp_path, plan, request_key=kind)
     result = continue_case(tmp_path, identity, fixture)
-    terminal = kind in {'identical_duplicate', 'conflicting_positions', 'read_timeout'}
+    terminal = kind in {'conflicting_positions', 'source_id_endpoint', 'read_timeout'}
     assert result.disposition == ('failed' if terminal else 'admitted')
     retries = [name for name in result.receipt_digests if name.startswith('retry-') and name.endswith('.start.json')]
-    assert len(retries) == (0 if terminal else 1)
+    assert len(retries) == (0 if terminal or kind == 'identical_duplicate' else 1)
     if kind == 'truncated':
         assert all(status == 'valid' for status in result.panels[0].seats.values())
     assert verify_case(tmp_path, identity) == result

@@ -22,8 +22,9 @@ def test_stage_probe_reuses_old_inputs_without_redispatch_or_admission(tmp_path,
         directory = case_dir(history, case)
         receipts = {}
         for slot in slots:
-            payload = {'purpose': 'participant-local task', 'received': []} if stage == 'author' else frozen
-            request = {'stage': stage, 'payload': payload, 'route': ModelRoute().model_dump(mode='json')}
+            payload = ({'purpose': 'participant-local task', 'received': []} if stage == 'author'
+                       else {**frozen, 'ontology': ['spouse_of']})
+            request = {'stage': stage, 'payload': payload, 'route': ModelRoute(output_limit=8192).model_dump(mode='json')}
             path = directory / 'attempts' / f'{slot}.start.json'
             put_record(path, {'request': request, 'request_digest': value_digest(request)})
             receipts[path.name] = checksum(path.read_bytes())
@@ -33,7 +34,7 @@ def test_stage_probe_reuses_old_inputs_without_redispatch_or_admission(tmp_path,
     plan = output_probe.prepare_probe(history)
     assert plan.limits.attempts == 7
     assert plan.limits.max_usd == Decimal('0.681984')
-    assert all(trial.packet.payload == frozen for trial in plan.trials[2:])
+    assert all(trial.packet.payload == {**frozen, 'ontology': ['spouse_of']} for trial in plan.trials[2:])
     assert not execution.exists()
 
     execution.mkdir(mode=0o700)
@@ -74,3 +75,29 @@ def test_stage_probe_reuses_old_inputs_without_redispatch_or_admission(tmp_path,
     first.write_text(first.read_text() + '\n')
     with pytest.raises(ValueError, match='differs from the completed commission'):
         output_probe.prepare_probe(history)
+
+
+def test_reviewer_retest_precommits_both_full_panels_over_original_inputs(tmp_path):
+    root = tmp_path / 'history'
+    cutoff = '2000-01-01'
+    original = {}
+    for _, case in output_probe._RETESTS:
+        directory = case_dir(root, case)
+        frozen = {'cutoff': cutoff, 'sources': [{'id': 'letter', 'title': 'Letter', 'text': case}]}
+        original[case] = {**frozen, 'ontology': ['spouse_of']}
+        receipts = {}
+        for slot in output_probe._READERS:
+            request = {'stage': 'review', 'payload': original[case],
+                       'route': ModelRoute(output_limit=8192).model_dump(mode='json')}
+            path = directory / 'attempts' / f'{slot}.start.json'
+            put_record(path, {'request': request, 'request_digest': value_digest(request)})
+            receipts[path.name] = checksum(path.read_bytes())
+        put_record(directory / 'sources-0.json', frozen)
+        put_record(directory / 'result.json', {'receipt_digests': receipts})
+
+    plan = output_probe.prepare_probe(root, study='reviewer-canonicalisation')
+    assert (plan.limits.attempts, plan.limits.output_retries, plan.limits.max_usd) == (10, 0, Decimal('1.105920'))
+    assert len({trial.slot for trial in plan.trials}) == 10
+    assert all(trial.packet.stage == 'review' and trial.packet.payload == original[trial.original_case]
+               for trial in plan.trials)
+    assert not (root / 'live-task.json').exists()
