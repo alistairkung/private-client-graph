@@ -16,6 +16,7 @@ from private_client_graph.models.source import Source
 from private_client_graph.models.types import RelationshipType
 from private_client_graph.research.retained_inputs import value_digest
 
+from .agent_execution import execute_tool_task
 from .contracts import (Adjudication, CaseRequest, Contract, Dispute, DisputeKind, DisputeReview, DocumentaryText, MatterPlan,
                         ModelRoute, Qualification, Reference, Stage, Triage)
 from .providers import Packet
@@ -158,6 +159,11 @@ def planned_capacity(profile: Qualification, journal: Journal) -> list[ModelRout
     ]
     if profile.search_followup:
         stages.append(('search_plan', profile.adjudicator))
+    if limits.tool_execution:
+        tool_policy = limits.tool_execution
+        paths = [*stages, *(stages[1:] if limits.repairs else [])]
+        return [route for stage, route in paths
+                for _ in range(1 + (tool_policy.payable_turns(route) if stage in tool_policy.stages else 0))]
     if limits.remediation:
         paths = [*stages, *(stages[1:] if limits.repairs else [])]
         routes = [route for _, route in paths]
@@ -189,7 +195,8 @@ def _authors(request: CaseRequest, journal: Journal, state: State) -> State:
 
     while len(outputs) != len(plan.sources):
         ready = [brief for brief in plan.sources if brief.id not in outputs and set(brief.received) <= outputs.keys()]
-        outputs.update(_parallel(ready, request.limits.parallelism, author, stop_new_work=bool(request.limits.remediation)))
+        outputs.update(_parallel(ready, request.limits.parallelism, author,
+                                 stop_new_work=bool(request.limits.remediation or request.limits.tool_execution)))
     return {'authored': outputs}
 
 
@@ -233,7 +240,7 @@ def _review(request: CaseRequest, journal: Journal, state: State) -> State:
         return seat.id, review.model_dump(mode='json')
 
     results = _parallel(request.qualification.seats, request.limits.parallelism, read,
-                        stop_new_work=bool(request.limits.remediation))
+                        stop_new_work=bool(request.limits.remediation or request.limits.tool_execution))
     if errors:
         raise errors[0]
     return {'reviews': dict(results)}
@@ -338,6 +345,9 @@ def stage_packet(stage: Stage, payload: dict, route: ModelRoute, contract: type[
 def _ask(journal: Journal, slot: str, stage: Stage, payload: dict, route: ModelRoute, contract: type[T],
          *, validate: Callable[[T], None] | None = None) -> T:
     packet = stage_packet(stage, payload, route, contract)
+    tool_policy = journal.limits.tool_execution
+    if tool_policy and stage in tool_policy.stages:
+        return execute_tool_task(journal, slot, packet, contract, validate=validate)
     policy = journal.limits.remediation
     if policy and stage in policy.stages:
         return execute_task(journal, slot, packet, contract, validate=validate)

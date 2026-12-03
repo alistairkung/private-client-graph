@@ -1,0 +1,212 @@
+"""Typed V5 task actions and their documentary mutation boundaries."""
+from collections.abc import Callable
+from copy import deepcopy
+from dataclasses import dataclass
+from typing import Generic, Literal, TypeVar
+
+from benchmark_v3.exploratory_consensus import Opinion
+from pydantic import BaseModel, Field, ValidationError
+
+from .contracts import Contract, Stage, Text
+from .providers import ProviderResponse, _parse_content
+from .remediation import (
+    ArtifactIssue, Diagnostic, RemediationFailure, _inspect, _permitted_action, _validate_scope, invalid_quotations,
+)
+from .reviewer import ReviewerResponse, canonicalize_review
+
+
+T = TypeVar('T', bound=BaseModel)
+
+
+class Inspect(Contract):
+    tool: Literal['inspect']
+
+
+class ReadSource(Contract):
+    tool: Literal['read_source']
+    source_id: Text
+    offset: int = Field(ge=0)
+
+
+class SearchSources(Contract):
+    tool: Literal['search_sources']
+    query: str = Field(min_length=1, max_length=160)
+
+
+class Validate(Contract):
+    tool: Literal['validate']
+
+
+class QuoteEdit(Contract):
+    path: list[str | int] = Field(min_length=1, max_length=16)
+    source_id: Text
+    quote: Text
+
+
+class CorrectQuotations(Contract):
+    tool: Literal['correct_quotations']
+    edits: list[QuoteEdit] = Field(min_length=1, max_length=32)
+
+
+class Consolidate(Contract):
+    tool: Literal['consolidate']
+
+
+class Reconsider(Contract):
+    tool: Literal['reconsider']
+    opinions: list[Opinion]
+    unresolved: list[Text]
+
+
+class Restore(Contract):
+    tool: Literal['restore_structure']
+    artifact_json: Text
+
+
+class Submit(Contract):
+    tool: Literal['submit']
+
+
+class DeclareInability(Contract):
+    tool: Literal['declare_inability']
+    reason: Text
+
+
+Tool = Inspect | ReadSource | SearchSources | Validate | CorrectQuotations | Consolidate | Reconsider | Restore | Submit | DeclareInability
+
+
+class AgentTurn(Contract):
+    reflection: str = Field(min_length=1, max_length=1600, pattern=r'\S')
+    action: Tool
+
+
+class RejectedAction(ValueError):
+    """A prevented action with no effect on the draft or campaign authority."""
+
+
+@dataclass(frozen=True)
+class ToolResult:
+    status: Literal['observed', 'applied', 'submitted', 'declined']
+    details: dict
+    draft: dict
+
+
+@dataclass(frozen=True)
+class ArtifactTools(Generic[T]):
+    stage: Stage
+    contract: type[T]
+    sources: dict[str, str]
+    reviewer_reconsideration: bool
+    validator: Callable[[T], None] | None = None
+
+    def assess(self, response: ProviderResponse) -> tuple[Diagnostic | None, T | None]:
+        if response.output_error == 'duplicate_json_key':
+            return Diagnostic(kind='structural', reason='Resume from an artifact with unique JSON keys'), None
+        return _inspect(response, self.contract, self._check, self.stage, self.sources)
+
+    def _check(self, value: T) -> None:
+        if self.validator and self.stage == 'review':
+            self.validator(value)
+        if self.stage in {'review', 'adjudicate', 'triage'}:
+            paths = invalid_quotations(value, self.sources)
+            if paths:
+                raise ArtifactIssue(Diagnostic(kind='quotation', reason='Citations must quote an exact frozen Source',
+                                               paths=paths))
+        if self.validator and self.stage != 'review':
+            self.validator(value)
+
+    def apply(self, action: Tool, draft: dict, issue: Diagnostic | None) -> ToolResult:
+        if isinstance(action, (Inspect, Validate)):
+            return ToolResult('observed', {'diagnostic': issue.model_dump(mode='json') if issue else None}, draft)
+        if isinstance(action, (ReadSource, SearchSources)):
+            return ToolResult('observed', self._documentary_tool(action), draft)
+        if isinstance(action, DeclareInability):
+            return ToolResult('declined', {'reason': action.reason}, draft)
+        if isinstance(action, Submit):
+            if issue:
+                raise RejectedAction('The current artifact has an unresolved validation diagnostic')
+            return ToolResult('submitted', {}, draft)
+        if isinstance(action, Consolidate):
+            if self.stage != 'review':
+                raise RejectedAction('Consolidation is available only for reviews')
+            try:
+                consolidated = canonicalize_review(ReviewerResponse.model_validate(draft), source_ids=self.sources)
+            except ValueError as error:
+                raise RejectedAction(str(error)) from error
+            return ToolResult('applied', {}, consolidated.model_dump(mode='json'))
+        if issue is None:
+            raise RejectedAction('The current artifact is valid and can be submitted')
+        allowed = _permitted_action(issue, reviewer_reconsideration=self.reviewer_reconsideration, texts=self.sources)
+        if isinstance(action, CorrectQuotations) and allowed == 'correct_quotations':
+            return ToolResult('applied', {}, self._correct_citations(draft, action.edits, issue))
+        if isinstance(action, Reconsider) and self.stage == 'review' and allowed == 'reconsider_own_review':
+            return ToolResult('applied', {}, self._reconsider(draft, action, issue))
+        if isinstance(action, Restore) and (allowed == 'resubmit_artifact' or issue.kind == 'connection'):
+            return ToolResult('applied', {}, self._restore(draft, action, issue))
+        raise RejectedAction('This action is outside the authorized scope of the current diagnostic')
+
+    def _documentary_tool(self, action: ReadSource | SearchSources) -> dict:
+        if isinstance(action, ReadSource):
+            text = self.sources.get(action.source_id)
+            if text is None or action.offset > len(text):
+                raise RejectedAction('Source or offset is outside this role’s documentary packet')
+            return {'source_id': action.source_id, 'offset': action.offset, 'text': text[action.offset:action.offset+800]}
+        if not action.query.strip():
+            raise RejectedAction('Search requires a literal expression')
+        matches = []
+        for source_id, text in self.sources.items():
+            position = text.find(action.query)
+            if position != -1:
+                start = max(0, position-120)
+                matches.append({'source_id': source_id, 'offset': start, 'text': text[start:position+len(action.query)+120]})
+            if len(matches) == 4:
+                break
+        return {'matches': matches}
+
+    def _correct_citations(self, draft: dict, edits: list[QuoteEdit], issue: Diagnostic) -> dict:
+        paths = [tuple(item.path) for item in edits]
+        if len(set(paths)) != len(paths) or not set(paths) <= set(issue.paths):
+            raise RejectedAction('Each quotation edit must address a different diagnosed citation')
+        revised = deepcopy(draft)
+        for path, edit in zip(paths, edits, strict=True):
+            parent = revised
+            for part in path[:-1]:
+                parent = parent[part]
+            prior = parent[path[-1]]
+            if prior['source_id'] in self.sources and prior['source_id'] != edit.source_id:
+                raise RejectedAction('A quotation edit cannot change a known Source ID')
+            if not edit.quote.strip() or edit.quote not in self.sources.get(edit.source_id, ''):
+                raise RejectedAction('The replacement is not an exact quotation of an authorized Source')
+            parent[path[-1]] = {'source_id': edit.source_id, 'quote': edit.quote}
+        return revised
+
+    def _reconsider(self, draft: dict, action: Reconsider, issue: Diagnostic) -> dict:
+        original = ReviewerResponse.model_validate(draft)
+        affected = set(issue.edges)
+        revised = original.model_copy(update={
+            'relationships': [item for item in original.relationships if item.edge not in affected] + action.opinions,
+            'unresolved': [*original.unresolved, *action.unresolved],
+        }).model_dump(mode='json')
+        self._scope(draft, revised, issue, 'reconsider_own_review')
+        return revised
+
+    def _restore(self, draft: dict, action: Restore, issue: Diagnostic) -> dict:
+        try:
+            parsed, parse_failure = _parse_content(action.artifact_json, unique_keys=True)
+        except RecursionError as error:
+            raise RejectedAction('The replacement artifact has excessive nesting') from error
+        if parse_failure:
+            raise RejectedAction('The replacement must be one complete JSON artifact with unique keys')
+        try:
+            revised = self.contract.model_validate(parsed).model_dump(mode='json')
+        except ValidationError as error:
+            raise RejectedAction('The replacement does not meet the original artifact schema') from error
+        self._scope(draft, revised, issue, 'resubmit_artifact')
+        return revised
+
+    def _scope(self, draft: dict, revised: dict, issue: Diagnostic,
+               action: Literal['resubmit_artifact', 'reconsider_own_review']) -> None:
+        try:
+            _validate_scope(draft, revised, issue, action, self.sources, self.stage)
+        except RemediationFailure as error:
+            raise RejectedAction(str(error)) from error

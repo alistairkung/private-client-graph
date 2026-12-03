@@ -43,6 +43,12 @@ class JournalIntegrityError(ValueError):
     pass
 
 
+class SharedIntegrityStop(JournalIntegrityError):
+    def __init__(self, commitment: str):
+        super().__init__('Shared execution authority stopped after a provider authorization or route violation')
+        self.commitment = commitment
+
+
 def retry_slot(slot: str) -> str:
     return f'retry-{slot}'
 
@@ -112,6 +118,14 @@ class Journal:
         return (self.directory / "attempts" / f"{slot}.start.json").is_file()
 
 
+    def retain(self, name: str, value: dict) -> None:
+        path = self.directory / 'attempts' / name
+        if self.replay:
+            if not path.exists() or read_record(path) != value:
+                raise JournalIntegrityError('Retained task trajectory differs from replay')
+        else:
+            put_record(path, value)
+
     def require_capacity(self, count: int, amount: Decimal) -> None:
         attempts, reserved, _ = self.usage()
         if attempts + count > self.limits.attempts or reserved + amount > self.limits.max_usd:
@@ -165,7 +179,7 @@ class Journal:
                 if start['request'] != request or start['request_digest'] != value_digest(request):
                     raise JournalIntegrityError('Retained case request differs from its execution commitment')
                 if outcome.is_file():
-                    return self._response(read_record(outcome))
+                    return self._retained_response(outcome)
                 raise UncertainAttempt('Provider attempt is uncertain and cannot be reissued')
             if stopped.exists():
                 reason = read_record(stopped)
@@ -175,6 +189,11 @@ class Journal:
                     if not (self.directory / 'cancel.json').exists():
                         raise JournalIntegrityError('Stopped request is missing its cancellation')
                     raise Cancelled(reason['reason'])
+                if reason['kind'] == 'integrity':
+                    halt = self._shared_halt()
+                    if not halt.is_file() or checksum(halt.read_bytes()) != reason['halt_digest']:
+                        raise JournalIntegrityError('Shared integrity stop differs from retained custody')
+                    raise SharedIntegrityStop(reason['halt_digest'])
                 raise BudgetExceeded(reason['reason'])
             if self.replay:
                 raise JournalIntegrityError('Required provider attempt is missing')
@@ -192,6 +211,10 @@ class Journal:
                      'reserved_usd': str(packet.route.reservation)}
             try:
                 self._reserve_live(slot, start)
+            except SharedIntegrityStop as error:
+                put_record(stopped, {'kind': 'integrity', 'reason': str(error),
+                                     'request_digest': value_digest(request), 'halt_digest': error.commitment})
+                raise
             except BudgetExceeded as error:
                 put_record(stopped, {'kind': 'limits', 'reason': str(error),
                                      'request_digest': value_digest(request)})
@@ -214,7 +237,22 @@ class Journal:
             record = {'response': None, 'failure': type(error).__name__}
         record['latency_seconds'] = time.perf_counter() - started
         write_json_once(outcome, record)
-        return self._response(record)
+        return self._retained_response(outcome)
+
+    def _shared_halt(self) -> Path:
+        return Path(read_task(self.directory.parent.parent)['ledger']) / 'v5-tool-integrity-stop.json'
+
+    def _retained_response(self, outcome: Path) -> ProviderResponse:
+        try:
+            return self._response(read_record(outcome))
+        except (ProviderAuthorityFailure, RouteCommitmentFailure):
+            if self.limits.tool_execution and isinstance(self.provider, OpenRouter):
+                halt = self._shared_halt()
+                with task_lock(halt.parent):
+                    if not halt.exists():
+                        put_record(halt, {'case_id': self.directory.name, 'receipt': outcome.name,
+                                          'receipt_sha256': checksum(outcome.read_bytes())})
+            raise
 
     def _reserve_live(self, slot: str, start: dict) -> None:
         if not isinstance(self.provider, OpenRouter):
@@ -231,6 +269,9 @@ class Journal:
             approval = read_record(ledger / 'authorizations' / f'{identity}.json')
             if approval != {**authority, 'task_id': state['task_id'], 'kind': self.kind}:
                 raise JournalIntegrityError('Case authority differs from the task ledger')
+            halt = self._shared_halt()
+            if halt.exists():
+                raise SharedIntegrityStop(checksum(halt.read_bytes()))
             path = ledger / 'reservations' / f'{identity}-{slot}.json'
             if path.exists():
                 raise UncertainAttempt('Paid reservation is uncertain and cannot be reissued')

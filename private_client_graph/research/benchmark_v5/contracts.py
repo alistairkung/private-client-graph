@@ -124,19 +124,42 @@ class RemediationPolicy(Contract):
         return self
 
 
+class ToolExecutionPolicy(Contract):
+    version: Literal['pcg-v5-tool-execution-v1'] = 'pcg-v5-tool-execution-v1'
+    stages: tuple[Stage, ...] = Field(min_length=1)
+    reviewer_reconsideration: bool = False
+    model_turns: int = Field(default=4, ge=1, le=8)
+    tool_actions: int = Field(default=4, ge=1, le=8)
+    input_tokens: int = Field(default=131072, gt=0)
+    output_tokens: int = Field(default=32768, gt=0)
+    seconds: int = Field(default=540, gt=0)
+
+    @model_validator(mode='after')
+    def valid_scope(self):
+        if len(set(self.stages)) != len(self.stages):
+            raise ValueError('Tool execution stages must be unique')
+        if self.reviewer_reconsideration and 'review' not in self.stages:
+            raise ValueError('Reviewer reconsideration requires reviewer tool execution')
+        return self
+
+    def payable_turns(self, route: ModelRoute) -> int:
+        return min(self.model_turns, self.input_tokens // route.input_limit, self.output_tokens // route.output_limit)
+
+
 class Limits(Contract):
     attempts: int = Field(default=40, gt=0)
     max_usd: Decimal = Field(default=Decimal('4'), ge=0)
     repairs: int = Field(default=1, ge=0, le=1)
     output_retries: Literal[0, 1] = 0
+    tool_execution: ToolExecutionPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
     remediation: RemediationPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
     parallelism: int = Field(default=5, gt=0, le=32)
     seconds: int = Field(default=2700, gt=0)
 
     @model_validator(mode='after')
     def one_correction_policy(self):
-        if self.remediation and self.output_retries:
-            raise ValueError('Choose remediation or legacy output retries, not both')
+        if sum(bool(policy) for policy in (self.remediation, self.output_retries, self.tool_execution)) > 1:
+            raise ValueError('Choose one correction policy')
         return self
 
 

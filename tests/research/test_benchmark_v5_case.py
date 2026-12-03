@@ -685,3 +685,156 @@ def test_valid_uncertainty_is_not_a_remediation_trigger(tmp_path):
     assert seats == 5
     assert result.panels[0].votes[0].counts['uncertain'] == 1
     assert verify_case(tmp_path, identity) == result
+
+
+def test_case_tool_roles_replay_through_admission(tmp_path):
+    tmp_path.chmod(0o700)
+    plan = preflight_case(request(limits={'repairs': 0, 'attempts': 60, 'max_usd': 8,
+                                         'tool_execution': {'stages': ['author', 'review']}}))
+    identity = submit_case(tmp_path, plan, request_key='tool-author')
+    baseline = DocumentaryProvider()
+
+    def provider(packet):
+        if packet.stage != 'author':
+            return baseline(packet)
+        if 'task' not in packet.payload:
+            return ProviderResponse(output={'title': 'Appointment'})
+        context = packet.payload['task']
+        assert set(packet.payload) == {'original_input', 'task'}
+        assert 'PRIVATE COMMISSION' not in str(packet.payload)
+        if context['diagnostic'] is not None:
+            return ProviderResponse(output={'reflection': 'Add the missing document body.', 'action': {
+                'tool': 'restore_structure', 'artifact_json':
+                '{"title":"Appointment","text":"Marta Bell is trustee of Alder Trust."}',
+            }})
+        return ProviderResponse(output={'reflection': 'The document now validates.', 'action': {'tool': 'submit'}})
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'admitted'
+    assert result.attempts == 10
+    assert len(result.admission.reference.proofs) == 1
+    assert verify_case(tmp_path, identity) == result
+
+
+def test_exhausted_reviewer_task_does_not_block_other_seats(tmp_path):
+    tmp_path.chmod(0o700)
+    plan = preflight_case(request(limits={'repairs': 0, 'tool_execution': {
+        'stages': ['review'], 'model_turns': 1,
+    }}))
+    identity = submit_case(tmp_path, plan, request_key='tool-local-limit')
+    baseline = DocumentaryProvider()
+    initial = 0
+
+    def provider(packet):
+        nonlocal initial
+        if packet.stage == 'review':
+            if 'task' in packet.payload:
+                return ProviderResponse(output={'reflection': 'Tried an ineligible action.', 'action': {
+                    'tool': 'correct_quotations', 'edits': [{'path': ['source'], 'source_id': 'deed', 'quote': 'Marta'}],
+                }})
+            initial += 1
+            if initial == 1:
+                return ProviderResponse(output={})
+        assert packet.stage != 'adjudicate'
+        return baseline(packet)
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'failed'
+    assert 'Individual task turn' in result.reason
+    assert initial == 5
+    assert list(result.panels[0].seats.values()).count('valid') == 4
+    assert verify_case(tmp_path, identity) == result
+
+
+@pytest.mark.parametrize('failure', ['provider-authority', 'route-integrity'])
+def test_tool_case_hard_stops_on_actual_provider_or_route_violation(tmp_path, failure):
+    import httpx2
+    from private_client_graph.research.benchmark_v5.providers import RouteObservationError
+
+    tmp_path.chmod(0o700)
+    plan = preflight_case(request(limits={'repairs': 0, 'tool_execution': {'stages': ['review']}}))
+    identity = submit_case(tmp_path, plan, request_key=failure)
+    baseline = DocumentaryProvider()
+    reviews = 0
+
+    def provider(packet):
+        nonlocal reviews
+        if packet.stage != 'review':
+            return baseline(packet)
+        reviews += 1
+        if failure == 'route-integrity':
+            raise RouteObservationError('Committed route mismatch', ProviderResponse(output={}))
+        http_request = httpx2.Request('POST', 'https://provider.example')
+        raise httpx2.HTTPStatusError('Provider authority denied', request=http_request,
+                                     response=httpx2.Response(403, request=http_request))
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'failed'
+    assert reviews == 1
+    assert result.attempts == 3
+    assert list(result.panels[0].seats.values()).count('not_dispatched') == 4
+    assert verify_case(tmp_path, identity) == result
+
+
+def test_adjudication_tool_changes_only_the_diagnosed_quote(tmp_path):
+    tmp_path.chmod(0o700)
+    plan = preflight_case(request(limits={'repairs': 0, 'tool_execution': {'stages': ['adjudicate']}}))
+    identity = submit_case(tmp_path, plan, request_key='adjudication-tool')
+    baseline = DocumentaryProvider()
+
+    def provider(packet):
+        if packet.stage != 'adjudicate':
+            return baseline(packet)
+        if 'task' not in packet.payload:
+            response = baseline(packet)
+            response.output['rulings'][0]['support'][0] = {'source_id': 'deed', 'quote': 'an inexact quote'}
+            return response
+        if packet.payload['task']['diagnostic']:
+            assert packet.payload['task']['diagnostic']['paths'] == [['rulings', 0, 'support', 0]]
+            return ProviderResponse(output={'reflection': 'Use the exact signed sentence.', 'action': {
+                'tool': 'correct_quotations', 'edits': [{
+                    'path': ['rulings', 0, 'support', 0], 'source_id': 'deed',
+                    'quote': 'Marta Bell is trustee of Alder Trust.',
+                }],
+            }})
+        return ProviderResponse(output={'reflection': 'Submit the unchanged ruling.', 'action': {'tool': 'submit'}})
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'admitted'
+    assert len(result.admission.reference.proofs) == 1
+    assert verify_case(tmp_path, identity) == result
+
+
+def test_live_authority_violation_blocks_reservations_across_the_shared_task(tmp_path, monkeypatch):
+    import httpx2
+    from private_client_graph.research.benchmark_v5.providers import OpenRouter
+    from private_client_graph.research.benchmark_v5.storage import LiveAuthority
+    from private_client_graph.research.live_accounting import initialize_task, task_state
+
+    tmp_path.chmod(0o700)
+    ledger = initialize_task(tmp_path, 'tool integrity fixture')
+    plan = preflight_case(request(limits={'repairs': 0, 'tool_execution': {'stages': ['review']}}))
+    authority = LiveAuthority(plan_digest=plan.digest, task_cap=80, approval_reference='fixture')
+    first = submit_case(tmp_path, plan, request_key='integrity-first', authority=authority)
+    second = submit_case(tmp_path, plan, request_key='integrity-second', authority=authority)
+    baseline = DocumentaryProvider()
+    calls = []
+
+    def provider(self, packet):
+        calls.append(packet.stage)
+        if packet.stage == 'review':
+            req = httpx2.Request('POST', 'https://provider.example')
+            raise httpx2.HTTPStatusError('Provider authority denied', request=req,
+                                         response=httpx2.Response(403, request=req))
+        return baseline(packet)
+
+    monkeypatch.setattr(OpenRouter, '__call__', provider)
+    client = OpenRouter('unused fixture credential')
+    initial = continue_case(tmp_path, first, client)
+    stopped = continue_case(tmp_path, second, client)
+    assert calls == ['design', 'author', 'review']
+    assert task_state(Path(ledger['ledger']))['used'] == 3
+    assert 'Provider HTTP 403' in initial.reason
+    assert 'Shared execution authority stopped' in stopped.reason and stopped.attempts == 0
+    assert verify_case(tmp_path, first) == initial
+    assert verify_case(tmp_path, second) == stopped

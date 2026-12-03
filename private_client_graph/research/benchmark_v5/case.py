@@ -26,7 +26,7 @@ from .workflow import PROMPTS, case_graph, validate_stage_output
 
 
 class CasePlan(Contract):
-    version: Literal['pcg-v5-case-v5'] = 'pcg-v5-case-v5'
+    version: Literal['pcg-v5-case-v6'] = 'pcg-v5-case-v6'
     pricing_policy: str = PRICE_POLICY
     request: CaseRequest
     prompt_digest: str
@@ -42,7 +42,8 @@ def preflight_case(request: CaseRequest) -> CasePlan:
     for criterion in request.criteria:
         if criterion.unit == 'sources' and criterion.minimum > request.qualification.max_sources:
             raise ValueError('Minimum Source count exceeds the qualification configuration')
-    case_files = ('case.py', 'contracts.py', 'providers.py', 'qualification.py', 'remediation.py', 'reviewer.py', 'storage.py', 'workflow.py')
+    case_files = ('agent_execution.py', 'artifact_tools.py', 'case.py', 'contracts.py', 'providers.py',
+                  'qualification.py', 'remediation.py', 'reviewer.py', 'storage.py', 'workflow.py')
     shared_files = ('benchmark_v3/exploratory_consensus.py', 'private_client_graph/evaluation.py',
                     'private_client_graph/graph.py', 'private_client_graph/extraction/recovery_search.py',
                     'pyproject.toml', 'uv.lock')

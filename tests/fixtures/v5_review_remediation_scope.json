@@ -1,0 +1,173 @@
+{
+  "origin": "9a2a81b7303ee80bc947d324df24d9b1/exploratory-r0-review-r1",
+  "sources": [
+    {
+      "id": "C_memo_20240610",
+      "title": "Distribution Allocation Memo – 10 June 2024",
+      "text": "I have reviewed the current position of the Principal’s Testamentary Trust following the 20 May 2024 amendment to the trust deed. The three adult children are now discretionary beneficiaries. Subject to final tax advice, I propose allocating future distributions as follows for the first year: 50% to Child A, 30% to Child B, and 20% to Child C. The main source of capital for these distributions will be the anticipated sale proceeds from Acme Manufacturing. This is a preliminary decision only.\n\nAuthorised for Acme Trustee Services Ltd."
+    }
+  ],
+  "cutoff": "2024-09-15",
+  "original": {
+    "relationships": [
+      {
+        "source": "Principal's Testamentary Trust",
+        "predicate": "beneficiary_of",
+        "target": "Child A",
+        "position": "support",
+        "confidence": "high",
+        "timing": "Established by 20 May 2024 amendment, discretionary beneficiaries as at 10 June 2024, before cutoff.",
+        "reason": "Memo from Acme Trustee Services Ltd dated 10 June 2024 states the three adult children are now discretionary beneficiaries and proposes distributions including 50% to Child A.",
+        "routes": [
+          {
+            "complete": true,
+            "members": [
+              {
+                "source_id": "C_memo_20240610",
+                "quote": "The three adult children are now discretionary beneficiaries. ... I propose allocating future distributions as follows for the first year: 50% to Child A"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "source": "Principal's Testamentary Trust",
+        "predicate": "beneficiary_of",
+        "target": "Child B",
+        "position": "support",
+        "confidence": "high",
+        "timing": "Established by 20 May 2024 amendment, discretionary beneficiaries as at 10 June 2024, before cutoff.",
+        "reason": "Memo dated 10 June 2024 identifies Child B as a discretionary beneficiary and proposes 30% distributions.",
+        "routes": [
+          {
+            "complete": true,
+            "members": [
+              {
+                "source_id": "C_memo_20240610",
+                "quote": "The three adult children are now discretionary beneficiaries. ... I propose allocating future distributions as follows for the first year: ... 30% to Child B"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "source": "Principal's Testamentary Trust",
+        "predicate": "beneficiary_of",
+        "target": "Child C",
+        "position": "support",
+        "confidence": "high",
+        "timing": "Established by 20 May 2024 amendment, discretionary beneficiaries as at 10 June 2024, before cutoff.",
+        "reason": "Memo dated 10 June 2024 identifies Child C as a discretionary beneficiary and proposes 20% distributions.",
+        "routes": [
+          {
+            "complete": true,
+            "members": [
+              {
+                "source_id": "C_memo_20240610",
+                "quote": "The three adult children are now discretionary beneficiaries. ... I propose allocating future distributions as follows for the first year: ... 20% to Child C"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "unresolved": [],
+    "contradictions": []
+  },
+  "rejected_response": {
+    "reflection": "The previous output used truncated quotes for the distribution percentages, which were not exact verbatim extracts from Source C_memo_20240610. The full relevant text includes the full sentence: 'I propose allocating future distributions as follows for the first year: 50% to Child A, 30% to Child B, and 20% to Child C.' The quotes needed to be corrected to exactly match the source text. Also, the direction of the 'beneficiary_of' predicate was reversed: the trust (Principal's Testamentary Trust) should be the target, and the children (Child A, Child B, Child C) should be the source, because the ontology specifies that for 'beneficiary_of', the person comes first and the trust second. This correction preserves the original judgments and timing.",
+    "action": "correct_quotations",
+    "artifact": {
+      "relationships": [
+        {
+          "source": "Child A",
+          "predicate": "beneficiary_of",
+          "target": "Principal's Testamentary Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Established by 20 May 2024 amendment, discretionary beneficiaries as at 10 June 2024, before cutoff.",
+          "reason": "Memo from Acme Trustee Services Ltd dated 10 June 2024 states the three adult children are now discretionary beneficiaries and proposes distributions including 50% to Child A.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "C_memo_20240610",
+                  "quote": "The three adult children are now discretionary beneficiaries. Subject to final tax advice, I propose allocating future distributions as follows for the first year: 50% to Child A, 30% to Child B, and 20% to Child C."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Child B",
+          "predicate": "beneficiary_of",
+          "target": "Principal's Testamentary Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Established by 20 May 2024 amendment, discretionary beneficiaries as at 10 June 2024, before cutoff.",
+          "reason": "Memo dated 10 June 2024 identifies Child B as a discretionary beneficiary and proposes 30% distributions.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "C_memo_20240610",
+                  "quote": "The three adult children are now discretionary beneficiaries. Subject to final tax advice, I propose allocating future distributions as follows for the first year: 50% to Child A, 30% to Child B, and 20% to Child C."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Child C",
+          "predicate": "beneficiary_of",
+          "target": "Principal's Testamentary Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Established by 20 May 2024 amendment, discretionary beneficiaries as at 10 June 2024, before cutoff.",
+          "reason": "Memo dated 10 June 2024 identifies Child C as a discretionary beneficiary and proposes 20% distributions.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "C_memo_20240610",
+                  "quote": "The three adult children are now discretionary beneficiaries. Subject to final tax advice, I propose allocating future distributions as follows for the first year: 50% to Child A, 30% to Child B, and 20% to Child C."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    }
+  },
+  "paths": [
+    [
+      "relationships",
+      0,
+      "routes",
+      0,
+      "members",
+      0
+    ],
+    [
+      "relationships",
+      1,
+      "routes",
+      0,
+      "members",
+      0
+    ],
+    [
+      "relationships",
+      2,
+      "routes",
+      0,
+      "members",
+      0
+    ]
+  ]
+}
