@@ -133,7 +133,7 @@ def import_final_semantic_evaluation(root: Path, study_id: str, evaluation: Path
 def _verified_projections(study_id, task, evaluation, rows, verdicts, workload, workspace, commitments) -> HybridStudy:
     from private_client_graph.research.hybrid_children import graph_authority
     from private_client_graph.research.hybrid_origin import load_hybrid_origin
-    from .hybrid_evaluation import _prediction
+    from private_client_graph.research.hybrid_benchmark_v4 import hybrid_prediction
 
     controls: dict[str, tuple[Bundle, VerifiedV4Run]] = {}
     board = []
@@ -151,7 +151,7 @@ def _verified_projections(study_id, task, evaluation, rows, verdicts, workload, 
                 != tuple((item.id, item.projection_digest) for item in plan.conditions)):
             raise ValueError('Hybrid inspection parent differs from the original frozen projection')
         results = _sealed_graph_outcomes(bundle, plan, commitments[identity])
-        predictions = {key: _prediction(result, control.predictions[key]) for key, result in results.items()}
+        predictions = {key: hybrid_prediction(result, control.predictions[key]) for key, result in results.items()}
         scores = evaluate_benchmark_v4(workload, predictions, observation_origin='live', complete=True)
         scores.summary.scoring_sha256 = control.evaluation.summary.scoring_sha256
         verified = VerifiedV4Run(scores, results, predictions, None)

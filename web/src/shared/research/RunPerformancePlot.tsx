@@ -8,7 +8,7 @@ export type PlotTick = { at: number; label: string };
 export type PlotPoint = { run: PerformanceRun; number: number; x: number };
 
 export function RunPerformancePlot({
-  title, description, note, message, loading = false, points, ticks, axis, selected, select, inspect, tooltipId, tactile, t,
+  title, description, note, message, loading = false, points, ticks, axis, selected, select, inspect, tooltipId, tactile, showCost = false, t,
 }: {
   title?: string;
   description?: string;
@@ -23,6 +23,7 @@ export function RunPerformancePlot({
   inspect?: (id: string | null) => void;
   tooltipId?: string;
   tactile?: boolean;
+  showCost?: boolean;
   t: ResearchText;
 }) {
   const headingId = useId();
@@ -107,6 +108,9 @@ export function RunPerformancePlot({
           <strong>{inspected.designName}</strong>
           <span>{inspected.designDescription}</span>
           <span>{title} {percentMetric(inspected.f1)}</span>
+          {showCost && inspected.cost.total !== null && <span>{inspected.cost.currency} {inspected.cost.total.toLocaleString("en", {
+            minimumFractionDigits: 4, maximumFractionDigits: 8,
+          })}</span>}
         </>}
       </div>}
     </>

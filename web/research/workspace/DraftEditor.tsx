@@ -192,6 +192,7 @@ export function DraftEditor({
       update({
         ...(isBenchmark ? {
           benchmark_v4_sha256: null,
+          evaluation_mode: undefined, judge_attempt_limit: undefined, judge_prompt_sha256: undefined,
           agent_design_id: undefined,
           completeness_mode: undefined,
           completeness_input_ids: undefined,
@@ -290,12 +291,10 @@ export function DraftEditor({
   const freezeButton = <button type="button" disabled={busy} onClick={() => void freeze()}>
     {working ? unified ? "Starting…" : "Freezing…" : unified ? "Authorize and Run" : "Freeze Run"}
   </button>;
-  const freezeNote = completeness
-    ? "One approval covers all Evidence Completeness attempts. Exact-only evaluation."
-    : recovery
-    ? "One approval covers recovery planning and conditional reassessment. No new evidence judge calls."
+  const freezeNote = configuration.evaluation_mode === "exact_only"
+    ? "One approval covers graph generation for this exact-only diagnostic."
     : unified
-    ? "One approval covers the Agent Design and the evidence assessment."
+    ? "One approval covers the Agent Design and canonical semantic evaluation."
     : "Freezing saves the configuration for this Run. You start execution separately.";
   const configurationFields = (
     <div className="draft-configuration" hidden={!!nextRunDialog && reviewing}>
@@ -320,6 +319,24 @@ export function DraftEditor({
             const next = designs.find(item => item.id === identity);
             if (next) selectDesign(next);
           }} />
+          <label>
+            Benchmark evaluation
+            <select value={configuration.evaluation_mode ?? "semantic"} disabled={busy}
+              onChange={event => {
+                const evaluation_mode = event.target.value === "exact_only" ? "exact_only" : "semantic";
+                update(evaluation_mode === "exact_only"
+                  ? { evaluation_mode, judge_attempt_limit: undefined, judge_prompt_sha256: undefined }
+                  : { evaluation_mode });
+              }}>
+              <option value="semantic">Canonical semantic evaluation</option>
+              <option value="exact_only">Exact-only diagnostic</option>
+            </select>
+          </label>
+          {configuration.evaluation_mode !== "exact_only" && <label>
+            Maximum semantic judgment attempts
+            <input type="number" min={0} max={10000} disabled={busy} value={configuration.judge_attempt_limit ?? 192}
+              onChange={event => update({ judge_attempt_limit: event.target.value === "" ? undefined : Number(event.target.value) })} />
+          </label>}
           {designAvailable && design?.reuse_extraction_from && (origins.length > 0 ? (
             <label>
               {originLabel}

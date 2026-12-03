@@ -1,4 +1,4 @@
-"""Recovery planning and admission remain provider-free and exact-only."""
+"""Verify Recovery graph and semantic allowances without a provider."""
 from types import SimpleNamespace
 
 import pytest
@@ -41,26 +41,37 @@ def recovery_configuration(monkeypatch, flag_count=4):
         retained_run_id=lineage.run_id, task_call_cap=14), lineage
 
 
-def test_recovery_preview_prices_each_flag_stage_and_freezes_zero_judges(tmp_path, monkeypatch):
+def test_recovery_preview_preserves_each_flag_stage_and_includes_semantic_evaluation(tmp_path, monkeypatch):
     configuration, lineage = recovery_configuration(monkeypatch)
     preview, plan = _planned_run(configuration, tmp_path)
     assert preview.recovery_flag_count == 4
     assert preview.recovery_planning_call_maximum == preview.recovery_reassessment_call_maximum == 4
     assert preview.extraction_call_maximum == preview.resolution_call_maximum == 0
-    assert preview.matrix_call_maximum == preview.total_call_maximum == preview.invocation_cap == 8
-    assert preview.evidence_call_maximum == 0
-    assert preview.agent_token_limits == (32768, 2048)
-    assert preview.maximum_cost_usd == pytest.approx(8 * (32768 * .3 + 2048 * 1.2) / 1_000_000)
-    assert plan.evidence_stage is None
+    assert preview.matrix_call_maximum == preview.invocation_cap == 8
+    assert preview.total_call_maximum == 200
+    assert preview.evidence_call_maximum == 192
+    assert preview.graph_request_input_limit_bytes == 32768
+    assert preview.agent_token_limits == (1_048_576, 2048)
+    assert preview.graph_maximum_usd == '2.531328'
+    assert plan.evidence_stage.judge_calls == 192
     assert plan.retained_recovery_lineage == lineage
     assert plan.task_id == 'new-recovery-task'
-    assert plan.max_calls == 8
+    assert plan.max_calls == 200
     assert len(plan.planned_slots) == preview.planned_observations == 35
 
 
-def test_unflagged_recovery_keeps_roster_without_provider_budget(tmp_path, monkeypatch):
+def test_unflagged_recovery_keeps_roster_without_graph_calls(tmp_path, monkeypatch):
     configuration, _ = recovery_configuration(monkeypatch, flag_count=0)
     preview, plan = _planned_run(configuration, tmp_path)
+    assert float(preview.graph_maximum_usd) == 0
+    assert preview.evidence_call_maximum == 192
+    assert plan.invocation_cap == 0
+    assert len(plan.planned_slots) == 35
+
+
+def test_exact_only_recovery_requires_explicit_selection(tmp_path, monkeypatch):
+    configuration, _ = recovery_configuration(monkeypatch, flag_count=0)
+    preview, plan = _planned_run(configuration.model_copy(update={'evaluation_mode': 'exact_only'}), tmp_path)
     assert preview.total_call_maximum == preview.maximum_cost_usd == 0
     assert plan.invocation_cap == 0
     assert len(plan.planned_slots) == 35
@@ -112,7 +123,7 @@ def test_exact_only_worker_publishes_graph_checkpoint_without_judge(tmp_path, mo
     from private_client_graph.workbench import worker
 
     configuration, _ = recovery_configuration(monkeypatch)
-    preview, plan = _planned_run(configuration, tmp_path)
+    preview, plan = _planned_run(configuration.model_copy(update={'evaluation_mode': 'exact_only'}), tmp_path)
     path = tmp_path / 'run'
     (path / 'commands').mkdir(parents=True)
     (path / 'recorded-responses.json').write_text('{}')

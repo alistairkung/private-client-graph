@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .agent_designs import AgentDesignCommitment, HYBRID_RECONCILIATION
-from .evidence_stage import AGENT_INPUT_LIMIT
+from .evidence_stage import AGENT_INPUT_LIMIT, EvidenceStage
 from .inputs import ResearchInput
 from .plan import ExperimentPlan
 
@@ -95,6 +95,7 @@ class RetainedGraphPlan(ExperimentPlan):
     capability_version: Literal[1] = 1
     design_contract: AgentDesignCommitment
     conditions: tuple[GraphConditionPlan, ...]
+    evidence_stage: EvidenceStage | None = Field(default=None, exclude_if=lambda value: value is None)
     admission: HybridAdmission | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
@@ -105,6 +106,10 @@ class RetainedGraphPlan(ExperimentPlan):
             raise ValueError('Retained-graph attempt ceiling differs from its frozen model slots')
         if (self.kind == 'live_experiment') != (self.admission is not None):
             raise ValueError('Workbench execution requires a frozen Hybrid admission contract')
+        if self.evidence_stage is not None and (
+                self.admission is None or not self.evidence_stage.derivation_version
+                or self.pricing != self.evidence_stage.agent_peak_pricing):
+            raise ValueError('Retained graph evaluation requires a frozen combined live allowance')
         if self.admission is not None:
             expected = [(row.id, step.id) for row in self.conditions for step in row.steps if step.kind == 'model']
             if (self.parent_design != HYBRID_RECONCILIATION or self.pricing is None

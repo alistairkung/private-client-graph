@@ -14,7 +14,7 @@ from .agent_designs import (
 )
 from .plan import FiniteExperimentPlan
 from .case_metadata import CaseMetadata
-from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, EvidenceStage
+from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, EvidenceStage, EvaluationMode, flash_peak_pricing
 from .retrieval_contracts import FrozenRetrievalPlan
 from .recovery_inputs import RetainedRecoveryLineage, ordered_source_digest
 from .retained_inputs import RetainedCompletenessLineage, RetainedDiscoveryLineage, RetainedInputLineage, input_digests
@@ -57,6 +57,7 @@ class RunPlan(FiniteExperimentPlan):
     benchmark_v4_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
     extractor_version: ExtractorVersion = 'v1'
     agent_design: AgentDesignCommitment | None = Field(default=None, exclude_if=lambda value: value is None)
+    evaluation_mode: EvaluationMode | None = Field(default=None, exclude_if=lambda value: value is None)
     evidence_stage: EvidenceStage | None = Field(default=None, exclude_if=lambda value: value is None)
     evaluator_version: str = 'semantic_edges_v1'
     aggregate_version: Literal['observation_micro_f1_v1'] = 'observation_micro_f1_v1'
@@ -100,7 +101,8 @@ class RunPlan(FiniteExperimentPlan):
         live = self.execution_mode == 'live'
         if live != (self.kind == 'live_experiment'):
             raise ValueError('Live execution requires an explicit live plan')
-        if live and (not self.task_call_cap or (
+        zero_cost_diagnostic = self.evaluation_mode == 'exact_only' and self.max_calls == 0
+        if live and not zero_cost_diagnostic and (not self.task_call_cap or (
                 not self.maximum_attempts and not (self.is_reflection or self.is_evidence_recovery
                                                    or self.is_completeness or self.is_retrieved_reconciliation))):
             raise ValueError('Live execution requires a paid matrix and explicit task cap')
@@ -131,6 +133,14 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Invocation cap exceeds the existing limit of 38')
         if self.invocation_cap > self.maximum_attempts or (self.maximum_attempts and not self.invocation_cap):
             raise ValueError('Invocation bound must fit the frozen matrix')
+        if self.evaluation_mode is not None:
+            if (not self.benchmark_v4_sha256 or not live
+                    or (self.evaluation_mode == 'semantic') != (self.evidence_stage is not None)):
+                raise ValueError('Evaluation mode differs from the frozen Benchmark v4 lifecycle')
+            if self.evidence_stage and self.evidence_stage.derivation_version and (
+                    self.evidence_stage.reference_sha256 != self.benchmark_v4_sha256
+                    or self.evidence_stage.agent_peak_pricing != flash_peak_pricing(self.pricing)):
+                raise ValueError('Evaluation authority differs from the frozen graph contract')
         if self.evidence_stage and (not self.benchmark_v4_sha256 or not live
                                     or self.invocation_cap != self.maximum_attempts
                                     or self.task_call_cap < self.max_calls):
@@ -180,7 +190,7 @@ class RunPlan(FiniteExperimentPlan):
     def _validate_completeness_matrix(self, design: AgentDesign) -> None:
         origin = self.retained_completeness_lineage
         assert origin is not None
-        if (self.retained_input_lineage is not None or self.evidence_stage is not None
+        if (self.retained_input_lineage is not None or (self.evidence_stage is not None and self.evaluation_mode is None)
                 or self.settings != design.default_settings() or self.pricing is None
                 or self.invocation_cap != self.maximum_attempts or self.task_call_cap < self.maximum_attempts
                 or (self.experiment_id is not None and origin.experiment_id != self.experiment_id)
@@ -195,7 +205,8 @@ class RunPlan(FiniteExperimentPlan):
     def _validate_retained_discovery_matrix(self, design: AgentDesign) -> None:
         origin = self.retained_discovery_lineage
         assert origin is not None
-        if (self.retained_input_lineage is not None or (self.evidence_stage is None) != self.is_retrieved_reconciliation
+        if (self.retained_input_lineage is not None or (self.evaluation_mode is None
+                and (self.evidence_stage is None) != self.is_retrieved_reconciliation)
                 or self.settings != design.default_settings()
                 or (self.experiment_id and self.experiment_id != origin.experiment_id)
                 or self.run_id == origin.run_id):
@@ -272,6 +283,16 @@ class RunPlan(FiniteExperimentPlan):
         return self.agent_design is not None and self.agent_design.id == RETRIEVED_HYBRID_RECONCILIATION
 
     @property
+    def graph_output_tokens(self) -> int:
+        if self.is_evidence_recovery:
+            from .provider import RECOVERY_OUTPUT_LIMIT
+            return RECOVERY_OUTPUT_LIMIT
+        if self.is_completeness:
+            from private_client_graph.extraction.evidence_completeness import COMPLETENESS_OUTPUT_LIMIT
+            return COMPLETENESS_OUTPUT_LIMIT
+        return AGENT_OUTPUT_LIMIT
+
+    @property
     def reconciliation_usd_ceiling(self) -> Decimal:
         if not self.is_retrieved_reconciliation or self.pricing is None:
             raise ValueError('Provider context spending applies to retrieved reconciliation')
@@ -295,7 +316,7 @@ class RunPlan(FiniteExperimentPlan):
 
     @property
     def unified_benchmark_execution(self) -> bool:
-        return (self.evidence_stage is not None or self.is_evidence_recovery or self.is_completeness
+        return (self.evaluation_mode is not None or self.evidence_stage is not None or self.is_evidence_recovery or self.is_completeness
                 or self.is_retrieved_reconciliation)
 
     @property

@@ -7,7 +7,9 @@ from uuid import uuid4
 
 from . import tracing as trace
 from .artifacts import BudgetExceeded, Bundle, utc_now, write_json_once
-from .live_accounting import recover_reservations
+from .live_accounting import is_graph_attempt, recover_reservations, require_graph_usage_within_approval
+from .run_plan import RunPlan
+from .retained_graph_plan import RetainedGraphPlan
 from .provider import ModelRequest, ModelResponse
 
 Provider = Callable[[ModelRequest], ModelResponse]
@@ -63,6 +65,10 @@ def run_execution(bundle: Bundle, *, provider: Provider, max_new_attempts: int |
             verify()
         stop_reason = 'matrix_complete'
         try:
+            if isinstance(bundle.plan, (RunPlan, RetainedGraphPlan)):
+                for row in bundle.attempts():
+                    if is_graph_attempt(row):
+                        require_graph_usage_within_approval(bundle.plan, row)
             perform(execution)
         except BudgetExceeded as error:
             stop_reason = str(error)

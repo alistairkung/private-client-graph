@@ -23,7 +23,7 @@ def run(root: Path, identity: str, invocation: str, parent: int) -> None:
         return (bundle.path / 'stops' / f'{invocation}.json').exists() or os.getppid() != parent
     try:
         if isinstance(bundle.plan, RetainedGraphPlan):
-            state, message = _execute_hybrid(bundle, invocation, should_stop)
+            state, message = _execute_hybrid(root, bundle, invocation, should_stop)
         else:
             state, message = _execute_standard(root, bundle, invocation, plan.preview.invocation_cap, should_stop)
     except Exception as error:
@@ -46,6 +46,8 @@ def _execute_standard(root: Path, bundle: Bundle, invocation: str, invocation_ca
                            max_output_tokens=(2048 if isinstance(bundle.plan, RunPlan) and bundle.plan.is_evidence_recovery
                                               else stage.agent_output_tokens if stage else None))
     if not stage or not graph_stage_complete(bundle):
+        if stage and stage.derivation_version and any(attempt['status'] == 'uncertain' for attempt in bundle.attempts()):
+            return 'stopped', 'Uncertain graph reservations remain charged. Review the retained outcomes.'
         with workbench_tracing(bundle) as tracing:
             session = execute(bundle, provider=provider, live=live, tracing=tracing,
                               max_new_attempts=invocation_cap, should_stop=should_stop)
@@ -58,7 +60,7 @@ def _execute_standard(root: Path, bundle: Bundle, invocation: str, invocation_ca
     return 'complete', 'Execution complete; inspect retained outcomes.'
 
 
-def _execute_hybrid(bundle: Bundle, invocation: str, should_stop: Callable[[], bool]) -> tuple[str, str]:
+def _execute_hybrid(root: Path, bundle: Bundle, invocation: str, should_stop: Callable[[], bool]) -> tuple[str, str]:
     from private_client_graph.research.live_accounting import validate_authorization
     from private_client_graph.research.provider import invoke_deepseek
     from .hybrid_execution import execute
@@ -66,13 +68,19 @@ def _execute_hybrid(bundle: Bundle, invocation: str, should_stop: Callable[[], b
     plan = bundle.plan
     assert isinstance(plan, RetainedGraphPlan) and plan.admission is not None
     command = json.loads((bundle.path / 'commands' / f'{invocation}.json').read_text())
-    bundle.authorization_id = invocation
+    bundle.authorization_id = command.get('authorization_id', invocation)
     grant = validate_authorization(bundle)
-    if command.get('approval') != grant['request'] or command.get('plan_digest') != grant['plan_digest']:
+    if (command.get('plan_digest') != grant['plan_digest']
+            or (bundle.authorization_id == invocation and command.get('approval') != grant['request'])):
         raise ValueError('Worker command differs from the durable Hybrid phase approval')
     provider = partial(invoke_deepseek, api_key=os.getenv('DEEPSEEK_API_KEY', ''),
                        max_output_tokens=plan.admission.output_tokens)
+    if plan.evidence_stage and graph_stage_complete(bundle):
+        return _evaluate_evidence(root, bundle, invocation, should_stop)
     reason = execute(bundle, provider, should_stop)
+    if reason == 'matrix_complete' and plan.evidence_stage:
+        write_json_once(bundle.path / 'graph-complete.json', checksum((bundle.path / 'manifest.json').read_bytes()))
+        return _evaluate_evidence(root, bundle, invocation, should_stop)
     if reason == 'matrix_complete':
         return 'complete', 'Hybrid graph execution complete. Inspect the retained outcomes.'
     return 'stopped', reason
@@ -87,7 +95,7 @@ def _evaluate_evidence(root: Path, bundle: Bundle, invocation: str, should_stop:
     from private_client_graph.research.semantic_evidence.store import entry
     from .benchmark_v4 import load_private_workload
 
-    assert isinstance(bundle.plan, RunPlan) and bundle.plan.evidence_stage
+    assert isinstance(bundle.plan, (RunPlan, RetainedGraphPlan)) and bundle.plan.evidence_stage
     stage = bundle.plan.evidence_stage
     with command_lock(root):
         if should_stop():
@@ -96,18 +104,31 @@ def _evaluate_evidence(root: Path, bundle: Bundle, invocation: str, should_stop:
     directory = entry(root, bundle.path.name)
     if not directory.exists():
         directory.parent.mkdir(mode=0o700, exist_ok=True)
+        external_donors = tuple(Path(path) for path in stage.donor_roots)
+        if any(path.resolve() != path or not path.is_dir() or path.stat().st_mode & 0o077 for path in external_donors):
+            raise ValueError('Frozen judge custody root changed')
         donors = sorted({
             path.parent for pattern in ('*/plan.json', f'{SUPPLEMENTARY_DIRECTORY}/*/plan.json',
                                         f'{RELIABLE_SUPPLEMENTARY_DIRECTORY}/*/plan.json')
             for path in directory.parent.glob(pattern)
             if path.parent != directory and not path.parent.is_symlink()
         })
+        donors = sorted(set(donors) | {
+            path.parent for origin in external_donors
+            for pattern in ('phases/*/plan.json', 'plans/*/plan.json', 'semantic-evidence/*/plan.json',
+                            'semantic-evidence/pair-v2-reliability-v1/*/plan.json')
+            for path in origin.glob(pattern) if path.parent != directory and path.resolve() == path
+        })
+        task_cap = bundle.plan.task_call_cap if isinstance(bundle.plan, RunPlan) else (
+            bundle.plan.admission.remainder_task_cap if bundle.plan.admission else 0)
         freeze(directory, extract_inputs(bundle.path, load_private_workload(), version=stage.scorer), task_root=root,
-               task_call_ceiling=bundle.plan.task_call_cap, pricing=stage.pricing,
+               task_call_ceiling=task_cap, pricing=stage.pricing,
                max_usd=stage.judge_max_usd, run=bundle, donors=donors)
     if not execute_for_run(bundle, directory, api_key=os.getenv('DEEPSEEK_API_KEY', ''), should_stop=should_stop):
         return 'stopped', 'Evidence assessment paused before the next attempt.'
     evaluation = report(directory)
+    if evaluation.get('evaluation_hold'):
+        return 'stopped', evaluation['evaluation_hold']['reason']
     state = evaluation['state']
     if state == 'pending':
         return 'failed', 'Evidence assessment has interrupted or unsealed attempts. Reserved attempts will not be retried.'

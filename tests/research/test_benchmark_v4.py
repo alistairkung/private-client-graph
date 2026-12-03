@@ -477,6 +477,7 @@ def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_
     monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
     monkeypatch.setattr(benchmark_v4, 'load_workload', lambda _: workload)
     monkeypatch.setattr(workbench, 'load_workload', lambda _: workload)
+    monkeypatch.setattr('private_client_graph.research.semantic_evidence.reporting.load_workload', lambda _: workload)
     initialize_task(tmp_path, 'Substituted boundary test')
     draft = workbench.default_benchmark_draft(tmp_path)
     experiment = create_experiment(tmp_path, CreateExperiment(request_id='new', name='Tests'), initial_draft=draft)
@@ -532,6 +533,7 @@ def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_
     research_cli(['inspect', str(bundle.path)])
     cli_json = json.loads(capsys.readouterr().out)
     assert cli_json['quality'] == retained.quality.model_dump(mode='json')
+    assert cli_json['canonical_evaluation']['state'] == 'pending'
     assert 'joint_only_targets' not in cli_json
     research_cli(['inspect', str(bundle.path), '--include-proof-members'])
     private_json = json.loads(capsys.readouterr().out)
@@ -542,6 +544,28 @@ def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_
     research_cli(['summarize', str(bundle.path)])
     assert json.loads(capsys.readouterr().out) == cli_json
     assert not (bundle.path / 'summary.json').exists()
+
+    research_cli(['benchmark-cost-result', str(bundle.path), '--substituted-provider'])
+    cost_result = json.loads(capsys.readouterr().out)
+    assert cost_result['run_id'] == first.id
+    assert cost_result['provider'] == 'substituted'
+    assert cost_result['qualified_f1'] == retained.benchmark_v4.qualified.f1
+    assert cost_result['cost']['estimated_cost'] is None
+    assert cost_result['cost']['unpriced_attempts'] == 35
+    assert 'configuration' not in cost_result
+    assert 'observations' not in cost_result
+
+    from private_client_graph.research.artifacts import write_json_once
+    from private_client_graph.workbench.benchmark_cost import read_ci_cost_results
+
+    handoff = tmp_path / 'ci-benchmark-cost'
+    handoff.mkdir(mode=0o700)
+    path = handoff / f'{first.id}.json'
+    write_json_once(path, cost_result)
+    assert [result.model_dump(mode='json') for result in read_ci_cost_results(tmp_path)] == [cost_result]
+    path.rename(handoff / f'{second.id}.json')
+    with pytest.raises(ValueError, match='filename differs from its Run ID'):
+        read_ci_cost_results(tmp_path)
 
     assert 'attempts' not in summarize(bundle)['operations']
     assert read_run(tmp_path, identity, first.id).benchmark_v4 == retained.benchmark_v4
@@ -828,7 +852,7 @@ def _full_evidence_fixture(template):
     return replace(template, qualified=tuple(qualified), inputs=(*inputs, template.inputs[-1])), predictions
 
 
-@pytest.mark.parametrize('judge_mode', ['exact', 'equivalent', 'invalid', 'legacy_limit', 'failed', 'interrupt', 'over_limit', 'parallel'])
+@pytest.mark.parametrize('judge_mode', ['exact', 'equivalent', 'invalid', 'legacy_limit', 'failed', 'interrupt', 'over_limit', 'parallel', 'budget'])
 def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
         tmp_path, monkeypatch, workload, judge_mode, capsys):
     from private_client_graph.research import benchmark_v4_operations, provider
@@ -850,20 +874,26 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
     monkeypatch.setattr(assessment, 'load_workload', lambda _: workload)
     monkeypatch.setattr('private_client_graph.research.semantic_evidence.reporting.load_workload', lambda _: workload)
     previous_prompt_digest = '8543833a9a172737e2d18800588b831efbf72b102cca56b60b62e0601e35ba47'
-    if judge_mode == 'legacy_limit':
+    if judge_mode in ('legacy_limit', 'interrupt'):
         # Simulate a Run frozen before the judge contract changed.
         from private_client_graph.workbench import run_planning
         evidence_stage = run_planning._evidence_stage
-        monkeypatch.setattr(run_planning, '_evidence_stage', lambda *args: evidence_stage(*args).model_copy(update={
-            'scorer': LEGACY_EVIDENCE_CONTRACT, 'judge_calls': JUDGE_CALL_LIMIT,
-            'prompt_sha256': previous_prompt_digest, 'reliability_policy': None,
-        }))
+        legacy = {'derivation_version': None, 'judge_context_tokens': None}
+        if judge_mode == 'legacy_limit':
+            legacy.update(scorer=LEGACY_EVIDENCE_CONTRACT, judge_calls=JUDGE_CALL_LIMIT,
+                          prompt_sha256=previous_prompt_digest, reliability_policy=None)
+        monkeypatch.setattr(run_planning, '_evidence_stage',
+                            lambda *args: evidence_stage(*args).model_copy(update=legacy))
     if judge_mode == 'over_limit':
         envelope = assessment._input_envelope
         monkeypatch.setattr(assessment, '_input_envelope',
             lambda prompt, item: 12_001 if item.packet.relationship[0] == 'Parent 0' else envelope(prompt, item))
     initialize_task(tmp_path, 'Unified evaluation on substituted providers')
     draft = workbench.default_benchmark_draft(tmp_path)
+    if judge_mode == 'budget':
+        draft = RunDraft(configuration=RunConfiguration.model_validate({
+            **draft.configuration.model_dump(), 'judge_attempt_limit': 1,
+        }))
     if parallel:
         configuration = RunConfiguration.model_validate({
             **draft.configuration.model_dump(), 'agent_design_id': 'parallel-discovery',
@@ -985,6 +1015,12 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
 
         monkeypatch.setattr(worker, '_evaluate_evidence', check_pending_bounds)
 
+    if judge_mode == 'budget':
+        from private_client_graph.research.cli import main
+        main(['plan-benchmark', str(tmp_path), workspace.id, '--request-id', 'first', '--expected-revision', '0'])
+        cli_result = json.loads(capsys.readouterr().out)
+        assert cli_result['preview']['proposal']['evaluation_mode'] == 'semantic'
+        assert cli_result['preview']['judge_maximum_usd'] == '1.39468032'
     first = create_and_approve('first')
     if judge_mode == 'interrupt':
         with pytest.raises(KeyboardInterrupt):
@@ -1003,6 +1039,32 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
     result = report_run(tmp_path, first.id)
     detail = read_run(tmp_path, workspace.id, first.id)
     assert len(extraction_calls) == len(detail.attempts) == discovery_attempts
+    if judge_mode == 'budget':
+        assert first.preview.evidence_call_maximum == 1
+        assert result['evaluator']['prompt_sha256'] == 'cc36c5937a6a77dfe17d7b28e4f05771998e25f69bd4733e407e72959c1a5f1b'
+        assert first.preview.judge_maximum_usd == '1.39468032'
+        assert first.preview.graph_maximum_usd == '11.268096'
+        assert not judge_calls
+        assert detail.benchmark_v4.state == 'complete'
+        assert result['state'] == 'pending'
+        assert 'requires 3' in result['evaluation_hold']['reason']
+        assert result['score_bounds']['proof_completion']['determinate'] is False
+        assert live_budget(tmp_path).used == discovery_attempts
+        from decimal import Decimal
+        from private_client_graph.research.semantic_evidence.store import entry, initialize, task_root
+
+        initialize(tmp_path)
+        directory = entry(tmp_path, first.id, supplementary=True, reliability=True)
+        directory.parent.mkdir(mode=0o700)
+        rates = Decimal('1.32'), Decimal('3.96')
+        digest = assessment.prepare_overflow(tmp_path / first.id, directory, task_root=task_root(tmp_path),
+                                             task_call_ceiling=3, max_usd=Decimal('4.18404096'), rates=rates)
+        assessment.execute(directory, approved_digest=digest, approval_reference='fixture approval',
+                           verified_rates=rates, api_key='substituted-provider')
+        assert len(extraction_calls) == discovery_attempts and len(judge_calls) == 3
+        assert live_budget(tmp_path).used == discovery_attempts
+        assert report_run(tmp_path, first.id)['state'] == 'complete'
+        return
     assert len(judge_calls) == {'exact': 0, 'over_limit': 2, 'legacy_limit': 2}.get(judge_mode, 3)
     assert live_budget(tmp_path).used == discovery_attempts + len(judge_calls)
     assert len(list((tmp_path / first.id / 'authorizations').glob('*.json'))) == 1
@@ -1613,8 +1675,8 @@ def _check_recovery_workflow(root, experiment_id, reflector, reflected_bundle, w
     draft = save_draft(root, experiment_id, DraftUpdate(request_id='recovery-draft',
         expected_revision=workspace.draft.revision, configuration=proposal))
     run = freeze_run(root, experiment_id, FreezeRun(request_id='recovery', expected_revision=draft.revision))
-    assert run.preview.total_call_maximum == 4
-    assert run.preview.evidence_call_maximum == 0
+    assert run.preview.total_call_maximum == 4 + PAIR_JUDGE_CALL_LIMIT
+    assert run.preview.evidence_call_maximum == PAIR_JUDGE_CALL_LIMIT
     bundle, _ = open_executable(root, run.id)
     assert bundle.plan.benchmark_design().label.version == 3
     for field, tampered in (('prompts', {'recovery_reassessment': 'Changed prompt'}),
@@ -1791,8 +1853,9 @@ def _check_completeness_workflow(root, experiment_id, reflector, workload):
     draft = save_draft(root, experiment_id, DraftUpdate(request_id='completeness-draft',
         expected_revision=workspace.draft.revision, configuration=proposal))
     run = freeze_run(root, experiment_id, FreezeRun(request_id='completeness', expected_revision=draft.revision))
-    assert run.preview.completeness_call_maximum == run.preview.total_call_maximum == 10
-    assert run.preview.evidence_call_maximum == 0
+    assert run.preview.completeness_call_maximum == 10
+    assert run.preview.total_call_maximum == 10 + PAIR_JUDGE_CALL_LIMIT
+    assert run.preview.evidence_call_maximum == PAIR_JUDGE_CALL_LIMIT
     assert run.preview.extraction_call_maximum == run.preview.resolution_call_maximum == 0
     bundle, _ = open_executable(root, run.id)
     origin = load_completeness_origin(root, experiment_id, reflector.id, workload,
@@ -1935,25 +1998,27 @@ def _check_bm25_workbench_run(root, experiment_id, frozen, approve, workload):
     with pytest.raises(ValueError, match='approval is required'):
         execute(unopened, live=True, provider=lambda _: pytest.fail('Unapproved dispatch'))
     assert unopened.attempt_count == 0
-    assert frozen.preview.reconciliation_call_maximum == frozen.preview.total_call_maximum == 34
-    assert frozen.preview.evidence_call_maximum == frozen.preview.extraction_call_maximum == 0
-    assert frozen.preview.maximum_cost_usd == 10.9461504
+    assert frozen.preview.reconciliation_call_maximum == 34
+    assert frozen.preview.total_call_maximum == 34 + PAIR_JUDGE_CALL_LIMIT
+    assert frozen.preview.evidence_call_maximum == PAIR_JUDGE_CALL_LIMIT
+    assert frozen.preview.extraction_call_maximum == 0
+    assert float(frozen.preview.graph_maximum_usd) == 10.9461504
     assert frozen.preview.agent_token_limits == (1_048_576, 8192)
     bundle = approve(frozen, 'approve-bm25')
     grant = read_run_authorization(bundle, 'approve-bm25')
-    assert grant['reconciliation_usd_ceiling'] == '10.9461504'
-    assert (grant['provider_context_tokens'], grant['output_tokens']) == (1_048_576, 8192)
+    assert grant['graph_usd_ceiling'] == '10.9461504'
+    assert (grant['graph_provider_context_tokens'], grant['graph_output_tokens']) == (1_048_576, 8192)
     key = f'{frozen.id}-approve-bm25.json'
     shared = bundle.task_ledger / 'authorizations' / key
     local = bundle.path / 'authorizations' / 'approve-bm25.json'
     for path in (shared, local):
-        path.write_text(json.dumps({**grant, 'reconciliation_usd_ceiling': '999.00'}))
-    with pytest.raises(ValueError, match='reconciliation.*ceiling'):
+        path.write_text(json.dumps({**grant, 'graph_usd_ceiling': '999.00'}))
+    with pytest.raises(ValueError, match='graph or semantic ceiling'):
         execute(bundle, live=True, provider=lambda _: pytest.fail('Altered grant must not dispatch'))
     assert bundle.attempt_count == 0
     for path in (shared, local):
         path.write_text(json.dumps(grant))
-    assert bundle.plan.evidence_stage is None
+    assert bundle.plan.evidence_stage.judge_calls == PAIR_JUDGE_CALL_LIMIT
     assert len(bundle.plan.retrieval.conditions) == 35
     first = inspect_retrieval(bundle, workload, bundle.plan.inputs[1].sample_id)
     assert first.trace is not None and first.receipt.admits_attempt
@@ -2004,6 +2069,9 @@ def _check_bm25_workbench_run(root, experiment_id, frozen, approve, workload):
         response = reconcile(request)
         return response.model_copy(update={'usage': TokenUsage(input_tokens=1_048_571, output_tokens=6)})
 
+    stopped = execute(bundle, live=True, provider=exceed_context, max_new_attempts=1)
+    assert 'approved provider limits' in stopped['stop_reason']
+    assert bundle.attempt_count == 3
     with pytest.raises(ValueError, match='Reported provider usage exceeds'):
-        execute(bundle, live=True, provider=exceed_context, max_new_attempts=1)
+        execute(bundle, live=True, provider=lambda _: pytest.fail('Usage breach cannot dispatch'))
     assert bundle.attempt_count == 3

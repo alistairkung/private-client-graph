@@ -76,7 +76,18 @@ All four Runs preserve their existing canary outcomes, phase slots, ledger
 and graph execution snapshot. The original progression criteria apply to
 each completed treatment.
 
-## Evaluate after both phases
+## Canonical evaluation on new proposals
+
+The Hybrid child freeze command defaults to one combined proposal for both graph
+phases and canonical semantic evaluation. Review separate graph and judge
+ceilings. The verified canary still gates the remainder. A newly unavailable
+canary graph holds the Run for review. After both graph phases seal, the same
+Workbench assessment worker verifies the complete graph roster and evaluates the
+approved pair inventory. Use `--exact-only` to explicitly select graph diagnostics
+with phase-specific graph approvals. Previously frozen phase approvals retain
+their original scope and can be replayed.
+
+## Evaluate historical graph-only proposals after both phases
 
 `hybrid_evaluation.prepare_evaluation` replays the completed Run and produces
 the existing canonical Benchmark v4 graph results and semantic pair inputs.

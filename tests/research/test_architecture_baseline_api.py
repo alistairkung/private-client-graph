@@ -287,3 +287,75 @@ def _matters() -> list[dict]:
         }
         for matter, count in counts.items()
     ]
+
+
+def test_leaderboard_extends_sealed_baseline_with_bm25_in_both_arms(monkeypatch, tmp_path):
+    baseline = tmp_path / 'baseline'
+    _capsule(baseline)
+    extension = tmp_path / 'characterization'
+    extension.mkdir(mode=0o700)
+    before = (baseline / 'consolidated-results.json').read_bytes()
+    originals = json.loads(before)
+    design = 'bm25-hybrid-reconciliation'
+    rows = []
+    comparisons = []
+    for arm in ('A', 'B'):
+        control = next(row for row in originals['rows']
+                       if row['arm'] == arm and row['architecture'] == 'hybrid-reconciliation')
+        row = _row(f'bm25-{arm.lower()}', arm, design, get_agent_design(design).label.name)
+        row['semantic']['state'] = 'pending'
+        rows.append(row)
+        comparisons.append({'arm': arm, 'architecture': design, 'left_run_id': control['run_id'],
+                            'right_run_id': row['run_id'], 'shared_upstream': True, 'comparable': False})
+    payload = {'baseline_sha256': hashlib.sha256(before).hexdigest(),
+               'graph_report_sha256': 'b' * 64, 'state': 'pending_judgments', 'progression': 'failed',
+               'rows': rows, 'comparisons': comparisons}
+    artifact_path = extension / 'projection.json'
+    seal_path = extension / 'projection-sha256.json'
+
+    def seal():
+        artifact_path.write_text(json.dumps(payload))
+        seal_path.write_text(json.dumps(hashlib.sha256(artifact_path.read_bytes()).hexdigest()))
+        artifact_path.chmod(0o600)
+        seal_path.chmod(0o600)
+
+    seal()
+    monkeypatch.setenv('PCG_BENCHMARK_V4_BM25_CHARACTERIZATION', str(extension))
+    client = _app_for(monkeypatch, tmp_path, baseline)
+
+    data = client.get(URL).raise_for_status().json()
+    assert len(data['rows']) == 16
+    assert [row['run_id'] for row in data['rows'][-2:]] == ['bm25-a', 'bm25-b']
+    assert [row['left_run_id'] for row in data['comparisons'][-2:]] == [row['left_run_id'] for row in comparisons]
+    assert data['characterization']['state'] == 'pending_judgments'
+    assert data['characterization']['progression'] == 'failed'
+    assert data['campaign'] == originals['campaign']
+    assert (baseline / 'consolidated-results.json').read_bytes() == before
+
+    payload['state'] = 'complete'
+    seal()
+    assert client.get(URL).status_code == 409
+    payload['state'] = 'pending_judgments'
+
+    paired_control = comparisons[0]['left_run_id']
+    payload['comparisons'][0]['left_run_id'] = comparisons[1]['left_run_id']
+    seal()
+    assert client.get(URL).status_code == 409
+    payload['comparisons'][0]['left_run_id'] = paired_control
+    payload['baseline_sha256'] = 'c' * 64
+    seal()
+    assert client.get(URL).status_code == 409
+    payload['baseline_sha256'] = hashlib.sha256(before).hexdigest()
+
+    historical = originals['rows'][0]
+    revised = json.loads(json.dumps(historical['semantic']))
+    revised['score_bounds']['evidence_support'] = {'lower': 0.6, 'upper': 0.6, 'determinate': True}
+    payload['baseline_semantic_updates'] = {historical['run_id']: revised}
+    seal()
+    revised_row = client.get(URL).raise_for_status().json()['rows'][0]
+    assert revised_row['semantic']['score_bounds']['evidence_support']['lower'] == 0.6
+    assert revised_row['qualified_graph'] == historical['qualified_graph']
+
+    revised['score_bounds']['evidence_support'] = {'lower': 0.4, 'upper': 0.4, 'determinate': True}
+    seal()
+    assert client.get(URL).status_code == 409

@@ -49,7 +49,7 @@ export function RunExecution({
   if (!plan || (run.benchmark && !run.benchmark_v4)) return null;
   const live = plan.preview.proposal.execution_mode === "live";
   const reportState = assessment?.summary?.state;
-  const continuing = !hasPublishedEvaluationWarnings(run, reportState)
+  const continuing = !assessment?.summary?.evaluation_hold && !hasPublishedEvaluationWarnings(run, reportState)
     && ["stopped", "interrupted", "failed"].includes(run.lifecycle);
   const unified = plan.preview.evidence_call_maximum != null;
   const requiresApproval = live && !authorized && !(continuing && unified);

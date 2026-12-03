@@ -79,6 +79,8 @@ jobs:
             config: playwright.execution.config.ts
           - suite: research-substituted-live
             config: playwright.live.config.ts
+          - suite: research-benchmark-lifecycle
+            config: playwright.benchmark-live.config.ts
     # Each matrix job owns its runner, PostgreSQL service and temporary test state.
     services:
       postgres:
@@ -142,6 +144,12 @@ jobs:
           PLAYWRIGHT_CONFIG: ${{ matrix.config }}
           PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-results.json
         run: npx playwright test --config "$PLAYWRIGHT_CONFIG" --reporter=line,json
+      - uses: actions/upload-artifact@v4
+        if: matrix.suite == 'research-benchmark-lifecycle'
+        with:
+          name: benchmark-v4-score-cost
+          path: web/test-results/**/benchmark-cost-results/*.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -4,7 +4,9 @@ from pathlib import Path
 
 from private_client_graph.research.artifacts import Bundle, utc_now, write_json_once
 from private_client_graph.research.evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT
-from private_client_graph.research.live_accounting import reconciliation_grant, task_lock, task_state
+from private_client_graph.research.live_accounting import (
+    benchmark_stage_grant, reconciliation_grant, task_lock, task_state,
+)
 from private_client_graph.research.retained_graph_plan import RetainedGraphPlan
 from private_client_graph.research.run_plan import RunPlan
 from .execution_contracts import FrozenPlan, LiveApproval
@@ -18,13 +20,20 @@ def authorize(bundle: Bundle, plan: FrozenPlan, approval: LiveApproval, origin: 
         raise ValueError('Approval does not match the frozen task identity and proposed cap')
     from .replay_gate import require_replay_control
     replay_gate_digest = require_replay_control(bundle, approval.request_id)
-    grant_details = {}
+    grant_details = benchmark_stage_grant(bundle.plan)
+    versioned = bool(grant_details)
+    if versioned:
+        if (grant_details['graph_usd_ceiling'] != plan.preview.graph_maximum_usd
+                or grant_details['judge_usd_ceiling'] != plan.preview.judge_maximum_usd
+                or grant_details['graph_attempt_cap'] != plan.preview.matrix_call_maximum
+                or grant_details['judge_attempt_cap'] != plan.preview.evidence_call_maximum):
+            raise ValueError('Reviewed stage ceilings differ from the frozen Benchmark v4 Run')
     if isinstance(bundle.plan, RetainedGraphPlan):
         from .hybrid_execution import review_approval
-        grant_details = review_approval(bundle, approval)
+        grant_details.update(review_approval(bundle, approval))
     elif approval.hybrid_phase is not None or approval.hybrid_remainder_binding_sha256 is not None:
         raise ValueError('Hybrid phase approval requires a Hybrid child')
-    elif isinstance(bundle.plan, RunPlan) and bundle.plan.is_retrieved_reconciliation:
+    elif isinstance(bundle.plan, RunPlan) and bundle.plan.is_retrieved_reconciliation and not versioned:
         if (plan.preview.maximum_cost_usd != float(bundle.plan.reconciliation_usd_ceiling)
                 or plan.preview.agent_token_limits != (AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT)):
             raise ValueError('Reviewed reconciliation preview differs from the frozen provider ceiling')
@@ -32,14 +41,15 @@ def authorize(bundle: Bundle, plan: FrozenPlan, approval: LiveApproval, origin: 
     key = f'{plan.id}-{approval.request_id}'
     shared = bundle.task_ledger / 'authorizations' / f'{key}.json'
     local = bundle.path / 'authorizations' / f'{approval.request_id}.json'
-    unified = isinstance(bundle.plan, RunPlan) and bundle.plan.unified_benchmark_execution
+    unified = versioned or isinstance(bundle.plan, RunPlan) and bundle.plan.unified_benchmark_execution
+    total_calls = grant_details.get('invocation_cap', bundle.plan.max_calls)
     with task_lock(bundle.task_ledger):
         if unified and (approval.continuation or any(
                 path != shared for path in _unified_authorizations(bundle))):
             raise ValueError('A unified Run can have only one original approval')
         existing = shared.exists()
         state = task_state(bundle.task_ledger) if unified or not existing else None
-        if unified and state is not None and approval.task_cap - state['used'] < bundle.plan.max_calls - bundle.attempt_count:
+        if unified and state is not None and approval.task_cap - state['used'] < total_calls - bundle.attempt_count:
             raise ValueError('The approved task has insufficient allowance for the complete Run')
         if existing:
             record = json.loads(shared.read_text())
@@ -55,12 +65,12 @@ def authorize(bundle: Bundle, plan: FrozenPlan, approval: LiveApproval, origin: 
                 raise ValueError('Task budget changed; refresh status and review a new approval')
             if approval.task_cap < state['cap']:
                 raise ValueError('Task cap cannot be reduced; freeze a new plan')
-            if approval.task_cap <= state['used']:
+            if total_calls and approval.task_cap <= state['used']:
                 raise ValueError('Task allowance exhausted; freeze and explicitly approve a larger cap')
             invocation_cap = plan.preview.invocation_cap
             if unified:
-                invocation_cap = bundle.plan.max_calls
-            if isinstance(bundle.plan, RetainedGraphPlan):
+                invocation_cap = total_calls
+            if isinstance(bundle.plan, RetainedGraphPlan) and not versioned:
                 assert approval.hybrid_phase is not None
                 invocation_cap = len(bundle.plan.phase_slots(approval.hybrid_phase))
             record = {'version': 1, 'authorization': key, 'at': utc_now(),
