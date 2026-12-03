@@ -37,13 +37,16 @@ def remainder_binding(bundle: Bundle) -> dict:
             len(slots), str(plan.maximum_usd(slots)), plan.admission.remainder_task_cap):
         raise ValueError('Hybrid remainder limits differ from reviewed authority')
     validate_environment(bundle)
+    revision = _checked_revision(plan.admission.revision)
+    code_digest = execution_code_digest()
+    release_digest = _require_reviewed_release(bundle, revision, code_digest)
     reason = draft['research_only_override']
     return {'draft_sha256': APPROVED_DRAFT_SHA256, 'phase': 'remainder', 'plan_digest': digest,
             'run_id': bundle.path.name, 'canary_digest': sealed, 'purpose': reason['purpose'],
             'canary_verdict': reason['pruning_canary_verdict'] if plan.capability == 'hybrid-pruning'
             else reason['completeness_canary_verdict'], 'canary_unavailable': item['newly_unavailable_in_canary'],
-            'original_revision': plan.admission.revision, 'execution_revision': _checked_revision(plan.admission.revision),
-            'execution_code_digest': execution_code_digest(), 'attempt_ceiling': len(slots),
+            'original_revision': plan.admission.revision, 'execution_revision': revision,
+            'execution_code_digest': code_digest, 'reviewed_release_sha256': release_digest, 'attempt_ceiling': len(slots),
             'usd_ceiling': authority['maximum_usd'], 'task_ceiling': plan.admission.remainder_task_cap}
 
 
@@ -55,6 +58,20 @@ def _approved_draft(bundle: Bundle) -> dict:
     if checksum(raw) != APPROVED_DRAFT_SHA256:
         raise ValueError('Hybrid remainder draft digest differs from owner authority')
     return json.loads(raw)
+
+
+def _require_reviewed_release(bundle: Bundle, revision: str, code_digest: str) -> str:
+    path = bundle.path.parent / 'hybrid-remainder-release.json'
+    if not path.is_file() or path.is_symlink():
+        raise ValueError('The sealed reviewed Hybrid release is required')
+    raw = path.read_bytes()
+    release = json.loads(raw)
+    if (release['draft_sha256'], release['revision'], release['workbench_code_sha256']) != (
+            APPROVED_DRAFT_SHA256, revision, code_digest) or not (
+                release['architecture_review_passed'] is True and release['standards_review_passed'] is True
+                and type(release['required_check_id']) is int and release['required_check_id'] > 0):
+        raise ValueError('Hybrid executable differs from the independently reviewed release')
+    return checksum(raw)
 
 
 def _checked_revision(original: str) -> str:

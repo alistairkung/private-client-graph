@@ -67,6 +67,10 @@ root and the independently reviewed successor Workbench revision. Each
 explicit remainder approval includes the digest of its reviewed continuation
 binding. The durable grant retains the original verdict, the failed canary
 seal where applicable, the research purpose, and the reviewed executable.
+An operator seals the exact release revision and Workbench code digest with
+the independent approvals and required CI check after verifying them. The
+continuation binding commits that release record and requires its revision
+and code digest to match the executable.
 This scope admits Arm 2 Pruning's sealed C0 publication failure for research.
 All four Runs preserve their existing canary outcomes, phase slots, ledger
 and graph execution snapshot. The original progression criteria apply to

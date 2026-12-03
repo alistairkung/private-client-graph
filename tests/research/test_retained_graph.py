@@ -215,6 +215,7 @@ def test_failed_pruning_canary_requires_the_bound_research_remainder(tmp_path, p
     from private_client_graph.research.digests import value_digest
     from private_client_graph.research.retained_graph import canary_digest
     from private_client_graph.workbench import hybrid_continuation
+    from private_client_graph.workbench.planning import execution_code_digest
 
     row = parent.conditions[0]
     origin = replace(parent, conditions=tuple(replace(row, id=identity)
@@ -246,8 +247,18 @@ def test_failed_pruning_canary_requires_the_bound_research_remainder(tmp_path, p
                           'treatment': inventory.reference.capability}, 'sealed_canary_digest': canary_digest(bundle),
                   'requested_authority': {'maximum_attempts': 1, 'maximum_usd': '0.3219456',
                                           'frozen_shared_task_cap': 5}, 'newly_unavailable_in_canary': ['C0']}]})
-    monkeypatch.setattr(hybrid_continuation, 'APPROVED_DRAFT_SHA256', checksum(draft.read_bytes()))
+    draft_digest = checksum(draft.read_bytes())
+    monkeypatch.setattr(hybrid_continuation, 'APPROVED_DRAFT_SHA256', draft_digest)
     monkeypatch.setattr(hybrid_continuation, '_checked_revision', lambda _: inventory.revision)
+    with pytest.raises(ValueError, match='reviewed Hybrid release'):
+        hybrid_continuation.remainder_binding(bundle)
+    write_json_once(tmp_path / 'hybrid-remainder-release.json', {'draft_sha256': draft_digest,
+        'workbench_code_sha256': execution_code_digest(), 'revision': inventory.revision,
+        'architecture_review_passed': True, 'standards_review_passed': True, 'required_check_id': 1})
+    with monkeypatch.context() as changed:
+        changed.setattr(hybrid_continuation, '_checked_revision', lambda _: 'c' * 40)
+        with pytest.raises(ValueError, match='independently reviewed release'):
+            hybrid_continuation.remainder_binding(bundle)
     binding = hybrid_continuation.remainder_binding(bundle)
     with pytest.raises(ValueError, match='binding'):
         _start_hybrid(tmp_path, plan, 'remainder', task_cap=5, continuation=True,
