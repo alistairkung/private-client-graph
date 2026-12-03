@@ -11,6 +11,7 @@ from .execution_state import ExecutionAvailability
 from .run_inspection import RunDetail, RunObservation
 from .run_evaluation_contracts import RunEvaluation, RunComparison
 from .semantic_evidence_api import SemanticComparison, SemanticEvidenceReport
+from .architecture_baseline_api import ArchitectureBaseline
 from .workspace_contracts import (CreateExperiment, DraftUpdate, CopyRunDraft, FreezeRun,
                                  RunConfiguration, RunDraft, WorkspaceDetail, WorkspaceHistory,
                                  LegacyHistoryRecord, LegacyStudyDetail, RunAuthorization)
@@ -51,7 +52,7 @@ def render() -> str:
                   RunDetail, RunObservation, RunEvaluation, RunComparison, CreateExperiment,
                   DraftUpdate, CopyRunDraft, FreezeRun, RunConfiguration, RunDraft,
                   WorkspaceDetail, WorkspaceHistory, LegacyHistoryRecord, LegacyStudyDetail, RunAuthorization,
-                  SemanticComparison, SemanticEvidenceReport):
+                  SemanticComparison, SemanticEvidenceReport, ArchitectureBaseline):
         schema = model.model_json_schema(mode='serialization')
         definitions.update(schema.pop('$defs', {}))
         definitions[model.__name__] = schema

@@ -6,6 +6,7 @@ from fastapi import FastAPI, HTTPException
 from private_client_graph.research.benchmark_v4 import BenchmarkRoster, configured_custody, load_roster
 from .benchmark_v4 import load_private_workload
 from .benchmark_v4_inspection import inspect_frozen_input
+from .architecture_baseline_api import mount_architecture_baseline
 from .run_inspection import RunObservation
 from .semantic_evidence_api import mount_semantic_evidence
 
@@ -16,6 +17,7 @@ def mount_benchmark_v4(app: FastAPI, root: Path, prefix: str) -> bool:
     if not root.is_absolute() or root.resolve() != root or not root.is_dir() or root.stat().st_mode & 0o077:
         raise ValueError('Benchmark v4 requires a private absolute Research artifact directory')
     mount_semantic_evidence(app, root, prefix)
+    mount_architecture_baseline(app)
 
     @app.get(f'{prefix}/benchmark-v4', response_model=BenchmarkRoster)
     def roster() -> BenchmarkRoster:

@@ -19,6 +19,7 @@ import { Workspace } from "../workspace/Workspace";
 import { CreateExperiment } from "../workspace/CreateExperiment";
 import { ExperimentIndex } from "../workspace/ExperimentIndex";
 import { NewRunHome } from "../workspace/NewRunHome";
+import { ArchitectureBaseline } from "../workspace/ArchitectureBaseline";
 import "./workspace.css";
 import "./workbench-home.css";
 import "../workspace/persistent.css";
@@ -61,7 +62,9 @@ export function App() {
   const showArchiveIndex = (params.has("browse") || params.has("legacy-history")) &&
     !params.has("experiment") && !(params.has("left") && params.has("right"));
   const showBenchmark = params.has("benchmark") || params.has("library") || (root && available === null && !!benchmark);
+  const showBaseline = params.has("architecture-baseline");
   const page: WorkbenchPage | undefined = showRunHome ? "run"
+    : showBaseline ? "baseline"
     : showIndex || showArchiveIndex ? "experiments"
     : params.has("library") ? "benchmark"
     : undefined;
@@ -89,6 +92,7 @@ export function App() {
     "target",
     "review",
     "library",
+    "architecture-baseline",
     "experiment",
     "left",
     "right",
@@ -178,6 +182,8 @@ export function App() {
         ) : showIndex ? (
           index.data ? <ExperimentIndex items={index.data.items} executable={!!available} />
             : <ReadState error={index.error} retry={index.retry} />
+        ) : showBaseline ? (
+          <ArchitectureBaseline />
         ) : root && available === undefined ? (
           capabilityError ? null : <p role="status">Loading Workbench…</p>
         ) : showBenchmark ? (
