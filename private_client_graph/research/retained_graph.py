@@ -3,6 +3,7 @@ import json
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -17,7 +18,7 @@ from .provider import ModelRequest, ModelResponse, ModelSettings
 from .provider import model_request_digest as request_digest
 from .results import ResearchResult
 from .retained_graph_plan import GraphConditionPlan, GraphOutcome, GraphStep, RetainedGraphPlan
-from .retrieval import LITERAL_SOURCE_TOOL, RetrievalTool
+from .retrieval import LITERAL_SOURCE_TOOL, RecordedRetrieval, RetrievalTool
 from .runner import validate_environment
 
 
@@ -78,7 +79,7 @@ class _BoundGraph:
 
 
 def freeze_graph_plan(origin: HybridOrigin, capability: GraphCapability, *,
-                      retrieval: RetrievalTool = LITERAL_SOURCE_TOOL) -> RetainedGraphPlan:
+                      retrieval: RetrievalTool | RecordedRetrieval = LITERAL_SOURCE_TOOL) -> RetainedGraphPlan:
     graph = _bind_graph(origin, capability, retrieval)
     return _freeze_graph_plan(origin, graph.authority)
 
@@ -93,7 +94,8 @@ def _freeze_graph_plan(origin: HybridOrigin, authority: GraphAuthority) -> Retai
         conditions=conditions, max_calls=sum(step.kind == 'model' for row in conditions for step in row.steps))
 
 
-def _bind_graph(origin: HybridOrigin, selector: GraphCapability, retrieval: RetrievalTool) -> _BoundGraph:
+def _bind_graph(origin: HybridOrigin, selector: GraphCapability,
+                retrieval: RetrievalTool | RecordedRetrieval) -> _BoundGraph:
     from .hybrid_children import graph_authority
 
     authority = graph_authority(selector.name, retrieval=retrieval)
@@ -117,7 +119,7 @@ class GraphExecution:
 
 def execute_graph(bundle: Bundle, origin: HybridOrigin, capability: GraphCapability, *,
                   recorded: RecordedResponses | None = None, max_new_attempts: int | None = None,
-                  retrieval: RetrievalTool = LITERAL_SOURCE_TOOL,
+                  retrieval: RetrievalTool | RecordedRetrieval = LITERAL_SOURCE_TOOL,
                   should_stop: Callable[[], bool] = lambda: False) -> GraphExecution:
     """Verify retained records, then optionally continue with explicit response fixtures."""
     graph = _bind_graph(origin, capability, retrieval)
@@ -142,7 +144,12 @@ def execute_graph(bundle: Bundle, origin: HybridOrigin, capability: GraphCapabil
                 _condition_result(graph, condition, frozen, plan.settings, records, dispatch)
         except BudgetExceeded as error:
             reason = str(error)
-        return GraphExecution(_verify_records(bundle, plan, origin, graph), reason)
+        results = _verify_records(bundle, plan, origin, graph)
+        if reason == 'matrix_complete':
+            closure = _closure_path(bundle)
+            if not closure.exists():
+                write_json_once(closure, _closed_matrix(bundle, results))
+        return GraphExecution(results, reason)
 
 
 @dataclass
@@ -171,6 +178,7 @@ def _verified_attempt(identity: str, start: dict, finish: dict | None) -> dict:
             or not start['started_at'] or not isinstance(start['request'], dict)
             or not isinstance(start['commitment'], dict)):
         raise ValueError('Invalid retained model reservation')
+    started_at = _attempt_timestamp(start['started_at'], 'Invalid retained model reservation')
     if finish is None:
         return start
     status = finish.get('status')
@@ -180,11 +188,27 @@ def _verified_attempt(identity: str, start: dict, finish: dict | None) -> dict:
             or finish['attempt_id'] != identity or not finish['finished_at']
             or finish['commitment'] != start['commitment']):
         raise ValueError('Sealed receipt differs from its model reservation')
+    finished_at = _attempt_timestamp(finish['finished_at'], 'Invalid sealed model completion')
+    seconds = finish['provider_seconds']
+    if finished_at < started_at or type(seconds) not in (int, float) or not 0 <= seconds < float('inf'):
+        raise ValueError('Invalid sealed model completion')
     if status == 'completed':
         ModelResponse.model_validate(finish['response'])
     elif not isinstance(finish['error_type'], str):
         raise ValueError('Sealed provider failure requires a recorded error type')
     return {**start, **finish}
+
+
+def _attempt_timestamp(value: object, error: str) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError(error)
+    try:
+        timestamp = datetime.fromisoformat(value)
+    except ValueError as problem:
+        raise ValueError(error) from problem
+    if timestamp.utcoffset() is None:
+        raise ValueError(error)
+    return timestamp
 
 
 def _read_rows(directory: Path) -> dict[str, dict]:
@@ -231,7 +255,20 @@ def _verify_records(bundle: Bundle, plan: RetainedGraphPlan, origin: HybridOrigi
             results.append(result)
     if records.attempts or records.tools or records.results:
         raise ValueError('Retained operations fall outside the reconstructed action sequence')
+    closure = _closure_path(bundle)
+    if closure.exists() and (len(results) != len(plan.conditions)
+                             or json.loads(closure.read_bytes()) != _closed_matrix(bundle, results)):
+        raise ValueError('The completed Run is missing committed outcomes or differs from its session closure')
     return tuple(results)
+
+
+def _closure_path(bundle: Bundle) -> Path:
+    return bundle.path / 'sessions' / 'recorded-matrix-complete.json'
+
+
+def _closed_matrix(bundle: Bundle, results: list[RetainedGraphResult] | tuple[RetainedGraphResult, ...]) -> dict:
+    return {'stop_reason': 'matrix_complete', 'attempts_total': bundle.attempt_count,
+            'outcomes_sha256': value_digest([row.model_dump(mode='json') for row in results])}
 
 
 def _condition_result(graph: _BoundGraph, condition: HybridCondition, frozen: GraphConditionPlan,

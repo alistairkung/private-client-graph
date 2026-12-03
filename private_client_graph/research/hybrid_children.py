@@ -26,7 +26,7 @@ from .completeness import (
 from .digests import value_digest
 from .hybrid_origin import HybridCondition, load_graph_origin
 from .provider import ModelRequest, ModelSettings, json_request_envelope
-from .reflection_replay import publish_pruning, reflection_request, require_reflection_envelopes, review_reflection_attempt
+from .reflection_replay import advance_pruning, publish_pruning, reflection_request, require_reflection_envelopes
 from .results import CompletenessAudit, ReflectionAudit, ResearchResult
 from .retained_graph import (
     GraphAction, GraphAuthority, GraphCapability, GraphExecution, ModelCall, Publish, RecordedResponses, Records,
@@ -34,18 +34,18 @@ from .retained_graph import (
     execute_graph, freeze_graph_plan, request_digest,
 )
 from .retained_graph_plan import GraphStep
-from .retrieval import LITERAL_SOURCE_TOOL, RetrievalTool
+from .retrieval import LITERAL_SOURCE_TOOL, RecordedRetrieval, RetrievalTool
 
 
 def freeze_hybrid_child(path: Path, parent: Path, workload: BenchmarkWorkload, capability: GraphCapability, *,
-                        retrieval: RetrievalTool = LITERAL_SOURCE_TOOL) -> Bundle:
+                        retrieval: RetrievalTool | RecordedRetrieval = LITERAL_SOURCE_TOOL) -> Bundle:
     origin = load_graph_origin(parent, workload, workers=graph_authority(capability.name, retrieval=retrieval).requires_workers)
     return Bundle.create(path, freeze_graph_plan(origin, capability, retrieval=retrieval))
 
 
 def run_hybrid_child(path: Path, parent: Path, workload: BenchmarkWorkload, capability: GraphCapability, *,
                      recorded: RecordedResponses | None = None, max_new_attempts: int | None = None,
-                     retrieval: RetrievalTool = LITERAL_SOURCE_TOOL,
+                     retrieval: RetrievalTool | RecordedRetrieval = LITERAL_SOURCE_TOOL,
                      should_stop: Callable[[], bool] = lambda: False) -> GraphExecution:
     """Continue with recorded fixtures, or verify sealed outcomes without new execution."""
     origin = load_graph_origin(parent, workload, workers=graph_authority(capability.name, retrieval=retrieval).requires_workers)
@@ -89,15 +89,15 @@ class HybridPruning:
             audit.status = 'inherited_unavailable' if condition.state is None else 'completed'
             return Terminate(result)
         attempt = outcomes.get('reflection')
-        if attempt is None:
+        if attempt is not None:
+            result.attempt_id = audit.attempt_id = attempt['attempt_id']
+            result.state = result.graph = result.sourced_extraction = None
+        action = advance_pruning(self._packet(condition), settings, attempt, result, audit, version=2, pricing=None)
+        if isinstance(action, ModelRequest):
             return ModelCall('reflection')
-        result.attempt_id = audit.attempt_id = attempt['attempt_id']
-        result.state = result.graph = result.sourced_extraction = None
-        decisions = review_reflection_attempt(self._packet(condition), attempt, result, audit,
-                                              version=2, pricing=None)
-        if decisions is None:
+        if action is None:
             return Terminate(result)
-        return Publish(condition.commitment, PruningChanges(decisions=tuple(decisions)), result)
+        return Publish(condition.commitment, PruningChanges(decisions=tuple(action)), result)
 
     def publish(self, condition: HybridCondition, action: Publish) -> ResearchResult:
         assert isinstance(action.changes, PruningChanges)
@@ -128,7 +128,7 @@ class HybridCompleteness:
     requires_workers = False
     compatible_origins = (HYBRID_RECONCILIATION, PARALLEL_DISCOVERY_REFLECTOR)
 
-    def __init__(self, retrieval: RetrievalTool = LITERAL_SOURCE_TOOL):
+    def __init__(self, retrieval: RetrievalTool | RecordedRetrieval = LITERAL_SOURCE_TOOL):
         self.retrieval = retrieval
 
     def steps(self, condition: HybridCondition, settings: ModelSettings) -> tuple[GraphStep, ...]:
@@ -139,7 +139,8 @@ class HybridCompleteness:
             raise ValueError('Completeness input exceeds its frozen envelope')
         return (GraphStep(id='completeness_search', kind='model', rule='completeness-plan-v4',
                           request_digest=request_digest(request)),
-                GraphStep(id='source_search', kind='tool', rule=self.retrieval.version,
+                GraphStep(id='source_search', kind='tool', rule=(
+                    self.retrieval.commitment if isinstance(self.retrieval, RecordedRetrieval) else self.retrieval.version),
                           predecessors=('completeness_search',)),
                 GraphStep(id='completeness_selection', kind='model', rule='completeness-selection-v3',
                           predecessors=('completeness_search', 'source_search')))
@@ -257,9 +258,12 @@ def _no_additions(condition: HybridCondition, result: ResearchResult) -> Publish
         CompletenessChanges(accepted=CompletenessResponse(additions=[]), proposal_indices=()), result)
 
 
-def graph_authority(name: str, *, retrieval: RetrievalTool = LITERAL_SOURCE_TOOL) -> GraphAuthority:
-    if retrieval.version == LITERAL_SOURCE_TOOL.version and retrieval is not LITERAL_SOURCE_TOOL:
-        raise ValueError('The frozen literal retrieval version requires its registered tool')
+def graph_authority(name: str, *,
+                    retrieval: RetrievalTool | RecordedRetrieval = LITERAL_SOURCE_TOOL) -> GraphAuthority:
+    if retrieval is not LITERAL_SOURCE_TOOL and not (
+            type(retrieval) is RecordedRetrieval and type(retrieval.responses) is bytes
+            and type(retrieval.version) is str and retrieval.version != LITERAL_SOURCE_TOOL.version):
+        raise ValueError('Recorded graph execution requires the registered literal tool or recorded retrieval fixtures')
     if name == HybridPruning.name:
         if retrieval is not LITERAL_SOURCE_TOOL:
             raise ValueError('Pruning does not accept a retrieval binding')

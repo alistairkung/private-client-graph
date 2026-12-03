@@ -1406,12 +1406,47 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
     # A changed worker receipt cannot start further paid attempts, even when its parsed meaning is unchanged.
     parent_slot = parent_bundle.plan.planned_slots[1]
     receipt_path = parent_bundle.path / 'attempts' / f"{parent_slot.worker_attempt_ids['graph_worker']}.finished.json"
-    receipt = json.loads(receipt_path.read_text())
+    original_worker_receipt = receipt_path.read_bytes()
+    receipt = json.loads(original_worker_receipt)
     receipt['response']['raw_response'] = {'content': 'another retained response'}
     receipt_path.write_text(json.dumps(receipt))
     with pytest.raises(ValueError, match='worker receipts|frozen worker lineage'):
         execute(child_bundle, live=True, provider=reconcile)
     assert len(calls) == 2
+
+    receipt_path.write_bytes(original_worker_receipt)
+    assert execute(child_bundle, live=True, provider=reconcile)['stop_reason'] == 'matrix_complete'
+    event(child_bundle, 'complete', 'Provider-free fixture complete', 'approve-child')
+    assert read_run(tmp_path, workspace.id, child.id).benchmark_v4.state == 'complete'
+    if hybrid:
+        from private_client_graph.research.hybrid_children import HybridCompleteness, HybridPruning
+
+        pruning = HybridPruning()
+        _check_recorded_child(tmp_path, parent_bundle, workload, pruning, 'reflection', {'decisions': []})
+        _check_recorded_child(tmp_path, child_bundle, workload, pruning, 'reflection', {'decisions': []})
+        _check_recorded_child(tmp_path, child_bundle, workload, HybridCompleteness(),
+                              'completeness_search', {'searches': []})
+
+
+def _check_recorded_child(root, parent, workload, capability, stage, response):
+    from private_client_graph.research.hybrid_children import freeze_hybrid_child, run_hybrid_child
+    from private_client_graph.research.hybrid_origin import load_graph_origin
+
+    path = root / f'recorded-{parent.path.name}-{stage}'
+    origin = load_graph_origin(parent.path, workload, workers=stage == 'reflection')
+    bundle = freeze_hybrid_child(path, parent.path, workload, capability)
+    recorded = {f'{row.id}-{stage}': ModelResponse(payload=response) for row in bundle.plan.conditions if row.steps}
+    assert recorded
+    run = run_hybrid_child(path, parent.path, workload, capability, recorded=recorded)
+    assert run.stop_reason == 'matrix_complete'
+    assert run.results == run_hybrid_child(path, parent.path, workload, capability).results
+    assert len(run.results) == len(origin.conditions) == 35
+    for result, projection in zip(run.results, origin.conditions, strict=True):
+        assert result.state == (projection.state.read() if projection.state is not None else None)
+        assert result.retained_graph.projection_digest == projection.commitment
+        if result.completeness is not None:
+            assert result.completeness.unresolved == [value.read() for value in projection.reflection_decisions
+                                                      if value.read().status == 'unresolved']
 
 
 def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workload, version):
@@ -1529,6 +1564,9 @@ def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workl
 
     _check_recovery_workflow(root, experiment_id, child, bundle, workload, reflect)
     _check_completeness_workflow(root, experiment_id, child, workload)
+    from private_client_graph.research.hybrid_children import HybridCompleteness
+
+    _check_recorded_child(root, bundle, workload, HybridCompleteness(), 'completeness_search', {'searches': []})
 
     saved = json.loads(first.read_text())
     saved['reflection']['decisions'][0]['rationale'] = 'Tampered documentary rationale.'

@@ -34,6 +34,13 @@ def require_reflection_envelopes(packets: Iterable[ReflectionPacket], settings: 
 
 def build_reflection_result(plan: RunPlan, origin: ReflectionOrigin, slot: ObservationSlot,
                             attempt: Mapping[str, Any] | None) -> ResearchResult | None:
+    result, _ = evaluate_reflection_slot(plan, origin, slot, attempt)
+    return result
+
+
+def evaluate_reflection_slot(plan: RunPlan, origin: ReflectionOrigin, slot: ObservationSlot,
+                             attempt: Mapping[str, Any] | None) -> tuple[ResearchResult | None, ModelRequest | None]:
+    """Resolve the legacy Run slot around the shared, versioned Pruning behaviour."""
     packet = origin.packets.get(slot.sample_id)
     parent = origin.parent_results[slot.sample_id]
     attempt_id = slot.reflection_attempt_id
@@ -49,19 +56,15 @@ def build_reflection_result(plan: RunPlan, origin: ReflectionOrigin, slot: Obser
         audit.status = 'inherited_unavailable'
         graph_detail = parent.parallel_discovery.graph_error_detail if parent.parallel_discovery else None
         audit.failure_detail = graph_detail or failure.error_type or failure.outcome
-        return result
-    if attempt is None:
-        return None
+        return result, None
     version = plan.benchmark_design().label.version
-    request = reflection_request(packet, plan.settings, version=version)
-    if (attempt_id is None or attempt.get('attempt_id') != attempt_id
-            or attempt.get('request') != request.model_dump(mode='json')):
-        raise ValueError('Retained reflection attempt differs from its frozen packet')
-    decisions = review_reflection_attempt(packet, attempt, result, audit, version=version, pricing=plan.pricing)
-    if decisions is None:
-        return result
+    action = advance_pruning(packet, plan.settings, attempt, result, audit, version=version, pricing=plan.pricing)
+    if isinstance(action, ModelRequest):
+        return None, action
+    if action is None:
+        return result, None
     assert parent.state is not None and parent.sourced_extraction is not None
-    return publish_pruning(result, audit, parent.state, parent.sourced_extraction, decisions)
+    return publish_pruning(result, audit, parent.state, parent.sourced_extraction, action), None
 
 
 def publish_pruning(result: ResearchResult, audit: ReflectionAudit, parent: CanonicalState,
@@ -79,10 +82,16 @@ def publish_pruning(result: ResearchResult, audit: ReflectionAudit, parent: Cano
     return result
 
 
-def review_reflection_attempt(packet: ReflectionPacket, attempt: Mapping[str, Any], result: ResearchResult,
-                              audit: ReflectionAudit, *, version: int, pricing: Pricing | None
-                              ) -> list[VerifiedReflectionDecision] | None:
-    """Validate a matching receipt before a caller constructs or proposes its graph."""
+def advance_pruning(packet: ReflectionPacket, settings: ModelSettings, attempt: Mapping[str, Any] | None,
+                    result: ResearchResult, audit: ReflectionAudit, *, version: int, pricing: Pricing | None
+                    ) -> ModelRequest | list[VerifiedReflectionDecision] | None:
+    """Request Pruning, interpret its matching receipt, or retain the original failure."""
+    request = reflection_request(packet, settings, version=version)
+    if attempt is None:
+        return request
+    if (audit.attempt_id is None or attempt.get('attempt_id') != audit.attempt_id
+            or attempt.get('request') != request.model_dump(mode='json')):
+        raise ValueError('Retained reflection attempt differs from its frozen packet')
     audit.receipt_sha256 = value_digest(dict(attempt))
     result.provider_seconds = attempt.get('provider_seconds')
     response = _retained_response(pricing, attempt, result, audit)

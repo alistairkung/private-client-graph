@@ -28,7 +28,7 @@ from .provider import ModelRequest, ModelResponse, ModelSettings, TokenUsage, js
 from .provider import model_request_digest as completeness_request_digest
 from .retained_inputs import RetainedCompletenessCondition, RetainedCompletenessLineage, input_digests, value_digest
 from .results import CompletenessAudit, ResearchResult
-from .retrieval import LITERAL_SOURCE_TOOL, RetrievalTool
+from .retrieval import LITERAL_SOURCE_TOOL, RecordedRetrieval, RetrievalTool
 from .run_plan import ObservationSlot, RunPlan
 
 if TYPE_CHECKING:
@@ -119,30 +119,22 @@ def execute_completeness(bundle: Bundle, *, provider: 'Provider', origin: object
     if (not isinstance(plan, RunPlan) or not plan.is_completeness or not isinstance(origin, CompletenessOrigin)
             or plan.retained_completeness_lineage != origin.lineage):
         raise ValueError('Completeness requires a verified frozen Reflector origin')
-    def conditional(slot: ObservationSlot, attempt: dict) -> tuple[str, ModelRequest] | None:
-        if slot.completeness_selection_attempt_id is None:
-            return None
-        packet = origin.packets[slot.sample_id]
-        try:
-            request = selection_after_planning(
-                packet, plan.settings, parse_completeness_response(attempt),
-                version=completeness_selector_version(plan.benchmark_design().label.version))
-        except ValueError:
-            return None  # The same failure is retained by the atomic result builder.
-        return (slot.completeness_selection_attempt_id, request) if request else None
 
     def review(slot: ObservationSlot, execution: Execution) -> ResearchResult:
-        attempt = selection = None
+        attempt = None
         if slot.completeness_attempt_id is not None:
             request = completeness_request(origin.packets[slot.sample_id], plan.settings, origin.lineage.mode)
             attempt = execution.observe(slot.completeness_attempt_id, request)
-            follow_up = conditional(slot, attempt)
-            if follow_up is not None:
-                selection = execution.observe(*follow_up)
-        if selection is None and slot.completeness_selection_attempt_id is not None:
-            selection = bundle.attempt(slot.completeness_selection_attempt_id)
+        selection_id = slot.completeness_selection_attempt_id
+        selection = bundle.attempt(selection_id) if selection_id is not None else None
         started = perf_counter()
-        result = build_completeness_result(plan, origin, slot, attempt, selection)
+        result, follow_up = _evaluate_completeness_slot(plan, origin, slot, attempt, selection)
+        if follow_up is not None:
+            if selection_id is None:
+                raise ValueError('Completeness selection has no frozen model slot')
+            selection = execution.observe(selection_id, follow_up)
+            started = perf_counter()
+            result, _ = _evaluate_completeness_slot(plan, origin, slot, attempt, selection)
         assert result is not None
         if result.sourced_extraction is not None:
             result.graph_seconds = result.downstream_seconds = perf_counter() - started
@@ -155,6 +147,13 @@ def execute_completeness(bundle: Bundle, *, provider: 'Provider', origin: object
 def build_completeness_result(plan: RunPlan, origin: CompletenessOrigin, slot: ObservationSlot,
                               attempt: Mapping[str, Any] | None,
                               selection: Mapping[str, Any] | None = None) -> ResearchResult | None:
+    result, _ = _evaluate_completeness_slot(plan, origin, slot, attempt, selection)
+    return result
+
+
+def _evaluate_completeness_slot(plan: RunPlan, origin: CompletenessOrigin, slot: ObservationSlot,
+                                attempt: Mapping[str, Any] | None, selection: Mapping[str, Any] | None
+                                ) -> tuple[ResearchResult | None, ModelRequest | None]:
     packet, parent = origin.packets.get(slot.sample_id), origin.parents[slot.sample_id]
     attempt_id = slot.completeness_attempt_id
     if ((packet is None) != (attempt_id is None) or (attempt_id is None and attempt is not None)
@@ -163,7 +162,7 @@ def build_completeness_result(plan: RunPlan, origin: CompletenessOrigin, slot: O
     if packet is not None and attempt is None:
         if selection is not None:
             raise ValueError('Completeness selection has no planning receipt')
-        return None
+        return None, None
     decisions = parent.reflection.decisions if parent.reflection else None
     audit = CompletenessAudit(parent_run_id=origin.lineage.run_id, status='not_selected', attempt_id=attempt_id,
                               unresolved=[decision for decision in decisions or [] if decision.status == 'unresolved'])
@@ -176,9 +175,10 @@ def build_completeness_result(plan: RunPlan, origin: CompletenessOrigin, slot: O
     elif not parent.state.relationships:
         audit.status = 'empty_graph'
     elif packet is not None and attempt is not None:
-        if not _apply_attempt(result, audit, plan, origin.lineage, slot, packet, attempt, selection):
-            return None
-    return result
+        follow_up = _apply_attempt(result, audit, plan, origin.lineage, slot, packet, attempt, selection)
+        if follow_up is not None:
+            return None, follow_up
+    return result, None
 
 
 def _check_receipt(attempt: Mapping[str, Any], identity: str | None, request: ModelRequest) -> str:
@@ -200,7 +200,7 @@ def parse_completeness_response(attempt: Mapping[str, Any]) -> ModelResponse:
 
 
 def search_completeness(packet: CompletenessPacket, planned: CompletenessSearchResponse, *,
-                        retrieval: RetrievalTool = LITERAL_SOURCE_TOOL) -> list[RecoverySearchRecord]:
+                        retrieval: RetrievalTool | RecordedRetrieval = LITERAL_SOURCE_TOOL) -> list[RecoverySearchRecord]:
     """Project admitted search intents onto the versioned retrieval tool."""
     return build_completeness_selection(planned, packet.sources, {edge.id for edge in packet.relationships},
                                         search=retrieval.search)
@@ -248,7 +248,7 @@ def _record_usage(result: ResearchResult, audit: CompletenessAudit, pricing: Pri
 
 def _apply_attempt(result: ResearchResult, audit: CompletenessAudit, plan: RunPlan,
                    lineage: RetainedCompletenessLineage, slot: ObservationSlot, packet: CompletenessPacket,
-                   attempt: Mapping[str, Any], selection: Mapping[str, Any] | None) -> bool:
+                   attempt: Mapping[str, Any], selection: Mapping[str, Any] | None) -> ModelRequest | None:
     assert result.state is not None and result.sourced_extraction is not None
     request = completeness_request(packet, plan.settings, lineage.mode)
     frozen = lineage.conditions[slot.sample_id.removesuffix('_fresh_01')]
@@ -261,11 +261,11 @@ def _apply_attempt(result: ResearchResult, audit: CompletenessAudit, plan: RunPl
         selection_id=slot.completeness_selection_attempt_id,
         search=lambda planned: search_completeness(packet, planned))
     if progress.request is not None:
-        return False
+        return progress.request
     if progress.indices is not None:
         publish_completeness_additions(result, audit, packet, CompletenessResponse(additions=audit.proposed),
                                        list(progress.indices))
-    return True
+    return None
 
 
 @dataclass(frozen=True)
