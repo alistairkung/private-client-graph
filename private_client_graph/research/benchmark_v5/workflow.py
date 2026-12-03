@@ -21,7 +21,7 @@ from .agent_execution import execute_tool_task
 from .contracts import (Adjudication, CaseRequest, Contract, Dispute, DisputeKind, DisputeReview, DocumentaryText, MatterPlan,
                         ModelRoute, Qualification, Reference, Stage, Triage)
 from .evidence_resources import EVIDENCE_POLICY, attempt_evidence, native_evidence_route
-from .providers import Packet
+from .providers import CONSTRUCTION_MODEL, Packet
 from .qualification import adjudication_input, exact, qualify, votes
 from .reviewer import ReviewerResponse, canonicalize_review
 from .remediation import (ArtifactIssue, Diagnostic, OutputContractFailure, RemediationFailure,
@@ -535,11 +535,13 @@ def _disputes(reference: Reference, threshold: int) -> tuple[Dispute, ...]:
     return tuple(issue for _, issue in sorted(issues.items()))
 
 
-def stage_packet(stage: Stage, payload: dict, route: ModelRoute, contract: type[BaseModel]) -> Packet:
+def stage_packet(stage: Stage, payload: dict, route: ModelRoute, contract: type[BaseModel],
+                 *, structured: bool = False) -> Packet:
     schema = contract.model_json_schema()
-    native = stage in {'author', 'review'}
+    frontier_schema = route.model == CONSTRUCTION_MODEL and stage in {'design', 'audit_construction', 'extension'}
+    native = stage in {'author', 'review'} or frontier_schema or structured
     if native:
-        portable_schema(schema)
+        portable_schema(schema, explicit_fields=frontier_schema or structured)
     return Packet(stage=stage, route=route, prompt=PROMPTS[stage], payload=payload, output_schema=schema,
                   response_mode='json_schema' if native else 'json_object')
 

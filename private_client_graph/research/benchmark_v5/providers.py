@@ -12,9 +12,13 @@ from .contracts import AUTHOR_OUTPUT_LIMIT, REVIEW_OUTPUT_LIMIT, Contract, Input
 # Reviewed text-only routes. These envelopes include headroom over listed rates;
 # OpenRouter applies the same ceilings to routing so price changes fail closed.
 PRICE_POLICY = 'pcg-openrouter-text-v1'
+CONSTRUCTION_MODEL = 'openai/gpt-5.5'
+CONSTRUCTION_REASONING = 'high'
+CONSTRUCTION_OUTPUT = 24576
 _APPROVED_ROUTES = {
     ('deepseek/deepseek-v4-flash', 'deepinfra', 'deepseek'): ('deepinfra',),
     ('openai/gpt-5-mini', 'openai', 'openai'): ('openai',),
+    (CONSTRUCTION_MODEL, 'openai', 'openai'): ('openai',),
     ('anthropic/claude-haiku-4.5', 'anthropic', 'anthropic'): ('anthropic',),
     ('google/gemini-3.8-flash', 'google-ai-studio', 'google'): ('google ai studio', 'google-ai-studio'),
 }
@@ -25,8 +29,14 @@ _REVIEWED_CONTEXT_WINDOW = {'deepseek': 1048576, 'openai': 400000, 'anthropic': 
 
 def resolve_route(route: ModelRoute) -> ModelRoute:
     _serving_labels(route)
-    return route.model_copy(update={'input_usd_per_million': _INPUT_CEILING,
-                                    'output_usd_per_million': _OUTPUT_CEILING})
+    input_rate, output_rate = ((Decimal('6'), Decimal('36')) if route.model == CONSTRUCTION_MODEL
+                               else (_INPUT_CEILING, _OUTPUT_CEILING))
+    return route.model_copy(update={'input_usd_per_million': input_rate, 'output_usd_per_million': output_rate})
+
+
+def construction_route() -> ModelRoute:
+    return resolve_route(ModelRoute(model=CONSTRUCTION_MODEL, provider='openai', family='openai',
+                                    output_limit=CONSTRUCTION_OUTPUT, timeout_seconds=240))
 
 
 def resolve_qualification(profile: Qualification) -> Qualification:
@@ -59,6 +69,7 @@ class Packet(Contract):
     output_schema: dict[str, Any]
     route: ModelRoute
     response_mode: Literal['json_object', 'json_schema'] = 'json_object'
+    tools: tuple[dict[str, Any], ...] = Field(default=(), exclude_if=lambda value: not value)
 
 
 OutputError = Literal['invalid_json', 'expected_object', 'duplicate_json_key']
@@ -77,6 +88,7 @@ class ProviderResponse(Contract):
     native_finish_reason: str | None = None
     reasoning_tokens: int | None = Field(default=None, ge=0)
     output_error: OutputError | None = None
+    tool_calls: Any = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class RouteObservationError(ValueError):
@@ -111,10 +123,17 @@ class OpenRouter:
                               'completion': float(route.output_usd_per_million), 'request': 0},
             },
             'messages': [{'role': 'system', 'content': packet.prompt}, {'role': 'user', 'content': data}],
-            'response_format': response_format,
             'max_tokens': route.output_limit,
         }
-        if native_schema:
+        if packet.tools:
+            body.update(response_format)
+        else:
+            body['response_format'] = response_format
+        if route.model == CONSTRUCTION_MODEL:
+            body['reasoning'] = {'effort': CONSTRUCTION_REASONING, 'exclude': True}
+        elif packet.stage == 'verify_construction' and native_schema and route.family == 'google':
+            body['reasoning'] = {'effort': 'low', 'exclude': True}
+        if native_schema or packet.tools or route.model == CONSTRUCTION_MODEL:
             body['plugins'] = [{'id': 'response-healing', 'enabled': False}, {'id': 'web', 'enabled': False}]
         if route.temperature is not None:
             body['temperature'] = route.temperature
@@ -125,8 +144,10 @@ class OpenRouter:
         result = response.json()
         usage = result.get('usage') or {}
         choice = (result.get('choices') or [{}])[0]
-        content = (choice.get('message') or {}).get('content')
-        output, error = _parse_content(content, unique_keys=native_schema)
+        message = choice.get('message') or {}
+        content, tool_calls = message.get('content'), message.get('tool_calls')
+        output, error = (({}, None) if packet.tools and not content and tool_calls is not None else
+                         _parse_content(content, unique_keys=native_schema or bool(packet.tools)))
         observation = ProviderResponse(
             output=output, output_error=error,
             finish_reason=choice.get('finish_reason'), native_finish_reason=choice.get('native_finish_reason'),
@@ -135,6 +156,7 @@ class OpenRouter:
             model=result.get('model'), provider=result.get('provider'), generation_id=result.get('id'),
             prompt_tokens=usage.get('prompt_tokens'), completion_tokens=usage.get('completion_tokens'),
             usd=usage.get('cost'),
+            tool_calls=tool_calls if packet.tools else None,
         )
         _verify_observation(route, observation)
         return observation
@@ -142,6 +164,8 @@ class OpenRouter:
 
 def packet_wire_input(packet: Packet) -> tuple[str, dict[str, Any]]:
     user_input = {'documentary_input': packet.payload}
+    if packet.tools:
+        return json.dumps(user_input, ensure_ascii=False), {'tools': list(packet.tools), 'tool_choice': 'required'}
     response_format: dict[str, Any] = {'type': packet.response_mode}
     native_schema = packet.response_mode == 'json_schema'
     if native_schema:
@@ -169,7 +193,8 @@ def wire_limit(route: ModelRoute) -> int:
 
 
 def context_routes(route: ModelRoute, policy: InputContextPolicy) -> tuple[ModelRoute, ...]:
-    window = _REVIEWED_CONTEXT_WINDOW[resolve_route(route).family]
+    resolved = resolve_route(route)
+    window = 1050000 if resolved.model == CONSTRUCTION_MODEL else _REVIEWED_CONTEXT_WINDOW[resolved.family]
     if route.input_limit + route.output_limit > window:
         raise ValueError('The committed input and output budgets exceed the reviewed provider context window')
     return (route, *(route.model_copy(update={'input_limit': tier.input_tokens, 'wire_byte_limit': tier.wire_bytes})

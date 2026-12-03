@@ -200,6 +200,7 @@ class Limits(Contract):
     total_input_tokens: int | None = Field(default=None, gt=0, exclude_if=lambda value: value is None)
     total_output_tokens: int | None = Field(default=None, gt=0, exclude_if=lambda value: value is None)
     input_context: InputContextPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
+    native_construction: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @model_validator(mode='after')
     def one_correction_policy(self):
@@ -216,7 +217,7 @@ class ConstructionReflection(Contract):
 
 class CoordinationPolicy(Contract):
     version: Literal['pcg-v5-objective-v1'] = 'pcg-v5-objective-v1'
-    decisions_per_revision: int = Field(default=3, ge=1, le=6)
+    decisions_per_revision: int = Field(default=3, ge=1, le=10)
     allow_source_extension: bool = False
     allow_documentary_reauthoring: bool = False
     reflection: ConstructionReflection | None = Field(default=None, exclude_if=lambda value: value is None)

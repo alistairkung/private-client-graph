@@ -17,7 +17,7 @@ from private_client_graph.research.retained_inputs import value_digest
 from .contracts import (Admission, CaseRequest, CaseResult, Contract, Disposition, DisputeReview, Key, MatterPlan,
                         ObjectiveOutcome, PanelDiagnostics, Qualification, Reference)
 from .evidence_resources import CaseOpenRouter, native_evidence_route
-from .providers import PRICE_POLICY, CaseProvider, OpenRouter, ProviderResponse, resolve_qualification
+from .providers import PRICE_POLICY, CaseProvider, OpenRouter, ProviderResponse, construction_route, resolve_qualification
 from .qualification import criteria_results, votes
 from .remediation import RemediationFailure
 from .reviewer import REVIEWER_CONTRACT, ReviewerResponse, canonicalize_review
@@ -27,7 +27,7 @@ from .workflow import PROMPTS, case_graph, validate_stage_output
 
 
 class CasePlan(Contract):
-    version: Literal['pcg-v5-case-v12'] = 'pcg-v5-case-v12'
+    version: Literal['pcg-v5-case-v13'] = 'pcg-v5-case-v13'
     pricing_policy: str = PRICE_POLICY
     request: CaseRequest
     prompt_digest: str
@@ -44,7 +44,7 @@ def preflight_case(request: CaseRequest) -> CasePlan:
     for criterion in request.criteria:
         if criterion.unit == 'sources' and criterion.minimum > request.qualification.max_sources:
             raise ValueError('Minimum Source count exceeds the qualification configuration')
-    case_files = ('agent_execution.py', 'artifact_tools.py', 'case.py', 'contracts.py', 'coordination.py',
+    case_files = ('agent_execution.py', 'artifact_tools.py', 'case.py', 'contracts.py', 'coordination.py', 'construction_tools.py',
                   'evidence_resources.py', 'providers.py',
                   'qualification.py', 'remediation.py', 'reviewer.py', 'storage.py', 'workflow.py')
     shared_files = ('benchmark_v3/exploratory_consensus.py', 'private_client_graph/evaluation.py',
@@ -62,6 +62,10 @@ def preflight_case(request: CaseRequest) -> CasePlan:
 
 
 def _check_coordination(request: CaseRequest) -> None:
+    if request.limits.native_construction and (
+            not request.coordination or not request.coordination.reflection or
+            resolve_qualification(request.qualification).designer != construction_route()):
+        raise ValueError('Native construction requires reflective coordination and the committed frontier route')
     if not request.coordination:
         return
     profile = request.qualification

@@ -1,26 +1,22 @@
 """Bounded documentary decisions before and after independent qualification."""
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
-from benchmark_v3.exploratory_consensus import Citation
 from pydantic import Field, ValidationError
 
 from private_client_graph.extraction.recovery_search import scan_recovery_sources
 from private_client_graph.models.source import Source
 
 from .artifact_tools import ArtifactTools, ReadSource, RejectedAction
+from .construction_tools import (ConstructionFinding, decode_tool, issue, rejected_submission, submission,
+                                 tool_definitions, tool_prompt, unwrap_object, validation_errors)
 from .contracts import (BenchmarkUtility, CaseRequest, Contract, CriterionResult, DisputeReview, Key, MatterPlan,
                         Reference, SourceBrief, Text)
 from .qualification import criteria_results, exact
-from .remediation import OutputContractFailure
+from .providers import ProviderResponse
+from .remediation import OutputContractFailure, validate_stage_output
 from .storage import Journal, read_record
 from .workflow import (EvidenceSearch, PhraseHint, State, _ask, _authored_documentary, _design_input,
-                       _documentary_input, require_path_capacity)
-
-
-class ConstructionFinding(Contract):
-    source_id: Key
-    reason: Text
-    basis: tuple[Citation, ...] = Field(default=(), max_length=6)
+                       _documentary_input, require_path_capacity, stage_packet)
 
 
 class AssessmentRead(Contract):
@@ -56,7 +52,7 @@ AuditArea = Literal['realism_and_purpose', 'chronology_and_coherence', 'particip
 class AuditObservation(Contract):
     area: AuditArea
     verdict: Literal['concern', 'no_concern_observed']
-    observation: Annotated[str, Field(min_length=1, max_length=600)]
+    observation: Text
 
 
 class DocumentaryAudit(Contract):
@@ -79,7 +75,10 @@ def reflect_draft(request: CaseRequest, journal: Journal, state: State) -> State
     context = {**_construction_context(request, documentary), 'feedback': state.get('draft_feedback', {}),
                'turns_remaining': policy.draft_turns - turn,
                'repairs_remaining': policy.draft_repairs - state.get('draft_revision', 0)}
-    decision = _decision(request, journal, slot, 'reflect', context)
+    tools = ['inspect_source', 'search_sources', 'accept', 'stop']
+    if context['repairs_remaining'] and context['turns_remaining']:
+        tools.append('repair_draft')
+    decision, rejection, raw = _decision(request, journal, slot, 'reflect', context, tools)
     update: State = {'draft_route': 'reflect'}
     feedback = _rejected('The action does not apply to this draft')
     if decision:
@@ -95,7 +94,9 @@ def reflect_draft(request: CaseRequest, journal: Journal, state: State) -> State
             else:
                 feedback = _rejected('A draft repair needs a remaining revision and a subsequent reflection turn')
     else:
-        feedback = _rejected('The coordinator response did not meet its action contract')
+        feedback = rejection
+    if decision and feedback['status'] == 'rejected':
+        feedback = _rejected_action(feedback, raw, decision.action)
     journal.retain(f'{slot}.decision.json', {'decision': decision.model_dump(mode='json') if decision else None,
                                              'feedback': feedback})
     return {'draft_turn': turn, 'draft_feedback': feedback, **update}
@@ -107,11 +108,31 @@ def _construction_context(request: CaseRequest, state: State) -> dict:
 
 
 def _decision(request: CaseRequest, journal: Journal, slot: str, stage: Literal['reflect', 'coordinate'],
-              context: dict) -> ConstructionDecision | None:
+              context: dict, tools: list[str]) -> tuple[ConstructionDecision | None, dict, dict]:
+    packet = stage_packet(stage, context, request.qualification.designer, ConstructionDecision)
+    if request.limits.native_construction:
+        packet = packet.model_copy(update={
+            'tools': tool_definitions(tools), 'output_schema': {}, 'response_mode': 'json_object',
+            'prompt': tool_prompt(stage),
+        })
+    response = journal.attempt(slot, packet)
+    raw = submission(response)
+    if request.limits.native_construction:
+        decoded, feedback = decode_tool(response, tools)
+        return ConstructionDecision.model_validate(decoded) if decoded else None, feedback, raw
+    inner = unwrap_object(response.output)
     try:
-        return _ask(journal, slot, stage, context, request.qualification.designer, ConstructionDecision)
-    except (ValidationError, OutputContractFailure):
-        return None
+        return validate_stage_output(response.model_copy(update={'output': inner}) if inner is not None else response,
+                                     ConstructionDecision), {}, raw
+    except OutputContractFailure as error:
+        details = (validation_errors(error.__cause__) if isinstance(error.__cause__, ValidationError)
+                   else [issue([], response.output_error or 'response_contract', str(error))])
+        return None, rejected_submission(response, details), raw
+
+
+def _rejected_action(feedback: dict, raw: dict, action: str) -> dict:
+    return {**feedback, 'errors': [issue(['arguments'], f'{action}_rejected', feedback['reason'])],
+            'latest_rejected_submission': raw}
 
 
 def _draft_repair(state: State, decision: ConstructionDecision) -> tuple[State, dict]:
@@ -193,9 +214,11 @@ def coordinate(request: CaseRequest, journal: Journal, state: State) -> State:
     for turn in range(2 if retained else 1, policy.decisions_per_revision + 1):
         slot = f'{prefix}-coordinate-{turn}'
         view = {**context, 'verified_repair_sources': list(verified_repairs)} if policy.reflection else context
-        decision = _decision(request, journal, slot, 'coordinate', {**view, 'feedback': feedback})
+        tools = _allowed_tools(request, state, ready, disputes, utility, verified_repairs,
+                               investigated, attempted_extension, verification_attempted)
+        decision, rejection, raw = _decision(request, journal, slot, 'coordinate', {**view, 'feedback': feedback}, tools)
         if decision is None:
-            feedback = _rejected('The coordinator response did not meet its action contract')
+            feedback = rejection
             journal.retain(f'{slot}.decision.json', feedback)
             continue
         if decision.action == 'stop':
@@ -238,8 +261,33 @@ def coordinate(request: CaseRequest, journal: Journal, state: State) -> State:
                 return revised
         else:
             feedback = _rejected('This coordination action requires the construction reflection policy')
+        if feedback['status'] == 'rejected':
+            feedback = _rejected_action(feedback, raw, decision.action)
         journal.retain(f'{slot}.decision.json', {**feedback, 'rationale': decision.rationale})
     return _stop(journal, prefix, utility, 'Bounded construction decisions exhausted without a defensible revision')
+
+
+def _allowed_tools(request: CaseRequest, state: State, ready: bool, disputes: DisputeReview | None,
+                   utility: BenchmarkUtility | None, verified: dict[str, str], investigated: bool,
+                   attempted_extension: bool, verification_attempted: bool) -> list[str]:
+    policy = request.coordination
+    assert policy is not None
+    tools = ['inspect_source', 'inspect_assessment', 'stop']
+    if not investigated:
+        tools.append('search_sources')
+    if ready:
+        tools.append('accept')
+    if not verification_attempted:
+        tools.append('verify_construction')
+    if state['revision'] < request.limits.repairs:
+        defect = disputes and disputes.assessment.defective_source
+        if defect or verified:
+            tools.append('repair_sources')
+        if defect and policy.allow_documentary_reauthoring and utility and utility.documentary_realism == 'concern':
+            tools.append('reauthor')
+        if policy.allow_source_extension and not attempted_extension and _extension_is_justified(state, utility):
+            tools.append('extend')
+    return tools
 
 
 def _audit_construction(request: CaseRequest, journal: Journal, state: State) -> dict:
@@ -247,21 +295,59 @@ def _audit_construction(request: CaseRequest, journal: Journal, state: State) ->
     plan = MatterPlan.model_validate(state['matter'])
     packet = {**_documentary_input(state), 'matter': plan.model_dump(mode='json', include={'setting', 'sources'})}
     sources = {row['id']: row['text'] for row in state['sources']}
-    try:
-        audit = _ask(journal, slot, 'audit_construction', packet, request.qualification.designer, DocumentaryAudit)
-        expected_checks = {'realism_and_purpose', 'chronology_and_coherence', 'participant_knowledge',
-                           'completeness', 'documentary_expression', 'benchmark_utility'}
-        if (len(audit.inspected_sources) != len(sources) or set(audit.inspected_sources) != set(sources)
-                or len(audit.checks) != len(expected_checks) or {row.area for row in audit.checks} != expected_checks
-                or any(not _exact_basis(row, sources) for row in audit.findings)):
-            result = _rejected('The audit must account for all Sources and quality checks and cite exact findings')
-        else:
-            result = {'status': 'inspected', 'findings': [row.model_dump(mode='json') for row in audit.findings],
-                      'checks': {row.area: row.verdict for row in audit.checks}}
-    except (ValidationError, OutputContractFailure):
-        result = _rejected('The construction audit did not meet its response contract')
+    response = journal.attempt(slot, stage_packet('audit_construction', packet, request.qualification.designer,
+                                                  DocumentaryAudit))
+    result = _audit_findings(response, sources)
     journal.retain(f'{slot}.audit.json', result)
     return result
+
+
+def _audit_findings(response: ProviderResponse, sources: dict[str, str]) -> dict:
+    if response.output_error or response.finish_reason not in {None, 'stop'}:
+        return rejected_submission(response, [issue([], response.output_error or 'incomplete_response',
+                                                     'Audit requires a complete JSON response')])
+    inner = unwrap_object(response.output)
+    data = response.output if inner is None else inner
+    errors = []
+    try:
+        DocumentaryAudit.model_validate(data)
+    except ValidationError as error:
+        errors.extend(validation_errors(error))
+    ids = data.get('inspected_sources')
+    if not isinstance(ids, list) or sorted(str(item) for item in ids) != sorted(sources):
+        errors.append(issue(['inspected_sources'], 'incomplete_source_review', 'Account for every frozen Source exactly once'))
+    checks = {}
+    audit_checks = data.get('checks')
+    if isinstance(audit_checks, list):
+        for row in audit_checks:
+            try:
+                check = AuditObservation.model_validate(row)
+            except ValidationError:
+                continue
+            if check.area in checks:
+                errors.append(issue(['checks'], 'duplicate_check', f'Only one observation is allowed for {check.area}'))
+            else:
+                checks[check.area] = check.verdict
+    if set(checks) != set(get_args(AuditArea)):
+        errors.append(issue(['checks'], 'incomplete_checklist', 'Provide an observation for every quality-check area'))
+    findings = []
+    raw_findings = data.get('findings')
+    if isinstance(raw_findings, list):
+        for index, row in enumerate(raw_findings):
+            try:
+                finding = ConstructionFinding.model_validate(row)
+            except ValidationError:
+                continue
+            if _exact_basis(finding, sources):
+                findings.append(finding.model_dump(mode='json'))
+            else:
+                errors.append(issue(['findings', index, 'basis'], 'non_exact_finding',
+                                    'Cite verbatim evidence including a member from the affected Source'))
+    outcome = {'status': 'partial' if errors else 'inspected', 'findings': findings, 'checks': checks,
+               'recovered_wrapper': inner is not None}
+    if errors:
+        outcome.update(errors=errors, latest_rejected_submission=submission(response))
+    return outcome
 
 
 def _assessment_artifacts(reference: Reference | None, disputes: DisputeReview | None) -> dict[str, list[dict]]:
@@ -290,11 +376,23 @@ def _verify_construction(request: CaseRequest, journal: Journal, state: State, s
             not _exact_basis(row, sources) for row in decision.findings):
         return _rejected('Verification requires a distinct affected Source and exact documentary citations'), {}, False
     packet = {**_documentary_input(state), 'findings': [row.model_dump(mode='json') for row in decision.findings]}
-    try:
-        result = _ask(journal, f'{slot}-verify', 'verify_construction', packet, request.qualification.adjudicator,
-                      ConstructionVerification)
-    except (ValidationError, OutputContractFailure):
-        return _rejected('Independent construction verification did not return valid findings'), {}, True
+    if request.limits.native_construction:
+        verification = stage_packet('verify_construction', packet, request.qualification.adjudicator,
+                                    ConstructionVerification, structured=True)
+        response = journal.attempt(f'{slot}-verify', verification)
+        try:
+            result = validate_stage_output(response, ConstructionVerification)
+        except OutputContractFailure as error:
+            details = (validation_errors(error.__cause__) if isinstance(error.__cause__, ValidationError)
+                       else [issue([], response.output_error or 'verification_response', str(error))])
+            return {**_rejected('Independent verifier response failed validation'),
+                    'verifier_diagnostics': details}, {}, True
+    else:
+        try:
+            result = _ask(journal, f'{slot}-verify', 'verify_construction', packet, request.qualification.adjudicator,
+                          ConstructionVerification)
+        except (ValidationError, OutputContractFailure):
+            return _rejected('Independent construction verification did not return valid findings'), {}, True
     if len(result.findings) != len(ids) or {row.source_id for row in result.findings} != ids or any(
             (row.basis and not _exact_basis(row, sources)) or
             (row.decision == 'confirmed' and (not row.author_instruction or not _exact_basis(row, sources)))

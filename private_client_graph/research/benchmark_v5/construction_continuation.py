@@ -14,7 +14,7 @@ from .case import CasePlan, _panels, preflight_case
 from .contracts import BenchmarkUtility, CaseRequest, CaseResult, Contract, Key, Limits, MatterPlan, ModelRoute, Reference
 from .diagnostic_continuation import _separate_custody
 from .evidence_resources import CaseOpenRouter
-from .providers import CaseProvider, OpenRouter
+from .providers import CaseProvider, OpenRouter, construction_route
 from .qualification import criteria_results
 from .remediation import RemediationFailure
 from .storage import (AttemptFailure, Cancelled, Journal, LiveAuthority, bind_live_authority, case_dir,
@@ -26,7 +26,7 @@ _KIND = 'v5-construction-continuation'
 
 
 class ContinuationPlan(Contract):
-    version: Literal['pcg-v5-construction-continuation-v2'] = 'pcg-v5-construction-continuation-v2'
+    version: Literal['pcg-v5-construction-continuation-v3'] = 'pcg-v5-construction-continuation-v3'
     parent_case: Key
     parent_commitment: str
     case: CasePlan
@@ -75,9 +75,14 @@ def _plan(retained: _RetainedConstruction, limits: Limits) -> ContinuationPlan:
     coordination = request.coordination.model_copy(update={
         'allow_source_extension': False, 'allow_documentary_reauthoring': False,
     })
+    profile = request.qualification
+    if limits.native_construction:
+        coordination = coordination.model_copy(update={'decisions_per_revision': 10})
+        profile = profile.model_copy(update={'designer': construction_route()})
     request = CaseRequest.model_validate({
         **request.model_dump(mode='json'), 'limits': limits.model_dump(mode='json'),
         'coordination': {**coordination.model_dump(mode='json'), 'reflection': {'draft_repairs': 0}},
+        'qualification': profile.model_dump(mode='json'),
     })
     return ContinuationPlan(parent_case=retained.result.case_id, parent_commitment=retained.commitment,
                             case=preflight_case(request), execution_digest=checksum(Path(__file__).read_bytes()))
