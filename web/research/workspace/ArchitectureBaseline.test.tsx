@@ -66,7 +66,7 @@ const baseline: Baseline = {
 
 it("separates U8, shows conservative semantic bounds and preserves campaign warnings", async () => {
   vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve({ ok: true,
-    json: async () => url.endsWith("/hybrid-study") ? null : baseline,
+    json: async () => url.endsWith("/cost-results") ? [] : url.endsWith("/hybrid-study") ? null : baseline,
   })));
   render(<ArchitectureBaseline />);
   expect(await screen.findByText("70.00%–80.00%")).toBeTruthy();
@@ -92,7 +92,7 @@ it("shows Hybrid performance and study verdicts alongside the existing baseline"
       documentary_quality: "No Evidence additions", progression: "Do not progress" },
   }] };
   vi.stubGlobal("fetch", vi.fn((url: string) => Promise.resolve({ ok: true,
-    json: async () => url.endsWith("/hybrid-study") ? study : baseline,
+    json: async () => url.endsWith("/cost-results") ? [] : url.endsWith("/hybrid-study") ? study : baseline,
   })));
 
   render(<ArchitectureBaseline />);
@@ -107,8 +107,11 @@ it("shows Hybrid performance and study verdicts alongside the existing baseline"
 });
 
 it("shows an explicit unavailable state when baseline inventory cannot be read", async () => {
-  vi.stubGlobal("fetch", vi.fn((url: string) => url.endsWith("/hybrid-study")
-    ? Promise.resolve({ ok: true, json: async () => null }) : Promise.reject(new Error("No compatible retained Runs"))));
+  vi.stubGlobal("fetch", vi.fn((url: string) => {
+    if (url.endsWith("/cost-results")) return Promise.resolve({ ok: true, json: async () => [] });
+    if (url.endsWith("/hybrid-study")) return Promise.resolve({ ok: true, json: async () => null });
+    return Promise.reject(new Error("No compatible retained Runs"));
+  }));
   render(<ArchitectureBaseline />);
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("No compatible retained Runs"));
   expect(screen.getByRole("button", { name: "Retry read" })).toBeTruthy();

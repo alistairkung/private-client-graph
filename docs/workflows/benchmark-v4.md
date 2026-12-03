@@ -189,6 +189,29 @@ paired Run directories. Run
 `uv run pytest tests/research/test_benchmark_v4.py tests/research/test_v3_evaluation_protocol.py`.
 CI uses synthetic fixtures and substituted provider responses.
 
+## Inspect Graph F1 and cost
+
+In the Experiment's **Run history & performance**, choose **Qualified** and
+**Vs Cost**. Select or focus a point to read its Graph F1 and cost. Full pipeline
+estimates use frozen rates and verified usage, including inherited execution and
+semantic calls charged within the Run. Runs with incomplete pricing or usage
+remain in the scores table with a reason. Semantic findings and unresolved
+bounds remain visible in the evaluation and comparison views.
+
+CI runs the same Workbench lifecycle with a substituted provider and uploads
+`benchmark-v4-score-cost`. For a Benchmark run from the CLI, generate the same
+metrics-only result after execution with
+`uv run python -m private_client_graph.research benchmark-cost-result BUNDLE`.
+Add `--substituted-provider` when the usage comes from a test substitute.
+
+To inspect an exported result in Workbench, place it in `ci-benchmark-cost/`
+under the private Research artifact root as `<run_id>.json`. Use mode `0700`
+for the directory and `0600` for each file. Open **Architecture baseline** and
+find **CI Benchmark results** below the canonical leaderboard. The export
+contains aggregate scores, usage and missing-cost counts, and Run and scorer
+commitments. Keep the original Run artifacts in private custody for
+verification or replay.
+
 ## PCG Evaluation
 
 The five headline metrics combine relationship correctness and approved evidence

@@ -151,7 +151,9 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
     const frozenCost = mixed.observation_origin === "live"
       ? verifiedFullPipelineCost(run.pipeline_usage?.full_pipeline)
       : null;
-    const cost = run.reference_cost ?? frozenCost;
+    const versioned = run.plan?.preview.proposal.evaluation_mode != null;
+    const reference = versioned && frozenCost ? undefined : run.reference_cost;
+    const cost = reference ?? frozenCost;
     const score = mixed.combined;
     const state = quality?.state ?? mixed.state;
     const complete = state === "complete";
@@ -161,7 +163,9 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
     const unified = run.plan.preview.evidence_call_maximum != null;
     const publication = scorePublication(run, summary?.state, assessment?.error);
     const published = publication === "published";
-    const costReady = published && complete && (!unified || summary?.state === "complete");
+    const evaluationAllowsCost = !unified || summary?.state === "complete" ||
+      (versioned && (summary?.state === "complete_with_failures" || summary?.state === "pending"));
+    const costReady = published && complete && evaluationAllowsCost;
     return {
       id: run.id,
       lifecycle: runStatusLabel(run, summary?.state),
@@ -175,7 +179,7 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
       f1: published ? score?.f1 ?? null : null,
       measures: published ? {
         ...graphMeasures(run, summary),
-        ...assessmentMeasures(summary, run.plan?.preview.proposal.evaluation_mode != null),
+        ...assessmentMeasures(summary, versioned),
       } : undefined,
       awaitingGraph: unified ? publication === "loading" : waitingForRun,
       awaitingEvidence: unified ? publication === "loading" : assessmentReady ? !summary && !assessment?.error : waitingForRun,
@@ -184,7 +188,7 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
       scoreState: publication === "loading" ? "pending" : !published || state === "unmeasured" ? "unavailable" : state,
       coverage: { scored: score?.valid_graphs ?? 0, planned: run.observations.length },
       cost: (published ? cost : null) ?? { total: null, currency: null },
-      costBasis: run.reference_cost ? "reference_rate_estimate" : frozenCost ? "verified_provider_estimate" : undefined,
+      costBasis: reference ? "reference_rate_estimate" : frozenCost ? "verified_provider_estimate" : undefined,
       fullPipelineCost: true,
       scopeIdentity: `${mixed.scope_sha256}:${mixed.scoring_sha256}:${mixed.observation_origin}`,
       eligibility: {

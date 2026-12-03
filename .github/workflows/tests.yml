@@ -145,6 +145,12 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-results.json
         run: npx playwright test --config "$PLAYWRIGHT_CONFIG" --reporter=line,json
       - uses: actions/upload-artifact@v4
+        if: matrix.suite == 'research-benchmark-lifecycle'
+        with:
+          name: benchmark-v4-score-cost
+          path: web/test-results/**/benchmark-cost-results/*.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: browser-test-results-${{ matrix.suite }}

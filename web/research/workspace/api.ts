@@ -1,6 +1,7 @@
 import type {
   CaseMetadata,
   BenchmarkRoster,
+  BenchmarkCostResult,
   RunObservation,
   Command,
   CopyRunDraft,
@@ -159,3 +160,6 @@ export const getArchitectureBaseline = (signal?: AbortSignal) =>
 
 export const getHybridStudy = (signal?: AbortSignal) =>
   request<HybridStudy | null>("/benchmark-v4/hybrid-study", undefined, undefined, signal);
+
+export const getCIBenchmarkCost = (signal?: AbortSignal) =>
+  request<BenchmarkCostResult[]>("/benchmark-v4/cost-results", undefined, undefined, signal);

@@ -30,11 +30,12 @@ with tempfile.TemporaryDirectory(prefix='pcg-research-browser-') as directory:
         register_benchmark_browser_fixture(root)
     os.environ['PCG_RESEARCH_ARTIFACTS'] = str(root)
     if os.getenv('PCG_BROWSER_BENCHMARK') == '1':
-        from benchmark_live_browser_fixture import install_leaderboard, install_workload
+        from benchmark_live_browser_fixture import install_ci_cost_results, install_leaderboard, install_workload
 
         os.environ['PCG_BENCHMARK_V4_CUSTODY'] = str(root)
         install_workload()
         install_leaderboard(root)
+        install_ci_cost_results(root)
         from private_client_graph.workbench import workspace_execution
         # Preserve the other live browser cases' explicit repository fixture selection.
         workspace_execution.default_benchmark_draft = lambda _: None

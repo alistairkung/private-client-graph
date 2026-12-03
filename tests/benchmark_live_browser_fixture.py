@@ -90,3 +90,22 @@ def install_leaderboard(root: Path) -> None:
     write_json_once(ext / 'projection-sha256.json', checksum(projection.read_bytes()))
     os.environ['PCG_BENCHMARK_V4_ARCHITECTURE_BASELINE'] = str(baseline)
     os.environ['PCG_BENCHMARK_V4_BM25_CHARACTERIZATION'] = str(ext)
+
+
+def install_ci_cost_results(root: Path) -> None:
+    from private_client_graph.research.agent_designs import get_agent_design
+    from private_client_graph.research.artifacts import write_json_once
+    from private_client_graph.research.benchmark_v4_operations import BenchmarkStageUsage
+    from private_client_graph.workbench.benchmark_cost import BenchmarkCostResult
+
+    directory = root / 'ci-benchmark-cost'
+    directory.mkdir(mode=0o700)
+    for identity, name, cost in [('a' * 32, 'CI fixture', .12), ('b' * 32, 'Missing usage', None)]:
+        design = get_agent_design('extractor-v2').label.model_copy(update={'name': name})
+        row = BenchmarkCostResult(run_id=identity, artifact_sha256='c' * 64, scope_sha256='d' * 64,
+            scoring_sha256='e' * 64, design=design, qualified_f1=.85, graphs_published=32,
+            qualified_conditions=34, provider='substituted', cost=BenchmarkStageUsage(attempts=4,
+                estimated_cost=cost, currency='USD', unpriced_attempts=int(cost is None),
+                tokens=provider.TokenUsage(input_tokens=100, output_tokens=20, cached_tokens=0),
+                provider_seconds=6.0))
+        write_json_once(directory / f'{identity}.json', row.model_dump(mode='json'))

@@ -212,6 +212,20 @@ export type BenchmarkConditionDelta = {
   right_outcome: string;
 };
 
+export type BenchmarkCostResult = {
+  schema_version: 1;
+  run_id: string;
+  artifact_sha256: string;
+  scope_sha256: string;
+  scoring_sha256: string | null;
+  design: AgentDesignLabel;
+  qualified_f1: number;
+  graphs_published: number;
+  qualified_conditions: number;
+  provider: "recorded_usage" | "substituted";
+  cost: BenchmarkStageUsage;
+};
+
 export type BenchmarkDefinition = {
   version: "pcg-benchmark-v4";
   matter_count: 20;

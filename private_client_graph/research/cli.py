@@ -61,6 +61,9 @@ def main(argv: list[str] | None = None) -> None:
     inspect.add_argument('--include-proof-members', action='store_true',
                          help='Include private reference quotations for formal evidence inspection')
     commands.add_parser('summarize').add_argument('bundle', type=Path)
+    cost_result = commands.add_parser('benchmark-cost-result', help='Export aggregate Graph F1 and cost for Workbench')
+    cost_result.add_argument('bundle', type=Path)
+    cost_result.add_argument('--substituted-provider', action='store_true', help='Label usage from a provider substitute')
     historical = commands.add_parser('inspect-v3-baseline', help='Inspect the verified v3 live baseline offline')
     historical.add_argument('archive', type=Path)
     historical.add_argument('admissions', type=Path)
@@ -81,6 +84,12 @@ def main(argv: list[str] | None = None) -> None:
         return
     if args.command == 'inspect-v3-baseline':
         _inspect_v3_baseline(args.archive, args.admissions, include_proof_members=args.include_proof_members)
+        return
+    if args.command == 'benchmark-cost-result':
+        from private_client_graph.workbench.benchmark_cost import benchmark_cost_result
+
+        path = args.bundle.resolve()
+        print(benchmark_cost_result(path.parent, path.name, substituted=args.substituted_provider).model_dump_json())
         return
     bundle = Bundle.open(args.bundle)
     if args.command == 'run':

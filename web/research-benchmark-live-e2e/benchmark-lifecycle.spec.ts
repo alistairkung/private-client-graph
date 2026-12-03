@@ -1,6 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { mkdir, writeFile } from "node:fs/promises";
+import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
-test("Benchmark authorizes canonical evaluation by default and exposes unresolved credit", async ({ page }) => {
+test("Benchmark authorizes canonical evaluation by default and exposes unresolved credit", async ({ page }, testInfo) => {
   await page.goto("/#new=1");
   await page.getByLabel("Experiment name", { exact: true }).fill("Canonical evaluation lifecycle");
   await page.getByRole("button", { name: "Create experiment", exact: true }).click();
@@ -34,6 +35,16 @@ test("Benchmark authorizes canonical evaluation by default and exposes unresolve
   await expect(page.getByText(/Evaluation published with.*assessment failure/).first()).toBeVisible();
   await expect(page.getByText("98.59%–100.00%", { exact: true }).first()).toBeVisible();
 
+  await page.getByRole("tab", { name: "Vs Cost" }).click();
+  await page.getByRole("radio", { name: "Qualified" }).check();
+  const graphPlot = page.getByRole("figure", { name: "Qualified Graph F1" });
+  const point = graphPlot.getByRole("button", { name: /Run 1.*Qualified Graph F1/ });
+  await expect(point).toBeVisible();
+  await point.focus();
+  await expect(graphPlot.getByRole("group", { name: "Inspected Run" })).toContainText(/USD 0\.00/);
+
+  await retainCostResult(page, testInfo, plan.id);
+
   await page.getByRole("button", { name: "Next run", exact: true }).click();
   await page.getByRole("button", { name: "Copy Run 1 configuration", exact: true }).click();
   await page.getByLabel("Benchmark evaluation").selectOption("exact_only");
@@ -52,6 +63,7 @@ test("Benchmark authorizes canonical evaluation by default and exposes unresolve
   }).toBe("exact_only");
   const evaluation = page.getByRole("region", { name: "PCG Evaluation" });
   await expect(evaluation.getByRole("status").filter({ hasText: "Exact-only diagnostic" })).toBeVisible();
+  await retainCostResult(page, testInfo, exact.id);
 
   const comparator = page.getByRole("combobox", { name: "Compare with verified Run" });
   await comparator.selectOption(plan.id);
@@ -67,3 +79,27 @@ test("the architecture leaderboard shows canonical ranges and evaluation status"
   await expect(bm25).toContainText("Canonical evaluation settled with bounds");
   await expect(page.getByText("BM25 characterization settled with bounds · Q8 progression failed")).toBeVisible();
 });
+
+test("CI Benchmark results can be inspected in the Workbench cost plot", async ({ page }) => {
+  await page.goto("/#architecture-baseline=1");
+  const section = page.getByRole("region", { name: "CI Benchmark results" });
+  const plot = section.getByRole("figure", { name: "Qualified Graph F1 vs cost" });
+  const point = plot.getByRole("button", { name: /CI fixture.*85\.00%/ });
+  await point.focus();
+  await expect(plot.getByRole("group", { name: "Inspected Run" })).toContainText("USD 0.1200");
+  await expect(section.getByRole("row", { name: /CI fixture/ })).toContainText("Substituted provider");
+  await expect(section.getByRole("row", { name: /Missing usage/ })).toContainText("1 unpriced attempt");
+  await expect(plot.getByRole("button", { name: /Missing usage/ })).toHaveCount(0);
+});
+
+async function retainCostResult(page: Page, testInfo: TestInfo, run: string) {
+  const url = `/api/research/v2/benchmark-v4/cost-results/${run}`;
+  await expect.poll(async () => (await page.request.get(url)).status()).toBe(200);
+  const result = await (await page.request.get(url)).json();
+  expect(result.qualified_f1).toBeGreaterThan(0);
+  expect(result.cost.estimated_cost).toBeGreaterThan(0);
+  await mkdir(testInfo.outputPath("benchmark-cost-results"), { recursive: true });
+  await writeFile(testInfo.outputPath("benchmark-cost-results", `${run}.json`), JSON.stringify({
+    ...result, provider: "substituted",
+  }));
+}

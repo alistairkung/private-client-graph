@@ -5,6 +5,7 @@ import { ReadState } from "../shared/presentation";
 import { useRead } from "../shared/useRead";
 import { getArchitectureBaseline, getHybridStudy } from "./api";
 import { WorkbenchFrame } from "./WorkbenchFrame";
+import { CIBenchmarkCost } from "./CIBenchmarkCost";
 import "./architecture-baseline.css";
 
 const format = new Intl.NumberFormat("en", { maximumFractionDigits: 3 });
@@ -16,7 +17,10 @@ export function ArchitectureBaseline() {
 
   if (!data) return <WorkbenchFrame title="Benchmark v4 architecture baseline" back="#experiments=1">
     <ReadState error={error} retry={retry} />
-    {error && <HybridReflectionResults />}
+    {error && <>
+      <CIBenchmarkCost />
+      <HybridReflectionResults />
+    </>}
   </WorkbenchFrame>;
 
   return <WorkbenchFrame title="Benchmark v4 architecture baseline" back="#experiments=1"
@@ -56,6 +60,7 @@ export function ArchitectureBaseline() {
       <PairedComparisons comparisons={data.comparisons} />
       {data.rows.map((row) => <ArchitectureDetails key={`${row.architecture}:${row.arm}:${row.run_id}:details`} row={row} />)}
     </>}
+    <CIBenchmarkCost />
     <HybridReflectionResults />
   </WorkbenchFrame>;
 }

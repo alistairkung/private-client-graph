@@ -545,6 +545,28 @@ def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_
     assert json.loads(capsys.readouterr().out) == cli_json
     assert not (bundle.path / 'summary.json').exists()
 
+    research_cli(['benchmark-cost-result', str(bundle.path), '--substituted-provider'])
+    cost_result = json.loads(capsys.readouterr().out)
+    assert cost_result['run_id'] == first.id
+    assert cost_result['provider'] == 'substituted'
+    assert cost_result['qualified_f1'] == retained.benchmark_v4.qualified.f1
+    assert cost_result['cost']['estimated_cost'] is None
+    assert cost_result['cost']['unpriced_attempts'] == 35
+    assert 'configuration' not in cost_result
+    assert 'observations' not in cost_result
+
+    from private_client_graph.research.artifacts import write_json_once
+    from private_client_graph.workbench.benchmark_cost import read_ci_cost_results
+
+    handoff = tmp_path / 'ci-benchmark-cost'
+    handoff.mkdir(mode=0o700)
+    path = handoff / f'{first.id}.json'
+    write_json_once(path, cost_result)
+    assert [result.model_dump(mode='json') for result in read_ci_cost_results(tmp_path)] == [cost_result]
+    path.rename(handoff / f'{second.id}.json')
+    with pytest.raises(ValueError, match='filename differs from its Run ID'):
+        read_ci_cost_results(tmp_path)
+
     assert 'attempts' not in summarize(bundle)['operations']
     assert read_run(tmp_path, identity, first.id).benchmark_v4 == retained.benchmark_v4
 

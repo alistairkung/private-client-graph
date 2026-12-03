@@ -186,6 +186,7 @@ export function RunPerformanceChart({
                 <ComparisonResults
                   series={series}
                   showSharedQualifier={!!supportingMetric}
+                  showCost={tab === "cost"}
                   plotProps={plotProps}
                   costNote={references && <CostNote t={t} />}
                   rows={visible.map(run => ({
@@ -242,9 +243,10 @@ export function RunPerformanceChart({
   );
 }
 
-function ComparisonResults({ series, showSharedQualifier, plotProps, rows, costNote, compactScores }: {
+function ComparisonResults({ series, showSharedQualifier, showCost, plotProps, rows, costNote, compactScores }: {
   series: ComparisonSeries[];
   showSharedQualifier: boolean;
+  showCost: boolean;
   plotProps: Pick<ComponentProps<typeof RunPerformancePlot>, "ticks" | "axis" | "selected" | "select" | "t">;
   rows: PerformanceTableRun[];
   costNote: ReactNode;
@@ -283,6 +285,7 @@ function ComparisonResults({ series, showSharedQualifier, plotProps, rows, costN
             description={definition.description}
             note={sharedQualifier === "Exact-only" ? "Exact-only evaluation" : sharedQualifier}
             points={points}
+            showCost={showCost}
             loading={loading}
             message={points.length ? undefined : loading ? `Loading ${definition.label} scores…` : empty}
           />;
@@ -437,7 +440,7 @@ function runTicks(
     : []);
 }
 
-function costAxisTicks(upper: number) {
+export function costAxisTicks(upper: number) {
   const unit = 10 ** Math.floor(Math.log10(upper / 4));
   const step = unit * ([1, 2, 2.5, 5, 10].find(value => value * unit >= upper / 4) ?? 10);
   const intervals = Math.ceil(upper / step);
