@@ -6,12 +6,11 @@ from . import tracing as trace
 from .agent_designs import executable_reflector_contract
 from .artifacts import Bundle
 from .benchmark_v4_discovery_origin import ReflectionOrigin
-from .execution import Execution
+from .execution import Execution, Provider
 from .reflection_replay import build_reflection_result, reflection_request, require_reflection_envelopes
 from .results import ResearchResult
 from .retained_review import execute_retained_conditions, retained_review_verification
 from .run_plan import ObservationSlot, RunPlan
-from .runner import Provider
 
 
 def execute_reflection(bundle: Bundle, *, provider: Provider, origin: ReflectionOrigin | None,

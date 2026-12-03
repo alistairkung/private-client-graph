@@ -9,7 +9,7 @@ from private_client_graph.canonical_state import reconstruct_graph
 from private_client_graph.extraction.recovery_search import RecoverySearchRecord
 
 from .artifacts import Bundle, write_json_once
-from .execution import Execution
+from .execution import Execution, Provider
 from .live_accounting import verify_retained_attempt
 from .provider import ModelRequest, ModelSettings
 from .recovery import AttemptReader, SearchRecorder, recover_observation
@@ -18,7 +18,6 @@ from .results import ResearchResult
 from .run_plan import ObservationSlot, RunPlan
 
 if TYPE_CHECKING:
-    from .runner import Provider
     from .tracing import ResearchTracing
 
 

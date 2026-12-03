@@ -24,14 +24,15 @@ from .live_accounting import plan_digest
 from .retained_reflector import load_published_reflector
 from .metrics import estimate_cost
 from .plan import Pricing
-from .provider import ModelRequest, ModelResponse, ModelSettings, TokenUsage, json_request_envelope, request_messages
+from .provider import ModelRequest, ModelResponse, ModelSettings, TokenUsage, json_request_envelope
+from .provider import model_request_digest as completeness_request_digest
 from .retained_inputs import RetainedCompletenessCondition, RetainedCompletenessLineage, input_digests, value_digest
 from .results import CompletenessAudit, ResearchResult
 from .run_plan import ObservationSlot, RunPlan
 
 if TYPE_CHECKING:
     from .benchmark_v4 import BenchmarkWorkload
-    from .runner import Provider
+    from .execution import Provider
     from .tracing import ResearchTracing
 
 
@@ -105,10 +106,6 @@ def completeness_request(packet: CompletenessPacket, settings: ModelSettings,
         return ModelRequest(stage='completeness_search', source='', settings=settings,
                             completeness_search=completeness_search_packet(packet))
     return ModelRequest(stage='completeness', source='', settings=settings, completeness=packet)
-
-
-def completeness_request_digest(request: ModelRequest) -> str:
-    return value_digest({'request': request.model_dump(mode='json'), 'messages': request_messages(request)})
 
 
 def execute_completeness(bundle: Bundle, *, provider: 'Provider', origin: object,

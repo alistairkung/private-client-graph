@@ -14,8 +14,9 @@ from private_client_graph.models.canonical_state import CanonicalState
 from private_client_graph.models.source import Source
 
 from .provider import (
-    RECOVERY_INPUT_LIMIT, RECOVERY_OUTPUT_LIMIT, REFLECTOR_BASE_URL, ModelRequest, ModelSettings, request_messages,
+    RECOVERY_INPUT_LIMIT, RECOVERY_OUTPUT_LIMIT, REFLECTOR_BASE_URL, ModelRequest, ModelSettings,
 )
+from .provider import model_request_digest as request_digest
 from .digests import value_digest
 
 
@@ -91,10 +92,6 @@ def reassessment_request(packet: RecoveryReassessmentPacket, settings: ModelSett
                          version: RecoveryReassessmentVersion) -> ModelRequest:
     return ModelRequest(stage='recovery_reassessment', source='', settings=settings, recovery_reassessment=packet,
                         recovery_reassessment_version=version)
-
-
-def request_digest(request: ModelRequest) -> str:
-    return value_digest({'request': request.model_dump(mode='json'), 'messages': request_messages(request)})
 
 
 def recovery_execution_commitment() -> dict:

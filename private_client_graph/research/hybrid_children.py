@@ -1,7 +1,6 @@
 """The two independent recorded Hybrid child Runs."""
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 
@@ -15,7 +14,6 @@ from private_client_graph.extraction.reflector import (
     ReflectionDecision, ReflectionPacket, ReflectionResponse, VerifiedReflectionDecision,
     build_reflection_packet, construct_reflected_graph, verify_reflection,
 )
-from private_client_graph.extraction.reflector_exact_edge import reflection_schema_for_version, verify_reflection_decisions
 from .agent_designs import EVIDENCE_COMPLETENESS, PARALLEL_DISCOVERY_REFLECTOR, completeness_selector_version, get_agent_design
 from .artifacts import Bundle
 from .benchmark_v4 import BenchmarkWorkload
@@ -23,17 +21,16 @@ from .completeness import (
     _parse_response, _publish_additions, _record_usage, completeness_request, completeness_selection_request,
 )
 from .digests import value_digest
-from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT
 from .hybrid_origin import HybridCondition, load_hybrid_origin
-from .provider import ModelRequest, ModelResponse, ModelSettings, json_request_envelope
-from .reflection_replay import reflection_request, require_reflection_envelopes
+from .provider import ModelRequest, ModelSettings, json_request_envelope
+from .reflection_replay import reflection_request, require_reflection_envelopes, review_reflection_attempt
 from .results import CompletenessAudit, ReflectionAudit, ResearchResult
 from .retained_graph import (
     GraphAction, GraphCapability, GraphExecution, ModelCall, Publish, Records, Terminate, ToolCall,
     execute_graph, freeze_graph_plan, request_digest,
 )
 from .retained_graph_plan import GraphStep
-from .runner import Provider
+from .execution import Provider
 
 
 def freeze_hybrid_child(path: Path, parent: Path, workload: BenchmarkWorkload, capability: GraphCapability) -> Bundle:
@@ -87,30 +84,12 @@ class HybridPruning:
         attempt = outcomes.get('reflection')
         if attempt is None:
             return ModelCall('reflection')
-        _bind_reflection_attempt(result, audit, attempt)
-        status = attempt['status']
-        if status in ('uncertain', 'provider_error'):
-            return Terminate(_failed_reflection(result, audit, status, 'provider', attempt.get('error_type')))
-        if status != 'completed':
-            raise ValueError('Unknown reflection receipt status')
-
-        response = ModelResponse.model_validate(attempt['response'])
-        result.usage = response.usage
-        audit.returned_model = response.returned_model
-        audit.system_fingerprint = response.raw_response.get('response_metadata', {}).get('system_fingerprint')
-        if ((response.usage.input_tokens or 0) > AGENT_INPUT_LIMIT
-                or (response.usage.output_tokens or 0) > AGENT_OUTPUT_LIMIT):
-            return Terminate(_failed_reflection(result, audit, 'provider_error', 'provider', 'ReflectionEnvelopeExceeded'))
-        try:
-            parsed = reflection_schema_for_version(2).model_validate(response.payload)
-        except ValidationError:
-            return Terminate(_failed_reflection(result, audit, 'parse_error', 'parse',
-                                                response.error_type or 'InvalidReflectionResponse'))
-        try:
-            decisions = verify_reflection_decisions(self._packet(condition), parsed)
-        except ValueError as error:
-            audit.failure_detail = str(error)
-            return Terminate(_failed_reflection(result, audit, 'edit_error', 'edits', 'InvalidReflectionDecision'))
+        result.attempt_id = audit.attempt_id = attempt['attempt_id']
+        result.state = result.graph = result.sourced_extraction = None
+        decisions = review_reflection_attempt(self._packet(condition), attempt, result, audit,
+                                              version=2, pricing=None)
+        if decisions is None:
+            return Terminate(result)
         return Publish(condition.commitment, PruningChanges(decisions=tuple(decisions)), result)
 
     def publish(self, condition: HybridCondition, action: Publish) -> ResearchResult:
@@ -126,8 +105,9 @@ class HybridPruning:
             candidates, state = construct_reflected_graph(condition.state.read(), condition.candidates.read(), audit.decisions)
             graph = reconstruct_graph(state)
         except ValueError as error:
-            audit.failure_detail = str(error)
-            return _failed_reflection(result, audit, 'graph_error', 'graph', type(error).__name__)
+            result.status, result.stage, result.error_type = 'graph_error', 'graph', type(error).__name__
+            audit.status, audit.failure_detail = 'graph_error', str(error)
+            return result
         result.sourced_extraction, result.state, result.graph = candidates, state, graph
         audit.status = 'completed'
         return result
@@ -274,22 +254,6 @@ def _parent_result(condition: HybridCondition) -> ResearchResult:
 
 def _has_relationships(condition: HybridCondition) -> bool:
     return condition.state is not None and bool(condition.state.read().relationships)
-
-
-def _bind_reflection_attempt(result: ResearchResult, audit: ReflectionAudit, attempt: dict) -> None:
-    result.attempt_id = audit.attempt_id = attempt['attempt_id']
-    result.provider_seconds = attempt.get('provider_seconds')
-    audit.receipt_sha256 = value_digest(attempt)
-
-
-def _failed_reflection(result: ResearchResult, audit: ReflectionAudit,
-                       status: Literal['uncertain', 'provider_error', 'parse_error', 'edit_error', 'graph_error'],
-                       stage: Literal['provider', 'parse', 'edits', 'graph'],
-                       error_type: str | None) -> ResearchResult:
-    result.state = result.graph = result.sourced_extraction = None
-    result.status, result.stage, result.error_type = status, stage, error_type
-    audit.status = 'decision_error' if status == 'edit_error' else status
-    return result
 
 
 def _completeness_packet(condition: HybridCondition) -> CompletenessPacket:

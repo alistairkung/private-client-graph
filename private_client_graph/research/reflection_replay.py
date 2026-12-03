@@ -5,12 +5,13 @@ from typing import Any
 from pydantic import ValidationError
 
 from private_client_graph.canonical_state import reconstruct_graph
-from private_client_graph.extraction.reflector import ReflectionPacket, construct_reflected_graph
+from private_client_graph.extraction.reflector import ReflectionPacket, VerifiedReflectionDecision, construct_reflected_graph
 from private_client_graph.extraction.reflector_exact_edge import reflection_schema_for_version, verify_reflection_decisions
 
 from .benchmark_v4_discovery_origin import ReflectionOrigin
 from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT
 from .metrics import estimate_cost
+from .plan import Pricing
 from .provider import ModelRequest, ModelResponse, ModelSettings
 from .reconciliation_replay import reconciliation_input_envelope
 from .results import ReflectionAudit, ResearchResult
@@ -54,28 +55,12 @@ def build_reflection_result(plan: RunPlan, origin: ReflectionOrigin, slot: Obser
     if (attempt_id is None or attempt.get('attempt_id') != attempt_id
             or attempt.get('request') != request.model_dump(mode='json')):
         raise ValueError('Retained reflection attempt differs from its frozen packet')
-    audit.receipt_sha256 = value_digest(dict(attempt))
-    result.provider_seconds = attempt.get('provider_seconds')
-    response = _retained_response(plan, attempt, result, audit)
-    if response is None:
-        return result
-
-    try:
-        parsed = reflection_schema_for_version(version).model_validate(response.payload)
-    except ValidationError:
-        result.status, result.stage = 'parse_error', 'parse'
-        result.error_type = response.error_type or 'InvalidReflectionResponse'
-        audit.status, audit.failure_detail = 'parse_error', 'The response does not match the reflection decision schema.'
-        return result
-    try:
-        audit.decisions = verify_reflection_decisions(packet, parsed)
-    except ValueError as error:
-        result.status, result.stage, result.error_type = 'edit_error', 'edits', 'InvalidReflectionDecision'
-        audit.status, audit.failure_detail = 'decision_error', str(error)
+    decisions = review_reflection_attempt(packet, attempt, result, audit, version=version, pricing=plan.pricing)
+    if decisions is None:
         return result
     assert parent.state is not None and parent.sourced_extraction is not None
     try:
-        extraction, state = construct_reflected_graph(parent.state, parent.sourced_extraction, audit.decisions)
+        extraction, state = construct_reflected_graph(parent.state, parent.sourced_extraction, decisions)
         graph = reconstruct_graph(state)
     except ValueError as error:
         result.status, result.stage, result.error_type = 'graph_error', 'graph', type(error).__name__
@@ -86,7 +71,33 @@ def build_reflection_result(plan: RunPlan, origin: ReflectionOrigin, slot: Obser
     return result
 
 
-def _retained_response(plan: RunPlan, attempt: Mapping[str, Any], result: ResearchResult,
+def review_reflection_attempt(packet: ReflectionPacket, attempt: Mapping[str, Any], result: ResearchResult,
+                              audit: ReflectionAudit, *, version: int, pricing: Pricing | None
+                              ) -> list[VerifiedReflectionDecision] | None:
+    """Validate a matching receipt before a caller constructs or proposes its graph."""
+    audit.receipt_sha256 = value_digest(dict(attempt))
+    result.provider_seconds = attempt.get('provider_seconds')
+    response = _retained_response(pricing, attempt, result, audit)
+    if response is None:
+        return None
+
+    try:
+        parsed = reflection_schema_for_version(version).model_validate(response.payload)
+    except ValidationError:
+        result.status, result.stage = 'parse_error', 'parse'
+        result.error_type = response.error_type or 'InvalidReflectionResponse'
+        audit.status, audit.failure_detail = 'parse_error', 'The response does not match the reflection decision schema.'
+        return None
+    try:
+        audit.decisions = verify_reflection_decisions(packet, parsed)
+    except ValueError as error:
+        result.status, result.stage, result.error_type = 'edit_error', 'edits', 'InvalidReflectionDecision'
+        audit.status, audit.failure_detail = 'decision_error', str(error)
+        return None
+    return audit.decisions
+
+
+def _retained_response(pricing: Pricing | None, attempt: Mapping[str, Any], result: ResearchResult,
                        audit: ReflectionAudit) -> ModelResponse | None:
     if attempt['status'] == 'uncertain':
         result.status, result.stage = 'uncertain', 'provider'
@@ -100,7 +111,7 @@ def _retained_response(plan: RunPlan, attempt: Mapping[str, Any], result: Resear
         raise ValueError('Unknown reflection receipt status')
     response = ModelResponse.model_validate(attempt['response'])
     result.usage = response.usage
-    result.incremental_cost = estimate_cost(response.usage, plan.pricing)
+    result.incremental_cost = estimate_cost(response.usage, pricing)
     audit.returned_model = response.returned_model
     metadata = response.raw_response.get('response_metadata', {})
     audit.system_fingerprint = metadata.get('system_fingerprint')

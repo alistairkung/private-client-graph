@@ -11,13 +11,12 @@ from .agent_designs import HYBRID_RECONCILIATION, REASONED_RECONCILIATION
 from .artifacts import Bundle
 from .benchmark_v4_discovery_origin import DiscoveryOrigin
 from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT
-from .execution import Execution
+from .execution import Execution, Provider
 from .provider import ModelRequest, ModelSettings
 from .reconciliation_replay import build_reconciliation_result, reconciliation_input_envelope, reconciliation_request
 from .results import ResearchResult
 from .retained_review import execute_retained_conditions, retained_review_verification
 from .run_plan import ObservationSlot, RunPlan
-from .runner import Provider
 
 
 @dataclass(frozen=True)

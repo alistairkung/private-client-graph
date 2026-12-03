@@ -12,12 +12,13 @@ from private_client_graph.canonical_state import reconstruct_graph
 from .agent_designs import AgentDesign
 from .artifacts import Bundle, _safe_id, write_json_once
 from .digests import value_digest
-from .execution import Execution, run_execution
+from .execution import Execution, Provider, run_execution
 from .hybrid_origin import HybridCondition, HybridOrigin
-from .provider import ModelRequest, ModelSettings, request_messages
+from .provider import ModelRequest, ModelSettings
+from .provider import model_request_digest as request_digest
 from .results import ResearchResult
 from .retained_graph_plan import GraphConditionPlan, GraphOutcome, GraphStep, RetainedGraphPlan
-from .runner import Provider, validate_environment
+from .runner import validate_environment
 
 
 @dataclass(frozen=True)
@@ -62,10 +63,6 @@ class GraphCapability(Protocol):
                 settings: ModelSettings) -> ModelRequest: ...
     def tool(self, step: GraphStep, condition: HybridCondition, predecessors: Records) -> tuple[Any, Any]: ...
     def publish(self, condition: HybridCondition, action: Publish) -> ResearchResult: ...
-
-
-def request_digest(request: ModelRequest) -> str:
-    return value_digest({'request': request.model_dump(mode='json'), 'messages': request_messages(request)})
 
 
 def freeze_graph_plan(origin: HybridOrigin, capability: GraphCapability) -> RetainedGraphPlan:
