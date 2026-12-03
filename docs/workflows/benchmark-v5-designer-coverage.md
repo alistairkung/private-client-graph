@@ -23,3 +23,5 @@ After separate authorization of the two exact preflight digests and a passing CI
 - A positive benchmark contribution requires at least one admitted Matter with a qualified formal proof target. Keep a shortfall as a pilot result. Retain exclusions and empty references under their actual scientific dispositions. Independently inspect blinded Sources before assigning broader benchmark utility.
 
 This is an end-to-end feasibility experiment on fresh documentary histories. It cannot isolate the effect of the Designer prompt from the quotation and completion changes, or estimate reliability from two Matters.
+
+The [separate diagnostic continuation proposal](benchmark-v5-diagnostic-continuation.md) uses the retained exploratory Matter and preserves the pilot's original result.
