@@ -50,13 +50,13 @@ def _parallel_discovery(*args, **kwargs):
 
 
 def _reasoned_reconciliation(*args, **kwargs):
-    from .reasoned_reconciliation import execute_retained_reconciliation
-    return execute_retained_reconciliation(*args, hybrid=False, **kwargs)
+    from .reasoned_reconciliation import REASONED, execute_reconciliation
+    return execute_reconciliation(*args, behaviour=REASONED, **kwargs)
 
 
 def _hybrid_reconciliation(*args, **kwargs):
-    from .reasoned_reconciliation import execute_retained_reconciliation
-    return execute_retained_reconciliation(*args, hybrid=True, **kwargs)
+    from .reasoned_reconciliation import HYBRID, execute_reconciliation
+    return execute_reconciliation(*args, behaviour=HYBRID, **kwargs)
 
 
 def _reflection(*args, **kwargs):
