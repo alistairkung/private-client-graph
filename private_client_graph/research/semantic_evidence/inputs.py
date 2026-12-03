@@ -1,27 +1,33 @@
 """Freeze approved routes and verified attachments from a completed Benchmark v4 Run."""
 import json
 from collections.abc import Sequence
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
 from pydantic import Field, model_validator
 
 from benchmark_v3.replay_evidence import EvidencePair, _attached_evidence
 from private_client_graph.models.evaluation_result import SemanticEdge
 from private_client_graph.models.source import Source
-from private_client_graph.research.artifacts import Bundle, checksum
+from private_client_graph.research.artifacts import (
+    Bundle, benchmark_v4_scoring_digest, benchmark_v4_scoring_identity, checksum,
+)
 from private_client_graph.research.benchmark_v4 import BenchmarkWorkload
 from private_client_graph.research.benchmark_v4_run import VerifiedV4Run, evaluate_retained_run
 from private_client_graph.research.evidence_quality import (
     EvidenceQuality, ProofMatch, match_proof_routes, report_evidence_quality,
+)
+from private_client_graph.research.evidence_stage import (
+    EvidenceContract, LEGACY_EVIDENCE_CONTRACT, PAIR_EVIDENCE_CONTRACT,
 )
 from private_client_graph.research.live_accounting import retained_run_attempts
 
 from .judging import JudgePacket, Quotation, exact_matches, make_packet
 from .source_context import Contract, QuotationOccurrence, quotation_occurrences
 
-VERSION: Literal['pcg-semantic-evidence-equivalence'] = 'pcg-semantic-evidence-equivalence'
+VERSION = LEGACY_EVIDENCE_CONTRACT
 EXPECTED_TARGETS = 71
 EXPECTED_MULTI_SOURCE = 30
 ExactOutcome = Literal['complete', 'incomplete', 'missing_relationship', 'unavailable_graph']
@@ -40,6 +46,8 @@ class Item(Contract):
     condition: str
     baseline: Baseline
     source_ids: dict[str, str]
+    source_commitments: dict[str, Annotated[str, Field(pattern=r'^[a-f0-9]{64}$')]] = Field(
+        default_factory=dict, exclude_if=lambda value: not value)
     members: tuple[Quotation, ...]
     quotations: tuple[Quotation, ...]
     alternatives: tuple[tuple[str, ...], ...]
@@ -67,6 +75,8 @@ class Item(Contract):
         if ({quote.source for quote in (*self.members, *self.quotations)} != self.source_ids.keys()
                 or len(set(self.source_ids.values())) != len(self.source_ids)):
             raise ValueError('Quotation Source mapping must be complete and one-to-one')
+        if self.source_commitments and self.source_commitments.keys() != self.source_ids.keys():
+            raise ValueError('Frozen Source commitments must cover all attributed Sources')
         approved_sources = {member.source for member in self.members}
         expected_contexts = {quote.id for quote in self.quotations if quote.source in approved_sources}
         if self.occurrences.keys() != expected_contexts or any(
@@ -100,7 +110,8 @@ class AssessmentInputs(Contract):
         return tuple(sorted((item for item in self.targets if item.packet is not None), key=lambda item: item.id))
 
 
-def extract_inputs(run_directory: Path, workload: BenchmarkWorkload) -> AssessmentInputs:
+def extract_inputs(run_directory: Path, workload: BenchmarkWorkload, *,
+                   version: EvidenceContract = PAIR_EVIDENCE_CONTRACT) -> AssessmentInputs:
     """Verify the committed Run before freezing its qualified formal targets."""
     manifest_sha256 = checksum((run_directory / 'manifest.json').read_bytes())
     bundle = Bundle.open(run_directory)
@@ -116,11 +127,47 @@ def extract_inputs(run_directory: Path, workload: BenchmarkWorkload) -> Assessme
         extractor_run=run_directory.name, extractor_manifest_sha256=manifest_sha256,
         evidence_quality=report_evidence_quality(retained.evaluation.qualified, workload.qualified, retained.results,
             mixed=retained.evaluation.summary).quality,
-        targets=tuple(_retained_targets(workload, retained)),
+        targets=tuple(_retained_targets(workload, retained, version)),
     )
 
 
-def _retained_targets(workload: BenchmarkWorkload, retained: VerifiedV4Run) -> list[Item]:
+def verify_run_manifest(run_directory: Path, inputs: AssessmentInputs) -> None:
+    raw = (run_directory / 'manifest.json').read_bytes()
+    if (checksum(raw) != inputs.extractor_manifest_sha256 or inputs.extractor_run != run_directory.name
+            or json.loads(raw)['plan']['run_id'] != inputs.extractor_run):
+        raise ValueError('Semantic Evidence is bound to a different Benchmark v4 Run manifest')
+
+
+def archived_inputs(inputs: AssessmentInputs, workload: BenchmarkWorkload) -> AssessmentInputs:
+    """Add Source commitments to sealed, independently replayed historical graph inputs."""
+    quality = inputs.evidence_quality
+    if (quality.scope_sha256 != workload.roster.sha256
+            or quality.qualified_reference_sha256 != workload.roster.definition.qualified.private_register_sha256
+            or quality.scoring_sha256 != benchmark_v4_scoring_identity(benchmark_v4_scoring_digest())):
+        raise ValueError('Historical assessment differs from the active frozen Benchmark v4 scoring scope')
+    items = {(item.condition, item.edge): item for item in inputs.targets}
+    checked = []
+    for condition in workload.qualified:
+        saved = condition.frozen.saved
+        for proof in match_proof_routes(saved, None):
+            item = items.pop((saved.condition, proof.edge), None)
+            if item is None:
+                raise ValueError('Historical assessment is missing a frozen formal target')
+            actual = {(item.source_ids[quote.source], quote.text) for quote in item.quotations}
+            proof = replace(proof, routes=tuple(
+                replace(route, matched=frozenset(actual.intersection(route.required))) for route in proof.routes))
+            restored = _retained_item(condition.family, saved.condition,
+                actual if item.quotations else None, condition.frozen.sources, proof,
+                has_graph=item.baseline.exact_outcome != 'unavailable_graph', include_commitments=True)
+            if restored != item.model_copy(update={'source_commitments': restored.source_commitments}):
+                raise ValueError('Historical target, Source occurrences or approved routes differ from custody')
+            checked.append(restored)
+    if items:
+        raise ValueError('Historical assessment includes unexpected formal targets')
+    return inputs.model_copy(update={'targets': tuple(checked)})
+
+
+def _retained_targets(workload: BenchmarkWorkload, retained: VerifiedV4Run, version: EvidenceContract) -> list[Item]:
     targets = []
     for condition in workload.qualified:
         saved = condition.frozen.saved
@@ -132,12 +179,14 @@ def _retained_targets(workload: BenchmarkWorkload, retained: VerifiedV4Run) -> l
         attached = _attached_evidence(state) if state is not None else {}
         for proof in match_proof_routes(saved, state):
             targets.append(_retained_item(condition.family, saved.condition, attached.get(proof.edge),
-                           condition.frozen.sources, proof, has_graph=state is not None))
+                           condition.frozen.sources, proof, has_graph=state is not None,
+                           include_commitments=version == PAIR_EVIDENCE_CONTRACT))
     return targets
 
 
 def _retained_item(family: str, condition: str, pairs: set[EvidencePair] | None,
-                   sources: Sequence[Source], proof: ProofMatch, *, has_graph: bool) -> Item:
+                   sources: Sequence[Source], proof: ProofMatch, *, has_graph: bool,
+                   include_commitments: bool = False) -> Item:
     required = {pair for route in proof.routes for pair in route.required}
     actual = pairs if pairs is not None else set()
     source_texts = _verify_quotations(required | actual, sources)
@@ -157,7 +206,10 @@ def _retained_item(family: str, condition: str, pairs: set[EvidencePair] | None,
         edge=proof.edge, family=family, condition=condition,
         baseline=Baseline(exact_outcome=outcome, best_exact_pair_coverage=float(proof.coverage),
                           joint_only=proof.joint_only),
-        source_ids=source_ids, members=members, quotations=quotations,
+        source_ids=source_ids,
+        source_commitments={labels[source.id]: checksum(source.model_dump_json().encode())
+                            for source in sources if source.id in labels} if include_commitments else {},
+        members=members, quotations=quotations,
         occurrences={quote.id: quotation_occurrences(source_texts[source_ids[quote.source]], quote.id, quote.text)
                      for quote in quotations if quote.source in approved_sources},
         alternatives=tuple(tuple(member_ids[pair] for pair in route.required) for route in proof.routes),

@@ -125,7 +125,8 @@ the [execution workflow](persistent-research-workspaces.md).
 
 1. Create or select an Experiment. Choose **PCG Benchmark v4** and an
    **Agent Design**. **Review run** shows the complete budget, which includes
-   up to 35 agent calls and 71 evidence judge calls. The estimate uses
+   up to 35 agent calls for a fresh single-worker Run and 192 evidence judge
+   calls under the [pair assessment contract](semantic-evidence-pair-v2.md). The estimate uses
    undiscounted input and output rates, the provider context limit for agent
    inputs, and the frozen output and judge request limits. It excludes any
    spend already incurred by a retained extraction origin.
@@ -146,8 +147,8 @@ the [execution workflow](persistent-research-workspaces.md).
    add no cost. Costs without verified usage remain unavailable.
 
 **Completed with evaluation warnings** means the Run published scores with one
-or more invalid, failed or oversized evidence assessments. Those assessments
-contribute no additional semantic credit. **Failed** means execution failed
+or more invalid, failed or unassessed Evidence comparisons. The report retains
+the credit from other validated comparisons. **Failed** means execution failed
 before it could publish the unified evaluation.
 
 The Resolver receives the same ordered Sources and the existing candidate

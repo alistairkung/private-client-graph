@@ -24,6 +24,9 @@ from private_client_graph.research.benchmark_v4 import BenchmarkWorkload, load_r
 from private_client_graph.research.benchmark_v4_run import evaluate_retained_run, require_frozen_plan
 from private_client_graph.research.benchmark_v4_scoring import evaluate_benchmark_v4
 from private_client_graph.research.evidence_quality import report_evidence_quality
+from private_client_graph.research.evidence_stage import (
+    JUDGE_CALL_LIMIT, LEGACY_EVIDENCE_CONTRACT, PAIR_EVIDENCE_CONTRACT, PAIR_JUDGE_CALL_LIMIT,
+)
 from private_client_graph.research.exploratory_reference import ConsensusReference
 from private_client_graph.research.inputs import ResearchInput
 from private_client_graph.research.parallel_discovery_replay import worker_request
@@ -250,13 +253,13 @@ def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
     assert parallel.agent_design.name == 'Parallel Discovery'
     assert parallel.planned_observations == 35
     assert parallel.invocation_cap == parallel.extraction_call_maximum == 70
-    assert parallel.total_call_maximum == 141
+    assert parallel.total_call_maximum == 70 + PAIR_JUDGE_CALL_LIMIT
     assert parallel.resolution_call_maximum == 0
     preview = preview_run(draft.configuration, tmp_path)
     assert preview.extraction_call_maximum == preview.planned_observations == 35
     assert preview.resolution_call_maximum == 0
-    assert preview.evidence_call_maximum == 71
-    assert preview.total_call_maximum == 106
+    assert preview.evidence_call_maximum == PAIR_JUDGE_CALL_LIMIT
+    assert preview.total_call_maximum == 35 + PAIR_JUDGE_CALL_LIMIT
     assert preview.maximum_cost_usd > 0
     with pytest.raises(ValueError, match='all 35'):
         preview_run(draft.configuration.model_copy(update={'input_ids': draft.configuration.input_ids[:-1]}), tmp_path)
@@ -486,7 +489,8 @@ def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_
     assert calls == []
 
     authorize(bundle, first, LiveApproval(request_id='approve', plan_digest=first.digest,
-        approved=True, task_id=first.task_id, expected_task_usage=0, expected_task_cap=0, task_cap=106),
+        approved=True, task_id=first.task_id, expected_task_usage=0, expected_task_cap=0,
+        task_cap=first.preview.proposal.task_call_cap),
         'http://localhost')
     bundle.authorization_id = 'approve'
 
@@ -824,10 +828,11 @@ def _full_evidence_fixture(template):
 
 
 @pytest.mark.parametrize('judge_mode', ['exact', 'equivalent', 'invalid', 'legacy_limit', 'failed', 'interrupt', 'over_limit', 'parallel'])
-def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_path, monkeypatch, workload, judge_mode):
+def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
+        tmp_path, monkeypatch, workload, judge_mode, capsys):
     from private_client_graph.research import benchmark_v4_operations, provider
     from private_client_graph.research.live_accounting import initialize_task
-    from private_client_graph.research.semantic_evidence import assessment, judging
+    from private_client_graph.research.semantic_evidence import assessment
     from private_client_graph.research.semantic_evidence.reporting import report_run
     from private_client_graph.workbench import supervisor, worker
     from private_client_graph.workbench.execution_contracts import Command, LiveApproval
@@ -846,11 +851,16 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
     previous_prompt_digest = '8543833a9a172737e2d18800588b831efbf72b102cca56b60b62e0601e35ba47'
     if judge_mode == 'legacy_limit':
         # Simulate a Run frozen before the judge contract changed.
-        monkeypatch.setattr(judging, 'SYSTEM_PROMPT', judging.judge_prompt_for_commitment(previous_prompt_digest))
+        from private_client_graph.workbench import run_planning
+        evidence_stage = run_planning._evidence_stage
+        monkeypatch.setattr(run_planning, '_evidence_stage', lambda *args: evidence_stage(*args).model_copy(update={
+            'scorer': LEGACY_EVIDENCE_CONTRACT, 'judge_calls': JUDGE_CALL_LIMIT,
+            'prompt_sha256': previous_prompt_digest, 'reliability_policy': None,
+        }))
     if judge_mode == 'over_limit':
         envelope = assessment._input_envelope
         monkeypatch.setattr(assessment, '_input_envelope',
-            lambda prompt, item: 12_001 if item.edge[0] == 'Parent 0' else envelope(prompt, item))
+            lambda prompt, item: 12_001 if item.packet.relationship[0] == 'Parent 0' else envelope(prompt, item))
     initialize_task(tmp_path, 'Unified evaluation on substituted providers')
     draft = workbench.default_benchmark_draft(tmp_path)
     if parallel:
@@ -888,8 +898,8 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
     def judge(_system, user, **_):
         packet = json.loads(user)
         judge_calls.append(packet)
-        if judge_mode == 'failed':
-            raise RuntimeError('Substituted provider failure')
+        if judge_mode == 'failed' and len(judge_calls) == 1:
+            raise ConnectionError('Substituted isolated provider failure')
         if judge_mode == 'interrupt' and len(judge_calls) == 1:
             raise KeyboardInterrupt
         pairs = packet['pairs']
@@ -937,7 +947,9 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
             authorize(bundle, frozen, approval, 'http://localhost')
             # Simulate a fresh browser after grant publication and before command publication.
             command = command.model_copy(update={'request_id': 'recovered'})
-            approval = approval.model_copy(update={'request_id': 'recovered', 'expected_task_cap': 106})
+            approval = approval.model_copy(update={
+                'request_id': 'recovered', 'expected_task_cap': frozen.preview.proposal.task_call_cap,
+            })
         assert supervisor.start(tmp_path, frozen.id, command, approval=approval,
                                 origin='http://localhost').state == 'running'
         assert supervisor.start(tmp_path, frozen.id, command, approval=approval,
@@ -951,6 +963,26 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
             worker.run(tmp_path, identity, invocation, 12345)
         finally:
             os.close(fd)
+
+    if judge_mode == 'equivalent':
+        evaluate_evidence = worker._evaluate_evidence
+
+        def check_pending_bounds(root, bundle, invocation, should_stop):
+            if not (root / 'semantic-evidence' / bundle.path.name / 'plan.json').exists():
+                from private_client_graph.research.semantic_evidence.__main__ import main
+
+                pending = report_run(root, bundle.path.name)
+                assert pending['state'] == 'pending'
+                assert pending['warnings'] == []
+                assert pending['score_bounds']['proof_completion'] == {
+                    'lower': 69 / 71, 'upper': 1.0, 'determinate': False}
+                with monkeypatch.context() as scoped:
+                    scoped.setattr('sys.argv', ['semantic-evidence', 'report', str(root), '--run-id', bundle.path.name])
+                    main()
+                assert json.loads(capsys.readouterr().out)['score_bounds'] == pending['score_bounds']
+            return evaluate_evidence(root, bundle, invocation, should_stop)
+
+        monkeypatch.setattr(worker, '_evaluate_evidence', check_pending_bounds)
 
     first = create_and_approve('first')
     if judge_mode == 'interrupt':
@@ -970,7 +1002,7 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
     result = report_run(tmp_path, first.id)
     detail = read_run(tmp_path, workspace.id, first.id)
     assert len(extraction_calls) == len(detail.attempts) == discovery_attempts
-    assert len(judge_calls) == {'exact': 0, 'over_limit': 1}.get(judge_mode, 2)
+    assert len(judge_calls) == {'exact': 0, 'over_limit': 2, 'legacy_limit': 2}.get(judge_mode, 3)
     assert live_budget(tmp_path).used == discovery_attempts + len(judge_calls)
     assert len(list((tmp_path / first.id / 'authorizations').glob('*.json'))) == 1
     assert detail.pipeline_usage.full_pipeline.attempts == discovery_attempts + len(judge_calls)
@@ -978,8 +1010,10 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
     assert result['operations']['completed_attempts'] == len(judge_calls) - (judge_mode == 'interrupt')
     assert any('Assessing evidence equivalence' in message for _, message, _ in events)
     if judge_mode == 'interrupt':
-        assert result['state'] == 'pending'
-        assert detail.lifecycle == 'failed'
+        assert result['state'] == 'complete_with_failures'
+        assert detail.lifecycle == 'complete'
+        assert 'evaluation warnings' in detail.execution_message
+        assert any(warning['status'] == 'interrupted' for warning in result['warnings'])
         assert detail.pipeline_usage.full_pipeline.unpriced_attempts == 1
     elif judge_mode == 'over_limit':
         assert result['state'] == 'complete_with_failures'
@@ -998,8 +1032,9 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
             assert target['semantic_members'] == []
             assert result['target_summary']['proof_completion']['count'] == 70
         else:
-            assert detail.pipeline_usage.full_pipeline.unpriced_attempts == 2
-            assert result['target_summary']['proof_completion']['count'] == 69
+            assert detail.pipeline_usage.full_pipeline.unpriced_attempts == 1
+            assert result['target_summary']['proof_completion']['count'] == 70
+            assert any(warning['status'] == 'provider_failed' for warning in result['warnings'])
     else:
         assert detail.lifecycle == result['state'] == 'complete'
         assert result['target_summary']['proof_completion']['count'] == 71
@@ -1046,8 +1081,44 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(tmp_
         summary = report_run(tmp_path, second.id)
         assert summary['state'] == 'complete'
         assert summary['target_summary'] == result['target_summary']
-        assert len(judge_calls) == 2
-        assert live_budget(tmp_path).used == 72
+        assert len(judge_calls) == 3
+        assert live_budget(tmp_path).used == 73
+        assert result['evaluator']['version'] == PAIR_EVIDENCE_CONTRACT
+        _check_supplementary_cli(tmp_path, first.id, result, monkeypatch, capsys)
+    elif judge_mode == 'legacy_limit':
+        _check_supplementary_cli(tmp_path, first.id, result, monkeypatch, capsys, historical=True)
+
+
+def _check_supplementary_cli(root, run_id, original, monkeypatch, capsys, *, historical=False):
+    import sys
+    from private_client_graph.research.semantic_evidence.__main__ import main
+
+    def cli(*args):
+        capsys.readouterr()
+        monkeypatch.setattr(sys, 'argv', ['semantic_evidence', *args])
+        main()
+        return capsys.readouterr().out
+
+    cli('initialize-task', str(root))
+    plan_args = ('plan', str(root), run_id, '--peak-rates', '1.32', '3.96', '--task-call-ceiling', '3')
+    if historical:
+        with pytest.raises(ValueError, match='committed v1 assessment'):
+            cli(*plan_args, '--historical-plan-sha256', '0' * 64)
+        plan_args += ('--historical-plan-sha256', original['plan_sha256'])
+    approval = json.loads(cli(*plan_args))
+    assert approval['maximum_paid_attempts'] == 3
+    if not historical:
+        cli('run', approval['directory'], '--approve-plan-sha256', approval['plan_sha256'],
+            '--approval-reference', 'provider-free fixture', '--verified-peak-rates', '1.32', '3.96')
+    supplemental = json.loads(cli('report', str(root), '--run-id', run_id, '--supplementary'))
+    assert supplemental['evaluator'] == {**original['evaluator'], 'version': PAIR_EVIDENCE_CONTRACT}
+    assert supplemental['deterministic_baseline'] == original['deterministic_baseline']
+    if historical:
+        assert supplemental['state'] == 'pending' and supplemental['operations']['reserved_attempts'] == 0
+    else:
+        assert supplemental['target_summary'] == original['target_summary']
+        assert supplemental['operations']['completed_attempts'] == 3
+    assert json.loads(cli('report', str(root), '--run-id', run_id)) == json.loads(json.dumps(original))
 
 
 @pytest.mark.parametrize(('design_id', 'version'), [
@@ -1176,7 +1247,7 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
         return
     assert child.preview.reconciliation_call_maximum == 34
     assert child.preview.extraction_call_maximum == child.preview.resolution_call_maximum == 0
-    assert child.preview.total_call_maximum == 105
+    assert child.preview.total_call_maximum == 34 + PAIR_JUDGE_CALL_LIMIT
     child_bundle = approved(child, 'approve-child')
     calls = []
     hybrid = design_id == 'hybrid-reconciliation'
@@ -1312,7 +1383,7 @@ def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workl
     assert child.preview.agent_design.version == version
     assert child.preview.reconciliation_call_maximum is None
     assert child.preview.extraction_call_maximum == child.preview.resolution_call_maximum == 0
-    assert child.preview.total_call_maximum == 104
+    assert child.preview.total_call_maximum == 33 + PAIR_JUDGE_CALL_LIMIT
     assert len(bundle.plan.planned_slots) == 35
     assert not any(slot.reflection_attempt_id for slot in bundle.plan.planned_slots[:2])
     from private_client_graph.research.agent_designs import PARALLEL_DISCOVERY_REFLECTOR, get_agent_design
