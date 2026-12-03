@@ -69,12 +69,14 @@ function Leaderboard({ rows }: { rows: ArchitectureBaselineRow[] }) {
     const key = `${row.architecture}:${row.version}`;
     designRows.set(key, [...(designRows.get(key) ?? []), row]);
   }
-  const designs = [...designRows.entries()].map(([key, arms]) => ({
+  const designs = [...designRows.entries()].filter(([, arms]) => arms.length === 2 && arms[0].arm !== arms[1].arm)
+    .map(([key, arms]) => ({
     key, label: `${arms[0].label} v${arms[0].version}`,
     f1: arms.reduce((sum, row) => sum + row.qualified_graph.f1, 0) / arms.length, arms,
   })).sort((a, b) => b.f1 - a.f1 || a.label.localeCompare(b.label));
-  return <section aria-labelledby="leaderboard-heading">
-    <h2 id="leaderboard-heading">Architecture leaderboard</h2>
+  if (!designs.length) return null;
+  return <section>
+    <h2>Architecture leaderboard</h2>
     <div className="architecture-baseline-table-scroll" role="region" aria-label="Architecture leaderboard" tabIndex={0}>
       <table className="architecture-baseline-table">
         <caption>Equal-weight means across Arms A and B, sorted by Qualified Graph F1</caption>

@@ -1,6 +1,6 @@
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import type { ArchitectureBaseline as Baseline } from "../shared/contracts";
+import type { ArchitectureLeaderboard as Baseline } from "../shared/contracts";
 import { ArchitectureBaseline } from "./ArchitectureBaseline";
 
 afterEach(() => {
@@ -87,4 +87,32 @@ it("shows an explicit unavailable state when baseline inventory cannot be read",
   render(<ArchitectureBaseline />);
   await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("No compatible retained Runs"));
   expect(screen.getByRole("button", { name: "Retry read" })).toBeTruthy();
+});
+
+
+it("ranks complete arm pairs and shows pending BM25 scores alongside the failed Q8 verdict", async () => {
+  const discoveryA = baseline.rows[0];
+  const discoveryB = { ...discoveryA, arm: "B" as const, run_id: "discovery-b" };
+  const bm25A = {
+    ...discoveryA, architecture: "bm25-hybrid-reconciliation", label: "BM25 Hybrid Reconciliation", run_id: "bm25-a",
+    qualified_graph: { ...discoveryA.qualified_graph, f1: 0.9 },
+    semantic: { ...discoveryA.semantic, state: "pending" as const },
+  };
+  const bm25B = { ...bm25A, arm: "B" as const, run_id: "bm25-b",
+    qualified_graph: { ...bm25A.qualified_graph, f1: 0.8 },
+    semantic: { ...bm25A.semantic, score_bounds: { ...bm25A.semantic.score_bounds,
+      evidence_support: { lower: 0.6, upper: 0.9, determinate: false },
+    } },
+  };
+  const response: Baseline = { ...baseline, rows: [discoveryA, discoveryB, bm25A, bm25B],
+    characterization: { state: "pending_judgments", progression: "failed", graph_report_sha256: "f".repeat(64) } };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => response }));
+  render(<ArchitectureBaseline />);
+  const leaderboard = within(await screen.findByRole("region", { name: "Architecture leaderboard" }));
+  const rows = leaderboard.getAllByRole("row");
+  expect(within(rows[1]).getByRole("rowheader").textContent).toBe("BM25 Hybrid Reconciliation v1");
+  expect(within(rows[1]).getByText("85.00%")).toBeTruthy();
+  expect(within(rows[1]).getByText("65.00%–85.00%")).toBeTruthy();
+  expect(within(rows[2]).getByRole("rowheader").textContent).toBe("Parallel Discovery v1");
+  expect(screen.getByText("BM25 characterization pending judgments · Q8 progression failed")).toBeTruthy();
 });
