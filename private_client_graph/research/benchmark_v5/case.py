@@ -27,7 +27,7 @@ from .workflow import PROMPTS, case_graph, validate_stage_output
 
 
 class CasePlan(Contract):
-    version: Literal['pcg-v5-case-v10'] = 'pcg-v5-case-v10'
+    version: Literal['pcg-v5-case-v11'] = 'pcg-v5-case-v11'
     pricing_policy: str = PRICE_POLICY
     request: CaseRequest
     prompt_digest: str
@@ -73,7 +73,8 @@ def _check_coordination(request: CaseRequest) -> None:
     if limits.total_input_tokens is None or limits.total_output_tokens is None:
         raise ValueError('Objective coordination requires aggregate token ceilings')
     for correction in (limits.tool_execution, limits.remediation):
-        if correction and {'utility', 'coordinate', 'extension'}.intersection(correction.stages):
+        if correction and {'utility', 'coordinate', 'extension', 'reflect',
+                           'verify_construction'}.intersection(correction.stages):
             raise ValueError('Objective roles use their own bounded action contract')
 
 
@@ -240,7 +241,9 @@ def _execute(root, identity, plan, journal, saver=None) -> CaseResult:
     state: dict = {}
     try:
         state = graph.invoke(payload, config=config) if not saved or saved.next or payload else saved.values
-        if state['diagnostic']:
+        if state.get('draft_route') == 'stop':
+            disposition, reason, admission = 'failed', state['draft_feedback']['reason'], None
+        elif state['diagnostic']:
             disposition, reason, admission = 'diagnostic_only', 'material documentary issue', None
         else:
             disposition, reason, admission = _admit(root, identity, plan, journal, state)

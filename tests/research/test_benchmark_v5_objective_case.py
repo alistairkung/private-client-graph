@@ -33,6 +33,68 @@ def utility():
                   rationale='The dated appointment tests the source relationship directly.')
 
 
+def test_reflection_repairs_authored_documents_before_the_first_blind_packet(tmp_path):
+    profile = preferred_qualification().model_copy(update={'max_sources': 2})
+    plan = preflight_case(request(qualification=profile, coordination={'reflection': {}},
+        limits={'repairs': 0, 'attempts': 60, 'max_usd': 20, 'total_input_tokens': 2_000_000,
+                'total_output_tokens': 1_000_000}))
+    identity = submit_case(tmp_path, plan, request_key='proactive-reflection')
+    baseline = DocumentaryProvider()
+    turns = []
+    authored = []
+
+    def provider(packet):
+        if packet.stage == 'design':
+            original = baseline(packet).output
+            followup = {'id': 'letter', 'participant': 'File clerk', 'date': '2025-01-02',
+                        'purpose': 'Confirm receipt', 'known_facts': ['The trustees filed the deed.'],
+                        'received': ['deed']}
+            return answer(**{**original, 'sources': [*original['sources'], followup]})
+        if packet.stage == 'author':
+            authored.append(packet.payload)
+            if packet.payload['participant'] == 'Trustees' and 'documentary_defect' not in packet.payload:
+                return answer(title='Appointment', text='Marta Bell is trustee of Alder Trust. Signed [name].')
+            if packet.payload['participant'] == 'File clerk':
+                return answer(title='Receipt', text='Received one copy of the signed deed.')
+        if packet.stage == 'reflect':
+            turns.append(packet.payload)
+            assert packet.payload['matter']['sources'][1]['received'] == ['deed']
+            assert not ({'reference', 'utility', 'reviews'} & set(packet.payload))
+            if len(turns) == 1:
+                assert '[name]' in packet.payload['sources'][0]['text']
+                return answer(action='inspect', rationale='Examine the signature.',
+                              read={'tool': 'read_source', 'source_id': 'deed', 'offset': 0})
+            if len(turns) == 2:
+                assert '[name]' in packet.payload['feedback']['text']
+                return answer(action='repair', rationale='Resolve unfinished material.',
+                              findings=[{'source_id': 'missing', 'reason': 'Unfinished signature.'}])
+            if len(turns) == 3:
+                assert packet.payload['feedback']['status'] == 'rejected'
+                return answer(action='repair', rationale='Resolve unfinished material.',
+                              findings=[{'source_id': 'deed', 'reason': 'Unfinished signature.'}])
+            assert '[name]' not in packet.payload['sources'][0]['text']
+            return answer(action='accept', rationale='The completed record has no unfinished signature.')
+        if packet.stage == 'review':
+            assert set(packet.payload) == {'sources', 'cutoff', 'ontology'}
+            assert '[name]' not in str(packet.payload)
+        if packet.stage == 'search_plan':
+            return answer(terms=[])
+        if packet.stage == 'utility':
+            return utility()
+        if packet.stage == 'coordinate':
+            return answer(action='accept', rationale='The revised record is coherent and purposeful.')
+        return baseline(packet)
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'admitted'
+    assert result.objective_outcome.status == 'completed'
+    assert result.admission.revision == 0
+    assert len(authored) == 4
+    assert authored[2]['prior_version']['text'].endswith('Signed [name].')
+    assert '[name]' not in str(authored[3]['received'])
+    assert verify_case(tmp_path, identity) == result
+
+
 @pytest.mark.parametrize(('restricted', 'message'), [
     ({'attempts': 195}, 'Insufficient authorization'),
     ({'max_usd': '19.525631'}, 'Insufficient authorization'),

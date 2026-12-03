@@ -1,24 +1,129 @@
-"""Bounded construction decisions after independent qualification of one Matter."""
+"""Bounded documentary decisions before and after independent qualification."""
 from typing import Annotated, Literal
 
+from benchmark_v3.exploratory_consensus import Citation
 from pydantic import Field, ValidationError
 
 from private_client_graph.extraction.recovery_search import scan_recovery_sources
 from private_client_graph.models.source import Source
 
-from .contracts import (BenchmarkUtility, CaseRequest, Contract, CriterionResult, DisputeReview, MatterPlan, Reference,
-                        SourceBrief, Text)
+from .artifact_tools import ArtifactTools, ReadSource, RejectedAction
+from .contracts import (BenchmarkUtility, CaseRequest, Contract, CriterionResult, DisputeReview, Key, MatterPlan,
+                        Reference, SourceBrief, Text)
 from .qualification import criteria_results, exact
 from .remediation import OutputContractFailure
 from .storage import Journal, read_record
-from .workflow import EvidenceSearch, PhraseHint, State, _ask, _documentary_input, require_path_capacity
+from .workflow import (EvidenceSearch, PhraseHint, State, _ask, _authored_documentary, _design_input,
+                       _documentary_input, require_path_capacity)
+
+
+class ConstructionFinding(Contract):
+    source_id: Key
+    reason: Text
+    basis: tuple[Citation, ...] = Field(default=(), max_length=6)
 
 
 class ConstructionDecision(Contract):
-    action: Literal['investigate', 'repair', 'reauthor', 'extend', 'stop']
+    action: Literal['inspect', 'investigate', 'verify', 'repair', 'reauthor', 'extend', 'accept', 'stop']
     rationale: Text
     terms: tuple[Annotated[str, Field(min_length=1, max_length=160, pattern=r'\S')], ...] = Field(
         default=(), max_length=4)
+    read: ReadSource | None = None
+    findings: tuple[ConstructionFinding, ...] = Field(default=(), max_length=5)
+    briefs: tuple[SourceBrief, ...] = Field(default=(), max_length=5)
+    targets: tuple[Key, ...] = Field(default=(), max_length=5)
+
+
+class VerifiedFinding(ConstructionFinding):
+    decision: Literal['confirmed', 'not_confirmed']
+    author_instruction: str | None = None
+
+
+class ConstructionVerification(Contract):
+    findings: tuple[VerifiedFinding, ...]
+
+
+def reflect_draft(request: CaseRequest, journal: Journal, state: State) -> State:
+    assert request.coordination is not None
+    policy = request.coordination.reflection
+    assert policy is not None
+    turn = state.get('draft_turn', 0) + 1
+    if turn > policy.draft_turns:
+        reason = 'Construction reflection reached its pre-freeze decision limit without accepting the draft'
+        journal.retain('draft-reflection-stop.json', {'reason': reason})
+        return {'draft_route': 'stop', 'draft_feedback': {'reason': reason}}
+    slot = f'r0-reflect-{turn}'
+    documentary: State = {**state, 'sources': _authored_documentary(state)}
+    context = {**_construction_context(request, documentary), 'feedback': state.get('draft_feedback', {}),
+               'turns_remaining': policy.draft_turns - turn,
+               'repairs_remaining': policy.draft_repairs - state.get('draft_revision', 0)}
+    decision = _decision(request, journal, slot, 'reflect', context)
+    update: State = {'draft_route': 'reflect'}
+    feedback = _rejected('The action does not apply to this draft')
+    if decision:
+        if decision.action in {'inspect', 'investigate'}:
+            feedback = _observe(documentary, decision)
+        elif decision.action == 'accept':
+            feedback, update = {'status': 'accepted'}, {'draft_route': 'freeze'}
+        elif decision.action == 'stop':
+            feedback, update = {'status': 'stopped', 'reason': decision.rationale}, {'draft_route': 'stop'}
+        elif decision.action == 'repair':
+            if context['repairs_remaining'] and context['turns_remaining']:
+                update, feedback = _draft_repair(documentary, decision)
+            else:
+                feedback = _rejected('A draft repair needs a remaining revision and a subsequent reflection turn')
+    else:
+        feedback = _rejected('The coordinator response did not meet its action contract')
+    journal.retain(f'{slot}.decision.json', {'decision': decision.model_dump(mode='json') if decision else None,
+                                             'feedback': feedback})
+    return {'draft_turn': turn, 'draft_feedback': feedback, **update}
+
+
+def _construction_context(request: CaseRequest, state: State) -> dict:
+    return {**_documentary_input(state), 'matter': state['matter'],
+            'commissioning': _design_input(request, state['inventory'])}
+
+
+def _decision(request: CaseRequest, journal: Journal, slot: str, stage: Literal['reflect', 'coordinate'],
+              context: dict) -> ConstructionDecision | None:
+    try:
+        return _ask(journal, slot, stage, context, request.qualification.designer, ConstructionDecision)
+    except (ValidationError, OutputContractFailure):
+        return None
+
+
+def _draft_repair(state: State, decision: ConstructionDecision) -> tuple[State, dict]:
+    plan = MatterPlan.model_validate(state['matter'])
+    targets = {row.source_id: row.reason for row in decision.findings}
+    original = {brief.id: brief for brief in plan.sources}
+    replacements = {brief.id: brief for brief in decision.briefs}
+    if (not targets or len(targets) != len(decision.findings) or not targets.keys() <= original.keys()
+            or len(replacements) != len(decision.briefs) or not replacements.keys() <= targets.keys()):
+        return {'draft_route': 'reflect'}, _rejected('Name distinct existing Sources and revise only their briefs')
+    try:
+        changed = MatterPlan.model_validate({**plan.model_dump(), 'sources': [
+            replacements.get(brief.id, brief) for brief in plan.sources]})
+    except ValidationError as error:
+        details = error.errors(include_url=False, include_input=False, include_context=False)
+        return {'draft_route': 'reflect'}, {**_rejected('The revised brief violates the complete Matter plan'),
+                                            'errors': [{'path': list(row['loc']), 'reason': row['msg']}
+                                                       for row in details[:24]]}
+    return {'matter': changed.model_dump(mode='json'), 'construction_repairs': targets,
+            'draft_route': 'authors', 'draft_revision': state.get('draft_revision', 0) + 1}, {
+                'status': 'authorized', 'targets': list(targets)}
+
+
+def _observe(state: State, decision: ConstructionDecision) -> dict:
+    if decision.action == 'investigate' and decision.terms:
+        return {'status': 'investigated', 'result': _investigate(state, decision.terms)}
+    if decision.action == 'inspect' and decision.read:
+        documents = {source['id']: source['text'] for source in state['sources']}
+        tools = ArtifactTools('reflect', MatterPlan, documents, False)
+        try:
+            return {'status': 'observed', **tools.apply(decision.read, {}, None).details}
+        except RejectedAction as error:
+            return _rejected(str(error))
+    return _rejected('Supply a Source and offset or a non-empty list of literal search terms')
 
 
 def coordinate(request: CaseRequest, journal: Journal, state: State) -> State:
@@ -31,14 +136,17 @@ def coordinate(request: CaseRequest, journal: Journal, state: State) -> State:
                      'failure': state.get('qualification_failure')}
     journal.retain(f'{prefix}.qualification.json', qualification)
     criteria = criteria_results(request.criteria, reference)
-    utility = _independent_utility(request, journal, state, prefix)
-    if _ready(request, state, reference, criteria, utility):
+    retained = revision == 0 and state.get('retained_construction', False)
+    utility = (BenchmarkUtility.model_validate(state['retained_utility']) if retained
+               else _independent_utility(request, journal, state, prefix))
+    ready = _ready(request, state, reference, criteria, utility)
+    if ready and not policy.reflection:
         assert utility is not None
         return _stop(journal, prefix, utility, utility.rationale, ready=True)
     disputes_path = journal.directory / f'disputes-{revision}.json'
     disputes = DisputeReview.model_validate(read_record(disputes_path)) if disputes_path.exists() else None
-    context = {
-        **_documentary_input(state), 'objective': request.objective,
+    documentary = _construction_context(request, state) if policy.reflection else _documentary_input(state)
+    context = {**documentary, 'objective': request.objective,
         'criteria': [item.model_dump(mode='json') for item in criteria],
         'graph_relationships': len(reference.graph_edges) if reference else None,
         'formal_targets': len(reference.proofs) if reference else None,
@@ -51,29 +159,91 @@ def coordinate(request: CaseRequest, journal: Journal, state: State) -> State:
     feedback: dict = {}
     investigated = False
     attempted_extension = False
+    verification_attempted = False
+    verified_repairs: dict[str, str] = {}
     for turn in range(1, policy.decisions_per_revision + 1):
         slot = f'{prefix}-coordinate-{turn}'
-        try:
-            decision = _ask(journal, slot, 'coordinate', {**context, 'feedback': feedback},
-                            request.qualification.designer, ConstructionDecision)
-        except (ValidationError, OutputContractFailure):
-            feedback = {'status': 'rejected', 'reason': 'The coordinator response did not meet its action contract'}
+        self_review = retained and turn == 1
+        view = documentary if self_review else context
+        if policy.reflection and not self_review:
+            view = {**context, 'verified_repair_sources': list(verified_repairs)}
+        decision = _decision(request, journal, slot, 'coordinate', {**view, 'feedback': feedback})
+        if decision is None:
+            feedback = _rejected('The coordinator response did not meet its action contract')
             journal.retain(f'{slot}.decision.json', feedback)
+            continue
+        if self_review and decision.action not in {'inspect', 'investigate', 'verify'}:
+            feedback = _rejected('The construction-only turn precedes the retained independent findings')
+            journal.retain(f'{slot}.decision.json', {**feedback, 'rationale': decision.rationale})
             continue
         if decision.action == 'stop':
             journal.retain(f'{slot}.decision.json', {'status': 'stopped', 'rationale': decision.rationale})
             return _stop(journal, prefix, utility, decision.rationale)
-        if decision.action == 'investigate' and not investigated and decision.terms:
+        if decision.action == 'accept':
+            if policy.reflection and ready:
+                journal.retain(f'{slot}.decision.json', {'status': 'accepted', 'rationale': decision.rationale})
+                return _stop(journal, prefix, utility, decision.rationale, ready=True)
+            feedback = _rejected('Completion requires a satisfactory independent reference, criteria and utility')
+        elif decision.action == 'inspect' and policy.reflection:
+            feedback = _observe(state, decision)
+        elif decision.action == 'investigate' and not investigated and decision.terms:
             investigated = True
-            feedback = {'status': 'investigated', 'result': _investigate(state, decision.terms)}
-        else:
+            feedback = _observe(state, decision)
+        elif decision.action == 'verify' and policy.reflection:
+            if verification_attempted:
+                feedback = _rejected('The independent construction verification allowance for this revision is spent')
+            else:
+                feedback, verified_repairs, verification_attempted = _verify_construction(request, journal, state,
+                                                                                          slot, decision)
+        elif decision.action == 'repair' and verified_repairs:
+            targets = set(decision.targets) if decision.targets else set(verified_repairs)
+            if state['revision'] >= request.limits.repairs or not targets <= verified_repairs.keys():
+                feedback = _rejected('Repair requires remaining revision authority for each independently confirmed Source')
+            else:
+                require_path_capacity(request, journal, revision_slot=slot)
+                repairs = {key: note for key, note in verified_repairs.items() if key in targets}
+                feedback = {'status': 'authorized', 'action': 'repair', 'targets': list(repairs)}
+                journal.retain(f'{slot}.decision.json', {**feedback, 'rationale': decision.rationale})
+                return {'revision': revision + 1, 'repair_source': None, 'construction_repairs': repairs,
+                        'objective_route': 'authors'}
+        elif decision.action in {'repair', 'reauthor', 'extend', 'investigate'}:
             revised, feedback, attempted_extension = _revision(
                 request, journal, state, slot, decision, disputes, utility, attempted_extension)
             if revised:
                 journal.retain(f'{slot}.decision.json', {**feedback, 'rationale': decision.rationale})
                 return revised
+        else:
+            feedback = _rejected('This coordination action requires the construction reflection policy')
         journal.retain(f'{slot}.decision.json', {**feedback, 'rationale': decision.rationale})
     return _stop(journal, prefix, utility, 'Bounded construction decisions exhausted without a defensible revision')
+
+
+def _verify_construction(request: CaseRequest, journal: Journal, state: State, slot: str,
+                         decision: ConstructionDecision) -> tuple[dict, dict[str, str], bool]:
+    sources = {source['id']: source['text'] for source in state['sources']}
+    ids = {row.source_id for row in decision.findings}
+    if not ids or len(ids) != len(decision.findings) or any(
+            not _exact_basis(row, sources) for row in decision.findings):
+        return _rejected('Verification requires a distinct affected Source and exact documentary citations'), {}, False
+    packet = {**_documentary_input(state), 'findings': [row.model_dump(mode='json') for row in decision.findings]}
+    try:
+        result = _ask(journal, f'{slot}-verify', 'verify_construction', packet, request.qualification.adjudicator,
+                      ConstructionVerification)
+    except (ValidationError, OutputContractFailure):
+        return _rejected('Independent construction verification did not return valid findings'), {}, True
+    if len(result.findings) != len(ids) or {row.source_id for row in result.findings} != ids or any(
+            (row.basis and not _exact_basis(row, sources)) or
+            (row.decision == 'confirmed' and (not row.author_instruction or not _exact_basis(row, sources)))
+            for row in result.findings):
+        return _rejected('Independent verification must account for each issue and ground every confirmed defect'), {}, True
+    approved = {row.source_id: row.author_instruction for row in result.findings
+                if row.decision == 'confirmed' and row.author_instruction}
+    return {'status': 'verified', 'findings': result.model_dump(mode='json')['findings']}, approved, True
+
+
+def _exact_basis(finding: ConstructionFinding, sources: dict[str, str]) -> bool:
+    return (any(item.source_id == finding.source_id for item in finding.basis)
+            and all(exact(item, sources) for item in finding.basis))
 
 
 def _independent_utility(request: CaseRequest, journal: Journal, state: State, prefix: str) -> BenchmarkUtility | None:
@@ -125,6 +295,8 @@ def _revision(request: CaseRequest, journal: Journal, state: State, slot: str, d
     if decision.action in {'repair', 'reauthor'}:
         if defect is None:
             return None, _rejected('Repair requires an independently evidenced construction defect'), attempted_extension
+        if decision.targets and set(decision.targets) != {defect.defective_source}:
+            return None, _rejected('The proposed targets differ from the independently verified repair scope'), attempted_extension
         if decision.action == 'reauthor' and not (
                 policy.allow_documentary_reauthoring and utility and utility.documentary_realism == 'concern'):
             return None, _rejected('Reauthoring requires explicit authority and independent realism concerns'), attempted_extension

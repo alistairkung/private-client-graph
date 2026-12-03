@@ -20,7 +20,7 @@ Key = Annotated[str, Field(pattern=r'^[a-zA-Z0-9_-]{1,80}$')]
 Disposition = Literal['admitted', 'diagnostic_only', 'rejected', 'failed', 'limits_reached', 'cancelled']
 MultiSource = Literal['qualified', 'single_source_alternative', 'check_incomplete']
 Stage = Literal['design', 'author', 'review', 'adjudicate', 'search_plan', 'triage',
-                'utility', 'coordinate', 'extension']
+                'utility', 'coordinate', 'extension', 'reflect', 'verify_construction']
 
 
 class Contract(BaseModel):
@@ -180,11 +180,18 @@ class Limits(Contract):
         return self
 
 
+class ConstructionReflection(Contract):
+    version: Literal['pcg-v5-construction-reflection-v1'] = 'pcg-v5-construction-reflection-v1'
+    draft_turns: int = Field(default=6, ge=1, le=8)
+    draft_repairs: int = Field(default=2, ge=0, le=2)
+
+
 class CoordinationPolicy(Contract):
     version: Literal['pcg-v5-objective-v1'] = 'pcg-v5-objective-v1'
     decisions_per_revision: int = Field(default=3, ge=1, le=6)
     allow_source_extension: bool = False
     allow_documentary_reauthoring: bool = False
+    reflection: ConstructionReflection | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CaseRequest(Contract):

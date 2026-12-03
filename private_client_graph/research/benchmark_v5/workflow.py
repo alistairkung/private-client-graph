@@ -104,12 +104,30 @@ PROMPTS = {
                    'Choose stop, investigate, repair, reauthor or extend and explain why. Investigate means supply '
                    'literal search terms to inspect existing frozen Sources. Repair and reauthor require an independently '
                    'evidenced construction defect. Extend requires a separately supported documentary reason. '
+               'With a construction reflection packet you may inspect with read, submit exact-cited findings for '
+               'independent verify, repair independently confirmed targets, or accept if the latest construction '
+               'and independent qualification, criteria and utility are all adequate. On an initial construction-only '
+               'packet, inspect the documentary record and identify any concrete concern yourself. '
                    'A missed criterion or unresolved judgment alone cannot justify changing the documentary history. '
                    'Preserve genuine uncertainty and stop if no defensible action remains.'),
     'extension': ('Propose one naturally available Source for this same fictional history based on the documentary '
                   'construction need. Keep the existing participants, facts and cutoff. Use only dated knowledge '
                   'available to the author. Add a plausible independent business purpose, with dependencies referring '
                   'only to applicable previous correspondence. Do not prescribe a reference answer.'),
+    'reflect': ('Critically inspect your own documentary construction before independent review. Look for any '
+                'credible documentary, chronology, authorship, completeness, presentation, independence or utility '
+                'problem. Check the actual Sources against their dated participant briefs and intended purpose. '
+                'Use inspect with read containing a Source ID and offset, or investigate with literal terms. '
+                'Use repair with targeted findings naming each affected Source and a corrective reason. You may '
+                'supply a revised brief for an affected Source. Accept only if this draft is fit for independent '
+                'qualification. Stop with a reason if you cannot complete a suitable construction.'),
+    'verify_construction': ('Independently verify each alleged construction problem against the frozen documents. '
+                            'Confirm only a genuine documentary construction defect, with exact body quotations '
+                            'including one from the affected Source. Preserve ordinary documentary ambiguity, '
+                            'omissions, dissent and uncertainty. Return a finding for every requested Source. '
+                            'For a confirmed finding, include a short author_instruction grounded in the affected '
+                            'document and its own context. Do not transfer other authors’ private facts, propose '
+                            'new substantive relationships, or improve formal proof coverage.'),
 }
 
 _RELATIONSHIP_DEFINITIONS: dict[RelationshipType, str] = {
@@ -158,9 +176,16 @@ class State(TypedDict, total=False):
     qualification_failure: str | None
     objective_route: Literal['authors', 'stop']
     objective_decision: dict
+    draft_turn: int
+    draft_revision: int
+    draft_route: Literal['authors', 'reflect', 'freeze', 'stop']
+    draft_feedback: dict
+    construction_repairs: dict[str, str]
+    retained_construction: bool
+    retained_utility: dict
 
 
-def case_graph(request: CaseRequest, journal: Journal, checkpointer=None):
+def case_graph(request: CaseRequest, journal: Journal, checkpointer=None, *, retained=False):
     builder = StateGraph(State)
     builder.add_node('design', lambda state: _design(request, journal, state))
     builder.add_node('authors', lambda state: _authors(request, journal, state))
@@ -168,13 +193,19 @@ def case_graph(request: CaseRequest, journal: Journal, checkpointer=None):
     builder.add_node('review', lambda state: _review_round(request, journal, state))
     builder.add_node('adjudicate', lambda state: _adjudicate(request, journal, state))
     builder.add_node('triage', lambda state: _triage(request, journal, state))
-    builder.add_edge(START, 'design')
+    builder.add_edge(START, 'coordinate' if retained else 'design')
     builder.add_edge('design', 'authors')
-    builder.add_edge('authors', 'freeze')
     if request.coordination:
-        from .coordination import coordinate
+        from .coordination import coordinate, reflect_draft
 
         builder.add_node('coordinate', lambda state: coordinate(request, journal, state))
+        if request.coordination.reflection and not retained:
+            builder.add_node('reflect', lambda state: reflect_draft(request, journal, state))
+            builder.add_conditional_edges('authors', lambda state: 'reflect' if state['revision'] == 0 else 'freeze')
+            builder.add_conditional_edges('reflect', lambda state: END if state['draft_route'] == 'stop'
+                                          else state['draft_route'])
+        else:
+            builder.add_edge('authors', 'freeze')
         builder.add_conditional_edges('freeze', lambda state: END if state.get('objective_route') == 'stop' else 'review')
         builder.add_conditional_edges('review', lambda state: 'coordinate' if state.get('qualification_failure')
                                       else 'adjudicate')
@@ -182,6 +213,7 @@ def case_graph(request: CaseRequest, journal: Journal, checkpointer=None):
         builder.add_conditional_edges('coordinate', lambda state: 'authors' if state['objective_route'] == 'authors'
                                       else END)
     else:
+        builder.add_edge('authors', 'freeze')
         builder.add_edge('freeze', 'review')
         builder.add_edge('review', 'adjudicate')
         builder.add_conditional_edges('triage', lambda state: (
@@ -262,6 +294,8 @@ def planned_capacity(profile: Qualification, journal: Journal, request: CaseRequ
     if request and request.coordination:
         round_routes += [profile.adjudicator.model_copy(update={'output_limit': 8192}),
                          *([profile.designer] * request.coordination.decisions_per_revision)]
+        if request.coordination.reflection:
+            round_routes.append(profile.adjudicator)
     if revision:
         return [*round_routes, *([profile.designer] if extension else [])]
     routes = [*_task_routes('design', profile.designer, journal), *round_routes]
@@ -270,6 +304,9 @@ def planned_capacity(profile: Qualification, journal: Journal, request: CaseRequ
         routes += round_routes
         if request and request.coordination and request.coordination.allow_source_extension:
             routes.append(profile.designer)
+    if request and request.coordination and (reflection := request.coordination.reflection):
+        routes += [profile.designer] * reflection.draft_turns
+        routes += _task_routes('author', profile.author, journal) * profile.max_sources * reflection.draft_repairs
     return routes
 
 
@@ -294,7 +331,11 @@ def _authors(request: CaseRequest, journal: Journal, state: State) -> State:
     plan = MatterPlan.model_validate(state['matter'])
     outputs = dict(state['authored'])
     revision = state['revision']
-    changed = {state.get('repair_source')} if revision else set()
+    repairs = state.get('construction_repairs', {})
+    changes = set(repairs)
+    if revision and (repair_source := state.get('repair_source')):
+        changes.add(repair_source)
+    changed = changes.copy()
     if changed:
         for brief in plan.sources:
             if changed.intersection(brief.received):
@@ -304,11 +345,16 @@ def _authors(request: CaseRequest, journal: Journal, state: State) -> State:
     def author(brief):
         payload = {'participant': brief.participant, 'date': brief.date.isoformat(), 'purpose': brief.purpose,
                    'known_facts': brief.known_facts, 'received': [outputs[key] for key in brief.received]}
-        if brief.id == state.get('repair_source'):
-            payload['documentary_defect'] = state['defect']
+        defect = repairs.get(brief.id)
+        if not defect and brief.id == state.get('repair_source'):
+            defect = state.get('defect')
+        if defect:
+            payload['documentary_defect'] = defect
             if request.coordination and brief.id in state['authored']:
                 payload['prior_version'] = state['authored'][brief.id]
-        answer = _ask(journal, f'r{revision}-author-{brief.id}', 'author', payload,
+        draft = state.get('draft_revision', 0)
+        prefix = f'r{revision}-draft-{draft}' if not revision and draft else f'r{revision}'
+        answer = _ask(journal, f'{prefix}-author-{brief.id}', 'author', payload,
                       request.qualification.author, DocumentaryText)
         return brief.id, answer.model_dump()
 
@@ -316,12 +362,17 @@ def _authors(request: CaseRequest, journal: Journal, state: State) -> State:
         ready = [brief for brief in plan.sources if brief.id not in outputs and set(brief.received) <= outputs.keys()]
         outputs.update(_parallel(ready, request.limits.parallelism, author,
                                  stop_new_work=bool(request.limits.remediation or request.limits.tool_execution)))
-    return {'authored': outputs}
+    return {'authored': outputs, 'construction_repairs': {}}
+
+
+def _authored_documentary(state: State) -> list[dict]:
+    plan = MatterPlan.model_validate(state['matter'])
+    return [Source(id=brief.id, **state['authored'][brief.id]).model_dump() for brief in plan.sources]
 
 
 def _freeze(journal: Journal, state: State) -> State:
     plan = MatterPlan.model_validate(state['matter'])
-    sources = [Source(id=brief.id, **state['authored'][brief.id]).model_dump() for brief in plan.sources]
+    sources = _authored_documentary(state)
     path = journal.directory / f'sources-{state["revision"]}.json'
     record = {'sources': sources, 'cutoff': plan.cutoff.isoformat()}
     if journal.replay:
@@ -488,7 +539,7 @@ def _ask(journal: Journal, slot: str, stage: Stage, payload: dict, route: ModelR
         if validate:
             validate(result)
         return result
-    if stage in {'utility', 'coordinate', 'extension'}:
+    if stage in {'utility', 'coordinate', 'extension', 'reflect', 'verify_construction'}:
         return validate_stage_output(journal.attempt(slot, packet), contract)
     tool_policy = journal.limits.tool_execution
     if tool_policy and stage in tool_policy.stages:
