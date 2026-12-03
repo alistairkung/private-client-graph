@@ -24,6 +24,7 @@ from .run_plan import RunPlan
 from .metrics import IdentityDiagnostics, estimate_cost, identity_diagnostics
 from .provider import ModelRequest, ModelResponse, TokenUsage, resolution_model_request
 from .recovery_inputs import RecoveryOrigin
+from .retained_graph_plan import RetainedGraphPlan
 from .results import ResearchResult
 from .source_attribution import diagnose_source_attribution
 
@@ -79,6 +80,8 @@ def execute_shared_pipeline(bundle: Bundle, *, provider: Provider,
 def validate_execution(bundle: Bundle, live: bool
                        ) -> ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | RecoveryOrigin | CompletenessOrigin | None:
     plan = bundle.plan
+    if isinstance(plan, RetainedGraphPlan):
+        raise ValueError('Retained-graph plans require the recorded retained-graph entry point')
     if live != (plan.kind != 'demonstration'):
         raise ValueError('Live execution must be explicit and match the manifest kind')
     if plan.kind == 'live_experiment':
@@ -126,18 +129,24 @@ def _ordered_inputs(bundle: Bundle) -> list[ResearchInput]:
 
 def _observe(bundle: Bundle, attempt_id: str, request: ModelRequest,
              provider: Provider, initial_count: int, limit: int | None,
-             should_stop: Callable[[], bool] = lambda: False) -> dict[str, Any]:
+             should_stop: Callable[[], bool] = lambda: False, *,
+             commitment: dict[str, Any] | None = None) -> dict[str, Any]:
     existing = bundle.attempt(attempt_id)
     if existing is not None:
         return existing
     _checkpoint(should_stop)
     if limit is not None and bundle.attempt_count - initial_count >= limit:
         raise BudgetExceeded('Requested checkpoint reached; inspect artifacts before continuing')
-    if not bundle.reserve(attempt_id, request.model_dump(mode='json')):
+    request_data = request.model_dump(mode='json')
+    reserved = (bundle.reserve(attempt_id, request_data) if commitment is None
+                else bundle.reserve(attempt_id, request_data, commitment=commitment))
+    if not reserved:
         recovered = bundle.attempt(attempt_id)
         assert recovered is not None
         return recovered
     observation, _ = _invoke_provider(request, attempt_id, provider)
+    if commitment is not None:
+        observation['commitment'] = commitment
     bundle.complete(attempt_id, observation)
     return {**observation, 'attempt_id': attempt_id}
 

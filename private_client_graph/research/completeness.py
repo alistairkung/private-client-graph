@@ -14,6 +14,7 @@ from private_client_graph.extraction.evidence_completeness import (
     build_completeness_packet, completeness_search_packet, build_completeness_selection,
     enrich_evidence, require_searched_quotes, review_completeness_proposals,
 )
+from private_client_graph.extraction.recovery_search import RecoverySearchRecord
 
 from .agent_designs import completeness_selector_version
 from .artifacts import Bundle
@@ -194,6 +195,12 @@ def _selection_request(packet: CompletenessPacket, settings: ModelSettings,
     searches = build_completeness_selection(planned, packet.sources, {edge.id for edge in packet.relationships})
     if audit is not None:
         audit.searches = searches
+    return completeness_selection_request(packet, settings, planned, searches, version=version)
+
+
+def completeness_selection_request(packet: CompletenessPacket, settings: ModelSettings,
+                                   planned: CompletenessSearchResponse, searches: list[RecoverySearchRecord],
+                                   *, version: int) -> ModelRequest | None:
     if not any(record.passages for record in searches):
         return None
     request = ModelRequest(stage='completeness_selection', source='', settings=settings,
@@ -205,7 +212,7 @@ def _selection_request(packet: CompletenessPacket, settings: ModelSettings,
     return request
 
 
-def _record_usage(result: ResearchResult, audit: CompletenessAudit, plan: RunPlan,
+def _record_usage(result: ResearchResult, audit: CompletenessAudit, pricing: Pricing | None,
                   attempt: Mapping[str, Any]) -> None:
     seconds = attempt.get('provider_seconds')
     if seconds is not None:
@@ -219,7 +226,7 @@ def _record_usage(result: ResearchResult, audit: CompletenessAudit, plan: RunPla
         field: ((current.get(field) or 0) + usage if usage is not None else current.get(field))
         for field, usage in model.usage.model_dump().items()
     })
-    cost = estimate_cost(model.usage, plan.pricing)
+    cost = estimate_cost(model.usage, pricing)
     if cost is not None:
         result.incremental_cost = (result.incremental_cost or 0) + cost
 
@@ -240,7 +247,7 @@ def _apply_attempt(result: ResearchResult, audit: CompletenessAudit, plan: RunPl
 
     follow_up = None
     try:
-        _record_usage(result, audit, plan, attempt)
+        _record_usage(result, audit, plan.pricing, attempt)
         model = _parse_response(attempt)
         if lineage.mode == 'search':
             follow_up = _selection_request(
@@ -265,7 +272,7 @@ def _apply_attempt(result: ResearchResult, audit: CompletenessAudit, plan: RunPl
 
     try:
         if selection is not None:
-            _record_usage(result, audit, plan, selection)
+            _record_usage(result, audit, plan.pricing, selection)
             model = _parse_response(selection)
         response = CompletenessResponse.model_validate(model.payload)
         audit.proposed = response.additions
