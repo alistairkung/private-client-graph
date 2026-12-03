@@ -18,7 +18,18 @@ def compare_reports(first: dict[str, Any], second: dict[str, Any]) -> dict[str, 
         raise ValueError('Semantic Evidence comparison requires the same frozen target scope')
     paired = [(row, right_targets[identity]) for identity, row in left_targets.items()]
     shared_evaluator = first['evaluator'] if first['evaluator'] == second['evaluator'] else None
+    same_policy = first.get('reliability_policy') == second.get('reliability_policy')
+    if not same_policy:
+        shared_evaluator = None
     comparable = shared_evaluator is not None and first['state'] == second['state'] == 'complete'
+    reliability = shared_evaluator is not None and first.get('reliability_policy')
+    bounds = None
+    if reliability:
+        comparable = all(_settled(data) for data in (first, second))
+        if comparable:
+            bounds = _paired_bounds(first['score_bounds'], second['score_bounds'])
+    transitions = comparable and all(not row.get('possible_semantic_members') for pair in paired for row in pair)
+    campaign_stop = first.get('campaign_stop') or second.get('campaign_stop')
     return {
         'methodology': first['methodology'],
         'scope_note': first['scope_note'],
@@ -28,8 +39,28 @@ def compare_reports(first: dict[str, Any], second: dict[str, Any]) -> dict[str, 
         'paired_valid_targets': sum(left['status'] == right['status'] == 'judged' for left, right in paired),
         'left': _side(first),
         'right': _side(second),
-        'transitions': [_transition(left, right) for left, right in paired] if comparable else [],
+        'transitions': [_transition(left, right) for left, right in paired] if transitions else [],
+        **({'paired_bounds': bounds, 'reliability_policy': reliability,
+            'campaign_stop': campaign_stop} if reliability else {}),
     }
+
+
+def _settled(data: dict) -> bool:
+    return (data['state'] in ('complete', 'complete_with_failures') and not data.get('campaign_stop')
+            and 'score_bounds' in data)
+
+
+def _paired_bounds(left: dict, right: dict) -> dict:
+    bounds = {}
+    for metric, before in left.items():
+        after = right[metric]
+        if None in (before['lower'], before['upper'], after['lower'], after['upper']):
+            bounds[metric] = {'lower': None, 'upper': None, 'determinate': False}
+            continue
+        lower = after['lower'] - before['upper']
+        upper = after['upper'] - before['lower']
+        bounds[metric] = {'lower': lower, 'upper': upper, 'determinate': lower == upper}
+    return bounds
 
 
 def _scope(data: dict[str, Any]) -> tuple:
@@ -49,8 +80,9 @@ def _reference(row: dict) -> tuple:
 
 
 def _side(data: dict[str, Any]) -> dict:
-    return {key: data[key] for key in ('run_id', 'plan_sha256', 'state', 'graph_f1', 'evidence_adjusted_f1',
-                                      'target_summary', 'operations')}
+    keys = ('run_id', 'plan_sha256', 'state', 'graph_f1', 'evidence_adjusted_f1', 'target_summary', 'operations',
+            'reliability_policy', 'score_bounds', 'warnings', 'campaign_stop')
+    return {key: data[key] for key in keys if key in data}
 
 
 def _transition(left: dict, right: dict) -> dict:
@@ -82,5 +114,5 @@ def _outcome(row: dict) -> dict:
         'status': row['status'],
         'exact_outcome': row['deterministic']['exact_outcome'],
         'complete': any(route['complete'] for route in row['routes']),
-        'reused': 'reuse' in row,
+        'reused': 'reuse' in row or any('reuse' in outcome for outcome in row.get('assessments', ())),
     }

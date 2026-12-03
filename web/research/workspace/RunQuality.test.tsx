@@ -2,16 +2,17 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { useState, type ComponentProps } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
-import type { BenchmarkV4Summary, DeliveredGraphMetrics, EvidenceQuality, RunDetail, SemanticRunSummary, SemanticSummary, WorkspaceDetail } from "../shared/contracts";
+import type { BenchmarkV4Comparison, BenchmarkV4Summary, DeliveredGraphMetrics, EvidenceQuality, RunDetail, SemanticRunSummary, SemanticSummary, WorkspaceDetail } from "../shared/contracts";
 import { GraphMetrics } from "./BenchmarkV4Summary";
 import { useRetainedAssessments } from "./use-retained-assessments";
 import { RunChart as WorkbenchRunChart } from "./RunChart";
 import type { GraphScope } from "./benchmark-metrics";
-import { PCGEvaluation } from "./PCGEvaluation";
-import { getEvaluationSummary } from "./api";
+import { PCGEvaluation, PCGEvaluationComparison } from "./PCGEvaluation";
+import { compareEvaluations, getEvaluationSummary } from "./api";
 
-vi.mock("./api", () => ({ getEvaluationSummary: vi.fn() }));
+vi.mock("./api", () => ({ getEvaluationSummary: vi.fn(), compareEvaluations: vi.fn() }));
 const readSummary = vi.mocked(getEvaluationSummary);
+const readComparison = vi.mocked(compareEvaluations);
 beforeEach(() => readSummary.mockReset());
 
 function RunChart(props: Omit<ComponentProps<typeof WorkbenchRunChart>, "scope" | "assessments">) {
@@ -405,6 +406,67 @@ it("distinguishes missing scores during a read from unavailable results", () => 
   refreshEvaluation("Refresh evaluation");
   expect(refresh).toHaveBeenCalledTimes(1);
   expect(screen.queryByText("Loading…", { exact: true })).not.toBeInTheDocument();
+});
+
+it("shows approved score bounds and recovery warnings in the Workbench evaluation", async () => {
+  const run = qualityRun("reliable", quality);
+  const summary = scoreSummary(run.id, 0.79);
+  summary.reliability_policy = "semantic-evidence-reliability-v1";
+  summary.score_bounds = {
+    evidence_support: { lower: 0.5915, upper: 0.6056, determinate: false },
+    proof_completion: { lower: 0.5634, upper: 0.5775, determinate: false },
+    multi_source_coverage: { lower: 0.3822, upper: 0.3822, determinate: true },
+    evidence_adjusted_f1: { lower: 0.7923, upper: 0.7949, determinate: false },
+  };
+  summary.campaign_stop = "Historical provider warning retained.";
+  summary.warnings = [{
+    comparison_id: "pair-id", condition: "D1", status: "recovered_presentation_length",
+    message: "The complete original explanation was retained.",
+    recovery: { rule: "material-difference-presentation-length-v1", receipt_sha256: "sealed-receipt" },
+  }];
+  render(<PCGEvaluation run={run} runNumber={1} scope={qualifiedEvaluation} actions={[]}
+    assessment={{ summary }} />);
+
+  expect(screen.getByText("59.15%–60.56%", { exact: true })).toBeVisible();
+  expect(screen.getByText("79.23%–79.49%", { exact: true })).toBeVisible();
+  await userEvent.click(screen.getByText("Assessment warnings and recoveries"));
+  expect(screen.getByRole("alert")).toHaveTextContent("Historical provider warning retained.");
+  expect(screen.getByText("The complete original explanation was retained.")).toBeVisible();
+  await userEvent.click(screen.getByText("Recovery provenance"));
+  expect(screen.getByText(/sealed-receipt/)).toBeVisible();
+});
+
+it("shows paired score-delta bounds when compatible reliability reports contain unresolved judgments", async () => {
+  const left = scoreSummary("left", 0.7);
+  const right = scoreSummary("right", 0.72, "complete_with_failures");
+  for (const summary of [left, right]) {
+    summary.reliability_policy = "semantic-evidence-reliability-v1";
+    summary.score_bounds = {
+      evidence_support: { lower: 0.6, upper: 0.62, determinate: false },
+      proof_completion: { lower: 0.5, upper: 0.53, determinate: false },
+      multi_source_coverage: { lower: 0.4, upper: 0.45, determinate: false },
+      evidence_adjusted_f1: { lower: 0.7, upper: 0.72, determinate: false },
+    };
+  }
+  readComparison.mockResolvedValue({
+    methodology: "Ground-Truth-Aligned Evidence Evaluation", scope_note: "Fixture",
+    evaluator: null, formal_targets: 71, comparable: true, paired_valid_targets: 68,
+    left, right, transitions: [],
+    paired_bounds: {
+      evidence_support: { lower: 0, upper: 0.02, determinate: false },
+      proof_completion: { lower: 0.01, upper: 0.03, determinate: false },
+      multi_source_coverage: { lower: 0.01, upper: 0.04, determinate: false },
+      evidence_adjusted_f1: { lower: 0.002, upper: 0.02, determinate: false },
+    },
+    campaign_stop: null,
+  });
+  const benchmark = { left: { qualified: graph(34, 0.7) }, right: { qualified: graph(34, 0.72) } } as unknown as BenchmarkV4Comparison;
+  render(<PCGEvaluationComparison left="left" right="right" scope="qualified_graph" benchmark={benchmark} />);
+
+  expect(await screen.findByText("0.00 pp to +2.00 pp")).toBeVisible();
+  expect(screen.getByText("+1.00 pp to +3.00 pp")).toBeVisible();
+  await userEvent.click(screen.getByText("Evidence comparison diagnostics"));
+  expect(screen.getByText(/Score intervals include unresolved member judgments/)).toBeVisible();
 });
 
 it("uses unavailable qualified scope from quality even if the raw graph projection has zero", () => {

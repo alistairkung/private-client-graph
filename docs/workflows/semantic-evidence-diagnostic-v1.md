@@ -1,5 +1,8 @@
 # Ground-Truth-Aligned Evidence Evaluation
 
+This document records the historical target-request contract. New Workbench
+and standalone CLI assessments use the [Benchmark v4 pair assessment](semantic-evidence-pair-v2.md).
+
 PCG Evaluation uses one frozen Benchmark v4 population to assess whether PCG
 found the expected relationships and recovered their approved supporting evidence.
 Graph F1 uses the existing scorer and all 34 qualified Conditions. The mixed
