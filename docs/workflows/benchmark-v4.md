@@ -124,32 +124,49 @@ its task ledger. Provision the task registry with zero paid allowance using
 the [execution workflow](persistent-research-workspaces.md).
 
 1. Create or select an Experiment. Choose **PCG Benchmark v4** and an
-   **Agent Design**. **Review run** shows the complete budget, which includes
-   up to 35 agent calls for a fresh single-worker Run and 192 evidence judge
-   calls under the [pair assessment contract](semantic-evidence-pair-v2.md). The estimate uses
-   undiscounted input and output rates, the provider context limit for agent
-   inputs, and the frozen output and judge request limits. It excludes any
-   spend already incurred by a retained extraction origin.
-2. Choose **Authorize and Run**. One approval covers the frozen workload,
-   models, call limits and task cap. The Workbench executes the Agent Design,
-   constructs and validates its final graphs, then evaluates their evidence.
-   Exact matches and compatible retained judgments can reduce judge calls.
-3. For a Resolver experiment, select **Extractor v1 + Generative Resolver**
-   and its verified extraction origin in the same Experiment. The review shows
-   zero new extractions and up to 35 resolver calls. Valid empty extractions
-   remain eligible and original extraction failures stay visible.
-4. **Stop after current attempt** and **Continue Run** preserve the original
-   approval and reservations. An uncertain attempt remains counted. Only
-   unreserved work can continue, subject to the original task allowance.
-5. Use **Compare with verified Run** for Graph F1, evidence metrics and
-   accounted pipeline usage. Full pipeline usage includes inherited extraction,
-   this Run's agent calls and any newly incurred judge calls. Reused judgments
-   add no cost. Costs without verified usage remain unavailable.
+   **Agent Design**. Canonical semantic evaluation is the default. Select
+   **Exact-only diagnostic** explicitly for a graph run with zero judge calls.
+2. **Review run** shows separate graph and semantic attempt and dollar ceilings.
+   The default judge allowance is 192 attempts and can be lowered in the draft.
+   Both ceilings use published peak rates and combined context and output limits.
+   The local judge request envelope governs request admission. Inherited
+   Discovery and reused judgments incur no new spend under this approval.
+3. **Authorize and Run** approves both stages together. Workbench verifies the
+   terminal graph roster, evaluates exact Evidence, reuses compatible sealed
+   judgments and derives the complete novel pair inventory before reservations.
+   Each novel request is verified against the frozen inputs and uses one
+   reservation. Access failures and uncertain reservations retain their receipts
+   and accounting. A short allowance holds the entire novel inventory and shows
+   the required authority. Graphs and unresolved bounds remain inspectable.
+4. **Compare with verified Run** shows the results of canonical assessment,
+   including conservative ranges and evaluation status. Exact-only diagnostics
+   have a visible label. Qualified metrics cover the same 34 Conditions and
+   U8 remains a separate graph and citation diagnostic.
 
-**Completed with evaluation warnings** means the Run published scores with one
-or more invalid, failed or unassessed Evidence comparisons. The report retains
-the credit from other validated comparisons. **Failed** means execution failed
-before it could publish the unified evaluation.
+The CLI uses the same planner, approval and worker. Freeze the Experiment's
+Benchmark draft with `python -m private_client_graph.research plan-benchmark ROOT EXPERIMENT --request-id REQUEST --expected-revision REVISION`.
+Use `--exact-only` for the diagnostic. Review the printed proposal and use its
+exact digest with `python -m private_client_graph.research authorize-benchmark BUNDLE --approve-plan-sha256 DIGEST --invocation INVOCATION --task-used USED --task-cap CURRENT_CAP`.
+The last two values come from the task accounting before approval. The frozen
+proposal carries both new stage ceilings.
+
+Set `PCG_BENCHMARK_V4_JUDGMENT_ROOTS` to an OS path-separated list of verified,
+owner-only archive roots when a comparison needs judgments from another
+campaign. Each new plan commits these roots, the evaluator versions, and its
+judge prompt and settings. The default prompt matches the sealed architecture
+leaderboard. A comparison against another compatible control can explicitly
+select its registered commitment using `judge_prompt_sha256` in the draft or
+`--judge-prompt-sha256` on the CLI. The exact request commitment governs
+whether any specific pair can be reused.
+
+For an inventory hold, an operator can freeze a semantic-only overflow
+assessment using the existing Semantic Evidence CLI. Initialize its separate
+task once with `semantic_evidence initialize-task ROOT`. Use
+`semantic_evidence plan ROOT RUN_ID --overflow --peak-rates INPUT OUTPUT --usd-ceiling MAXIMUM --task-call-ceiling CAP`.
+Use the printed plan digest with the normal explicit Semantic Evidence
+`run` approval command. This scope is bound to the existing graphs and the
+same held pair inventory. The canonical reader picks up the sealed supplemental
+assessment. Review any integrity or uncertain-reservation hold before resuming.
 
 The Resolver receives the same ordered Sources and the existing candidate
 projection. Its endpoint edits are applied to the retained attributed

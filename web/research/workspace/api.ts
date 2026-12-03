@@ -20,7 +20,7 @@ import type {
   SemanticComparison,
   SemanticEvidenceReport,
   SemanticRunSummary,
-  ArchitectureBaseline as ArchitectureBaselineContract,
+  ArchitectureLeaderboard as ArchitectureBaselineContract,
   HybridStudy,
   WorkspaceDetail,
   WorkspaceHistory,

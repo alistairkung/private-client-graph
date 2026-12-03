@@ -92,6 +92,16 @@ export type ArchitectureJudgeOperations = {
   bound_usd: string;
 };
 
+export type ArchitectureLeaderboard = {
+  state: "incomplete" | "complete";
+  evaluation: ArchitectureBaselineEvaluation;
+  roster: ArchitectureBaselineRoster;
+  rows: Array<ArchitectureBaselineRow>;
+  campaign: ArchitectureBaselineCampaign;
+  comparisons: Array<ArchitectureComparison>;
+  characterization?: BM25Characterization | null;
+};
+
 export type ArchitectureMatterObservation = {
   matter: string;
   conditions: number;
@@ -151,6 +161,12 @@ export type AttributionFailure = {
   evidence_id: string;
   source_id: string;
   supporting_text: string;
+};
+
+export type BM25Characterization = {
+  graph_report_sha256: string;
+  state: "pending_judgments" | "settled_with_bounds" | "complete";
+  progression: "failed";
 };
 
 export type Baseline = {
@@ -601,6 +617,13 @@ export type Entity = {
   name: string;
 };
 
+export type EvaluationHold = {
+  required_attempts: number;
+  approved_attempts: number;
+  required_maximum_usd: string;
+  reason: string;
+};
+
 export type EvaluationInput = {
   id: string;
   sample_id: string;
@@ -1037,6 +1060,9 @@ export type Preview = {
   evidence_judge_model?: string | null;
   evidence_call_maximum?: number | null;
   total_call_maximum?: number | null;
+  graph_maximum_usd?: string | null;
+  judge_maximum_usd?: string | null;
+  judge_provider_context_tokens?: number | null;
   maximum_cost_usd?: number | null;
   agent_token_limits?: [number, number] | null;
   evidence_token_limits?: [number, number] | null;
@@ -1083,6 +1109,9 @@ export type ProofTarget = {
 export type Proposal = {
   input_ids: Array<string>;
   benchmark_v4_sha256?: string | null;
+  evaluation_mode?: "semantic" | "exact_only" | null;
+  judge_attempt_limit?: number | null;
+  judge_prompt_sha256?: string | null;
   agent_design_id?: string | null;
   agent_design_version?: 3 | null;
   completeness_mode?: "search" | "full_context" | null;
@@ -1543,6 +1572,9 @@ export type RunComparison = {
 export type RunConfiguration = {
   input_ids: Array<string>;
   benchmark_v4_sha256?: string | null;
+  evaluation_mode?: "semantic" | "exact_only" | null;
+  judge_attempt_limit?: number | null;
+  judge_prompt_sha256?: string | null;
   agent_design_id?: string | null;
   agent_design_version?: 3 | null;
   completeness_mode?: "search" | "full_context" | null;
@@ -1729,6 +1761,7 @@ export type SemanticEvidenceReport = {
   operations: SemanticOperations | null;
   proof_population: ProofPopulation | null;
   reliability_policy?: "semantic-evidence-reliability-v1" | null;
+  evaluation_hold?: EvaluationHold | null;
   score_bounds?: SemanticScoreBounds | null;
   warnings?: Array<SemanticReliabilityWarning> | null;
   campaign_stop?: string | null;
@@ -1843,6 +1876,7 @@ export type SemanticRunSummary = {
   operations: SemanticOperations | null;
   proof_population?: ProofPopulation | null;
   reliability_policy?: "semantic-evidence-reliability-v1" | null;
+  evaluation_hold?: EvaluationHold | null;
   score_bounds?: SemanticScoreBounds | null;
   warnings?: Array<SemanticReliabilityWarning> | null;
   campaign_stop?: string | null;

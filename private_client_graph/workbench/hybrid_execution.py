@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from private_client_graph.extraction.evidence_completeness import COMPLETENESS_INPUT_LIMIT, COMPLETENESS_OUTPUT_LIMIT
 from private_client_graph.research.artifacts import Bundle, checksum
 from private_client_graph.research.digests import value_digest
-from private_client_graph.research.evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, flash_peak_pricing
+from private_client_graph.research.evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, EvaluationMode, flash_peak_pricing
 from private_client_graph.research.execution import Provider
 from private_client_graph.research.fixtures import ROOT
 from private_client_graph.research.hybrid_children import HybridCompleteness, HybridPruning, graph_authority
@@ -95,7 +95,8 @@ def prepare(parent: Path, capability: str) -> HybridInventory:
 
 
 def freeze(root: Path, inventory: HybridInventory, *, proposal_digest: str, canary_task_cap: int,
-           remainder_task_cap: int) -> FrozenPlan:
+           remainder_task_cap: int, evaluation_mode: EvaluationMode = 'semantic',
+           judge_attempt_limit: int | None = None, judge_prompt_sha256: str | None = None) -> FrozenPlan:
     """Create immutable execution records with zero new spending authority."""
     budget = live_budget(root)
     if inventory != prepare(Path(inventory.parent_path), inventory.reference.capability):
@@ -103,15 +104,30 @@ def freeze(root: Path, inventory: HybridInventory, *, proposal_digest: str, cana
     if canary_task_cap < budget.cap or canary_task_cap <= budget.used:
         raise ValueError('Hybrid canary task ceiling must fit current task authority and usage')
     reference = inventory.reference
+    stage = None
+    if evaluation_mode == 'semantic':
+        from .run_planning import benchmark_evidence_stage
+        roster = load_private_workload().roster
+        if tuple(row.id for row in reference.conditions) != tuple(row.id for row in roster.inputs):
+            raise ValueError('Canonical evaluation requires the full frozen Benchmark v4 roster')
+        stage = benchmark_evidence_stage(roster.sha256, inventory.pricing, limit=judge_attempt_limit,
+                                         prompt_sha256=judge_prompt_sha256)
+        remainder_task_cap = max(remainder_task_cap, budget.used + reference.maximum_attempts + stage.judge_calls)
+        if remainder_task_cap > 10_000:
+            raise ValueError('Combined Hybrid proposal exceeds the task ceiling')
+    elif judge_attempt_limit is not None or judge_prompt_sha256 is not None:
+        raise ValueError('The exact-only diagnostic has no judge options')
     admission = HybridAdmission(parent_path=inventory.parent_path, proposal_digest=proposal_digest,
         revision=inventory.revision, canary_task_cap=canary_task_cap, remainder_task_cap=remainder_task_cap,
         provider_context_tokens=inventory.provider_context_tokens, output_tokens=inventory.output_tokens, slots=inventory.slots)
     plan = RetainedGraphPlan.model_validate({**reference.model_dump(mode='json'), 'kind': 'live_experiment',
-        'admission': admission, 'task_id': budget.task_id, 'pricing': inventory.pricing, 'reviewed_commit': inventory.revision})
-    initial_cap = len(plan.phase_slots('canary'))
+        'admission': admission, 'task_id': budget.task_id, 'pricing': inventory.pricing,
+        'evidence_stage': stage, 'reviewed_commit': inventory.revision})
+    initial_cap = plan.maximum_attempts if stage else len(plan.phase_slots('canary'))
     ids = [row.id for row in reference.conditions]
     proposal = Proposal(input_ids=ids, execution_mode='live', retained_run_id=reference.parent_run_id,
-        invocation_cap=initial_cap, task_call_cap=canary_task_cap, temperature=reference.settings.temperature,
+        invocation_cap=min(initial_cap, 38), task_call_cap=remainder_task_cap if stage else canary_task_cap,
+        temperature=reference.settings.temperature,
         timeout_seconds=reference.settings.timeout_seconds)
     reviewed = Preview(proposal=proposal, inputs=[], extraction_call_maximum=0, resolution_call_maximum=0,
         matrix_call_maximum=plan.maximum_attempts, planned_observations=len(ids), invocation_cap=initial_cap,
@@ -119,12 +135,27 @@ def freeze(root: Path, inventory: HybridInventory, *, proposal_digest: str, cana
         task_paid_usage=budget.used, task_paid_allowance=budget.cap, task_paid_remaining=budget.remaining,
         cost_reason='Hybrid graph stages only. Canary and remainder require separate durable approvals.')
     identity = value_digest([budget.task_id, reference.parent_run_id, reference.capability, proposal_digest])[:32]
+    if stage:
+        reviewed.evidence_call_maximum = stage.judge_calls
+        reviewed.total_call_maximum = plan.maximum_attempts + stage.judge_calls
+        reviewed.graph_maximum_usd = str(stage.graph_max_usd(plan.maximum_attempts, admission.output_tokens))
+        reviewed.judge_maximum_usd = str(stage.judge_max_usd)
+        reviewed.judge_provider_context_tokens = stage.judge_context_tokens
+        reviewed.maximum_cost_usd = float(stage.maximum_usd(plan.maximum_attempts, admission.output_tokens))
+        reviewed.cost_reason = 'One approval covers both graph phases and canonical evaluation, subject to the canary gate.'
+        identity = value_digest([identity, stage.model_dump(mode='json')])[:32]
     return publish_plan(root, identity, plan, reviewed)
 
 
 def review_approval(bundle: Bundle, approval: LiveApproval) -> dict:
     plan, admission = _binding(bundle)
     _require_current_pricing(plan)
+    if plan.evidence_stage:
+        if (approval.hybrid_phase is not None or approval.hybrid_remainder_binding_sha256 is not None
+                or approval.task_cap != admission.remainder_task_cap or approval.continuation):
+            raise ValueError('Approve the original combined Benchmark Run')
+        replay(bundle)
+        return {'hybrid_phase': 'combined', 'hybrid_usd_ceiling': str(plan.maximum_usd(admission.slots))}
     if approval.hybrid_phase is None or approval.task_cap != admission.task_cap(approval.hybrid_phase):
         raise ValueError('Approve a specific Hybrid phase and the frozen task ceiling')
     verified = replay(bundle)
@@ -197,6 +228,9 @@ def main() -> None:
     parser.add_argument('--sha256', required=True, help='SHA-256 of the reviewed proposal')
     parser.add_argument('--parent-run', required=True)
     parser.add_argument('--capability', choices=(HybridPruning.name, HybridCompleteness.name), required=True)
+    parser.add_argument('--exact-only', action='store_true', help='Freeze a graph-only diagnostic')
+    parser.add_argument('--judge-attempt-limit', type=int)
+    parser.add_argument('--judge-prompt-sha256')
     args = parser.parse_args()
     if subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT, text=True).strip():
         raise ValueError('Use the clean, reviewed executable revision to freeze a Hybrid child')
@@ -212,7 +246,9 @@ def main() -> None:
     if root.stat().st_mode & 0o077:
         raise ValueError('Workbench Hybrid execution requires owner-only artifact custody')
     plan = freeze(root, inventory, proposal_digest=args.sha256, canary_task_cap=proposal.canary_task_cap,
-                  remainder_task_cap=proposal.remainder_task_cap)
+                  remainder_task_cap=proposal.remainder_task_cap,
+                  evaluation_mode='exact_only' if args.exact_only else 'semantic',
+                  judge_attempt_limit=args.judge_attempt_limit, judge_prompt_sha256=args.judge_prompt_sha256)
     print(plan.model_dump_json(indent=2))
 
 

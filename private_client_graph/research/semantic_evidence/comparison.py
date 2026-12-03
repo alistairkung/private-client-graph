@@ -81,7 +81,7 @@ def _reference(row: dict) -> tuple:
 
 def _side(data: dict[str, Any]) -> dict:
     keys = ('run_id', 'plan_sha256', 'state', 'graph_f1', 'evidence_adjusted_f1', 'target_summary', 'operations',
-            'reliability_policy', 'score_bounds', 'warnings', 'campaign_stop')
+            'reliability_policy', 'score_bounds', 'warnings', 'campaign_stop', 'evaluation_hold')
     return {key: data[key] for key in keys if key in data}
 
 

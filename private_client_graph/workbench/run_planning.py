@@ -1,6 +1,6 @@
 """Resolve next-run drafts into immutable, single-configuration executable plans."""
 import json
-from decimal import Decimal
+import os
 from math import isfinite
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
@@ -11,18 +11,18 @@ from private_client_graph.research.retrieval_contracts import FrozenRetrievalPla
 from private_client_graph.research.artifacts import Bundle, checksum, write_json_once
 from .benchmark_v4 import load_private_workload, workload_metadata, run_pricing
 from .case_catalog import repository_inputs, frozen_case_metadata
-from private_client_graph.research.provider import ModelSettings, RECOVERY_INPUT_LIMIT, RECOVERY_OUTPUT_LIMIT
+from private_client_graph.research.provider import ModelSettings, RECOVERY_OUTPUT_LIMIT
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.inputs import ResearchInput
 from private_client_graph.research.plan import Pricing
 from private_client_graph.research.evidence_stage import (
     EvidenceStage, AGENT_PEAK_PRICING, JUDGE_PRICING, JUDGE_MODEL, PAIR_EVIDENCE_CONTRACT, PAIR_JUDGE_CALL_LIMIT,
-    RELIABILITY_POLICY, AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, flash_peak_pricing,
+    RELIABILITY_POLICY, AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, JUDGE_CONTEXT_LIMIT, PAIR_DERIVATION, flash_peak_pricing,
 )
 from private_client_graph.research.case_metadata import CaseMetadata
 from private_client_graph.research.recovery_inputs import RetainedRecoveryLineage
 from private_client_graph.research.retained_inputs import RetainedCompletenessLineage, RetainedDiscoveryLineage, RetainedInputLineage
-from private_client_graph.extraction.evidence_completeness import COMPLETENESS_INPUT_LIMIT, COMPLETENESS_OUTPUT_LIMIT
+from private_client_graph.extraction.evidence_completeness import COMPLETENESS_OUTPUT_LIMIT
 from .execution_contracts import FrozenPlan, InputChoice, Preview
 from .planning import publish_plan, require_live
 from .workspace_contracts import CopyRunDraft, DraftUpdate, FreezeRun, RunConfiguration, RunDraft
@@ -73,10 +73,12 @@ def _planned_run(configuration: RunConfiguration, root: Path, *, run_id: str = '
     pricing = run_pricing() if configuration.benchmark_v4_sha256 else None
     if configuration.benchmark_v4_sha256 and budget:
         pricing = flash_peak_pricing(pricing) if retrieval is not None else pricing or AGENT_PEAK_PRICING
-        stage = None if recovery or completeness or retrieval is not None else _evidence_stage(configuration, inputs, pricing)
+        mode = configuration.evaluation_mode or 'semantic'
+        configuration = configuration.model_copy(update={'evaluation_mode': mode})
+        stage = _evidence_stage(configuration, inputs, pricing) if mode == 'semantic' else None
     else:
         stage = None
-    if (stage or recovery or completeness or retrieval is not None) and budget:
+    if configuration.benchmark_v4_sha256 and budget:
         task_cap = max(configuration.task_call_cap, budget.cap, budget.used + maximum + (stage.judge_calls if stage else 0))
         if task_cap > 10000:
             raise ValueError('The task cannot cover the complete Benchmark v4 Run within its supported ceiling')
@@ -111,7 +113,15 @@ def _planned_run(configuration: RunConfiguration, root: Path, *, run_id: str = '
         reviewed.cost_reason = 'Pricing is unavailable; live attempt costs remain explicitly unpriced.'
     plan = _run_plan(configuration, reviewed.task_id or 'offline-preview',
                      maximum, inputs, metadata, lineage, settings, stage, pricing, retrieval=retrieval, run_id=run_id)
-    if retrieval is not None:
+    if stage and stage.derivation_version:
+        graph_output = plan.graph_output_tokens
+        reviewed.graph_maximum_usd = str(stage.graph_max_usd(maximum, graph_output))
+        reviewed.judge_maximum_usd = str(stage.judge_max_usd)
+        reviewed.judge_provider_context_tokens = stage.judge_context_tokens
+        reviewed.maximum_cost_usd = float(stage.maximum_usd(maximum, graph_output))
+        reviewed.agent_token_limits = (AGENT_INPUT_LIMIT, graph_output)
+        reviewed.cost_reason = 'One approval covers separate graph and semantic stage ceilings at peak provider rates.'
+    elif retrieval is not None:
         reviewed.evidence_call_maximum = 0
         reviewed.total_call_maximum = maximum
         reviewed.agent_token_limits = (AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT)
@@ -123,40 +133,35 @@ def _planned_run(configuration: RunConfiguration, root: Path, *, run_id: str = '
         _attach_recovery_budget(reviewed, pricing, maximum)
     elif completeness:
         assert pricing is not None
-        _attach_review_budget(reviewed, pricing, maximum, COMPLETENESS_INPUT_LIMIT, COMPLETENESS_OUTPUT_LIMIT)
+        _attach_review_budget(reviewed, pricing, maximum, COMPLETENESS_OUTPUT_LIMIT)
         reviewed.cost_reason = 'Completeness ceiling includes every reserved model stage at peak rates.'
     elif stage:
         reviewed.cost_reason = 'Maximum estimate uses peak rates and the frozen token and call ceilings for the whole Run.'
+    elif configuration.evaluation_mode == 'exact_only':
+        _attach_review_budget(reviewed, flash_peak_pricing(pricing), maximum, AGENT_OUTPUT_LIMIT)
+        reviewed.cost_reason = 'Exact-only diagnostic. This approval has zero judge attempts.'
     elif plan.pricing:
         reviewed.cost_reason = f'Cost uses frozen {plan.pricing.currency} pricing and returned token usage.'
     return reviewed, plan
 
 
 def _attach_recovery_budget(reviewed: Preview, pricing: Pricing, maximum: int) -> None:
-    _attach_review_budget(reviewed, pricing, maximum, RECOVERY_INPUT_LIMIT, RECOVERY_OUTPUT_LIMIT)
+    _attach_review_budget(reviewed, pricing, maximum, RECOVERY_OUTPUT_LIMIT)
     reviewed.cost_reason = ('Exact-only recovery; no new evidence judge calls. Maximum estimate uses peak rates '
                             'and both conditional per-flag stage ceilings. Parent spend is inherited separately.')
 
 
-def _attach_review_budget(reviewed: Preview, pricing: Pricing, maximum: int,
-                          input_tokens: int, output_tokens: int) -> None:
-    configuration = reviewed.proposal
-    peak_input = max(AGENT_PEAK_PRICING.input_per_million, pricing.input_per_million,
-                     pricing.cached_input_per_million or 0)
-    peak_output = max(AGENT_PEAK_PRICING.output_per_million, pricing.output_per_million)
-    if (pricing.currency != 'USD' or pricing.model != configuration.model
-            or not all(isfinite(rate) for rate in (pricing.input_per_million, pricing.output_per_million,
-                                                   pricing.cached_input_per_million or 0, peak_input, peak_output))):
-        raise ValueError('Review pricing must be finite USD rates for the selected model')
+def _attach_review_budget(reviewed: Preview, pricing: Pricing, maximum: int, output_tokens: int) -> None:
+    peak = flash_peak_pricing(pricing)
+    ceiling = peak.maximum_context_usd(AGENT_INPUT_LIMIT, output_tokens, maximum)
     reviewed.evidence_call_maximum = 0
     reviewed.total_call_maximum = maximum
-    reviewed.agent_token_limits = (input_tokens, output_tokens)
-    reviewed.maximum_cost_usd = float(maximum * (
-        input_tokens * Decimal(str(peak_input)) + output_tokens * Decimal(str(peak_output))) / 1_000_000)
+    reviewed.agent_token_limits = (AGENT_INPUT_LIMIT, output_tokens)
+    reviewed.graph_maximum_usd = str(ceiling)
+    reviewed.maximum_cost_usd = float(ceiling)
 
 
 def _evidence_stage(configuration: RunConfiguration, inputs: list[ResearchInput], pricing: Pricing) -> EvidenceStage:
-    from private_client_graph.research.semantic_evidence.judging import SYSTEM_PROMPT
     # The workload commitment covers the approved quotes, proof alternatives and ordered Sources.
     assert configuration.benchmark_v4_sha256 is not None
     rates = (pricing.input_per_million, pricing.output_per_million, pricing.cached_input_per_million or 0)
@@ -169,12 +174,28 @@ def _evidence_stage(configuration: RunConfiguration, inputs: list[ResearchInput]
     })
     if not all(item.sources is not None for item in inputs):
         raise ValueError('Evidence judgement requires verified Benchmark v4 Sources')
-    return EvidenceStage(scorer=PAIR_EVIDENCE_CONTRACT, judge_calls=PAIR_JUDGE_CALL_LIMIT,
-        reliability_policy=RELIABILITY_POLICY,
-        prompt_sha256=checksum(SYSTEM_PROMPT.encode()),
-        reference_sha256=configuration.benchmark_v4_sha256,
+    return benchmark_evidence_stage(configuration.benchmark_v4_sha256, peak,
+        limit=configuration.judge_attempt_limit, prompt_sha256=configuration.judge_prompt_sha256)
+
+
+def benchmark_evidence_stage(reference: str, pricing: Pricing, *, limit: int | None = None,
+                             prompt_sha256: str | None = None) -> EvidenceStage:
+    from private_client_graph.research.semantic_evidence.judging import (
+        BENCHMARK_COMPARISON_PROMPT_SHA256, judge_prompt_for_commitment,
+    )
+
+    prompt_hash = prompt_sha256 or BENCHMARK_COMPARISON_PROMPT_SHA256
+    judge_prompt_for_commitment(prompt_hash)
+    roots = tuple(sorted({str(Path(path).resolve(strict=True)) for path in
+                          os.getenv('PCG_BENCHMARK_V4_JUDGMENT_ROOTS', '').split(os.pathsep) if path}))
+    if any(not Path(path).is_dir() or Path(path).stat().st_mode & 0o077 for path in roots):
+        raise ValueError('Configured judge custody roots must be private directories')
+    return EvidenceStage(scorer=PAIR_EVIDENCE_CONTRACT, judge_calls=PAIR_JUDGE_CALL_LIMIT if limit is None else limit,
+        reliability_policy=RELIABILITY_POLICY, derivation_version=PAIR_DERIVATION,
+        judge_context_tokens=JUDGE_CONTEXT_LIMIT, prompt_sha256=prompt_hash, donor_roots=roots,
+        reference_sha256=reference,
         settings=ModelSettings(model=JUDGE_MODEL, temperature=0),
-        pricing=JUDGE_PRICING, agent_peak_pricing=peak)
+        pricing=JUDGE_PRICING, agent_peak_pricing=pricing)
 
 
 def _selected_inputs(configuration: RunConfiguration, root: Path, settings: ModelSettings,
@@ -260,7 +281,7 @@ def _run_plan(configuration: RunConfiguration, task_id: str, maximum: int,
         benchmark_v4_sha256=configuration.benchmark_v4_sha256, extractor_version=configuration.extractor_version,
         agent_design=configuration.benchmark_design().commit() if configuration.benchmark_v4_sha256 else None,
         pricing=pricing,
-        evidence_stage=stage,
+        evaluation_mode=configuration.evaluation_mode, evidence_stage=stage,
         kind='live_experiment' if configuration.execution_mode == 'live' else 'demonstration',
         task_call_cap=configuration.task_call_cap, input_mode=configuration.input_mode,
         execution_mode=configuration.execution_mode, resolver=configuration.resolver,

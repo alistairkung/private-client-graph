@@ -434,6 +434,9 @@ class Bundle:
             raise ValueError('Cannot finish an unreserved attempt')
         write_json_once(self.path / 'attempts' / f'{attempt_id}.finished.json',
                         {**observation, 'attempt_id': attempt_id, 'finished_at': utc_now()})
+        if isinstance(self.plan, (RunPlan, RetainedGraphPlan)) and not attempt_id.startswith('evidence-'):
+            from .live_accounting import require_graph_usage_within_approval
+            require_graph_usage_within_approval(self.plan, observation)
 
     def attempts(self) -> list[dict[str, Any]]:
         attempts = []

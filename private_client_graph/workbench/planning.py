@@ -163,8 +163,10 @@ def open_executable(root: Path, identity: str) -> tuple[Bundle, FrozenPlan]:
             raise ValueError('This Run was removed from the Experiment')
     authority = json.loads((path / 'execution-binding.json').read_text())
     frozen = FrozenPlan.model_validate_json((path / 'execution.json').read_text())
-    invocation_cap = (len(bundle.plan.phase_slots('canary')) if isinstance(bundle.plan, RetainedGraphPlan)
-                      else bundle.plan.invocation_cap)
+    if isinstance(bundle.plan, RetainedGraphPlan):
+        invocation_cap = bundle.plan.maximum_attempts if bundle.plan.evidence_stage else len(bundle.plan.phase_slots('canary'))
+    else:
+        invocation_cap = bundle.plan.invocation_cap
     if frozen.task_id != bundle.plan.task_id or frozen.preview.invocation_cap != invocation_cap:
         raise ValueError('Frozen accounting or invocation cap mismatch')
     if (isinstance(bundle.plan, RunPlan) and bundle.plan.agent_design is not None

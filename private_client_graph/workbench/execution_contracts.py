@@ -4,9 +4,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from private_client_graph.extraction import ExtractorVersion
 from private_client_graph.research.agent_designs import (
-    EVIDENCE_COMPLETENESS, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT, PARALLEL_DISCOVERY_REFLECTOR,
+    EVIDENCE_COMPLETENESS, EVIDENCE_RECOVERY, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT, PARALLEL_DISCOVERY_REFLECTOR,
     AgentDesignLabel, agent_design_catalogue,
 )
+from private_client_graph.research.evidence_stage import EvaluationMode
 from private_client_graph.research.retained_graph_plan import HybridPhase
 
 
@@ -14,6 +15,12 @@ class Proposal(BaseModel):
     model_config = ConfigDict(extra='forbid')
     input_ids: list[str] = Field(min_length=1, max_length=100)
     benchmark_v4_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$',
+        exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    evaluation_mode: EvaluationMode | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    judge_attempt_limit: int | None = Field(default=None, ge=0, le=10_000, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    judge_prompt_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$',
         exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     agent_design_id: str | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
@@ -41,6 +48,11 @@ class Proposal(BaseModel):
 
     @model_validator(mode='after')
     def require_v4_for_versioned_design(self) -> 'Proposal':
+        evaluation_options = self.judge_attempt_limit is not None or self.judge_prompt_sha256 is not None
+        if (self.evaluation_mode is not None or evaluation_options) and not self.benchmark_v4_sha256:
+            raise ValueError('Evaluation options require Benchmark v4')
+        if self.evaluation_mode == 'exact_only' and evaluation_options:
+            raise ValueError('The exact-only diagnostic has no judge options')
         if self.agent_design_version is not None and self.agent_design_id != PARALLEL_DISCOVERY_REFLECTOR:
             raise ValueError('Experimental version selection requires the Reflector Agent Design')
         if (self.agent_design_id or self.extractor_version == 'v2') and not self.benchmark_v4_sha256:
@@ -48,7 +60,7 @@ class Proposal(BaseModel):
         if ((self.completeness_mode is not None or self.completeness_input_ids is not None)
                 and self.agent_design_id != EVIDENCE_COMPLETENESS):
             raise ValueError('Completeness settings require the Evidence Completeness Agent Design')
-        if self.invocation_cap > 38 and self.agent_design_id not in (PARALLEL_DISCOVERY, EVIDENCE_COMPLETENESS):
+        if self.invocation_cap > 38 and self.agent_design_id not in (PARALLEL_DISCOVERY, EVIDENCE_COMPLETENESS, EVIDENCE_RECOVERY):
             raise ValueError('Invocation cap exceeds the existing limit of 38')
         return self
 
@@ -114,6 +126,12 @@ class Preview(BaseModel):
     evidence_call_maximum: int | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     total_call_maximum: int | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    graph_maximum_usd: str | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    judge_maximum_usd: str | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    judge_provider_context_tokens: int | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     maximum_cost_usd: float | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})

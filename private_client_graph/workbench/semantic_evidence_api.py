@@ -182,6 +182,13 @@ class ProofPopulation(BaseModel):
     unrecovered_formal_targets: int
 
 
+class EvaluationHold(BaseModel):
+    required_attempts: int
+    approved_attempts: int
+    required_maximum_usd: str
+    reason: str
+
+
 class SemanticRunSummary(BaseModel):
     run_id: str
     plan_sha256: str | None
@@ -192,6 +199,8 @@ class SemanticRunSummary(BaseModel):
     operations: SemanticOperations | None
     proof_population: ProofPopulation | None = Field(default=None, json_schema_extra={'x-typescript-optional': True})
     reliability_policy: Literal['semantic-evidence-reliability-v1'] | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    evaluation_hold: EvaluationHold | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     score_bounds: SemanticScoreBounds | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})

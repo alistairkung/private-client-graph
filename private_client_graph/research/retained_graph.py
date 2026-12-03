@@ -1,5 +1,6 @@
 """Execute retained-graph actions against independently bound authority."""
 import json
+from contextlib import nullcontext
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
@@ -15,6 +16,7 @@ from .artifacts import BudgetExceeded, Bundle, _safe_id, utc_now, write_json_onc
 from .digests import value_digest
 from .execution import Execution, Provider, run_execution
 from .hybrid_origin import HybridCondition, HybridOrigin
+from .live_accounting import is_graph_attempt
 from .live_accounting import validate_authorization, verify_hybrid_reservations, verify_retained_attempt
 from .provider import ModelRequest, ModelResponse, ModelSettings
 from .provider import model_request_digest as request_digest
@@ -119,10 +121,11 @@ class GraphExecution:
     stop_reason: str
 
 
-def replay_authorized_graph(bundle: Bundle, origin: HybridOrigin, capability: GraphCapability) -> GraphExecution:
+def replay_authorized_graph(bundle: Bundle, origin: HybridOrigin, capability: GraphCapability, *,
+                            execution_locked: bool = False) -> GraphExecution:
     plan, graph = _live_graph(bundle, origin, capability)
     validate_environment(bundle)
-    with bundle.execution_lock(read_only=True):
+    with (nullcontext() if execution_locked else bundle.execution_lock(read_only=True)):
         results = _verify_live_records(bundle, plan, origin, graph)
         complete = _phase_path(bundle, 'canary').exists() and _phase_path(bundle, 'remainder').exists()
         return GraphExecution(results, 'matrix_complete' if complete else 'replay')
@@ -134,24 +137,37 @@ def execute_authorized_graph(bundle: Bundle, origin: HybridOrigin, capability: G
     validate_environment(bundle)
     grant = validate_authorization(bundle)
     phase = grant.get('hybrid_phase')
-    if phase not in ('canary', 'remainder'):
-        raise ValueError('A durable Hybrid phase approval is required')
+    if phase == 'combined':
+        phases: tuple[HybridPhase, ...] = ('canary', 'remainder')
+    elif phase in ('canary', 'remainder'):
+        phases = (phase,)
+    else:
+        raise ValueError('A durable Hybrid graph approval is required')
 
     def perform(execution: Execution) -> None:
         _verify_live_records(bundle, plan, origin, graph)
-        if phase == 'remainder' and grant.get('hybrid_canary_digest') != canary_digest(bundle):
-            raise ValueError('Remainder approval must bind the sealed canary')
         if any(row['status'] == 'uncertain' for row in bundle.attempts()):
             raise BudgetExceeded('An uncertain Hybrid attempt remains counted. Inspect the retained Run.')
+        for current in phases:
+            if current == 'remainder' and phase == 'combined':
+                canary = _verify_live_records(bundle, plan, origin, graph)
+                if any(result.sample_id in HYBRID_CANARY and result.state is None for result in canary):
+                    raise BudgetExceeded('The Hybrid canary has newly unavailable graphs. Review the sealed outcomes.')
+            if not _phase_path(bundle, current).exists():
+                perform_phase(execution, current)
+
+    def perform_phase(execution: Execution, current: HybridPhase) -> None:
+        if current == 'remainder' and phase != 'combined' and grant.get('hybrid_canary_digest') != canary_digest(bundle):
+            raise ValueError('Remainder approval must bind the sealed canary')
         records = _Records.read(bundle)
         outcomes = []
         for condition, frozen in zip(origin.conditions, plan.conditions, strict=True):
-            if (condition.id in HYBRID_CANARY) != (phase == 'canary'):
+            if (condition.id in HYBRID_CANARY) != (current == 'canary'):
                 continue
             result = _condition_result(graph, condition, frozen, plan.settings, records, execution)
             assert result is not None
             outcomes.append(result)
-        path = _phase_path(bundle, phase)
+        path = _phase_path(bundle, current)
         if not path.exists():
             write_json_once(path, _phase_closure(outcomes))
 
@@ -168,7 +184,7 @@ def _live_graph(bundle: Bundle, origin: HybridOrigin, capability: GraphCapabilit
         raise ValueError('Workbench binding requires a live retained-graph plan')
     graph = _bind_graph(origin, capability, LITERAL_SOURCE_TOOL)
     expected = _freeze_graph_plan(origin, graph.authority).model_dump(mode='json')
-    actual = plan.model_dump(mode='json', exclude={'admission', 'kind', 'pricing', 'task_id', 'reviewed_commit'})
+    actual = plan.model_dump(mode='json', exclude={'admission', 'kind', 'pricing', 'task_id', 'reviewed_commit', 'evidence_stage'})
     for field in ('kind', 'pricing', 'task_id', 'reviewed_commit'):
         expected.pop(field)
     if actual != expected:
@@ -259,7 +275,7 @@ class _Records:
             raise ValueError('Retained completion is missing its model reservation')
         live = bundle.plan.kind == 'live_experiment'
         attempts = {identity: _verified_attempt(identity, start, completions.get(identity), live=live)
-                    for identity, start in reservations.items()}
+                    for identity, start in reservations.items() if is_graph_attempt(start)}
         if live:
             verify_hybrid_reservations(bundle, set(attempts))
             verified: set[str] = set()

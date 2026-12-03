@@ -4,7 +4,7 @@ import json
 import os
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from decimal import Decimal
 from functools import cached_property
@@ -19,7 +19,10 @@ from pydantic import Field
 
 from private_client_graph.research.artifacts import Bundle, checksum, dependency_versions, write_json_once
 from private_client_graph.research.benchmark_v4 import configured_custody, load_workload
-from private_client_graph.research.evidence_stage import EvidenceContract, PAIR_EVIDENCE_CONTRACT, ReliabilityPolicy
+from private_client_graph.research.evidence_stage import (
+    DerivationVersion, EvidenceContract, JUDGE_CONTEXT_LIMIT, PAIR_EVIDENCE_CONTRACT, ReliabilityPolicy,
+    exceeds_provider_limits,
+)
 from private_client_graph.research.live_accounting import (
     authorize_external_invocation, finish_external_attempt, read_task,
     reserve_external_attempt, task_lock, task_state, plan_digest, read_run_authorization,
@@ -28,6 +31,7 @@ from private_client_graph.research.live_accounting import (
 from private_client_graph.research.plan import Pricing
 from private_client_graph.research.provider import ModelResponse, ModelSettings, invoke_deepseek_json
 from private_client_graph.research.run_plan import RunPlan
+from private_client_graph.research.retained_graph_plan import RetainedGraphPlan
 
 from .campaign import dispatch_session
 from .execution_policy import FaultState, ProviderOutcome, provider_outcome
@@ -77,9 +81,11 @@ AssessmentRequest = Item | Comparison
 class Plan(Contract):
     version: EvidenceContract = VERSION
     reliability_policy: ReliabilityPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
+    derivation_version: DerivationVersion | None = Field(default=None, exclude_if=lambda value: value is None)
     directory: str
     run_plan_sha256: str | None = Field(default=None, exclude_if=lambda value: value is None)
     matched_prompt_sha256: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    supplements_assessment_sha256: str | None = Field(default=None, exclude_if=lambda value: value is None)
     historical_plan_sha256: str | None = Field(default=None, exclude_if=lambda value: value is None)
     workbench_call_ceiling: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
     task_id: str
@@ -89,6 +95,7 @@ class Plan(Contract):
     system_prompt: str
     request_sha256: dict[str, str]
     dependencies: dict[str, str]
+    donor_directories: tuple[str, ...] = Field(default=(), exclude_if=lambda value: not value)
     settings: ModelSettings
     base_url: Literal['https://api.deepseek.com'] = BASE_URL
     pricing: Pricing
@@ -135,10 +142,26 @@ class Plan(Contract):
         return bounded and _input_envelope(self.system_prompt, item) > self.max_input_tokens
 
     @property
+    def novel(self) -> tuple[AssessmentRequest, ...]:
+        return tuple(item for item in self.comparisons
+                     if item.id not in self.reused and item.id not in self.carried_failures)
+
+    @property
+    def evaluation_hold(self) -> dict[str, int | str] | None:
+        ceiling = self.workbench_call_ceiling
+        if self.derivation_version and ceiling is not None and len(self.novel) > ceiling:
+            required = len(self.novel)
+            return {'required_attempts': required, 'approved_attempts': ceiling,
+                    'required_maximum_usd': str(self.pricing.maximum_context_usd(
+                        JUDGE_CONTEXT_LIMIT, self.max_output_tokens, required)),
+                    'reason': f'Semantic evaluation requires {required} novel judgments; {ceiling} were approved.'}
+        return None
+
+    @property
     def payable(self) -> tuple[AssessmentRequest, ...]:
-        pending = tuple(item for item in self.comparisons
-                        if item.id not in self.reused and item.id not in self.carried_failures)
-        return pending[:self.workbench_call_ceiling]
+        if self.derivation_version:
+            return () if self.evaluation_hold else self.novel
+        return self.novel[:self.workbench_call_ceiling]
 
 
 def prepare(run_directory: Path, directory: Path, *, task_root: Path, task_call_ceiling: int,
@@ -147,6 +170,26 @@ def prepare(run_directory: Path, directory: Path, *, task_root: Path, task_call_
     plan = plan_retained_run(run_directory, directory, task_root=task_root, task_call_ceiling=task_call_ceiling,
                              donors=donors, pricing=pricing, max_usd=max_usd,
                              historical_plan_sha256=historical_plan_sha256, reliability_policy=reliability_policy)
+    return _publish_plan(plan)
+
+
+def prepare_overflow(run_directory: Path, directory: Path, *, task_root: Path, task_call_ceiling: int,
+                     max_usd: Decimal, rates: tuple[Decimal, Decimal]) -> str:
+    original_directory = run_directory.parent / 'semantic-evidence' / run_directory.name
+    original, digest, _ = open_plan(original_directory)
+    if (not original.derivation_version or original.evaluation_hold is None or frozen_rates(original) != rates
+            or directory != task_root / RELIABLE_SUPPLEMENTARY_DIRECTORY / run_directory.name):
+        raise ValueError('Additional judge authority requires the original frozen inventory hold')
+    task = read_task(task_root)
+    plan = Plan(version=original.version, reliability_policy=original.reliability_policy,
+                derivation_version=original.derivation_version, supplements_assessment_sha256=digest,
+                directory=str(directory), task_id=task['task_id'], task_root=str(task_root),
+                task_call_ceiling=task_call_ceiling, inputs=original.inputs, system_prompt=original.system_prompt,
+                request_sha256=original.request_sha256, reused=original.reused, carried_failures=original.carried_failures,
+                donor_directories=original.donor_directories, dependencies=original.dependencies,
+                settings=original.settings, pricing=original.pricing, max_calls=len(original.novel), max_usd=max_usd)
+    _validate_plan(plan)
+    _verify_overflow(plan)
     return _publish_plan(plan)
 
 
@@ -187,7 +230,7 @@ def _build_plan(directory: Path, inputs: AssessmentInputs, *, task_root: Path, t
                 version: EvidenceContract, system_prompt: str, historical_plan_sha256: str | None = None,
                 reliability_policy: ReliabilityPolicy | None = None) -> Plan:
     directory = directory.resolve()
-    stage = run.plan.evidence_stage if run and isinstance(run.plan, RunPlan) else None
+    stage = run.plan.evidence_stage if run and isinstance(run.plan, (RunPlan, RetainedGraphPlan)) else None
     if stage is not None:
         version = stage.scorer
         reliability_policy = stage.reliability_policy
@@ -201,13 +244,15 @@ def _build_plan(directory: Path, inputs: AssessmentInputs, *, task_root: Path, t
         task_id=task['task_id'], task_root=task['root'],
         task_call_ceiling=task_call_ceiling, inputs=inputs, system_prompt=system_prompt,
         request_sha256={}, dependencies=dependency_versions(),
-        settings=SETTINGS, pricing=pricing, max_usd=max_usd,
-        run_plan_sha256=plan_digest(run) if run else None,
+        settings=stage.settings if stage else SETTINGS, pricing=pricing, max_usd=max_usd,
+        derivation_version=stage.derivation_version if stage else None, run_plan_sha256=plan_digest(run) if run else None,
         historical_plan_sha256=historical_plan_sha256,
         workbench_call_ceiling=stage.judge_calls if stage and version == PAIR_EVIDENCE_CONTRACT else None)
     plan = plan.model_copy(update={'request_sha256': {
         item.id: _request_digest(plan, item) for item in plan.comparisons}})
-    reused, failures = _reuse_judgments(plan, donors, strict=run is None)
+    if plan.derivation_version:
+        plan = plan.model_copy(update={'donor_directories': tuple(str(path) for path in donors)})
+    reused, failures = _reuse_judgments(plan, donors, strict=run is None or bool(plan.derivation_version))
     plan = plan.model_copy(update={'reused': reused, 'carried_failures': failures})
     plan = plan.model_copy(update={'max_calls': len(plan.payable)})
     _validate_plan(plan)
@@ -257,7 +302,27 @@ def open_plan(directory: Path) -> tuple[Plan, str, dict[str, Any]]:
         _bound_run(plan)
     if plan.historical_plan_sha256:
         _verify_archived_plan(plan)
+    if plan.supplements_assessment_sha256:
+        _verify_overflow(plan)
     return plan, digest, task
+
+
+def _verify_overflow(plan: Plan) -> Bundle:
+    run_id = plan.inputs.extractor_run
+    original, digest, task = open_plan(plan.ledger_root / run_id)
+    if (not plan.derivation_version or not original.evaluation_hold or digest != plan.supplements_assessment_sha256
+            or Path(plan.directory) != plan.ledger_root / RELIABLE_SUPPLEMENTARY_DIRECTORY / run_id
+            or (plan.inputs, plan.request_sha256, plan.system_prompt, plan.settings, plan.pricing,
+                plan.reused, plan.carried_failures, plan.donor_directories, plan.dependencies, plan.version,
+                plan.derivation_version, plan.reliability_policy, plan.max_input_tokens, plan.max_output_tokens) !=
+               (original.inputs, original.request_sha256, original.system_prompt, original.settings,
+                original.pricing, original.reused, original.carried_failures, original.donor_directories,
+                original.dependencies, original.version, original.derivation_version, original.reliability_policy,
+                original.max_input_tokens, original.max_output_tokens)
+            or {item.id for item in plan.payable} != {item.id for item in original.novel}
+            or reservation_snapshot(original, digest, task).ids):
+        raise ValueError('Additional allowance differs from the verified, unspent hold')
+    return _bound_run(original)
 
 
 def _historical_assessment(run_directory: Path, directory: Path, task_root: Path, digest: str) -> Plan:
@@ -287,15 +352,20 @@ def _verify_archived_plan(plan: Plan) -> None:
 def _bound_run(plan: Plan) -> Bundle:
     root = plan.ledger_root
     run = Bundle.open(root / plan.inputs.extractor_run)
-    if not isinstance(run.plan, RunPlan) or run.plan.evidence_stage is None:
+    if not isinstance(run.plan, (RunPlan, RetainedGraphPlan)) or run.plan.evidence_stage is None:
         raise ValueError('Assessment does not belong to a unified Workbench Run')
     stage = run.plan.evidence_stage
+    reference = run.plan.benchmark_v4_sha256 if isinstance(run.plan, RunPlan) else stage.reference_sha256
+    task_cap = run.plan.task_call_cap if isinstance(run.plan, RunPlan) else (
+        run.plan.admission.remainder_task_cap if run.plan.admission else 0)
     if (plan.directory != str(root / 'semantic-evidence' / run.path.name)
             or plan.run_plan_sha256 != plan_digest(run)
             or plan.inputs.extractor_manifest_sha256 != checksum((run.path / 'manifest.json').read_bytes())
-            or run.plan.task_id != plan.task_id or run.plan.task_call_cap != plan.task_limit
-            or stage.reference_sha256 != run.plan.benchmark_v4_sha256
+            or run.plan.task_id != plan.task_id or task_cap != plan.task_limit
+            or stage.reference_sha256 != reference
+            or plan.inputs.evidence_quality.scope_sha256 != reference
             or stage.scorer != plan.version or stage.reliability_policy != plan.reliability_policy
+            or stage.derivation_version != plan.derivation_version
             or stage.prompt_sha256 != checksum(plan.system_prompt.encode())
             or stage.settings != plan.settings or stage.pricing != plan.pricing
             or (plan.version == PAIR_EVIDENCE_CONTRACT and plan.workbench_call_ceiling != stage.judge_calls)
@@ -327,6 +397,8 @@ def _validate_plan(plan: Plan) -> None:
     if (plan.workbench_call_ceiling is not None and
             (plan.version != PAIR_EVIDENCE_CONTRACT or plan.run_plan_sha256 is None)):
         raise ValueError('Only a unified pair assessment can have a Workbench call ceiling')
+    if plan.derivation_version and not (plan.run_plan_sha256 or plan.supplements_assessment_sha256):
+        raise ValueError('Versioned semantic evaluation requires a frozen graph Run')
     if plan.historical_plan_sha256 is not None and (plan.version != PAIR_EVIDENCE_CONTRACT or plan.run_plan_sha256):
         raise ValueError('Historical import requires a standalone pair assessment')
     if plan.reliability_policy and plan.version != PAIR_EVIDENCE_CONTRACT:
@@ -343,7 +415,8 @@ def _validate_plan(plan: Plan) -> None:
         raise ValueError('Assessment differs from the versioned model settings or limits')
     rates = frozen_rates(plan)
     if (not all(rate.is_finite() and rate > 0 for rate in rates) or not plan.max_usd.is_finite()
-            or plan.max_usd <= 0 or upper_cost(plan, rates) > plan.max_usd):
+            or plan.max_usd < 0 or (not plan.derivation_version and plan.max_usd == 0)
+            or upper_cost(plan, rates) > plan.max_usd):
         raise ValueError('The estimated maximum cost exceeds the proposed USD ceiling or pricing is invalid')
     for item in plan.comparisons:
         if _input_envelope(plan.system_prompt, item) > plan.max_input_tokens:
@@ -382,6 +455,8 @@ def _request_digest(plan: Plan, item: AssessmentRequest) -> str:
 
 
 def upper_cost(plan: Plan, rates: tuple[Decimal, Decimal]) -> Decimal:
+    if plan.derivation_version:
+        return plan.pricing.maximum_context_usd(JUDGE_CONTEXT_LIMIT, plan.max_output_tokens, plan.max_calls)
     return plan.max_calls * (
         plan.max_input_tokens * rates[0] + plan.max_output_tokens * rates[1]
     ) / 1_000_000
@@ -400,9 +475,9 @@ def execute(directory: Path, *, approved_digest: str, approval_reference: str,
     if plan.run_plan_sha256:
         raise ValueError('Use the authorized Workbench Run to execute this assessment')
     run_path = directory.parent.parent / plan.inputs.extractor_run
-    if plan.version == VERSION and (run_path / 'manifest.json').is_file():
+    if not plan.supplements_assessment_sha256 and (run_path / 'manifest.json').is_file():
         retained = Bundle.open(run_path)
-        if isinstance(retained.plan, RunPlan) and retained.plan.evidence_stage:
+        if isinstance(retained.plan, (RunPlan, RetainedGraphPlan)) and retained.plan.evidence_stage:
             raise ValueError('This Run already includes an authorized evidence stage')
     if approved_digest != digest or not approval_reference.strip():
         raise ValueError('The frozen plan needs its exact approved digest and approval reference')
@@ -413,9 +488,22 @@ def execute(directory: Path, *, approved_digest: str, approval_reference: str,
     if (verified_rates != frozen_rates(plan) or upper_cost(plan, verified_rates) > plan.max_usd
             or dependency_versions() != plan.dependencies):
         raise ValueError('Provider pricing, estimated upper cost, or transport environment differs from the approved plan')
-    with task_lock(directory):
+    run = _verify_overflow(plan) if plan.supplements_assessment_sha256 else None
+    with (run.execution_lock() if run else nullcontext()), task_lock(directory):
+        if run:
+            custody = configured_custody()
+            if (custody is None or plan.inputs != extract_inputs(run.path, load_workload(custody),
+                    version=plan.version, execution_locked=True)
+                    or any(row['status'] == 'uncertain' for row in run.attempts())):
+                raise ValueError('Graph publication or reservations differ from the approved overflow assessment')
+            donors = tuple(Path(path) for path in plan.donor_directories)
+            if _reuse_judgments(plan, donors, strict=True) != (plan.reused, plan.carried_failures):
+                raise ValueError('Retained donor receipts differ from the approved overflow assessment')
         reservations = reservation_snapshot(plan, digest, task)
         _require_within_envelope(directory, plan, reservations)
+        if run and any(read_receipt(directory, plan, item, reservations) is None for item in plan.payable
+                       if item.id in reservations.ids):
+            raise ValueError('Uncertain semantic reservations remain charged')
         with dispatch_session(plan, digest, task) as faults:
             _verify_pending_slots(plan, reservations, task)
             authority = _execution_authority(task, plan, digest, approval_reference.strip())
@@ -430,14 +518,22 @@ def execute_for_run(run: Bundle, directory: Path, *, api_key: str,
     if not plan.run_plan_sha256 or _bound_run(plan).path != run.path:
         raise ValueError('Expected the assessment bound to this Workbench Run')
     validate_authorization(run)
-    custody = configured_custody()
-    if custody is None or plan.inputs != extract_inputs(run.path, load_workload(custody), version=plan.version):
-        raise ValueError('Frozen assessment inputs differ from the final retained graphs')
     if dependency_versions() != plan.dependencies or (plan.payable and not api_key.strip()):
         raise ValueError('Judge credentials or transport environment are unavailable')
-    with task_lock(directory):
+    with (run.execution_lock() if plan.derivation_version else nullcontext()), task_lock(directory):
+        custody = configured_custody()
+        if custody is None or plan.inputs != extract_inputs(run.path, load_workload(custody), version=plan.version,
+                                                            execution_locked=bool(plan.derivation_version)):
+            raise ValueError('Frozen assessment inputs differ from the final retained graphs')
+        if plan.derivation_version:
+            reused, failures = _reuse_judgments(plan, tuple(Path(path) for path in plan.donor_directories), strict=True)
+            if reused != plan.reused or failures != plan.carried_failures:
+                raise ValueError('Retained donor receipts differ from the frozen semantic assessment')
         reservations = reservation_snapshot(plan, digest, task)
         _require_within_envelope(directory, plan, reservations)
+        if plan.derivation_version and any(
+                row['status'] == 'uncertain' for row in run.attempts()):
+            raise ValueError('Uncertain reservations remain charged. Inspect the retained outcomes.')
         with dispatch_session(plan, digest, task) as faults:
             _verify_pending_slots(plan, reservations, task)
             return _dispatch_remaining(plan, reservations, faults,
@@ -476,8 +572,11 @@ def _dispatch_for_run(run: Bundle, directory: Path, plan: Plan, item: Assessment
         receipt = _invoke(plan, item, api_key, None)
         path = _receipt_path(directory, item)
         write_json_once(path, receipt.model_dump(mode='json'))
-        run.complete(attempt_id, {'status': receipt_status(plan, item, receipt),
-                                  'artifact_sha256': checksum(path.read_bytes())})
+        completion = {'status': receipt_status(plan, item, receipt), 'artifact_sha256': checksum(path.read_bytes())}
+        if plan.derivation_version:
+            completion['assessment_sha256'] = _run_request(plan, item.id)['assessment_sha256']
+            completion['request_sha256'] = receipt.request_sha256
+        run.complete(attempt_id, completion)
         if plan.reliability_policy is None:
             _check_dispatch_result(plan, receipt)
         return receipt
@@ -497,7 +596,20 @@ def _run_request(plan: Plan, item_id: str) -> dict[str, str]:
     request = {'stage': 'evidence_equivalence', 'request_sha256': plan.request_sha256[item_id]}
     if plan.reliability_policy:
         request['reliability_policy'] = plan.reliability_policy
+    if plan.derivation_version:
+        request['assessment_sha256'] = checksum((Path(plan.directory) / 'plan.json').read_bytes())
     return request
+
+
+def verify_run_reservation(run: Bundle, record: dict[str, Any]) -> None:
+    directory = run.path.parent / 'semantic-evidence' / run.path.name
+    plan, _, _ = open_plan(directory)
+    attempt = record['attempt_id']
+    pair = attempt.removeprefix('evidence-')
+    if (not plan.derivation_version or _bound_run(plan).path != run.path or attempt != f'evidence-{pair}'
+            or not any(item.id == pair for item in plan.payable)
+            or record['request'] != _run_request(plan, pair)):
+        raise ValueError('Semantic reservation differs from its independently committed assessment')
 
 
 def _dispatch(directory: Path, plan: Plan, authority: str, item: AssessmentRequest,
@@ -524,8 +636,11 @@ def _check_dispatch_result(plan: Plan, receipt: Receipt) -> None:
 
 
 def dispatch_outcome(plan: Plan, receipt: Receipt) -> ProviderOutcome:
+    if plan.derivation_version and receipt.response and exceeded_envelope(plan, receipt.response):
+        return ProviderOutcome(hard_stop='Reported token usage exceeded the approved provider context.')
     return provider_outcome(receipt, model=plan.settings.model,
-                            max_input=plan.max_input_tokens, max_output=plan.max_output_tokens)
+                            max_input=JUDGE_CONTEXT_LIMIT if plan.derivation_version else plan.max_input_tokens,
+                            max_output=plan.max_output_tokens)
 
 
 def _purpose(plan: Plan, digest: str) -> str:
@@ -593,7 +708,8 @@ def _run_reservations(plan: Plan) -> ReservationSnapshot:
         invocation = row['authorization'].removeprefix(prefix)
         if invocation not in authorities:
             authority = read_run_authorization(run, invocation)
-            if authority['invocation_cap'] != run.plan.max_calls:
+            expected = run.plan.maximum_attempts + (plan.workbench_call_ceiling or 0) if plan.derivation_version else run.plan.max_calls
+            if authority['invocation_cap'] != expected:
                 raise ValueError('Evidence attempt was reserved outside whole-Run authorization')
             authorities.add(invocation)
         records[item_id] = row
@@ -662,6 +778,8 @@ def _invoke(plan: Plan, item: AssessmentRequest, api_key: str, http_client: http
 
 
 def exceeded_envelope(plan: Plan, response: ModelResponse) -> bool:
+    if plan.derivation_version:
+        return exceeds_provider_limits(response.usage, JUDGE_CONTEXT_LIMIT, plan.max_output_tokens)
     return ((response.usage.input_tokens or 0) > plan.max_input_tokens
             or (response.usage.output_tokens or 0) > plan.max_output_tokens)
 
@@ -716,7 +834,10 @@ def _verify_completion(plan: Plan, item: AssessmentRequest, snapshot: Reservatio
                        completion: dict, receipt: Receipt) -> None:
     status = receipt_status(plan, item, receipt)
     if snapshot.run_attempts is not None:
-        if completion['attempt_id'] != f'evidence-{item.id}' or completion['status'] != status:
+        if (completion['attempt_id'] != f'evidence-{item.id}' or completion['status'] != status
+                or (plan.derivation_version and (
+                    completion.get('request_sha256') != receipt.request_sha256
+                    or completion.get('assessment_sha256') != _run_request(plan, item.id)['assessment_sha256']))):
             raise ValueError('Workbench completion differs from the sealed receipt')
         return
     response = receipt.response
@@ -776,7 +897,7 @@ def _reuse_judgments(plan: Plan, donors: Sequence[Path], *, strict: bool
             continue
         for donor in origin.comparisons:
             item = recipients.get(donor.id)
-            if (item is None or item.id in reused
+            if (item is None or (item.id in reused and not plan.derivation_version)
                     or origin.request_sha256[donor.id] != plan.request_sha256[item.id]):
                 continue
             if isinstance(item, Item) and isinstance(donor, Item) and donor.source_ids != item.source_ids:
@@ -793,16 +914,26 @@ def _reuse_judgments(plan: Plan, donors: Sequence[Path], *, strict: bool
                     continue
                 existing = ReusedJudgment(origin_run=origin.inputs.extractor_run, origin_plan_sha256=digest,
                     origin_receipt_sha256=checksum(_receipt_path(directory, donor).read_bytes()), receipt=receipt)
-            if (plan.reliability_policy and isinstance(item, Comparison) and origin.task_id == plan.task_id
+            if (plan.reliability_policy and isinstance(item, Comparison) and (origin.task_id == plan.task_id or plan.derivation_version)
                     and not dispatch_outcome(plan, existing.receipt).hard_stop):
                 if reliable_judgment(plan, item, existing) is None:
-                    failures.setdefault(item.id, existing)
+                    if item.id not in reused:
+                        failures.setdefault(item.id, existing)
                     continue
             try:
                 _validate_reuse(plan, item, existing)
             except ValueError:
                 continue
-            reused[item.id] = existing
+            if plan.derivation_version and item.id in reused:
+                assert isinstance(item, Comparison)
+                first = reliable_judgment(plan, item, reused[item.id])
+                second = reliable_judgment(plan, item, existing)
+                if first is None or second is None or (
+                        [decision.verdict for decision in first.decisions] !=
+                        [decision.verdict for decision in second.decisions]):
+                    raise ValueError('Compatible sealed judgments conflict for the same pair')
+            else:
+                reused[item.id] = existing
             failures.pop(item.id, None)
     return reused, failures
 

@@ -106,7 +106,7 @@ def _start_hybrid(root, plan, phase, *, task_cap, continuation=False, invocation
 
 
 def test_workbench_canary_stops_before_remainder_and_replays(tmp_path, live_hybrid, monkeypatch):
-    plan = hybrid_execution.freeze(tmp_path, live_hybrid, proposal_digest='a' * 64,
+    plan = hybrid_execution.freeze(tmp_path, live_hybrid, evaluation_mode='exact_only', proposal_digest='a' * 64,
                                   canary_task_cap=8, remainder_task_cap=12)
     calls = []
     provider = _recorded_provider(calls, {'completeness_search': {'searches': []}})
@@ -131,8 +131,38 @@ def test_workbench_canary_stops_before_remainder_and_replays(tmp_path, live_hybr
     assert result.results[-1].error_type == 'ParentFailure'
 
 
+def test_new_hybrid_proposal_authorizes_both_graph_phases_and_semantic_budget(
+        tmp_path, parent, live_hybrid, monkeypatch):
+    from types import SimpleNamespace
+    from private_client_graph.research.benchmark_v4 import load_roster
+    from private_client_graph.research.live_accounting import read_run_authorization
+
+    roster = load_roster()
+    parent = replace(parent, conditions=tuple(
+        replace(parent.conditions[0], id=row.id, workers=()) for row in roster.inputs))
+    monkeypatch.setattr(hybrid_execution, 'load_origin', lambda *_: parent)
+    monkeypatch.setattr(hybrid_execution, 'load_private_workload', lambda: SimpleNamespace(roster=roster))
+    inventory = hybrid_execution.prepare(tmp_path / 'parents' / parent.run_id, HybridCompleteness.name)
+    plan = hybrid_execution.freeze(tmp_path, inventory, proposal_digest='a' * 64, canary_task_cap=8,
+                                  remainder_task_cap=70, judge_attempt_limit=2)
+    assert plan.preview.matrix_call_maximum == 70
+    assert plan.preview.evidence_call_maximum == 2
+    assert plan.preview.judge_maximum_usd == '2.78936064'
+    invocation = _start_hybrid(tmp_path, plan, None, task_cap=72, invocation='combined')
+    bundle, _ = open_executable(tmp_path, plan.id)
+    bundle.authorization_id = invocation
+    calls = []
+    provider = _recorded_provider(calls, {'completeness_search': PLAN, 'completeness_selection': SELECTION})
+    assert hybrid_execution.execute(bundle, provider, lambda: False) == 'matrix_complete'
+    result = hybrid_execution.replay(bundle)
+    assert len(result.results) == len(roster.inputs) == 35
+    assert live_budget(tmp_path).used == 70
+    grant = read_run_authorization(bundle, invocation)
+    assert grant['graph_attempt_cap'] == 70 and grant['judge_attempt_cap'] == 2
+
+
 def test_live_completeness_replays_planning_before_selection(tmp_path, live_hybrid):
-    plan = hybrid_execution.freeze(tmp_path, live_hybrid, proposal_digest='a' * 64,
+    plan = hybrid_execution.freeze(tmp_path, live_hybrid, evaluation_mode='exact_only', proposal_digest='a' * 64,
                                   canary_task_cap=8, remainder_task_cap=12)
     invocation = _start_hybrid(tmp_path, plan, 'canary', task_cap=8)
     bundle, _ = open_executable(tmp_path, plan.id)
@@ -151,7 +181,7 @@ def test_live_completeness_replays_planning_before_selection(tmp_path, live_hybr
 
 
 def test_started_planning_pauses_live_run_and_never_reissues(tmp_path, live_hybrid):
-    plan = hybrid_execution.freeze(tmp_path, live_hybrid, proposal_digest='a' * 64,
+    plan = hybrid_execution.freeze(tmp_path, live_hybrid, evaluation_mode='exact_only', proposal_digest='a' * 64,
                                   canary_task_cap=8, remainder_task_cap=12)
     bundle, _ = open_executable(tmp_path, plan.id)
     bundle.authorization_id = _start_hybrid(tmp_path, plan, 'canary', task_cap=8)
@@ -171,7 +201,7 @@ def test_started_planning_pauses_live_run_and_never_reissues(tmp_path, live_hybr
 
 
 def test_live_hybrid_rejects_modified_dollar_grant_then_stops_at_task_cap(tmp_path, live_hybrid):
-    plan = hybrid_execution.freeze(tmp_path, live_hybrid, proposal_digest='a' * 64,
+    plan = hybrid_execution.freeze(tmp_path, live_hybrid, evaluation_mode='exact_only', proposal_digest='a' * 64,
                                   canary_task_cap=1, remainder_task_cap=12)
     bundle, _ = open_executable(tmp_path, plan.id)
     bundle.authorization_id = _start_hybrid(tmp_path, plan, 'canary', task_cap=1)
@@ -193,7 +223,7 @@ def test_live_hybrid_rejects_modified_dollar_grant_then_stops_at_task_cap(tmp_pa
 
 
 def test_live_hybrid_reserves_from_provider_context_and_stops_on_overreported_usage(tmp_path, live_hybrid):
-    plan = hybrid_execution.freeze(tmp_path, live_hybrid, proposal_digest='a' * 64,
+    plan = hybrid_execution.freeze(tmp_path, live_hybrid, evaluation_mode='exact_only', proposal_digest='a' * 64,
                                   canary_task_cap=8, remainder_task_cap=12)
     bundle, _ = open_executable(tmp_path, plan.id)
     bundle.authorization_id = _start_hybrid(tmp_path, plan, 'canary', task_cap=8)
@@ -222,7 +252,7 @@ def test_failed_pruning_canary_requires_the_bound_research_remainder(tmp_path, p
         for identity in ('A0', 'B0', 'C0', 'D0', 'A1')))
     monkeypatch.setattr(hybrid_execution, 'load_origin', lambda *_: origin)
     inventory = hybrid_execution.prepare(tmp_path / origin.run_id, HybridPruning.name)
-    plan = hybrid_execution.freeze(tmp_path, inventory, proposal_digest='a' * 64,
+    plan = hybrid_execution.freeze(tmp_path, inventory, evaluation_mode='exact_only', proposal_digest='a' * 64,
                                   canary_task_cap=4, remainder_task_cap=5)
     bundle, _ = open_executable(tmp_path, plan.id)
     calls = []
