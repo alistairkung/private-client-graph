@@ -17,7 +17,7 @@ from private_client_graph.research.artifacts import Bundle
 from private_client_graph.research.completeness import completeness_request, selection_after_planning
 from private_client_graph.research.hybrid_children import HybridCompleteness, HybridPruning
 from private_client_graph.research.hybrid_origin import DomainValue, HybridCondition, HybridOrigin
-from private_client_graph.research.provider import ModelRequest, ModelResponse, request_messages
+from private_client_graph.research.provider import ModelRequest, ModelResponse, TokenUsage, request_messages
 from private_client_graph.research.reflection_replay import reflection_request
 from private_client_graph.research.results import ResearchResult
 from private_client_graph.research.retained_graph import ModelCall, Terminate, ToolCall, execute_graph, freeze_graph_plan
@@ -190,6 +190,24 @@ def test_live_hybrid_rejects_modified_dollar_grant_then_stops_at_task_cap(tmp_pa
     provider = _recorded_provider(calls, {'completeness_search': {'searches': []}})
     assert 'Shared task allowance exhausted' in hybrid_execution.execute(bundle, provider, lambda: False)
     assert len(calls) == live_budget(tmp_path).used == 1
+
+
+def test_live_hybrid_reserves_from_provider_context_and_stops_on_overreported_usage(tmp_path, live_hybrid):
+    plan = hybrid_execution.freeze(tmp_path, live_hybrid, proposal_digest='a' * 64,
+                                  canary_task_cap=8, remainder_task_cap=12)
+    bundle, _ = open_executable(tmp_path, plan.id)
+    bundle.authorization_id = _start_hybrid(tmp_path, plan, 'canary', task_cap=8)
+    grant = json.loads((bundle.path / 'authorizations/canary.json').read_bytes())
+    assert grant['hybrid_usd_ceiling'] == '2.5608192'
+
+    def overreported(request):
+        assert request.stage == 'completeness_search'
+        return ModelResponse(payload={'searches': []}, usage=TokenUsage(input_tokens=1048576, output_tokens=1))
+
+    with pytest.raises(ValueError, match='Reported provider usage'):
+        hybrid_execution.execute(bundle, overreported, lambda: False)
+    assert live_budget(tmp_path).used == 1
+    assert not bundle.results()
 
 
 def test_pruning_uses_actual_hybrid_graph_and_retained_worker_outputs(tmp_path, parent):

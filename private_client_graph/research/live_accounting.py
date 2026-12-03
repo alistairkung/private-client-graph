@@ -155,8 +155,8 @@ def _hybrid_slot(plan: RetainedGraphPlan, slots: tuple[GraphModelAllowance, ...]
             or commitment.get('request_digest') != digest or (step.request_digest and step.request_digest != digest)
             or set(commitment.get('predecessors', {})) != set(step.predecessors)):
         raise ValueError('Reservation differs from its Hybrid model request commitment')
-    if json_request_envelope(request) > slot.input_tokens:
-        raise BudgetExceeded('Hybrid request exceeds its frozen input allowance')
+    if json_request_envelope(request) > slot.request_envelope_bytes:
+        raise BudgetExceeded('Hybrid request exceeds its frozen wire envelope')
     return slot
 
 
@@ -189,12 +189,12 @@ def verify_retained_attempt(bundle: 'Bundle', attempt_id: str, attempt: Mapping[
     plan = bundle.plan
     if isinstance(plan, RetainedGraphPlan):
         grant = read_run_authorization(bundle, invocation)
-        slot = _hybrid_slot(plan, _hybrid_phase_slots(plan, grant), reservation)
+        _hybrid_slot(plan, _hybrid_phase_slots(plan, grant), reservation)
         if attempt['status'] == 'completed':
             usage = TokenUsage.model_validate(attempt['response']['usage'])
             assert plan.admission is not None
-            if ((usage.input_tokens is not None and usage.input_tokens > slot.input_tokens)
-                    or (usage.output_tokens is not None and usage.output_tokens > plan.admission.output_tokens)):
+            if ((usage.input_tokens or 0) + (usage.output_tokens or 0) > plan.admission.provider_context_tokens
+                    or (usage.output_tokens or 0) > plan.admission.output_tokens):
                 raise ValueError('Reported provider usage exceeds the frozen Hybrid allowance')
 
 

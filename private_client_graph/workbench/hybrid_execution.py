@@ -36,6 +36,7 @@ class HybridInventory(BaseModel):
     reference: RetainedGraphPlan
     pricing: Pricing
     revision: str
+    provider_context_tokens: Literal[1048576] = AGENT_INPUT_LIMIT
     output_tokens: int
     slots: tuple[GraphModelAllowance, ...]
 
@@ -88,7 +89,7 @@ def prepare(parent: Path, capability: str) -> HybridInventory:
                 authority.request(step, condition, {}, reference.settings))
             if allowance > input_limit:
                 raise ValueError('Initial Hybrid request exceeds the operation input limit')
-            slots.append(GraphModelAllowance(condition=condition.id, operation=step.id, input_tokens=allowance))
+            slots.append(GraphModelAllowance(condition=condition.id, operation=step.id, request_envelope_bytes=allowance))
     return HybridInventory(parent_path=str(parent.resolve()), reference=reference, pricing=_peak_pricing(),
                            revision=_revision(), output_tokens=output_limit, slots=tuple(slots))
 
@@ -104,7 +105,7 @@ def freeze(root: Path, inventory: HybridInventory, *, proposal_digest: str, cana
     reference = inventory.reference
     admission = HybridAdmission(parent_path=inventory.parent_path, proposal_digest=proposal_digest,
         revision=inventory.revision, canary_task_cap=canary_task_cap, remainder_task_cap=remainder_task_cap,
-        output_tokens=inventory.output_tokens, slots=inventory.slots)
+        provider_context_tokens=inventory.provider_context_tokens, output_tokens=inventory.output_tokens, slots=inventory.slots)
     plan = RetainedGraphPlan.model_validate({**reference.model_dump(mode='json'), 'kind': 'live_experiment',
         'admission': admission, 'task_id': budget.task_id, 'pricing': inventory.pricing, 'reviewed_commit': inventory.revision})
     initial_cap = len(plan.phase_slots('canary'))
@@ -123,6 +124,7 @@ def freeze(root: Path, inventory: HybridInventory, *, proposal_digest: str, cana
 
 def review_approval(bundle: Bundle, approval: LiveApproval) -> dict:
     plan, admission = _binding(bundle)
+    _require_current_pricing(plan)
     if approval.hybrid_phase is None or approval.task_cap != admission.task_cap(approval.hybrid_phase):
         raise ValueError('Approve a specific Hybrid phase and the frozen task ceiling')
     verified = replay(bundle)
@@ -145,6 +147,7 @@ def replay(bundle: Bundle) -> GraphExecution:
 
 def execute(bundle: Bundle, provider: Provider, should_stop: Callable[[], bool]) -> str:
     plan, admission = _binding(bundle)
+    _require_current_pricing(plan)
     require_live(bundle.path.parent)
     validate_authorization(bundle)
     return execute_authorized_graph(bundle, load_origin(Path(admission.parent_path), plan.capability),
@@ -155,9 +158,14 @@ def _binding(bundle: Bundle) -> tuple[RetainedGraphPlan, HybridAdmission]:
     plan = bundle.plan
     if not isinstance(plan, RetainedGraphPlan) or plan.admission is None:
         raise ValueError('Expected a Workbench Hybrid child')
-    if plan.admission.revision != _revision() or plan.pricing != _peak_pricing():
-        raise ValueError('Hybrid executable revision or current pricing differs from the frozen proposal')
+    if plan.admission.revision != _revision():
+        raise ValueError('Hybrid executable revision differs from the frozen proposal')
     return plan, plan.admission
+
+
+def _require_current_pricing(plan: RetainedGraphPlan) -> None:
+    if plan.pricing != _peak_pricing():
+        raise ValueError('Current pricing differs from the frozen Hybrid proposal')
 
 
 def _revision() -> str:

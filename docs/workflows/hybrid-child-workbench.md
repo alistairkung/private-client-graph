@@ -35,11 +35,14 @@ allowance, `approved: true`, and `hybrid_phase: "canary"`. Use a distinct
 invocation ID per submitted approval. The initial phase admits `A0`, `B0`,
 `C0`, `D0` in each Run. The shared canary task ceiling is 24 attempts across
 all four Runs. Each phase reservation spends its full allowance even when
-provider usage is missing. Initial calls use the existing UTF-8 JSON-mode
-envelope with 512 units for chat framing. Conditional Completeness requests
-must fit the existing 65,536-unit envelope. The worker supplies the frozen
-output limit and the ledger checks phase cost at peak pricing. Reported usage
-outside the frozen allowance stops execution for inspection.
+provider usage is missing. Workbench checks the exact initial request and its
+UTF-8 envelope, including 512 bytes for framing. Conditional Completeness
+requests must fit the existing 65,536-byte envelope. These are local request
+limits. The dollar ceiling uses the provider's combined context limit and the
+worker's output limit at peak pricing. Reported usage outside the provider
+context or output allowance stops execution for inspection.
+[DeepSeek model context](https://api-docs.deepseek.com/api/list-models/)
+[Chat Completions limits](https://api-docs.deepseek.com/api/create-chat-completion/)
 
 Workbench seals each canary and stops. Review both arms for the treatment before
 authorizing its remainder. Require zero integrity breaches, zero provenance

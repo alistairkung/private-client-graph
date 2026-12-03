@@ -41,6 +41,7 @@ def prepare_evaluation(bundle: Bundle) -> HybridEvaluationInputs:
     results: dict[str, ResearchResult] = {result.sample_id: result for result in execution.results}
     predictions = {identity: _prediction(result, control.predictions[identity]) for identity, result in results.items()}
     evaluation = evaluate_benchmark_v4(workload, predictions, observation_origin='live', complete=True)
+    evaluation.summary.scoring_sha256 = control.evaluation.summary.scoring_sha256
     treatment = VerifiedV4Run(evaluation, results, predictions, None)
     return HybridEvaluationInputs(control.evaluation, evaluation,
         verified_assessment_inputs(parent.path, workload, control),

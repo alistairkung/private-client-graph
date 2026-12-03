@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .agent_designs import AgentDesignCommitment, HYBRID_RECONCILIATION
+from .evidence_stage import AGENT_INPUT_LIMIT
 from .inputs import ResearchInput
 from .plan import ExperimentPlan
 
@@ -51,7 +52,7 @@ class GraphModelAllowance(BaseModel):
 
     condition: str
     operation: str
-    input_tokens: int = Field(gt=0)
+    request_envelope_bytes: int = Field(gt=0)
 
     @property
     def attempt_id(self) -> str:
@@ -71,7 +72,8 @@ class HybridAdmission(BaseModel):
     canary_task_cap: int = Field(gt=0, le=10_000)
     remainder_task_cap: int = Field(gt=0, le=10_000)
     canary: tuple[Literal['A0'], Literal['B0'], Literal['C0'], Literal['D0']] = HYBRID_CANARY
-    output_tokens: int = Field(gt=0)
+    provider_context_tokens: Literal[1048576] = AGENT_INPUT_LIMIT
+    output_tokens: int = Field(gt=0, le=AGENT_INPUT_LIMIT)
     slots: tuple[GraphModelAllowance, ...]
 
     def task_cap(self, phase: HybridPhase) -> int:
@@ -124,8 +126,13 @@ class RetainedGraphPlan(ExperimentPlan):
 
     def maximum_usd(self, slots: tuple[GraphModelAllowance, ...]) -> Decimal:
         assert self.pricing is not None and self.admission is not None
-        return (sum(slot.input_tokens for slot in slots) * Decimal(str(self.pricing.input_per_million))
-                + len(slots) * self.admission.output_tokens * Decimal(str(self.pricing.output_per_million))) / 1_000_000
+        input_rate = Decimal(str(self.pricing.input_per_million))
+        output_rate = Decimal(str(self.pricing.output_per_million))
+        # The provider caps input plus output at the context window. Only output
+        # above the input rate can increase the worst-case cost of that window.
+        peak = self.admission.provider_context_tokens * input_rate + self.admission.output_tokens * max(
+            Decimal(0), output_rate - input_rate)
+        return len(slots) * peak / 1_000_000
 
 
 class GraphOutcome(BaseModel):
