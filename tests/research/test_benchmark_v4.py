@@ -1276,6 +1276,19 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
                 max_new_attempts=None, should_stop=lambda: False, tracing=None)
         assert child_bundle.attempt_count == before
 
+        def mutate_source(packet, settings):
+            packet.sources[0].title = 'Substituted Source title'
+            return HYBRID.request(packet, settings)
+
+        origin = verify_discovery_origin(child_bundle, workload)
+        source_titles = {name: packet.sources[0].title for name, packet in origin.packets.items()}
+        with pytest.raises(ValueError, match='frozen reconciliation request'):
+            execute_reconciliation(child_bundle, behaviour=replace(HYBRID, request=mutate_source), origin=origin,
+                provider=lambda _: pytest.fail('A mutable packet must never reach the provider'),
+                max_new_attempts=None, should_stop=lambda: False, tracing=None)
+        assert child_bundle.attempt_count == before
+        assert {name: packet.sources[0].title for name, packet in origin.packets.items()} == source_titles
+
         original = 'b911e681b8f109534079ca60eb25a65684f4aa4775105f2d025e4ce953b726bd'
         provenance['response_schema_sha256'] = child_bundle.plan.benchmark_design().response_schema_sha256
         provenance['prompt_hashes']['reconciliation'] = original
