@@ -13,7 +13,8 @@ from typing import Any, Iterator, Literal, TYPE_CHECKING
 from uuid import uuid4
 
 from .artifacts import BudgetExceeded, checksum, utc_now, write_json_once
-from .provider import TokenUsage
+from .provider import ModelRequest, TokenUsage, json_request_envelope, model_request_digest
+from .retained_graph_plan import GraphModelAllowance, RetainedGraphPlan
 
 if TYPE_CHECKING:
     from .artifacts import Bundle
@@ -121,7 +122,50 @@ def read_run_authorization(bundle: 'Bundle', invocation: str) -> dict:
         raise ValueError('Approval does not match this plan, task and invocation')
     if record != json.loads((bundle.path / 'authorizations' / f'{invocation}.json').read_text()):
         raise ValueError('Approval publication is incomplete')
+    if isinstance(bundle.plan, RetainedGraphPlan):
+        _hybrid_phase_slots(bundle.plan, record)
     return record
+
+
+def _hybrid_phase_slots(plan: RetainedGraphPlan, authority: dict) -> tuple[GraphModelAllowance, ...]:
+    phase = authority.get('hybrid_phase')
+    if (plan.admission is None or phase not in ('canary', 'remainder')
+            or authority.get('request', {}).get('hybrid_phase') != phase
+            or authority['task_cap'] != plan.admission.task_cap(phase)):
+        raise ValueError('Live authority does not grant the frozen Hybrid phase')
+    slots = plan.phase_slots(phase)
+    if (authority['invocation_cap'] != len(slots)
+            or authority.get('hybrid_usd_ceiling') != str(plan.maximum_usd(slots))):
+        raise ValueError('Hybrid authority differs from the frozen attempt or dollar ceiling')
+    return slots
+
+
+def _hybrid_slot(plan: RetainedGraphPlan, slots: tuple[GraphModelAllowance, ...], record: Mapping[str, Any]
+                 ) -> GraphModelAllowance:
+    slot = next((slot for slot in slots if slot.attempt_id == record['attempt_id']), None)
+    if slot is None:
+        raise ValueError('Attempt is outside the approved Hybrid phase')
+    request = ModelRequest.model_validate(record['request'])
+    commitment = record.get('commitment', {})
+    condition = next(row for row in plan.conditions if row.id == slot.condition)
+    step = next(step for step in condition.steps if step.id == slot.operation)
+    digest = model_request_digest(request)
+    if (request.stage != slot.operation or request.settings != plan.settings
+            or commitment.get('projection') != condition.projection_digest or commitment.get('rule') != step.rule
+            or commitment.get('request_digest') != digest or (step.request_digest and step.request_digest != digest)
+            or set(commitment.get('predecessors', {})) != set(step.predecessors)):
+        raise ValueError('Reservation differs from its Hybrid model request commitment')
+    if json_request_envelope(request) > slot.input_tokens:
+        raise BudgetExceeded('Hybrid request exceeds its frozen input allowance')
+    return slot
+
+
+def verify_hybrid_reservations(bundle: 'Bundle', attempt_ids: set[str]) -> None:
+    experiment = bundle.manifest['experiment_id']
+    paths = (bundle.task_ledger / 'reservations').glob(f'{experiment}-*.json')
+    retained = {path.stem.removeprefix(f'{experiment}-') for path in paths}
+    if retained != attempt_ids:
+        raise ValueError('Hybrid reservations differ from shared custody. Recover the Run before replay.')
 
 
 def verify_retained_attempt(bundle: 'Bundle', attempt_id: str, attempt: Mapping[str, Any],
@@ -142,6 +186,16 @@ def verify_retained_attempt(bundle: 'Bundle', attempt_id: str, attempt: Mapping[
             or reservation.get('request') != attempt['request']
             or (started.exists() and json.loads(started.read_text()) != reservation)):
         raise ValueError('Retained attempt differs from the shared reservation')
+    plan = bundle.plan
+    if isinstance(plan, RetainedGraphPlan):
+        grant = read_run_authorization(bundle, invocation)
+        slot = _hybrid_slot(plan, _hybrid_phase_slots(plan, grant), reservation)
+        if attempt['status'] == 'completed':
+            usage = TokenUsage.model_validate(attempt['response']['usage'])
+            assert plan.admission is not None
+            if ((usage.input_tokens is not None and usage.input_tokens > slot.input_tokens)
+                    or (usage.output_tokens is not None and usage.output_tokens > plan.admission.output_tokens)):
+                raise ValueError('Reported provider usage exceeds the frozen Hybrid allowance')
 
 
 def recover_reservations(bundle: 'Bundle') -> None:
@@ -198,6 +252,14 @@ def _reserve(bundle: 'Bundle', entries: list[tuple[Path, dict]]) -> bool:
             raise BudgetExceeded('Approved invocation allowance exhausted; explicit continuation required')
         if state['used'] + batch_size > authority['task_cap']:
             raise BudgetExceeded('Shared task allowance exhausted; new explicit approval required')
+        if isinstance(bundle.plan, RetainedGraphPlan):
+            plan = bundle.plan
+            slots = _hybrid_phase_slots(plan, authority)
+            added = tuple(_hybrid_slot(plan, slots, record) for _, _, record in pending)
+            already_reserved = {r['attempt_id'] for r in records if r['authorization'].startswith(f'{bundle.path.name}-')}
+            spent = tuple(slot for slot in slots if slot.attempt_id in already_reserved)
+            if plan.maximum_usd(spent + added) > plan.maximum_usd(slots):
+                raise BudgetExceeded('Frozen Hybrid phase dollar ceiling exhausted')
         # Shared records spend the slots, even if publication or dispatch is interrupted.
         authorized = [(path, shared, {**record, 'authorization': authority['authorization']})
                       for path, shared, record in pending]

@@ -9,6 +9,7 @@ from private_client_graph.research.agent_designs import AgentDesignLabel, execut
 from private_client_graph.research.artifacts import Bundle, checksum, write_json_once
 from private_client_graph.research.fixtures import ROOT, load_inputs
 from private_client_graph.research.plan import FiniteExperimentPlan
+from private_client_graph.research.retained_graph_plan import RetainedGraphPlan
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.provider import ModelSettings, ModelRequest
 from private_client_graph.research.demo import recording_key
@@ -106,13 +107,15 @@ def freeze(root: Path, proposal: Proposal) -> FrozenPlan:
     return publish_plan(root, identity, _finite_plan(proposal, task_id, reviewed.matrix_call_maximum), reviewed)
 
 
-def publish_plan(root: Path, identity: str, plan: FiniteExperimentPlan, reviewed: Preview) -> FrozenPlan:
+def publish_plan(root: Path, identity: str, plan: FiniteExperimentPlan | RetainedGraphPlan,
+                 reviewed: Preview) -> FrozenPlan:
     task_id = plan.task_id
     ledger = root.resolve() / 'task-ledgers' / task_id
-    if plan.execution_mode != 'live':
+    if plan.kind != 'live_experiment':
         write_json_once(ledger / 'offline.json', {'task_id': task_id, 'paid_allowance': 0})
     bundle = Bundle.create(root / identity, plan, task_ledger=ledger)
-    records = json.loads((ROOT / 'research/fixtures/demonstration_responses.json').read_text())
+    records = ({} if isinstance(plan, RetainedGraphPlan) else
+               json.loads((ROOT / 'research/fixtures/demonstration_responses.json').read_text()))
     if getattr(plan, 'plan_version', 0) == 4 and not getattr(plan, 'benchmark_v4_sha256', None):
         for sample in plan.inputs:
             key = recording_key(ModelRequest(stage='extraction', source=sample.source, sources=sample.sources,
@@ -148,7 +151,8 @@ def open_executable(root: Path, identity: str) -> tuple[Bundle, FrozenPlan]:
     if path.is_symlink():
         raise ValueError('Executable artifacts cannot be symlinks')
     bundle = Bundle.open(path)
-    if not isinstance(bundle.plan, FiniteExperimentPlan):
+    if not isinstance(bundle.plan, FiniteExperimentPlan) and not (
+            isinstance(bundle.plan, RetainedGraphPlan) and bundle.plan.admission is not None):
         raise ValueError('Historical imports do not confer execution authority')
     if (isinstance(bundle.plan, RunPlan) and bundle.plan.is_reflection
             and not executable_reflector_contract(bundle.plan.agent_design)):
@@ -159,7 +163,9 @@ def open_executable(root: Path, identity: str) -> tuple[Bundle, FrozenPlan]:
             raise ValueError('This Run was removed from the Experiment')
     authority = json.loads((path / 'execution-binding.json').read_text())
     frozen = FrozenPlan.model_validate_json((path / 'execution.json').read_text())
-    if frozen.task_id != bundle.plan.task_id or frozen.preview.invocation_cap != bundle.plan.invocation_cap:
+    invocation_cap = (len(bundle.plan.phase_slots('canary')) if isinstance(bundle.plan, RetainedGraphPlan)
+                      else bundle.plan.invocation_cap)
+    if frozen.task_id != bundle.plan.task_id or frozen.preview.invocation_cap != invocation_cap:
         raise ValueError('Frozen accounting or invocation cap mismatch')
     if (isinstance(bundle.plan, RunPlan) and bundle.plan.agent_design is not None
             and _design_identity(frozen.preview.agent_design) != _design_identity(bundle.plan.benchmark_design().label)):

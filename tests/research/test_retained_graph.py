@@ -1,5 +1,7 @@
 """Test retained Hybrid children through the recorded execution seam."""
 import json
+import os
+import socket
 from dataclasses import replace
 
 import pytest
@@ -19,6 +21,10 @@ from private_client_graph.research.provider import ModelRequest, ModelResponse, 
 from private_client_graph.research.reflection_replay import reflection_request
 from private_client_graph.research.results import ResearchResult
 from private_client_graph.research.retained_graph import ModelCall, Terminate, ToolCall, execute_graph, freeze_graph_plan
+from private_client_graph.workbench import hybrid_execution, worker
+from private_client_graph.workbench.execution_contracts import Command, LiveApproval
+from private_client_graph.workbench.planning import live_budget, open_executable
+from private_client_graph.workbench.supervisor import start
 
 
 QUOTE = 'Ada accepted the appointment on 4 May.'
@@ -62,6 +68,128 @@ def _recorded_provider(calls, payloads):
         calls.append(request)
         return ModelResponse(payload=payloads[request.stage])
     return provide
+
+
+@pytest.fixture
+def live_hybrid(tmp_path, parent, monkeypatch):
+    from private_client_graph.research.live_accounting import initialize_task
+
+    row = parent.conditions[0]
+    parent = replace(parent, conditions=tuple(replace(row, id=identity, workers=())
+        for identity in ('A0', 'B0', 'C0', 'D0', 'A1')) + (replace(row, id='A2', state=None,
+            candidates=None, parent_status='unavailable', parent_error='ParentFailure', workers=()),))
+    monkeypatch.setattr(hybrid_execution, 'load_origin', lambda *_: parent)
+    monkeypatch.setenv('PCG_RESEARCH_LIVE_ENABLED', '1')
+    initialize_task(tmp_path, 'Hybrid test')
+    def deny_network(*_):
+        pytest.fail('Hybrid acceptance fixtures must run without network access')
+    monkeypatch.setattr(socket.socket, 'connect', deny_network)
+    monkeypatch.setattr(socket.socket, 'connect_ex', deny_network)
+    parent_path = tmp_path / 'parents' / parent.run_id
+    inventory = hybrid_execution.prepare(parent_path, HybridCompleteness.name)
+    monkeypatch.setattr(worker, '_evaluate_evidence', lambda *_: pytest.fail('Evidence judgement called'))
+    monkeypatch.setattr(worker, '_finish', lambda root, bundle, state, message, invocation:
+                        worker.event(bundle, state, message, invocation))
+    monkeypatch.setattr('private_client_graph.workbench.supervisor._launch_worker', lambda *_: None)
+    return inventory
+
+
+def _start_hybrid(root, plan, phase, *, task_cap, continuation=False, invocation=None):
+    invocation = invocation or phase
+    budget = live_budget(root)
+    approval = LiveApproval(request_id=invocation, plan_digest=plan.digest, approved=True, task_id=plan.task_id,
+        task_cap=task_cap, expected_task_cap=budget.cap, expected_task_usage=budget.used,
+        continuation=continuation, hybrid_phase=phase)
+    start(root, plan.id, Command(request_id=invocation, plan_digest=plan.digest),
+          continuation=continuation, approval=approval, origin='http://localhost')
+    return invocation
+
+
+def test_workbench_canary_stops_before_remainder_and_replays(tmp_path, live_hybrid, monkeypatch):
+    plan = hybrid_execution.freeze(tmp_path, live_hybrid, proposal_digest='a' * 64,
+                                  canary_task_cap=8, remainder_task_cap=12)
+    calls = []
+    provider = _recorded_provider(calls, {'completeness_search': {'searches': []}})
+    monkeypatch.setattr('private_client_graph.research.provider.invoke_deepseek', lambda request, **_: provider(request))
+    with pytest.raises(ValueError, match='approval'):
+        start(tmp_path, plan.id, Command(request_id='unapproved', plan_digest=plan.digest))
+    with pytest.raises(ValueError, match='canary'):
+        _start_hybrid(tmp_path, plan, 'remainder', task_cap=12)
+    _start_hybrid(tmp_path, plan, 'canary', task_cap=8)
+    worker.run(tmp_path, plan.id, 'canary', os.getppid())
+    assert live_budget(tmp_path).cap == 8
+    assert len(calls) == live_budget(tmp_path).used == 4
+    bundle, _ = open_executable(tmp_path, plan.id)
+    assert [row.sample_id for row in hybrid_execution.replay(bundle).results] == ['A0', 'B0', 'C0', 'D0']
+    worker.run(tmp_path, plan.id, 'canary', os.getppid())
+    assert len(calls) == 4
+    _start_hybrid(tmp_path, plan, 'remainder', task_cap=12, continuation=True)
+    worker.run(tmp_path, plan.id, 'remainder', os.getppid())
+    assert len(calls) == live_budget(tmp_path).used == 5
+    result = hybrid_execution.replay(bundle)
+    assert [row.sample_id for row in result.results] == ['A0', 'B0', 'C0', 'D0', 'A1', 'A2']
+    assert result.results[-1].error_type == 'ParentFailure'
+
+
+def test_live_completeness_replays_planning_before_selection(tmp_path, live_hybrid):
+    plan = hybrid_execution.freeze(tmp_path, live_hybrid, proposal_digest='a' * 64,
+                                  canary_task_cap=8, remainder_task_cap=12)
+    invocation = _start_hybrid(tmp_path, plan, 'canary', task_cap=8)
+    bundle, _ = open_executable(tmp_path, plan.id)
+    bundle.authorization_id = invocation
+    calls = []
+    provider = _recorded_provider(calls, {'completeness_search': PLAN, 'completeness_selection': SELECTION})
+    assert 'Stopped' in hybrid_execution.execute(bundle, provider, lambda: len(calls) == 1)
+    assert bundle.attempt_count == 1 and not bundle.results()
+    assert 'Canary sealed' in hybrid_execution.execute(bundle, provider, lambda: False)
+    assert len(calls) == bundle.attempt_count == 8
+    for result in hybrid_execution.replay(bundle).results:
+        assert result.completeness.published_indices == [0]
+    selection = bundle.attempt('A0-completeness_selection')
+    assert set(selection['commitment']['predecessors']) == {'completeness_search', 'source_search'}
+    assert calls[1].stage == 'completeness_selection'
+
+
+def test_started_planning_pauses_live_run_and_never_reissues(tmp_path, live_hybrid):
+    plan = hybrid_execution.freeze(tmp_path, live_hybrid, proposal_digest='a' * 64,
+                                  canary_task_cap=8, remainder_task_cap=12)
+    bundle, _ = open_executable(tmp_path, plan.id)
+    bundle.authorization_id = _start_hybrid(tmp_path, plan, 'canary', task_cap=8)
+
+    def interrupted(request):
+        assert request.stage == 'completeness_search'
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        hybrid_execution.execute(bundle, interrupted, lambda: False)
+    assert live_budget(tmp_path).used == 1
+    assert bundle.attempt('A0-completeness_search')['status'] == 'uncertain'
+    assert 'uncertain' in hybrid_execution.execute(bundle, lambda _: pytest.fail('Dispatch repeated'), lambda: False)
+    assert not list(bundle.path.glob('tools/*.json'))
+    with pytest.raises(ValueError, match='uncertain'):
+        _start_hybrid(tmp_path, plan, 'canary', task_cap=8, continuation=True, invocation='resume')
+
+
+def test_live_hybrid_rejects_modified_dollar_grant_then_stops_at_task_cap(tmp_path, live_hybrid):
+    plan = hybrid_execution.freeze(tmp_path, live_hybrid, proposal_digest='a' * 64,
+                                  canary_task_cap=1, remainder_task_cap=12)
+    bundle, _ = open_executable(tmp_path, plan.id)
+    bundle.authorization_id = _start_hybrid(tmp_path, plan, 'canary', task_cap=1)
+    local = bundle.path / 'authorizations/canary.json'
+    shared = bundle.task_ledger / 'authorizations' / f'{plan.id}-canary.json'
+    original = local.read_text()
+    altered = {**json.loads(original), 'hybrid_usd_ceiling': '0'}
+    for path in (local, shared):
+        path.write_text(json.dumps(altered))
+    with pytest.raises(ValueError, match='dollar ceiling'):
+        hybrid_execution.execute(bundle, lambda _: pytest.fail('Dispatch reached'), lambda: False)
+    assert live_budget(tmp_path).used == 0
+    for path in (local, shared):
+        path.write_text(original)
+    calls = []
+    provider = _recorded_provider(calls, {'completeness_search': {'searches': []}})
+    assert 'Shared task allowance exhausted' in hybrid_execution.execute(bundle, provider, lambda: False)
+    assert len(calls) == live_budget(tmp_path).used == 1
 
 
 def test_pruning_uses_actual_hybrid_graph_and_retained_worker_outputs(tmp_path, parent):

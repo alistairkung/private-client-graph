@@ -113,7 +113,6 @@ class AssessmentInputs(Contract):
 def extract_inputs(run_directory: Path, workload: BenchmarkWorkload, *,
                    version: EvidenceContract = PAIR_EVIDENCE_CONTRACT) -> AssessmentInputs:
     """Verify the committed Run before freezing its qualified formal targets."""
-    manifest_sha256 = checksum((run_directory / 'manifest.json').read_bytes())
     bundle = Bundle.open(run_directory)
     if getattr(bundle.plan, 'run_id', None) != run_directory.name:
         raise ValueError('Expected the original identified Benchmark v4 Run directory')
@@ -121,10 +120,16 @@ def extract_inputs(run_directory: Path, workload: BenchmarkWorkload, *,
     if authority_reasons:
         raise ValueError('Retained Run attempt authority could not be verified')
     retained = evaluate_retained_run(bundle, workload, attempts=attempts)
+    return verified_assessment_inputs(run_directory, workload, retained, version=version)
+
+
+def verified_assessment_inputs(run_directory: Path, workload: BenchmarkWorkload, retained: VerifiedV4Run, *,
+                               version: EvidenceContract = PAIR_EVIDENCE_CONTRACT) -> AssessmentInputs:
+    """Apply the canonical pair input projection after graph replay and verification."""
     if retained.evaluation.summary.state != 'complete':
         raise ValueError('Semantic Evidence requires a complete Benchmark v4 Run')
     return AssessmentInputs(
-        extractor_run=run_directory.name, extractor_manifest_sha256=manifest_sha256,
+        extractor_run=run_directory.name, extractor_manifest_sha256=checksum((run_directory / 'manifest.json').read_bytes()),
         evidence_quality=report_evidence_quality(retained.evaluation.qualified, workload.qualified, retained.results,
             mixed=retained.evaluation.summary).quality,
         targets=tuple(_retained_targets(workload, retained, version)),

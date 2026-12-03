@@ -1,6 +1,6 @@
 # Independent Hybrid Pruning and Evidence Completeness experiments
 
-**Frozen offline proposal. Paid execution requires approval and a live Workbench binding.**
+**Frozen offline proposal. Paid execution requires separate Workbench approvals for each phase.**
 
 Each treatment uses the original published graph from its own retained Hybrid
 Reconciliation arm. The retained graph is the control. Both treatments see the
@@ -108,14 +108,11 @@ reported separately from the qualified formal proof targets.
    bounds preclude a decision. These gates do not change the earlier
    Reflector-based Completeness documentary verdict.
 
-Freeze a separate Workbench Run for each parent and treatment. Bind each
-invocation approval to the matrix digest, exact parent, treatment task and
-phase ceilings, and executable revision.
-The planned entry point is the normal authorized
-[Workbench worker](../../private_client_graph/workbench/worker.py), with
-[durable approval](../../private_client_graph/workbench/approval.py) and
-[task accounting](../../private_client_graph/research/live_accounting.py).
-The current Workbench catalogue does not admit either live Hybrid child.
+The [Hybrid child Workbench workflow](../workflows/hybrid-child-workbench.md)
+uses a separate frozen Run for each parent and treatment. The original
+proposal and ceilings below document the earlier offline experiment design.
+Use the reviewed Workbench proposal for phase-specific request commitments,
+costs and approvals.
 
 ## Proposed maximum incremental model cost
 
