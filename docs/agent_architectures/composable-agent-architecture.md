@@ -1,6 +1,6 @@
 # Composable Agent Architecture
 
-**Design proposal. Execution and replay contracts are agreed. Verified input delivery is open.**
+**Design proposal. The runner contract is agreed. First implementation scope is open.**
 
 Start two independent research Runs from the same verified Hybrid
 Reconciliation Run in each retained arm. Each child injects one capability
@@ -26,8 +26,7 @@ capability. Before freezing a child and on continuation or replay, the runner
 checks the parent commitment against the authoritative Run Artifacts. It binds
 the parent Experiment, Run, plan and version, the ordered Conditions and frozen
 Sources, and each published graph or unavailable outcome. It also binds the
-specific ancestral artifacts needed by the capability. The capability receives
-read-only verified inputs for the Condition.
+specific ancestral artifacts needed by the capability.
 
 The runner owns the execution lock, attempt reservation and budget checks,
 provider dispatch under a separately authorized frozen plan, receipt custody,
@@ -99,7 +98,27 @@ and is never automatically reissued. Replay verifies committed results and
 uses no provider access. The existing evaluator remains authoritative for
 scoring.
 
-### Scope and inputs
+### Agreed verified input projection
+
+Before freezing the execution plan, the runner and verified origin adapters
+resolve the authoritative artifacts, verify lineage, and assemble a typed,
+read-only input projection for each capability and Condition. The capability
+receives verified domain values with deeply immutable nested contents. Artifact
+access stays with the runner and adapters.
+
+Both capabilities receive the verified parent graph, frozen ordered Sources,
+exact Evidence and applicable provenance. Pruning also receives the verified
+Discovery worker outputs for that Condition. Carry explicit parent outcomes
+for an unavailable graph and a published empty graph. The projection exposes
+only the inputs required by its capability. Benchmark references stay in the
+evaluation workflow downstream of publication.
+
+Freeze the projection schema version, origin commitments and deterministic
+construction rules with the plan. On continuation and replay, reconstruct the
+projection from the same authoritative artifacts and verify it against those
+commitments. The retained artifacts remain authoritative for the input data.
+
+### Research scope
 
 The design is scoped to research and uses explicit injection for the two
 capabilities. A registry, generalized workflow engine and runtime wiring are
@@ -151,9 +170,14 @@ Condition or attempt level as applicable.
 | Evaluation | Canonical Benchmark v4 scores and bounds for Qualified Graph F1, Evidence-Adjusted F1, Evidence Support, Proof Completion and Multi-Source Coverage. Match per-Condition outcomes, denominators, U8 reporting and compatible sealed judgment reuse. |
 
 The closeout already established request formation with existing builders for
-all 57 published graphs across the two Hybrid arms. After design approval,
-use those graphs for offline input and request checks, then use fixtures to
-exercise child publication, unavailable parents and interrupted execution.
+all 57 published graphs across the two Hybrid arms. After implementation
+approval, use those graphs for offline input and request checks, then use
+fixtures to exercise child publication, unavailable parents and interrupted
+execution.
+Verify projection reconstruction, deeply immutable nested inputs and explicit
+unavailable and empty graph outcomes. Reject substituted parent or worker
+artifacts and mismatched projection commitments. Check that the capability
+receives only its declared domain inputs.
 For each new capability, compare typed action sequences and payloads during
 replay, including skipped actions. Verify that the runner rejects a request
 outside the frozen authorization or a tool input from a different Condition.
@@ -179,21 +203,17 @@ experimental with zero headline metric gain. Evidence Completeness remains
 experimental and retains the failed documentary-quality verdict. See the
 [supplementary evaluation](../../research/results/benchmark-v4-semantic-reliability/supplementary-results.md).
 
-## Open decision on delivery of verified inputs
+## Open decision on first implementation scope
 
-Should the runner assemble a typed input projection for each capability and
-Condition before freezing the child plan, or resolve the already-committed
-artifact references as each operation needs them?
+Should the first provider-free implementation exercise the new runner only
+for the two Hybrid child paths, or also route new executions of the existing
+Discovery-to-Reflector and Reflector-to-Completeness paths through it?
 
-- **Recommended. Assemble a typed, read-only projection before freeze.** Both
-  capabilities receive Hybrid's published graph, frozen Sources and exact
-  Evidence. Pruning also receives the verified Discovery worker outputs for
-  that Condition. Freeze the projection's origin commitments and reconstruct
-  it from the same authoritative Artifacts on continuation and replay. This
-  gives the capability a complete input and keeps lineage verification in the
-  runner.
-- **Resolve committed references on demand.** Freeze the same origin
-  commitments up front. The runner resolves and verifies the declared inputs
-  needed for each operation before handing them to the capability. This can
-  defer reads for unused inputs, and spreads input assembly across the
-  execution path.
+- **Recommended. Start with the two Hybrid children.** Exercise both capability
+  shapes through the runner with retained parents and deterministic fixtures.
+  Keep existing execution and replay paths as compatibility controls. A later
+  migration can use the equivalence evidence from the first implementation.
+- **Route existing paths through the runner in the same change.** Cover new
+  executions of the two existing paths through compatibility adapters, and
+  exercise their exact existing behavior in the equivalence gate. Retain
+  historical readers for Runs frozen under their original contracts.
