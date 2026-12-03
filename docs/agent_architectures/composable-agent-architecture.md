@@ -1,6 +1,6 @@
 # Composable Agent Architecture
 
-**Design proposal. Capability control flow is agreed. The publication input is open.**
+**Design proposal. Control flow and publication are agreed. Conditional slot commitments are open.**
 
 Start two independent research Runs from the same verified Hybrid
 Reconciliation Run in each retained arm. Each child injects one capability
@@ -53,7 +53,7 @@ execution contract. Capability-specific branching stays inside the capability.
 | --- | --- |
 | Invoke model | Verify the request commitment, authorization, attempt slot and budget. Reserve before dispatch and retain the authoritative receipt. |
 | Execute deterministic tool | Check that the operation is permitted and its inputs are bound to this Condition. Execute the approved tool and verify its retained output on replay. |
-| Publish | Check the parent binding and apply the deterministic publication path. Canonical graph construction and mutation invariants govern the result before it can become authoritative. |
+| Publish | Verify the parent graph commitment, Condition identity and capability version. Apply the permitted typed changes through deterministic publication. |
 | Terminate | Validate and retain the explicit Condition outcome under the frozen contract. |
 
 At every replay step, the same capability version, frozen plan, verified inputs
@@ -77,6 +77,22 @@ The initial Hybrid-based Completeness request has no Reflector flags. The
 existing Reflector-based Completeness and Recovery paths retain their original
 verified origins, inputs and flag semantics. [ADR 0012](../adr/0012-bind-evidence-recovery-to-verified-reflection.md)
 continues to govern Recovery.
+
+### Agreed publication contract
+
+`Publish` carries explicit, capability-specific domain operations bound to the
+exact parent graph commitment, Condition identity and capability version.
+Pruning may request removals of existing relationships and uncertainty
+annotations on retained relationships. Evidence Completeness may attach exact,
+Source-attributed Evidence to existing relationships. Each capability has
+authority over its own operation types. An empty change set is valid and
+preserves the parent graph.
+
+The deterministic publication path checks those bindings and mutation limits,
+applies the changes to the verified parent, constructs the Canonical Graph,
+and verifies preservation and provenance before committing the result
+atomically. The capability continues to own its publication policy, including
+its existing failure and fallback outcomes.
 
 ## Provider-free equivalence gate
 
@@ -102,6 +118,10 @@ exercise child publication, unavailable parents and interrupted execution.
 For each new capability, compare typed action sequences and payloads during
 replay, including skipped actions. Verify that the runner rejects a request
 outside the frozen authorization or a tool input from a different Condition.
+Exercise empty publication, incorrect parent, Condition or capability
+bindings, and claims outside the capability's mutation authority. Verify that
+rejected changes and construction failures yield the existing capability-specific
+outcome without partial publication.
 Use the retained baseline to demonstrate compatibility for existing paths.
 The Hybrid children have no historical treatment outcomes to compare. Any
 later paid experiment needs its own approval.
@@ -112,18 +132,25 @@ experimental with zero headline metric gain. Evidence Completeness remains
 experimental and retains the failed documentary-quality verdict. See the
 [supplementary evaluation](../../research/results/benchmark-v4-semantic-reliability/supplementary-results.md).
 
-## Open decision on publication input
+## Open decision on conditional slot commitments
 
-Should a `Publish` action submit typed changes relative to the verified parent
-or a complete proposed child graph for deterministic comparison and validation?
+The initial model request can be frozen byte for byte. A Completeness selection
+request depends on the sealed planning receipt and the deterministic search
+result. Its exact body becomes available only after those operations.
 
-- **Recommended. Submit typed, parent-bound changes.** Pruning identifies
-  relationships to remove and records flags for relationships it retains.
-  Evidence Completeness identifies the exact Source quotations to attach to
-  existing relationships. The publication path checks that the requested
-  changes are allowed, constructs the Canonical Graph from verified inputs,
-  and checks preservation and provenance before committing the result.
-- **Submit a complete proposed child graph.** The publication path compares
-  the proposed state with the parent, derives the changes and checks them
-  against the same capability-specific invariants. It must still rebuild and
-  verify the authoritative graph and preserve the provenance of each change.
+Should each conditional model slot freeze its required predecessors and the
+versioned rule that derives the request, or should the capability identify the
+predecessors at execution time within the slot's frozen request type and limits?
+
+- **Recommended. Freeze the predecessors and derivation rule per slot.** For
+  Completeness selection, bind the named slot to a verified planning receipt
+  and search result for the same Condition. Use the versioned derivation to
+  verify the exact request before reserving the attempt and bind its digest to
+  the receipt. A scan with no passages leaves the slot unused. The capability
+  supplies the ordering and derivation rules, which the runner enforces through
+  the frozen contract.
+- **Let the capability identify predecessors during execution.** Freeze its
+  version, allowed request type, slot and ceilings. Retain the actual verified
+  predecessor bindings and request digest when the capability requests the
+  slot. The frozen plan then authorizes an envelope for the operation, and the
+  execution record supplies the specific derivation inputs.
