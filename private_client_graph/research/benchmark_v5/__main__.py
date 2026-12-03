@@ -87,6 +87,7 @@ def main(argv=None):
     command.add_argument('identity')
     command.add_argument('--owner-reference')
     command.add_argument('--recorded', type=Path)
+    command.add_argument('--max-new-graph-attempts', type=int)
     command = subs.add_parser('comparison-plan')
     command.add_argument('request', type=Path)
     command.add_argument('--owner-reference')
@@ -180,9 +181,11 @@ def _evaluation(args):
             data = json.loads(args.recorded.read_text())
             return continue_evaluation(args.root, args.identity,
                                        lambda packet: ModelResponse.model_validate(data[packet.stage]),
-                                       owner_reference=args.owner_reference)
+                                       owner_reference=args.owner_reference,
+                                       max_new_graph_attempts=args.max_new_graph_attempts)
         return run_authorized_evaluation(args.root, args.identity, os.environ.get('DEEPSEEK_API_KEY', ''),
-                                         owner_reference=args.owner_reference)
+                                         owner_reference=args.owner_reference,
+                                         max_new_graph_attempts=args.max_new_graph_attempts)
     data = _yaml(args.request)
     if isinstance(data, dict) and 'benchmark' in data:
         from pydantic import TypeAdapter

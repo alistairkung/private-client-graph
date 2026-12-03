@@ -26,6 +26,7 @@ from .results import ResearchResult
 from .source_attribution import diagnose_source_attribution
 
 Provider = Callable[[ModelRequest], ModelResponse]
+REQUESTED_CHECKPOINT = 'Requested checkpoint reached; inspect artifacts before continuing'
 
 
 class MatrixExecutor(Protocol):
@@ -104,7 +105,8 @@ def validate_execution(
         return verify_extraction_origin(bundle, workload)
     if isinstance(plan, RunPlan) and plan.benchmark_v5_sha256:
         from .benchmark_v5.evaluation import verify_native_binding
-        verify_native_binding(bundle, owner_reference=v5_owner_reference)
+        _, _, origin = verify_native_binding(bundle, owner_reference=v5_owner_reference)
+        return origin
     return None
 
 
@@ -130,7 +132,7 @@ def _observe(bundle: Bundle, attempt_id: str, request: ModelRequest,
         return existing
     _checkpoint(should_stop)
     if limit is not None and bundle.attempt_count - initial_count >= limit:
-        raise BudgetExceeded('Requested checkpoint reached; inspect artifacts before continuing')
+        raise BudgetExceeded(REQUESTED_CHECKPOINT)
     if not bundle.reserve(attempt_id, request.model_dump(mode='json')):
         recovered = bundle.attempt(attempt_id)
         assert recovered is not None

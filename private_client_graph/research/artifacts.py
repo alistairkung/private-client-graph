@@ -100,6 +100,9 @@ _REFLECTOR_SCORING_DIGEST = '0de0d63d09b80bdb0df912572dd766a1cd6d872e4bd005bdbf0
 _EXACT_EDGE_REFLECTOR_SCORING_DIGEST = '07751cef80e4d7fd18657fc3cbfd7e638a59c9ea6b20ef0dec6b8bee2646cf15'
 _NO_ECHO_PILOT_SCORING_DIGEST = '4c09e011a370c7a31910725494cf78bb5e094febfffc88815ef0d3fdf7f5f1b2'
 
+# Shared retained packet projection preserves v4 graph and proof semantics.
+_SHARED_RETAINED_ORIGIN_SCORING_DIGEST = 'dd72cda8a9e32561408ae19e32d944ce43923091d057771a561ebe92c51c03c8'
+
 
 def benchmark_v4_scoring_identity(digest: str) -> str:
     """Group reviewed compatible scoring revisions without changing frozen digests."""
@@ -107,7 +110,7 @@ def benchmark_v4_scoring_identity(digest: str) -> str:
                   _UNIFIED_RUN_SCORING_DIGEST, _PARALLEL_DISCOVERY_SCORING_DIGEST,
                   _REASONED_RECONCILIATION_SCORING_DIGEST, _HYBRID_RECONCILIATION_SCORING_DIGEST,
                   _RELIABILITY_SPRINT_SCORING_DIGEST, _REFLECTOR_SCORING_DIGEST, _EXACT_EDGE_REFLECTOR_SCORING_DIGEST,
-                  _NO_ECHO_PILOT_SCORING_DIGEST):
+                  _NO_ECHO_PILOT_SCORING_DIGEST, _SHARED_RETAINED_ORIGIN_SCORING_DIGEST):
         return _LEGACY_V4_SCORING_DIGEST
     return digest
 
@@ -221,8 +224,8 @@ class Bundle:
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256:
             manifest['provenance']['extractor_version'] = plan.extractor_version
             manifest['provenance']['benchmark_v4_scoring_sha256'] = benchmark_v4_scoring_digest()
-            if plan.is_hybrid_reconciliation or plan.is_reflection:
-                manifest['provenance']['response_schema_sha256'] = plan.benchmark_design().response_schema_sha256
+        if isinstance(plan, RunPlan) and (plan.is_hybrid_reconciliation or plan.is_reflection):
+            manifest['provenance']['response_schema_sha256'] = plan.benchmark_design().response_schema_sha256
         write_json_once(path / 'manifest.json', manifest)
         write_json_once(path / 'manifest-checksum.json', checksum((path / 'manifest.json').read_bytes()))
         return cls(path, manifest)

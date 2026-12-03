@@ -91,7 +91,8 @@ class RunPlan(FiniteExperimentPlan):
         live = self.execution_mode == 'live'
         if live != (self.kind == 'live_experiment'):
             raise ValueError('Live execution requires an explicit live plan')
-        if live and (not self.task_call_cap or (not self.maximum_attempts and not self.is_reflection)):
+        zero_review_matrix = self.is_reflection or (self.benchmark_v5_sha256 and self.is_hybrid_reconciliation)
+        if live and (not self.task_call_cap or (not self.maximum_attempts and not zero_review_matrix)):
             raise ValueError('Live execution requires a paid matrix and explicit task cap')
         if not live and self.task_call_cap:
             raise ValueError('Offline plans cannot authorize paid calls')
@@ -135,15 +136,21 @@ class RunPlan(FiniteExperimentPlan):
         return self
 
     def _validate_benchmark_v5_matrix(self) -> None:
-        if (self.benchmark_v4_sha256 or self.agent_design is None or self.input_mode != 'fresh'
-                or self.resolver != 'none' or self.fresh_extractions != 1
-                or self.retained_input_lineage or self.retained_discovery_lineage):
-            raise ValueError('Benchmark v5 requires a registered fresh-input Agent Design')
+        if (self.benchmark_v4_sha256 or self.agent_design is None or self.resolver != 'none'
+                or self.retained_input_lineage):
+            raise ValueError('Benchmark v5 requires a registered Source-only Agent Design')
         design = self.benchmark_design()
-        if (not design.matches_commitment(self.agent_design) or design.input_mode != 'fresh'
-                or self.extractor_version != design.extractor_version
+        if (not design.matches_commitment(self.agent_design) or self.input_mode != design.input_mode
+                or self.fresh_extractions != (1 if self.input_mode == 'fresh' else 0)
+                or self.extractor_version != design.extractor_version or self.effective_model is not None
                 or self.settings.model != design.model or self.execution_mode not in design.execution_modes):
             raise ValueError('Benchmark v5 Run differs from its registered Agent Design')
+        if self.retained_discovery_lineage is not None:
+            if not (self.is_hybrid_reconciliation or (self.is_reflection and design.label.version == 2)):
+                raise ValueError('Benchmark v5 supports Hybrid Reconciliation v1 and Exact-Edge Reflector v2')
+            self._validate_retained_discovery_matrix(design)
+        elif self.input_mode != 'fresh':
+            raise ValueError('Benchmark v5 retained input requires verified Parallel Discovery lineage')
         if self.is_parallel_discovery and self.settings != design.default_settings():
             raise ValueError('Parallel Discovery requires the registered settings')
         if any(template.sources is None or template.truth.relationships or template.truth.entities
@@ -237,7 +244,7 @@ class RunPlan(FiniteExperimentPlan):
         for template in self.inputs:
             eligible = (self.retained_discovery_lineage is not None
                         and self.retained_discovery_lineage.conditions[template.sample_id].packet_digest is not None)
-            if self.benchmark_v4_sha256 and (self.retained_input_lineage or self.retained_discovery_lineage):
+            if self.retained_discovery_lineage or (self.benchmark_v4_sha256 and self.retained_input_lineage):
                 sample_ids = [f'{template.sample_id}_fresh_01']
             elif self.input_mode == 'fresh':
                 sample_ids = [f'{template.sample_id}_fresh_{index:02d}' for index in range(1, self.fresh_extractions + 1)]

@@ -15,7 +15,7 @@ from .inputs import ResearchInput
 from .parallel_discovery_replay import build_parallel_result, worker_request
 from .provider import ModelRequest
 from .run_plan import ObservationSlot, RunPlan
-from .runner import Provider, _checkpoint, _invoke_provider, _trace_result
+from .runner import REQUESTED_CHECKPOINT, Provider, _checkpoint, _invoke_provider, _trace_result
 
 def execute_parallel_discovery(bundle: Bundle, *, provider: Provider, origin: ExtractionOrigin | None,
                                max_new_attempts: int | None, should_stop: Callable[[], bool],
@@ -58,7 +58,7 @@ def _observe_condition(bundle: Bundle, template: ResearchInput, slot: Observatio
     attempts = _worker_attempts(bundle, slot.worker_attempt_ids)
     if not attempts:
         if max_new_attempts is not None and bundle.attempt_count - initial_count + len(WORKER_ROLES) > max_new_attempts:
-            raise BudgetExceeded('Requested checkpoint reached; inspect artifacts before continuing')
+            raise BudgetExceeded(REQUESTED_CHECKPOINT)
         requests = {slot.worker_attempt_ids[role]: worker_request(role, template, bundle.plan.settings)
                     for role in WORKER_ROLES}
         if bundle.reserve_pair({key: request.model_dump(mode='json') for key, request in requests.items()}):

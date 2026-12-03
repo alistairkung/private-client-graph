@@ -12,7 +12,7 @@ from .evaluation import EvaluationPlan, _open_verified, verify_evaluation
 from .storage import locked, private_root, put_record, read_record
 
 
-ConfigurationPath = Literal['design', 'settings.model', 'settings.temperature', 'settings.timeout_seconds']
+ConfigurationPath = Literal['design', 'upstream_run', 'settings.model', 'settings.temperature', 'settings.timeout_seconds']
 
 
 class ConfigurationChange(Contract):
@@ -21,12 +21,22 @@ class ConfigurationChange(Contract):
     after: str | float | None
 
 
+OperationalPath = Literal['judge_calls', 'reuse_from', 'seconds', 'max_usd', 'task_cap']
+
+
+class OperationalChange(Contract):
+    path: OperationalPath
+    before: int | str | tuple[str, ...]
+    after: int | str | tuple[str, ...]
+
+
 class ComparisonPlan(Contract):
     incumbent: Key
     candidate: EvaluationPlan
     intended_treatment: Text
     comparison_kind: Literal['controlled_intervention', 'complete_architectures']
     permitted_differences: tuple[ConfigurationChange, ...] = Field(min_length=1)
+    operational_differences: tuple[OperationalChange, ...] = Field(default=(), exclude_if=lambda value: not value)
 
     @property
     def digest(self):
@@ -57,7 +67,9 @@ def compare_runs(root: Path, incumbent: str, candidate: str, *, owner_reference:
     first = verify_evaluation(root, incumbent, owner_reference=owner_reference)
     second = verify_evaluation(root, candidate, owner_reference=owner_reference)
     result: dict[str, Any] = {'left': first.model_dump(mode='json'), 'right': second.model_dump(mode='json'),
-              'classification': 'incompatible', 'deltas': {}, 'withheld': [], 'matched_cases': 0}
+              'classification': 'incompatible', 'evidence_classification': 'withheld',
+              'deltas': {}, 'withheld': [], 'matched_cases': 0,
+              'cost_deltas_usd': _cost_deltas(first.operations, second.operations)}
     if first.snapshot != second.snapshot:
         result['withheld'].append('Benchmark snapshots differ')
         return result
@@ -65,6 +77,12 @@ def compare_runs(root: Path, incumbent: str, candidate: str, *, owner_reference:
     result['matched_cases'] = len(first.cases)
     baseline, treatment = _binding(root, incumbent), _binding(root, candidate)
     result['intervention'] = [change.model_dump() for change in _configuration_changes(baseline, treatment)]
+    controls = _operational_changes(baseline, treatment)
+    result['operational_differences'] = [change.model_dump(mode='json') for change in controls]
+    result['execution_allowances'] = {
+        'incumbent': _allowances(baseline),
+        'candidate': _allowances(treatment),
+    }
     binding = read_record(private_root(root) / candidate / 'v5-comparison.json')['comparison']
     if binding:
         plan = verify_comparison_candidate(root, binding, treatment,
@@ -92,6 +110,11 @@ def compare_runs(root: Path, incumbent: str, candidate: str, *, owner_reference:
     if not evidence['comparable'] or bounds is None:
         result['withheld'].append('Semantic Evidence requires compatible settled assessments')
         return result
+    if any(change.path in ('judge_calls', 'reuse_from', 'seconds') for change in controls):
+        result['evidence_classification'] = 'descriptive_unequal_assessment'
+        result['withheld'].append('Formal Evidence deltas require equal assessment allowances, donor commitments and time limits')
+        return result
+    result['evidence_classification'] = result['classification']
     for metric, bound in bounds.items():
         if bound['determinate'] and bound['lower'] is not None:
             result['deltas'][metric] = bound['lower']
@@ -115,12 +138,22 @@ def _verify_controls(root, plan, *, owner_reference=None):
     declared = plan.permitted_differences
     if not actual or sorted(actual, key=lambda change: change.path) != sorted(declared, key=lambda change: change.path):
         raise ValueError('Actual configuration differences must exactly match the predeclared treatment')
+    operational = _operational_changes(incumbent, candidate)
+    if operational != sorted(plan.operational_differences, key=lambda change: change.path):
+        raise ValueError('Actual operational differences must exactly match the comparison commitment')
     if plan.comparison_kind == 'controlled_intervention':
-        if len(actual) != 1:
+        before_parent, after_parent = incumbent.request.upstream_run_id, candidate.request.upstream_run_id
+        parent_is_incumbent = before_parent is None and after_parent == plan.incumbent
+        shared_parent = before_parent is not None and before_parent == after_parent
+        treatment = [change for change in actual if not (parent_is_incumbent and change.path == 'upstream_run')]
+        if len(treatment) != 1 or treatment[0].path == 'upstream_run':
             raise ValueError('Controlled interventions require one controlled configuration change')
+        if any(change.path == 'seconds' for change in operational):
+            raise ValueError('Controlled interventions require the same execution time limit')
         before, after = incumbent.run.agent_design, candidate.run.agent_design
-        if actual[0].path == 'design' and (before is None or after is None or before.stages != after.stages):
-            raise ValueError('Design changes across execution stages require a complete architecture comparison')
+        if (treatment[0].path == 'design' and (before is None or after is None or before.stages != after.stages)
+                and not (parent_is_incumbent or shared_parent)):
+            raise ValueError('Design changes across execution stages require a common parent or complete architecture comparison')
 
 
 def _configuration_changes(incumbent: EvaluationPlan, candidate: EvaluationPlan) -> list[ConfigurationChange]:
@@ -132,9 +165,46 @@ def _configuration_changes(incumbent: EvaluationPlan, candidate: EvaluationPlan)
             raise ValueError('Comparison requires two registered Agent Designs')
         changes.append(ConfigurationChange(path='design', before=f'{left.id}@{left.version}',
                                            after=f'{right.id}@{right.version}'))
+    if incumbent.request.upstream_run_id != candidate.request.upstream_run_id:
+        changes.append(ConfigurationChange(path='upstream_run', before=incumbent.request.upstream_run_id,
+                                           after=candidate.request.upstream_run_id))
     old_settings, new_settings = before.settings.model_dump(), after.settings.model_dump()
     for key, value in old_settings.items():
         if value != new_settings[key]:
             changes.append(ConfigurationChange.model_validate(
                 {'path': f'settings.{key}', 'before': value, 'after': new_settings[key]}))
     return changes
+
+
+def _control_values(plan: EvaluationPlan) -> dict[OperationalPath, int | str | tuple[str, ...]]:
+    request = plan.request
+    return {'judge_calls': request.judge_calls, 'seconds': request.seconds,
+            'max_usd': format(request.max_usd.normalize(), 'f'), 'task_cap': request.task_cap,
+            'reuse_from': tuple(f'{identity}@{plan.donor_commitments[identity]}' for identity in request.reuse_from)}
+
+
+def _operational_changes(incumbent: EvaluationPlan, candidate: EvaluationPlan) -> list[OperationalChange]:
+    before, after = _control_values(incumbent), _control_values(candidate)
+    return [OperationalChange(path=key, before=before[key], after=after[key])
+            for key in sorted(before) if before[key] != after[key]]
+
+
+def _allowances(plan: EvaluationPlan) -> dict[str, Any]:
+    stage = plan.run.evidence_stage
+    controls: dict[str, Any] = {key: value for key, value in _control_values(plan).items()}
+    return {**controls, 'graph_calls': plan.run.maximum_attempts,
+            'maximum_usd': str(plan.maximum_usd),
+            'graph_input_tokens': stage.agent_input_tokens if stage else None,
+            'graph_output_tokens': stage.agent_output_tokens if stage else None,
+            'judge_input_tokens': stage.judge_input_tokens if stage else None,
+            'judge_output_tokens': stage.judge_output_tokens if stage else None}
+
+
+def _cost_deltas(incumbent: dict, candidate: dict) -> dict[str, float | None]:
+    keys = {'incremental_evaluation': 'incremental_evaluation_usd', 'architecture': 'architecture_usd',
+            'evaluation_including_upstream': 'evaluation_usd_including_upstream'}
+    result = {}
+    for metric, key in keys.items():
+        before, after = incumbent.get(key), candidate.get(key)
+        result[metric] = after - before if before is not None and after is not None else None
+    return result
