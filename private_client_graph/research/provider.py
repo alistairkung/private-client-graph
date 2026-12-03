@@ -1,6 +1,7 @@
 """Single-call DeepSeek boundary. No retries, truth access or live defaults."""
 import json
 from collections.abc import Mapping
+from hashlib import sha256
 from typing import Any, Literal
 
 import httpx
@@ -13,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from private_client_graph.extraction import (ExtractorVersion, extraction_messages, build_relationship_extraction_chain,
     sourced_extraction_messages, build_sourced_relationship_extraction_chain)
+from private_client_graph.extraction.retrieved_reconciliation import RETRIEVED_HYBRID_PROMPT, RetrievedReconciliationPacket
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerOutput, WorkerRole, worker_messages
 from private_client_graph.extraction.final_supported_relationships import (
     FINAL_SUPPORTED_PROMPT, FinalSupportedResponse, final_supported_prompt_for_commitment,
@@ -75,6 +77,8 @@ class ModelRequest(BaseModel):
     extraction: ExtractionResult | None = None
     settings: ModelSettings
     reconciliation: ReconciliationPacket | None = Field(default=None, exclude_if=lambda value: value is None)
+    retrieved_reconciliation: RetrievedReconciliationPacket | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     reflection: ReflectionPacket | None = Field(default=None, exclude_if=lambda value: value is None)
     completeness_search: CompletenessSearchPacket | None = Field(default=None, exclude_if=lambda value: value is None)
     completeness_selection: CompletenessSelection | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -108,8 +112,11 @@ class ModelRequest(BaseModel):
             raise ValueError('Only completeness selection requests can specify a selector version')
         if self.stage in packets and (self.source or self.sources is not None or self.extraction is not None):
             raise ValueError('Completeness input must come from its stage packet')
-        if (self.stage == 'reconciliation') != (self.reconciliation is not None):
-            raise ValueError('Only reconciliation requests require a frozen adjudication packet')
+        reconciliation_count = int(self.reconciliation is not None) + int(self.retrieved_reconciliation is not None)
+        if reconciliation_count != int(self.stage == 'reconciliation'):
+            raise ValueError('Reconciliation requires exactly one frozen adjudication packet')
+        if self.retrieved_reconciliation is not None and not self.hybrid_reconciliation:
+            raise ValueError('Retrieved reconciliation requires the Hybrid response contract')
         if (self.stage == 'reflection') != (self.reflection is not None):
             raise ValueError('Only reflection requests require a frozen parent graph packet')
         if self.stage != 'reflection' and self.reflection_version != 1:
@@ -179,6 +186,9 @@ def request_messages(request: ModelRequest) -> list[tuple[str, str]]:
     if request.reflection is not None:
         return [('system', reflection_prompt_for_version(request.reflection_version)),
                 ('human', request.reflection.model_dump_json())]
+    if request.retrieved_reconciliation is not None:
+        return [('system', RETRIEVED_HYBRID_PROMPT),
+                ('human', request.retrieved_reconciliation.model_dump_json(exclude={'version'}))]
     if request.reconciliation is not None:
         if request.hybrid_reconciliation:
             return [('system', FINAL_SUPPORTED_PROMPT), ('human', request.reconciliation.model_dump_json())]
@@ -196,7 +206,11 @@ def json_request_envelope(request: ModelRequest) -> int:
     return sum(len(text.encode()) for _, text in request_messages(request)) + 512
 
 
-def reconciliation_prompt(*, hybrid: bool, commitment: str | None = None) -> str:
+def reconciliation_prompt(*, hybrid: bool, commitment: str | None = None, retrieved: bool = False) -> str:
+    if retrieved:
+        if not hybrid or (commitment is not None and commitment != sha256(RETRIEVED_HYBRID_PROMPT.encode()).hexdigest()):
+            raise ValueError('Unrecognized frozen retrieved Hybrid prompt')
+        return RETRIEVED_HYBRID_PROMPT
     if hybrid and commitment is not None:
         return final_supported_prompt_for_commitment(commitment)
     return FINAL_SUPPORTED_PROMPT if hybrid else RECONCILIATION_PROMPT

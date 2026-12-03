@@ -80,6 +80,43 @@ def import_completed_study(root: Path, task: Path, evaluation: Path) -> str:
     return study_id
 
 
+def import_final_semantic_evaluation(root: Path, study_id: str, evaluation: Path) -> None:
+    """Add the sealed post-campaign assessments without replacing the original study."""
+    root, evaluation = root.resolve(), evaluation.resolve()
+    if any(path.stat().st_mode & 0o077 for path in (root, evaluation)):
+        raise ValueError('Hybrid research import requires owner-only custody')
+    with workspace_lock(root):
+        workspace = experiment_path(root, study_id)
+        study = read_hybrid_study(root, study_id)
+        assert study is not None
+        reports: dict[str, dict[str, str]] = {}
+        target = workspace / 'semantic-final'
+        with TemporaryDirectory(dir=root, prefix='.hybrid-semantic-') as pending:
+            staged = Path(pending)
+            for row in study.rows:
+                member = read_record(workspace / 'runs' / f'{row.run_id}.json')
+                detail = read_imported_hybrid(root, study_id, row.run_id, member)
+                if detail.agent_design is None or detail.agent_design.id != 'hybrid-evidence-completeness':
+                    continue
+                raw = _sealed_evaluation_bytes(evaluation, f'semantic-{row.run_id}.json')
+                final = _verify_semantic_projection(detail, raw)
+                base = SemanticEvidenceReport.model_validate_json(
+                    _read_projection(root, study_id, row.run_id, member, 'semantic'))
+                if final.evaluator != base.evaluator or final.reliability_policy != base.reliability_policy:
+                    raise ValueError('Final semantic evaluation differs from the original evaluator')
+                reports[row.run_id] = {'base_semantic_sha256': member['semantic_sha256'], 'sha256': checksum(raw)}
+                (staged / f'{row.run_id}.json').write_bytes(raw)
+            if len(reports) != 2:
+                raise ValueError('Final semantic evaluation requires both Completeness arms')
+            record = {'study_id': study_id, 'reports': reports}
+            if target.exists():
+                if read_record(target / 'reports.json') != record:
+                    raise ValueError('A different final semantic evaluation is already sealed')
+                return
+            write_record(staged / 'reports.json', record)
+            os.rename(staged, target)
+
+
 def _verified_projections(study_id, task, evaluation, rows, verdicts, workload, workspace) -> HybridStudy:
     from private_client_graph.research.hybrid_children import graph_authority
     from private_client_graph.research.hybrid_origin import load_hybrid_origin
@@ -177,6 +214,19 @@ def _incremental(run_id, coverage, account: dict) -> RunEvaluation:
 
 def _publish_projection(workspace: Path, evaluation: Path, detail: RunDetail) -> SemanticEvidenceReport:
     raw = _sealed_evaluation_bytes(evaluation, f'semantic-{detail.id}.json')
+    report = _verify_semantic_projection(detail, raw)
+    directory = workspace / 'hybrid' / detail.id
+    directory.mkdir(parents=True)
+    data = detail.model_dump_json().encode()
+    (directory / 'detail.json').write_bytes(data)
+    (directory / 'semantic.json').write_bytes(raw)
+    write_record(workspace / 'runs' / f'{detail.id}.json', {'experiment_id': detail.experiment_id,
+        'run_id': detail.id, 'created_at': detail.plan.created_at, 'read_only_import': True, 'import_kind': IMPORT_KIND,
+        'detail_sha256': checksum(data), 'semantic_sha256': checksum(raw)})
+    return report
+
+
+def _verify_semantic_projection(detail: RunDetail, raw: bytes) -> SemanticEvidenceReport:
     projection = json.loads(raw)
     report = SemanticEvidenceReport.model_validate(projection)
     assert detail.benchmark_v4 is not None
@@ -186,14 +236,6 @@ def _publish_projection(workspace: Path, evaluation: Path, detail: RunDetail) ->
             or baseline['scorer_sha256'] != detail.benchmark_v4.scoring_sha256
             or baseline['benchmark_sha256'] != detail.benchmark_v4.scope_sha256):
         raise ValueError('Semantic projection differs from its verified Hybrid Run or scorer')
-    directory = workspace / 'hybrid' / detail.id
-    directory.mkdir(parents=True)
-    data = detail.model_dump_json().encode()
-    (directory / 'detail.json').write_bytes(data)
-    (directory / 'semantic.json').write_bytes(raw)
-    write_record(workspace / 'runs' / f'{detail.id}.json', {'experiment_id': detail.experiment_id,
-        'run_id': detail.id, 'created_at': detail.plan.created_at, 'read_only_import': True, 'import_kind': IMPORT_KIND,
-        'detail_sha256': checksum(data), 'semantic_sha256': checksum(raw)})
     return report
 
 
@@ -215,16 +257,40 @@ def read_imported_hybrid(root: Path, experiment_id: str, run_id: str, membership
 
 def _read_projection(root: Path, experiment_id: str, run_id: str, membership: dict, part: str) -> bytes:
     _require_run_id(run_id)
+    _require_membership(experiment_id, run_id, membership)
     workspace = experiment_path(root, experiment_id)
     path = workspace / 'hybrid' / run_id / f'{part}.json'
     if not path.is_file():
         raise ValueError('Hybrid Run projection is unavailable')
     raw = path.read_bytes()
-    if (path.resolve() != path.absolute() or membership.get('import_kind') != IMPORT_KIND
-            or membership.get('read_only_import') is not True or membership['run_id'] != run_id
-            or membership['experiment_id'] != experiment_id or membership[f'{part}_sha256'] != checksum(raw)):
+    if path.resolve() != path.absolute() or membership[f'{part}_sha256'] != checksum(raw):
         raise ValueError('Hybrid Run projection differs from the sealed import')
     return raw
+
+
+def _require_membership(study_id: str, run_id: str, membership: dict) -> None:
+    if (membership.get('import_kind') != IMPORT_KIND or membership.get('read_only_import') is not True
+            or membership['run_id'] != run_id or membership['experiment_id'] != study_id):
+        raise ValueError('Hybrid Run projection differs from the sealed import')
+
+
+def _read_final_semantic(workspace: Path, run_id: str, membership: dict) -> dict | None:
+    final = workspace / 'semantic-final'
+    if not final.exists():
+        return None
+    _require_membership(workspace.name, run_id, membership)
+    record = read_record(final / 'reports.json')
+    if record['study_id'] != workspace.name:
+        raise ValueError('Final semantic evaluation differs from the sealed import')
+    report = record['reports'].get(run_id)
+    if report is None:
+        return None
+    path = final / f'{run_id}.json'
+    raw = path.read_bytes()
+    if (path.resolve() != path.absolute() or report['sha256'] != checksum(raw)
+            or report['base_semantic_sha256'] != membership['semantic_sha256']):
+        raise ValueError('Final semantic evaluation differs from the sealed import')
+    return json.loads(raw)
 
 
 def find_hybrid_semantic(root: Path, run_id: str) -> dict | None:
@@ -236,7 +302,9 @@ def find_hybrid_semantic(root: Path, run_id: str) -> dict | None:
         workspace = study_file.parent
         member = workspace / 'runs' / f'{run_id}.json'
         if member.is_file():
-            return json.loads(_read_projection(root, workspace.name, run_id, read_record(member), 'semantic'))
+            membership = read_record(member)
+            final = _read_final_semantic(workspace, run_id, membership)
+            return final if final is not None else json.loads(_read_projection(root, workspace.name, run_id, membership, 'semantic'))
     return None
 
 
@@ -251,7 +319,11 @@ def read_hybrid_study(root: Path, identity: str | None = None) -> HybridStudy | 
         raise ValueError('Invalid sealed Hybrid study identity')
     for row in study.rows:
         member = path.parent / 'runs' / f'{row.run_id}.json'
-        read_imported_hybrid(root, study.experiment_id, row.run_id, read_record(member))
+        membership = read_record(member)
+        read_imported_hybrid(root, study.experiment_id, row.run_id, membership)
+        final = _read_final_semantic(path.parent, row.run_id, membership)
+        if final is not None:
+            row.semantic = SemanticScoreBounds.model_validate(final['score_bounds'])
     return study
 
 
@@ -264,5 +336,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('root', 'task', 'evaluation'):
         parser.add_argument(name, type=Path)
+    parser.add_argument('--final-semantic', type=Path)
     args = parser.parse_args()
-    print(import_completed_study(args.root, args.task, args.evaluation))
+    study_id = import_completed_study(args.root, args.task, args.evaluation)
+    if args.final_semantic is not None:
+        import_final_semantic_evaluation(args.root, study_id, args.final_semantic)
+    print(study_id)

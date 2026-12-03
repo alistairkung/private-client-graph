@@ -151,10 +151,11 @@ zero confirmed proof-gap closures in the canary.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Hybrid Reconciliation | 86.26% | 84.18% | 81.69% | 70.42% | 62.89–63.22% |
 | Hybrid + Pruning | 77.52% | 75.88% | 69.72% | 60.56% | 52.89–53.22% |
-| Hybrid + Evidence Completeness | 86.26% | 84.18–84.44% | 81.69% | 70.42–71.83% | 63.22–65.89% |
+| Hybrid + Evidence Completeness | 86.26% | 84.18–84.31% | 81.69% | 70.42–71.13% | 64.22–64.89% |
 
-Values equally weight the two arms. Ranges represent unresolved semantic
-credit. U8 kept six adjudicated relationships in all four Runs. Its
+Values equally weight the two arms and incorporate the separately authorized
+semantic evaluation. Ranges represent unresolved semantic credit. U8 kept six
+adjudicated relationships in all four Runs. Its
 reference citation matches remained 17/87 in Arm 1 and 15/87 in Arm 2.
 
 Pruning failed progression with five qualified true-positive removals,
@@ -164,6 +165,16 @@ Its documentary review found 56 materially complementary, 36 redundant,
 30 irrelevant and zero misleading additions. The proof-improvement lower
 bound was zero in both arms. Completeness also failed progression.
 
+The canonical pair-v2 follow-up used the 49 frozen novel requests and
+retained 48 valid judgments, including one non-scoring context review. One
+invalid receipt remained unresolved. No addressable formal proof gap closed
+definitively, and one could close at the upper bound. The evaluation cost
+was USD 0.028270440 from receipt usage, within the USD 1.55232 reference-peak
+authorization. Invoice-confirmed spend is unavailable. Both interventions
+failed to justify their added complexity and execution cost under the
+predeclared gates. Hybrid Reconciliation remains the recommended quality
+incumbent.
+
 The private Workbench architecture baseline lists the per-arm research scores
 and individual verdicts. Each row links to its read-only Run and matching
 Hybrid control. Install the sealed evaluation packet alongside its retained
@@ -171,11 +182,13 @@ graph-stage Runs using the owner-only import below.
 
 ```sh
 uv run python -m private_client_graph.workbench.hybrid_study \
-  "$PCG_RESEARCH_ARTIFACTS" "$HYBRID_TASK" "$HYBRID_EVALUATION"
+  "$PCG_RESEARCH_ARTIFACTS" "$HYBRID_TASK" "$HYBRID_EVALUATION" \
+  --final-semantic "$HYBRID_FINAL_EVALUATION"
 ```
 
 The command verifies the completed graph replay and canonical evaluation
 commitments, then publishes a read-only workspace projection. The selected
 treatment opens against its frozen control in the existing graph and Evidence
-inspector. The graph-stage completion retained 49 novel semantic judgment
-requests in the evaluation packet. Those requests require separate approval.
+inspector. The final semantic capsule supplies the new sealed assessments for
+both Completeness arms. The original graph-stage evaluation, Run identities,
+and progression verdicts remain in the existing workspace custody.

@@ -128,14 +128,17 @@ class SemanticExactContextReview(CandidatePair):
 class SemanticPairAssessment(CandidatePair):
     id: str
     exact_context: bool
-    status: SemanticStatus | Literal['recovered_presentation_length', 'recovered_exact_context_non_scoring']
+    status: Literal[SemanticStatus, 'recovered_presentation_length', 'recovered_exact_context_non_scoring']
     request_sha256: str | None = None
     error: str | None = None
     invalid_response: str | None = None
     provider: SemanticProvider | None = None
     reuse: SemanticReuse | None = None
-    recovery: dict[str, Any] | None = Field(
-        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+
+    carried_failure: SemanticReuse | None = Field(default=None, exclude_if=lambda value: value is None,
+                                                json_schema_extra={'x-typescript-optional': True})
+    recovery: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None,
+                                           json_schema_extra={'x-typescript-optional': True})
 
 
 class SemanticTarget(BaseModel):

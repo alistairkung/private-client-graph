@@ -1,10 +1,14 @@
 """Protect the retained, read-only Hybrid Workbench projection."""
+import json
+
 import pytest
 
+from private_client_graph.research.artifacts import checksum
+from private_client_graph.workbench.hybrid_study import find_hybrid_semantic
 from private_client_graph.workbench.run_inspection import read_run
 from private_client_graph.workbench.semantic_evidence_api import SemanticPairAssessment
 from private_client_graph.workbench.workspace_contracts import DraftUpdate, RunDraft
-from private_client_graph.workbench.workspaces import update_draft, write_record
+from private_client_graph.workbench.workspaces import read_record, update_draft, write_record
 
 
 @pytest.fixture
@@ -49,3 +53,22 @@ def test_pair_projection_retains_the_sealed_recovery_disposition():
         'recovery': {'original_validation_status': 'parse_error'}})
     assert pair.status == 'recovered_exact_context_non_scoring'
     assert pair.recovery == {'original_validation_status': 'parse_error'}
+
+
+def test_semantic_reader_uses_final_sealed_evaluation_and_rejects_a_substitution(tmp_path, imported_study):
+    workspace, run_id = imported_study
+    write_record(workspace / 'hybrid-study.json', {'experiment_id': workspace.name, 'rows': []})
+    member = read_record(workspace / 'runs' / f'{run_id}.json')
+    final = workspace / 'semantic-final'
+    final.mkdir()
+    raw = json.dumps({'run_id': run_id, 'state': 'complete_with_failures'}).encode()
+    path = final / f'{run_id}.json'
+    path.write_bytes(raw)
+    write_record(final / 'reports.json', {'study_id': workspace.name, 'reports': {
+        run_id: {'base_semantic_sha256': member['semantic_sha256'], 'sha256': checksum(raw)},
+    }})
+
+    assert find_hybrid_semantic(tmp_path, run_id)['state'] == 'complete_with_failures'
+    path.write_bytes(raw + b' ')
+    with pytest.raises(ValueError, match='Final semantic evaluation differs from the sealed import'):
+        find_hybrid_semantic(tmp_path, run_id)
