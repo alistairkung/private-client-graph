@@ -26,6 +26,7 @@ from private_client_graph.research.retained_graph_plan import (
 )
 from .benchmark_v4 import load_private_workload, run_pricing
 from .execution_contracts import FrozenPlan, LiveApproval, Preview, Proposal
+from .hybrid_continuation import remainder_binding
 from .planning import live_budget, publish_plan, require_live
 
 
@@ -129,10 +130,20 @@ def review_approval(bundle: Bundle, approval: LiveApproval) -> dict:
         raise ValueError('Approve a specific Hybrid phase and the frozen task ceiling')
     verified = replay(bundle)
     phase = approval.hybrid_phase
-    details = {'hybrid_phase': phase, 'hybrid_usd_ceiling': str(plan.maximum_usd(plan.phase_slots(phase)))}
+    details: dict = {'hybrid_phase': phase, 'hybrid_usd_ceiling': str(plan.maximum_usd(plan.phase_slots(phase)))}
+    binding = None
+    if approval.hybrid_remainder_binding_sha256 is not None or admission.revision != _revision():
+        if phase != 'remainder' or not approval.continuation:
+            raise ValueError('The research binding requires explicit Hybrid remainder continuation')
+        binding = remainder_binding(bundle)
+        if approval.hybrid_remainder_binding_sha256 != value_digest(binding):
+            raise ValueError('Approval differs from the reviewed Hybrid remainder binding')
+        details['hybrid_remainder_binding'] = binding
     if phase == 'remainder':
         details['hybrid_canary_digest'] = canary_digest(bundle)
-        if any(result.state is None for result in verified.results if result.sample_id in HYBRID_CANARY):
+        unavailable = [result.sample_id for result in verified.results
+                       if result.sample_id in HYBRID_CANARY and result.state is None]
+        if unavailable and (binding is None or unavailable != binding['canary_unavailable']):
             raise ValueError('The Hybrid canary has newly unavailable graphs')
     if any(row['status'] == 'uncertain' for row in bundle.attempts()):
         raise ValueError('Inspect the uncertain Hybrid attempt before further execution')
@@ -149,7 +160,13 @@ def execute(bundle: Bundle, provider: Provider, should_stop: Callable[[], bool])
     plan, admission = _binding(bundle)
     _require_current_pricing(plan)
     require_live(bundle.path.parent)
-    validate_authorization(bundle)
+    grant = validate_authorization(bundle)
+    binding_digest = grant['request'].get('hybrid_remainder_binding_sha256')
+    if binding_digest is not None or grant.get('hybrid_remainder_binding') is not None or admission.revision != _revision():
+        binding = remainder_binding(bundle)
+        if (grant.get('hybrid_phase') != 'remainder' or grant.get('hybrid_remainder_binding') != binding
+                or binding_digest != value_digest(binding)):
+            raise ValueError('The durable approval differs from the reviewed Hybrid remainder binding')
     return execute_authorized_graph(bundle, load_origin(Path(admission.parent_path), plan.capability),
                                     graph_authority(plan.capability), provider=provider, should_stop=should_stop)
 
@@ -159,7 +176,7 @@ def _binding(bundle: Bundle) -> tuple[RetainedGraphPlan, HybridAdmission]:
     if not isinstance(plan, RetainedGraphPlan) or plan.admission is None:
         raise ValueError('Expected a Workbench Hybrid child')
     if plan.admission.revision != _revision():
-        raise ValueError('Hybrid executable revision differs from the frozen proposal')
+        remainder_binding(bundle)
     return plan, plan.admission
 
 

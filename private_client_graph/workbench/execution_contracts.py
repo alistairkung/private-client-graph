@@ -154,6 +154,8 @@ class LiveApproval(Command):
     continuation: bool = False
     hybrid_phase: HybridPhase | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
+    hybrid_remainder_binding_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$',
+        exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
 
 
 class RunStatus(BaseModel):

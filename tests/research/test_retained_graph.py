@@ -94,12 +94,12 @@ def live_hybrid(tmp_path, parent, monkeypatch):
     return inventory
 
 
-def _start_hybrid(root, plan, phase, *, task_cap, continuation=False, invocation=None):
+def _start_hybrid(root, plan, phase, *, task_cap, continuation=False, invocation=None, **authorization):
     invocation = invocation or phase
     budget = live_budget(root)
     approval = LiveApproval(request_id=invocation, plan_digest=plan.digest, approved=True, task_id=plan.task_id,
         task_cap=task_cap, expected_task_cap=budget.cap, expected_task_usage=budget.used,
-        continuation=continuation, hybrid_phase=phase)
+        continuation=continuation, hybrid_phase=phase, **authorization)
     start(root, plan.id, Command(request_id=invocation, plan_digest=plan.digest),
           continuation=continuation, approval=approval, origin='http://localhost')
     return invocation
@@ -208,6 +208,68 @@ def test_live_hybrid_reserves_from_provider_context_and_stops_on_overreported_us
         hybrid_execution.execute(bundle, overreported, lambda: False)
     assert live_budget(tmp_path).used == 1
     assert not bundle.results()
+
+
+def test_failed_pruning_canary_requires_the_bound_research_remainder(tmp_path, parent, live_hybrid, monkeypatch):
+    from private_client_graph.research.artifacts import checksum, write_json_once
+    from private_client_graph.research.digests import value_digest
+    from private_client_graph.research.retained_graph import canary_digest
+    from private_client_graph.workbench import hybrid_continuation
+
+    row = parent.conditions[0]
+    origin = replace(parent, conditions=tuple(replace(row, id=identity)
+        for identity in ('A0', 'B0', 'C0', 'D0', 'A1')))
+    monkeypatch.setattr(hybrid_execution, 'load_origin', lambda *_: origin)
+    inventory = hybrid_execution.prepare(tmp_path / origin.run_id, HybridPruning.name)
+    plan = hybrid_execution.freeze(tmp_path, inventory, proposal_digest='a' * 64,
+                                  canary_task_cap=4, remainder_task_cap=5)
+    bundle, _ = open_executable(tmp_path, plan.id)
+    calls = []
+
+    def provider(request, **_):
+        calls.append(request)
+        return ModelResponse(payload={'decisions': 'invalid'} if len(calls) == 3 else {'decisions': []})
+
+    monkeypatch.setattr('private_client_graph.research.provider.invoke_deepseek', provider)
+    _start_hybrid(tmp_path, plan, 'canary', task_cap=4)
+    worker.run(tmp_path, plan.id, 'canary', os.getppid())
+    sealed = hybrid_execution.replay(bundle).results
+    assert len(calls) == 4 and sealed[2].sample_id == 'C0' and sealed[2].state is None
+    with pytest.raises(ValueError, match='newly unavailable'):
+        _start_hybrid(tmp_path, plan, 'remainder', task_cap=5, continuation=True)
+
+    draft = tmp_path / 'hybrid-remainder-approval-draft.json'
+    write_json_once(draft, {'proposal_sha256': 'a' * 64, 'frozen_graph_executable_revision': inventory.revision,
+        'research_only_override': {'purpose': 'research characterization', 'pruning_canary_verdict': 'failed',
+                                   'completeness_canary_verdict': 'operationally safe'},
+        'runs': [{'run': {'id': plan.id, 'plan_digest': plan.digest, 'arm': 2, 'parent': origin.run_id,
+                          'treatment': inventory.reference.capability}, 'sealed_canary_digest': canary_digest(bundle),
+                  'requested_authority': {'maximum_attempts': 1, 'maximum_usd': '0.3219456',
+                                          'frozen_shared_task_cap': 5}, 'newly_unavailable_in_canary': ['C0']}]})
+    monkeypatch.setattr(hybrid_continuation, 'APPROVED_DRAFT_SHA256', checksum(draft.read_bytes()))
+    monkeypatch.setattr(hybrid_continuation, '_checked_revision', lambda _: inventory.revision)
+    binding = hybrid_continuation.remainder_binding(bundle)
+    with pytest.raises(ValueError, match='binding'):
+        _start_hybrid(tmp_path, plan, 'remainder', task_cap=5, continuation=True,
+                      hybrid_remainder_binding_sha256='b' * 64)
+    _start_hybrid(tmp_path, plan, 'remainder', task_cap=5, continuation=True,
+                  hybrid_remainder_binding_sha256=value_digest(binding))
+    local = bundle.path / 'authorizations/remainder.json'
+    shared = bundle.task_ledger / 'authorizations' / f'{plan.id}-remainder.json'
+    original = local.read_bytes()
+    altered = json.loads(original)
+    del altered['hybrid_remainder_binding']
+    for path in (local, shared):
+        path.write_text(json.dumps(altered))
+    bundle.authorization_id = 'remainder'
+    with pytest.raises(ValueError, match='durable approval'):
+        hybrid_execution.execute(bundle, lambda _: pytest.fail('Dispatch reached'), lambda: False)
+    for path in (local, shared):
+        path.write_bytes(original)
+    worker.run(tmp_path, plan.id, 'remainder', os.getppid())
+    outcome = hybrid_execution.replay(bundle)
+    assert len(calls) == live_budget(tmp_path).used == 5
+    assert outcome.stop_reason == 'matrix_complete' and outcome.results[:4] == sealed
 
 
 def test_pruning_uses_actual_hybrid_graph_and_retained_worker_outputs(tmp_path, parent):

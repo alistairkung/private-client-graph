@@ -21,7 +21,7 @@ def authorize(bundle: Bundle, plan: FrozenPlan, approval: LiveApproval, origin: 
     if isinstance(bundle.plan, RetainedGraphPlan):
         from .hybrid_execution import review_approval
         phase_details = review_approval(bundle, approval)
-    elif approval.hybrid_phase is not None:
+    elif approval.hybrid_phase is not None or approval.hybrid_remainder_binding_sha256 is not None:
         raise ValueError('Hybrid phase approval requires a Hybrid child')
     key = f'{plan.id}-{approval.request_id}'
     shared = bundle.task_ledger / 'authorizations' / f'{key}.json'
