@@ -1,6 +1,27 @@
 # Composable Agent Architecture
 
-**Design proposal. The runner contract is agreed. First implementation scope is open.**
+**Design proposal. The architecture-wide objective and M1 scope are agreed. The migration roadmap is proposed.**
+
+## Architecture-wide objective
+
+Refactor execution across all nine existing research Agent Designs. Compose
+each design from explicit injected behaviours, typed context strategies and
+deterministic tools wherever they share a contract. Consolidate shared
+execution mechanics such as lineage verification, plan commitments,
+authorization, reservations, receipt custody and replay. Each Agent Design
+keeps its public identity and versioned behaviour.
+
+The retained-graph runner is the first shared seam. It serves designs that
+actually consume a published Canonical Graph. Reconciliation consumes verified
+worker outputs, Discovery and extraction start from frozen Sources, and name
+resolution can consume a retained extraction. Give these paths context and
+execution interfaces that fit their inputs, and share the operational primitives
+they need. Preserve specialized domain operations and capability-specific
+request, validation and publication contracts. Keep composition explicit in
+each design and let the migrations establish where a shared interface earns
+its place.
+
+## M1 · Independent Hybrid children
 
 Start two independent research Runs from the same verified Hybrid
 Reconciliation Run in each retained arm. Each child injects one capability
@@ -120,9 +141,9 @@ commitments. The retained artifacts remain authoritative for the input data.
 
 ### Research scope
 
-The design is scoped to research and uses explicit injection for the two
-capabilities. A registry, generalized workflow engine and runtime wiring are
-outside this proposal. See [ADR 0009](../adr/0009-share-one-fixed-configurable-analysis-pipeline.md)
+The research scope keeps the fixed Shared Analysis Pipeline as a separate
+interface. Compose the research designs through explicit injection and their
+own stage sequences. See [ADR 0009](../adr/0009-share-one-fixed-configurable-analysis-pipeline.md)
 and [ADR 0010](../adr/0010-keep-research-artifacts-authoritative.md).
 
 | Capability | Verified inputs | Publication policy |
@@ -152,20 +173,40 @@ and verifies preservation and provenance before committing the result
 atomically. The capability continues to own its publication policy, including
 its existing failure and fallback outcomes.
 
+## Proposed migration roadmap
+
+| Milestone | Agent Designs and work |
+| --- | --- |
+| **M1 · Validate the seam** | Build only the two Hybrid children, one for Pruning and one for Evidence Completeness. Use verified retained parents and deterministic fixtures to exercise plan freeze, execution, publication, interruption and replay. Keep the current execution and replay paths as compatibility controls. |
+| **M2 · Migrate the Reflector family** | Move Parallel Discovery + Reflector, Parallel Discovery + Reflector + Evidence Completeness, and Parallel Discovery + Reflector + Evidence Recovery onto shared retained-graph execution in separate equivalence-checked steps. Preserve each origin contract, Reflector versions, Completeness context modes, and Recovery's per-flag planning and reassessment rules. Reuse the existing literal Source scanner where applicable. |
+| **M3 · Migrate reconciliation** | Move Reasoned Reconciliation and Hybrid Reconciliation to injected reconciliation behaviours over the verified Discovery worker context. Share worker admission and request execution where the contracts align. Preserve Reasoned's disposition ledger and Hybrid's final-relationship selection and candidate accounting. |
+| **M4 · Migrate Discovery** | Move Parallel Discovery to reusable worker execution over frozen ordered Sources. Preserve the independent Graph and Evidence Worker requests, role-specific validation, deterministic merge, and the retained worker contract consumed by reconciliation and the Reflector family. |
+| **M5 · Migrate extraction and name resolution** | Move Hackathon Baseline and Evidence-Focused Extraction to the shared extraction infrastructure while keeping their frozen extraction contracts. Move Extraction + Name Resolution to an injected bounded resolution behaviour over a verified retained extraction. Preserve the fixed Shared Analysis Pipeline, graph construction and the existing retained extraction contract. |
+| **M6 · Consolidate execution** | Remove superseded execution paths and duplicate mechanics once every current caller has migrated and the equivalence gate confirms their removal is safe. Keep historical readers, versioned replay adapters and any specialized implementation still required to interpret original commitments or continue supported frozen Runs. |
+
+Validate M1 before migrating existing designs. The later milestones can land
+in smaller PRs. Each migrated path must pass the equivalence gate before
+callers switch. The roadmap is design-only. Implementation and any paid
+execution use their own approvals.
+
 ## Provider-free equivalence gate
 
-Use merged baseline `b42596af715257604e138c662729fabe07638413` for all
-unchanged paths. Cover all nine [selectable Agent Designs](README.md) and their
-supported historical versions. Verify the eight matched Reflector-chain Run
-projections, the four comparator Run projections and the sealed 14-Run
-Benchmark v4 baseline from retained artifacts. Compare at the Run and
-Condition or attempt level as applicable.
+Require provider-free behavioural equivalence before switching any existing
+path or removing its superseded machinery. Compare each migrated path against
+its existing implementation using the same frozen inputs and fixtures or
+sealed receipts. Preserve historical readers and replay through the original
+commitments. Use merged baseline `b42596af715257604e138c662729fabe07638413`
+as the common regression reference for all nine [selectable Agent Designs](README.md)
+and their supported historical versions. Verify the eight matched
+Reflector-chain Run projections, the four comparator Run projections and the
+sealed 14-Run Benchmark v4 baseline from retained artifacts. Compare at the Run
+and Condition or attempt level as applicable.
 
-| Comparison point | Required match for unchanged paths |
+| Comparison point | Required match for existing paths |
 | --- | --- |
 | Requests | Exact rendered prompts and request bodies, schemas, model settings, hashes, slot eligibility and conditional dispatch decisions. |
 | Publication | Original success, failure, unavailable and fallback outcomes. Match canonical graph identity and relationships, exact Source–quotation attachments, graph and Evidence provenance, and flag identity, disposition and origin. |
-| Execution | Original attempt IDs and parent bindings, reservations, ceilings, sealed receipts, usage and attribution. Reproduce continuation and uncertain-attempt outcomes from retained records or deterministic fixtures. |
+| Execution | Original attempt IDs and parent bindings, reservations, ceilings, sealed receipts and their integrity checks, usage and attribution. Reproduce continuation and uncertain-attempt outcomes from retained records or deterministic fixtures. |
 | Search | Exact ordered Source hashes, query and passage IDs, Unicode spans, ordering, coverage and omissions. Verify byte-identical deterministic search records. |
 | Evaluation | Canonical Benchmark v4 scores and bounds for Qualified Graph F1, Evidence-Adjusted F1, Evidence Support, Proof Completion and Multi-Source Coverage. Match per-Condition outcomes, denominators, U8 reporting and compatible sealed judgment reuse. |
 
@@ -202,18 +243,3 @@ The private closeout report is retained under
 experimental with zero headline metric gain. Evidence Completeness remains
 experimental and retains the failed documentary-quality verdict. See the
 [supplementary evaluation](../../research/results/benchmark-v4-semantic-reliability/supplementary-results.md).
-
-## Open decision on first implementation scope
-
-Should the first provider-free implementation exercise the new runner only
-for the two Hybrid child paths, or also route new executions of the existing
-Discovery-to-Reflector and Reflector-to-Completeness paths through it?
-
-- **Recommended. Start with the two Hybrid children.** Exercise both capability
-  shapes through the runner with retained parents and deterministic fixtures.
-  Keep existing execution and replay paths as compatibility controls. A later
-  migration can use the equivalence evidence from the first implementation.
-- **Route existing paths through the runner in the same change.** Cover new
-  executions of the two existing paths through compatibility adapters, and
-  exercise their exact existing behavior in the equivalence gate. Retain
-  historical readers for Runs frozen under their original contracts.
