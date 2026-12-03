@@ -22,7 +22,7 @@ def authorize(bundle: Bundle, plan: FrozenPlan, approval: LiveApproval, origin: 
     if isinstance(bundle.plan, RetainedGraphPlan):
         from .hybrid_execution import review_approval
         grant_details = review_approval(bundle, approval)
-    elif approval.hybrid_phase is not None:
+    elif approval.hybrid_phase is not None or approval.hybrid_remainder_binding_sha256 is not None:
         raise ValueError('Hybrid phase approval requires a Hybrid child')
     elif isinstance(bundle.plan, RunPlan) and bundle.plan.is_retrieved_reconciliation:
         if (plan.preview.maximum_cost_usd != float(bundle.plan.reconciliation_usd_ceiling)
