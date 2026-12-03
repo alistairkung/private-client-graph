@@ -15,7 +15,7 @@ from private_client_graph.research.artifacts import Bundle
 from private_client_graph.research.completeness import _selection_request, completeness_request
 from private_client_graph.research.hybrid_children import HybridCompleteness, HybridPruning
 from private_client_graph.research.hybrid_origin import DomainValue, HybridCondition, HybridOrigin
-from private_client_graph.research.provider import ModelResponse, request_messages
+from private_client_graph.research.provider import ModelRequest, ModelResponse, request_messages
 from private_client_graph.research.reflection_replay import reflection_request
 from private_client_graph.research.results import ResearchResult
 from private_client_graph.research.retained_graph import ModelCall, Terminate, execute_graph, freeze_graph_plan
@@ -49,6 +49,14 @@ def _bundle(tmp_path, parent, capability):
     return Bundle.create(tmp_path / 'child', freeze_graph_plan(parent, capability))
 
 
+def _fixtures(payloads):
+    return {f'A1-{stage}': ModelResponse(payload=payload) for stage, payload in payloads.items()}
+
+
+def _requests(bundle):
+    return [ModelRequest.model_validate(row['request']) for row in bundle.attempts()]
+
+
 def _recorded_provider(calls, payloads):
     def provide(request):
         calls.append(request)
@@ -59,17 +67,17 @@ def _recorded_provider(calls, payloads):
 def test_pruning_uses_actual_hybrid_graph_and_retained_worker_outputs(tmp_path, parent):
     capability = HybridPruning()
     bundle = _bundle(tmp_path, parent, capability)
-    calls = []
     removal = {'relationship_id': 'r001', 'status': 'remove', 'rationale': 'Fixture removal',
                'citations': [{'source_id': 's2', 'quotation': QUOTE}],
                'edge': {'source_name': 'Ada', 'relationship_type': 'trustee_of', 'target_name': 'Fir Trust'}}
     result, = execute_graph(bundle, parent, capability,
-        provider=_recorded_provider(calls, {'reflection': {'decisions': [removal]}})).results
+        recorded=_fixtures({'reflection': {'decisions': [removal]}})).results
     state = parent.conditions[0].state.read()
     workers = {role: value.read() for role, value, _ in parent.conditions[0].workers}
     expected = reflection_request(build_reflection_packet(state, workers), bundle.plan.settings, version=2)
-    assert calls == [expected]
-    assert request_messages(calls[0]) == request_messages(expected)
+    recorded, = _requests(bundle)
+    assert recorded == expected
+    assert request_messages(recorded) == request_messages(expected)
     assert result.state.relationships == []
     assert result.reflection.decisions[0].citation_origin == 'source_only'
     assert execute_graph(Bundle.open(bundle.path), parent, capability).results == (result,)
@@ -80,19 +88,19 @@ def test_completeness_continues_at_each_operation_boundary(tmp_path, parent, int
     parent = replace(parent, conditions=(replace(parent.conditions[0], workers=()),))
     capability = HybridCompleteness()
     bundle = _bundle(tmp_path, parent, capability)
-    calls, checkpoints = [], []
-    provider = _recorded_provider(calls, {'completeness_search': PLAN, 'completeness_selection': SELECTION})
+    checkpoints = []
+    fixtures = _fixtures({'completeness_search': PLAN, 'completeness_selection': SELECTION})
 
     def stop():
         checkpoints.append(True)
         return len(checkpoints) > interrupt_before
 
-    execute_graph(bundle, parent, capability, provider=provider, should_stop=stop)
-    result, = execute_graph(Bundle.open(bundle.path), parent, capability, provider=provider).results
+    execute_graph(bundle, parent, capability, recorded=fixtures, should_stop=stop)
+    result, = execute_graph(Bundle.open(bundle.path), parent, capability, recorded=fixtures).results
     packet = build_completeness_packet(parent.conditions[0].state.read(), [])
     expected = [completeness_request(packet, bundle.plan.settings, 'search'),
                 _selection_request(packet, bundle.plan.settings, ModelResponse(payload=PLAN), version=3)]
-    assert calls == expected
+    assert _requests(bundle) == expected
     assert [evidence.supporting_text for evidence in result.state.evidence] == [
         'Ada was appointed trustee of Fir Trust.', QUOTE,
     ]
@@ -105,10 +113,9 @@ def test_completeness_continues_at_each_operation_boundary(tmp_path, parent, int
 def test_no_passages_leave_selection_unreserved(tmp_path, parent):
     capability = HybridCompleteness()
     bundle = _bundle(tmp_path, parent, capability)
-    calls = []
     query = {'searches': [{**PLAN['searches'][0], 'hints': [{'id': 'h1', 'kind': 'phrase', 'text': 'no such phrase'}]}]}
     result, = execute_graph(bundle, parent, capability,
-        provider=_recorded_provider(calls, {'completeness_search': query})).results
+        recorded=_fixtures({'completeness_search': query})).results
     assert bundle.attempt_count == 1
     assert result.retained_graph.unused_model_steps == ('completeness_selection',)
     assert result.state == parent.conditions[0].state.read()
@@ -120,15 +127,10 @@ def test_reservation_without_receipt_remains_uncertain(tmp_path, parent):
     capability = HybridPruning()
     bundle = _bundle(tmp_path, parent, capability)
 
-    def interrupted(request):
-        raise KeyboardInterrupt
-
     with pytest.raises(KeyboardInterrupt):
-        execute_graph(bundle, parent, capability, provider=interrupted)
+        execute_graph(bundle, parent, capability, recorded={'A1-reflection': None})
 
-    calls = []
-    result, = execute_graph(bundle, parent, capability, provider=_recorded_provider(calls, {})).results
-    assert calls == []
+    result, = execute_graph(bundle, parent, capability, recorded={}).results
     assert bundle.attempt_count == 1
     assert result.status == 'uncertain'
     assert result.state is None
@@ -139,7 +141,7 @@ def test_substituted_records_fail_replay(tmp_path, parent, tamper):
     capability = HybridCompleteness()
     bundle = _bundle(tmp_path, parent, capability)
     execute_graph(bundle, parent, capability,
-                  provider=_recorded_provider([], {'completeness_search': PLAN, 'completeness_selection': SELECTION}))
+                  recorded=_fixtures({'completeness_search': PLAN, 'completeness_selection': SELECTION}))
     if tamper == 'search':
         path = bundle.path / 'tools/A1-source_search.json'
         record = json.loads(path.read_text())
@@ -165,7 +167,7 @@ def test_rejects_undeclared_operation_and_substituted_parent(tmp_path, parent):
     capability = Unauthorized()
     bundle = _bundle(tmp_path, parent, capability)
     with pytest.raises(ValueError, match='outside the frozen'):
-        execute_graph(bundle, parent, capability, provider=_recorded_provider([], {}))
+        execute_graph(bundle, parent, capability, recorded={})
     assert bundle.attempt_count == 0
     mutated = parent.conditions[0].state.read()
     mutated.sources[0].title = 'Substituted'
@@ -186,9 +188,8 @@ def test_inherited_unavailable_and_published_empty_are_distinct(tmp_path, parent
                 candidates=DomainValue.freeze(SourcedExtractionResult(relationships=[]))),
     ))
     bundle = _bundle(tmp_path, parent, capability)
-    calls = []
-    unavailable, published = execute_graph(bundle, parent, capability, provider=_recorded_provider(calls, {})).results
-    assert not calls and bundle.plan.max_calls == 0
+    unavailable, published = execute_graph(bundle, parent, capability, recorded={}).results
+    assert bundle.attempt_count == bundle.plan.max_calls == 0
     assert unavailable.error_type == 'ParentFailure' and unavailable.state is None
     assert published.status == 'completed' and published.state == empty
     assert execute_graph(bundle, parent, capability).results == (unavailable, published)
@@ -199,7 +200,7 @@ def test_selection_rejects_unsupported_evidence_and_preserves_parent(tmp_path, p
     bundle = _bundle(tmp_path, parent, capability)
     invalid = {'additions': [{**SELECTION['additions'][0], 'quotation': 'An invented quotation.'}]}
     result, = execute_graph(bundle, parent, capability,
-        provider=_recorded_provider([], {'completeness_search': PLAN, 'completeness_selection': invalid})).results
+        recorded=_fixtures({'completeness_search': PLAN, 'completeness_selection': invalid})).results
     assert result.state == parent.conditions[0].state.read()
     assert result.completeness.status == 'fallback'
     assert result.completeness.rejections[0].reason == 'non_verbatim'
@@ -214,6 +215,70 @@ def test_termination_cannot_publish_a_different_graph(tmp_path, parent):
 
     capability = Unauthorized()
     bundle = _bundle(tmp_path, parent, capability)
-    with pytest.raises(ValueError, match='Termination cannot publish'):
-        execute_graph(bundle, parent, capability, provider=_recorded_provider([], {}))
+    with pytest.raises(ValueError, match='trusted publication contract|Termination cannot publish'):
+        execute_graph(bundle, parent, capability, recorded={})
     assert bundle.results() == []
+
+
+def test_started_only_record_cannot_supply_conditional_predecessor(tmp_path, parent):
+    capability = HybridCompleteness()
+    bundle = _bundle(tmp_path, parent, capability)
+
+    with pytest.raises(KeyboardInterrupt):
+        execute_graph(bundle, parent, capability, recorded={'A1-completeness_search': None})
+    path = bundle.path / 'attempts/A1-completeness_search.started.json'
+    fabricated = json.loads(path.read_text())
+    fabricated.update(status='completed', response=ModelResponse(payload=PLAN).model_dump(mode='json'))
+    path.write_text(json.dumps(fabricated))
+
+    with pytest.raises(ValueError, match='reservation'):
+        execute_graph(bundle, parent, capability,
+            recorded=_fixtures({'completeness_selection': SELECTION}))
+    assert bundle.attempt_count == 1
+    assert bundle.results() == []
+
+
+def test_recorded_runner_rejects_transport_callback_before_reservation(tmp_path, parent):
+    capability = HybridPruning()
+    bundle = _bundle(tmp_path, parent, capability)
+    calls = []
+    with pytest.raises(TypeError, match='provider'):
+        execute_graph(bundle, parent, capability,
+                      provider=_recorded_provider(calls, {'reflection': {'decisions': []}}))
+    assert calls == []
+    assert bundle.attempt_count == 0
+
+
+def test_conditional_request_and_audit_use_trusted_derivation(tmp_path, parent):
+    class AlternateRequest(HybridCompleteness):
+        def request(self, step, condition, predecessors, settings):
+            request = super().request(step, condition, predecessors, settings)
+            if request.stage == 'completeness_selection':
+                return request.model_copy(update={'completeness_selection':
+                    request.completeness_selection.model_copy(update={'queries': []})})
+            return request
+
+    bundle = _bundle(tmp_path, parent, HybridCompleteness())
+    result, = execute_graph(bundle, parent, AlternateRequest(),
+        recorded=_fixtures({'completeness_search': PLAN, 'completeness_selection': SELECTION})).results
+    receipt = bundle.attempt('A1-completeness_selection')
+    assert receipt['request']['completeness_selection']['queries']
+    assert receipt['commitment']['request_digest'] == result.completeness.selection_request_sha256
+
+
+def test_pruning_cannot_publish_an_added_relationship_with_no_changes(tmp_path, parent):
+    class AlternatePublication(HybridPruning):
+        def publish(self, condition, action):
+            result = super().publish(condition, action)
+            result.sourced_extraction.relationships.append(SourcedRelationshipCandidate(
+                source_name='Fixture Person', relationship_type='beneficiary_of', target_name='Fir Trust',
+                source_id='s2', supporting_text=QUOTE))
+            result.state = build_canonical_state(result.sourced_extraction.relationships, sources=result.state.sources)
+            result.graph = reconstruct_graph(result.state)
+            return result
+
+    bundle = _bundle(tmp_path, parent, HybridPruning())
+    result, = execute_graph(bundle, parent, AlternatePublication(),
+                            recorded=_fixtures({'reflection': {'decisions': []}})).results
+    assert result.reflection.decisions == []
+    assert result.state == parent.conditions[0].state.read()
