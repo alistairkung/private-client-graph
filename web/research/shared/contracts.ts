@@ -1103,7 +1103,7 @@ export type ReconciledRelationship = {
 };
 
 export type ReconciliationAudit = {
-  status: "worker_admission_failure" | "completed" | "provider_error" | "parse_error" | "decision_error" | "graph_error" | "uncertain" | "not_attempted";
+  status: "worker_admission_failure" | "completed" | "provider_error" | "parse_error" | "decision_error" | "graph_error" | "uncertain" | "not_attempted" | "request_envelope_overflow";
   attempt_id: string | null;
   receipt_sha256: string | null;
   failure_detail: string | null;
@@ -1193,7 +1193,7 @@ export type ReconciliationInputInspection = {
 };
 
 export type ReconciliationInspection = {
-  status: "worker_admission_failure" | "completed" | "provider_error" | "parse_error" | "decision_error" | "graph_error" | "uncertain" | "not_attempted";
+  status: "worker_admission_failure" | "completed" | "provider_error" | "parse_error" | "decision_error" | "graph_error" | "uncertain" | "not_attempted" | "request_envelope_overflow";
   attempt_id: string | null;
   receipt_sha256: string | null;
   failure_detail: string | null;

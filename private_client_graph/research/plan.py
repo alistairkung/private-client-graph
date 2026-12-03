@@ -1,4 +1,5 @@
 """The finite experiment matrix; no executable topology or plugin registry."""
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -16,6 +17,13 @@ class Pricing(BaseModel):
     source_url: str
     retrieved_at: str
     model: str
+
+    def maximum_context_usd(self, context_tokens: int, output_tokens: int, attempts: int) -> Decimal:
+        input_rate = max(Decimal(str(self.input_per_million)), Decimal(str(self.cached_input_per_million or 0)))
+        output_rate = Decimal(str(self.output_per_million))
+        # The provider caps input plus output at the context window.
+        peak = context_tokens * input_rate + output_tokens * max(Decimal(0), output_rate - input_rate)
+        return attempts * peak / 1_000_000
 
 
 class ExperimentPlan(BaseModel):

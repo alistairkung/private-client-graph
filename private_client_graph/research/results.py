@@ -61,7 +61,7 @@ class ReconciliationAudit(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     status: Literal['worker_admission_failure', 'completed', 'provider_error', 'parse_error',
-                    'decision_error', 'graph_error', 'uncertain', 'not_attempted']
+                    'decision_error', 'graph_error', 'uncertain', 'not_attempted', 'request_envelope_overflow']
     attempt_id: str | None = None
     receipt_sha256: str | None = None
     failure_detail: str | None = None

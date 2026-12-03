@@ -1,7 +1,6 @@
 """Operator-frozen Hybrid treatments using normal Workbench invocation approval."""
 import subprocess
 from collections.abc import Callable
-from math import isfinite
 from pathlib import Path
 from typing import Literal
 
@@ -10,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from private_client_graph.extraction.evidence_completeness import COMPLETENESS_INPUT_LIMIT, COMPLETENESS_OUTPUT_LIMIT
 from private_client_graph.research.artifacts import Bundle, checksum
 from private_client_graph.research.digests import value_digest
-from private_client_graph.research.evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, AGENT_PEAK_PRICING
+from private_client_graph.research.evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, flash_peak_pricing
 from private_client_graph.research.execution import Provider
 from private_client_graph.research.fixtures import ROOT
 from private_client_graph.research.hybrid_children import HybridCompleteness, HybridPruning, graph_authority
@@ -91,7 +90,7 @@ def prepare(parent: Path, capability: str) -> HybridInventory:
             if allowance > input_limit:
                 raise ValueError('Initial Hybrid request exceeds the operation input limit')
             slots.append(GraphModelAllowance(condition=condition.id, operation=step.id, request_envelope_bytes=allowance))
-    return HybridInventory(parent_path=str(parent.resolve()), reference=reference, pricing=_peak_pricing(),
+    return HybridInventory(parent_path=str(parent.resolve()), reference=reference, pricing=flash_peak_pricing(run_pricing()),
                            revision=_revision(), output_tokens=output_limit, slots=tuple(slots))
 
 
@@ -181,22 +180,12 @@ def _binding(bundle: Bundle) -> tuple[RetainedGraphPlan, HybridAdmission]:
 
 
 def _require_current_pricing(plan: RetainedGraphPlan) -> None:
-    if plan.pricing != _peak_pricing():
+    if plan.pricing != flash_peak_pricing(run_pricing()):
         raise ValueError('Current pricing differs from the frozen Hybrid proposal')
 
 
 def _revision() -> str:
     return subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
-
-
-def _peak_pricing() -> Pricing:
-    published = AGENT_PEAK_PRICING
-    pricing = run_pricing() or published
-    rates = (pricing.input_per_million, pricing.cached_input_per_million or 0, pricing.output_per_million)
-    if pricing.model != published.model or pricing.currency != 'USD' or not all(map(isfinite, rates)):
-        raise ValueError('Review pricing must be finite USD rates for DeepSeek Flash')
-    return published.model_copy(update={'input_per_million': max(published.input_per_million, *rates[:2]),
-                                       'output_per_million': max(published.output_per_million, rates[2])})
 
 
 def main() -> None:

@@ -229,6 +229,7 @@ def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
         ('parallel-discovery', 'Parallel Discovery'),
         ('reasoned-reconciliation', 'Reasoned Reconciliation'),
         ('hybrid-reconciliation', 'Hybrid Reconciliation'),
+        ('bm25-hybrid-reconciliation', 'BM25 Hybrid Reconciliation'),
         ('parallel-discovery-reflector', 'Parallel Discovery + Reflector'),
         ('parallel-discovery-reflector-evidence-recovery', 'Parallel Discovery + Reflector + Evidence Recovery'),
         ('parallel-discovery-reflector-evidence-completeness', 'Parallel Discovery + Reflector + Evidence Completeness'),
@@ -1170,7 +1171,7 @@ def test_hybrid_registry_pins_the_refined_contract_and_has_its_own_entry_point()
 
 
 @pytest.mark.parametrize('design_id', [
-    'reasoned-reconciliation', 'hybrid-reconciliation', 'parallel-discovery-reflector',
+    'reasoned-reconciliation', 'hybrid-reconciliation', 'parallel-discovery-reflector', 'bm25-hybrid-reconciliation',
 ])
 def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tmp_path, monkeypatch, workload,
                                                                            design_id):
@@ -1244,6 +1245,9 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
     if design_id == 'parallel-discovery-reflector':
         _check_reflection_workflow(tmp_path, workspace.id, parent_detail, child, approved(child, 'approve-child'),
                                    workload, 2)
+        return
+    if design_id == 'bm25-hybrid-reconciliation':
+        _check_bm25_workbench_run(tmp_path, workspace.id, child, approved, workload)
         return
     assert child.preview.reconciliation_call_maximum == 34
     assert child.preview.extraction_call_maximum == child.preview.resolution_call_maximum == 0
@@ -1920,3 +1924,86 @@ def _check_completeness_workflow(root, experiment_id, reflector, workload):
     assert fallback.completeness.published_indices == []
     assert fallback.state == control.observations[2].result.state
     assert fallback.graph == control.observations[2].result.graph
+
+
+def _check_bm25_workbench_run(root, experiment_id, frozen, approve, workload):
+    from private_client_graph.research.live_accounting import read_run_authorization
+    from private_client_graph.research.retrieval_run import inspect_retrieval
+    from private_client_graph.workbench.planning import open_executable
+
+    unopened, _ = open_executable(root, frozen.id)
+    with pytest.raises(ValueError, match='approval is required'):
+        execute(unopened, live=True, provider=lambda _: pytest.fail('Unapproved dispatch'))
+    assert unopened.attempt_count == 0
+    assert frozen.preview.reconciliation_call_maximum == frozen.preview.total_call_maximum == 34
+    assert frozen.preview.evidence_call_maximum == frozen.preview.extraction_call_maximum == 0
+    assert frozen.preview.maximum_cost_usd == 10.9461504
+    assert frozen.preview.agent_token_limits == (1_048_576, 8192)
+    bundle = approve(frozen, 'approve-bm25')
+    grant = read_run_authorization(bundle, 'approve-bm25')
+    assert grant['reconciliation_usd_ceiling'] == '10.9461504'
+    assert (grant['provider_context_tokens'], grant['output_tokens']) == (1_048_576, 8192)
+    key = f'{frozen.id}-approve-bm25.json'
+    shared = bundle.task_ledger / 'authorizations' / key
+    local = bundle.path / 'authorizations' / 'approve-bm25.json'
+    for path in (shared, local):
+        path.write_text(json.dumps({**grant, 'reconciliation_usd_ceiling': '999.00'}))
+    with pytest.raises(ValueError, match='reconciliation.*ceiling'):
+        execute(bundle, live=True, provider=lambda _: pytest.fail('Altered grant must not dispatch'))
+    assert bundle.attempt_count == 0
+    for path in (shared, local):
+        path.write_text(json.dumps(grant))
+    assert bundle.plan.evidence_stage is None
+    assert len(bundle.plan.retrieval.conditions) == 35
+    first = inspect_retrieval(bundle, workload, bundle.plan.inputs[1].sample_id)
+    assert first.trace is not None and first.receipt.admits_attempt
+    assert first.receipt.input_envelope < 200_000
+    request = first.prepared.request.model_dump(mode='json')
+    with pytest.raises(ValueError, match='outside the frozen reconciliation inventory'):
+        bundle.reserve('unexpected-reconciliation', request)
+    slot = bundle.plan.planned_slots[1]
+    with pytest.raises(ValueError, match='differs from the frozen reconciliation request'):
+        bundle.reserve(slot.reconciliation_attempt_id, request, commitment={'request_digest': 'substituted'})
+    assert bundle.attempt_count == 0
+
+    changed_price = root / 'updated-peak-pricing.json'
+    changed_price.write_text(bundle.plan.pricing.model_copy(update={'input_per_million': 0.31}).model_dump_json())
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv('PCG_BENCHMARK_V4_PRICING_FILE', str(changed_price))
+        with pytest.raises(ValueError, match='Current pricing differs'):
+            open_executable(root, frozen.id)
+    seen = []
+
+    def reconcile(request):
+        packet = request.retrieved_reconciliation
+        assert packet.documentary_context.kind == 'retrieved_excerpts'
+        assert request.reconciliation is None and request.hybrid_reconciliation
+        row = next(row for worker in packet.workers.values() for row in worker.candidates
+                   if row.candidate.source_name != row.candidate.target_name)
+        seen.append(request)
+        reference = row.evidence_reference if len(seen) == 1 else 'retrieved-passage-1'
+        return ModelResponse(usage=TokenUsage(input_tokens=200_000, cached_tokens=0, output_tokens=10),
+            payload={'relationships': [{'relationship':row.candidate.model_dump(exclude={'source_id', 'supporting_text'}),
+                'anchor': row.reference, 'evidence_refs': [reference], 'rationale': 'Fixture documentary reasoning.'}]})
+
+    execute(bundle, live=True, provider=reconcile, max_new_attempts=2)
+    detail = read_run(root, experiment_id, frozen.id)
+    assert [row.status for row in detail.observations[:3]] == ['parse_failure', 'scored', 'parse_failure']
+    assert len(detail.observations) == 35 and len(seen) == 2
+    assert detail.pipeline_usage.inherited_extraction.attempts == 70
+    attempt = bundle.attempts()[0]
+    path = bundle.path / 'attempts' / f"{attempt['attempt_id']}.finished.json"
+    finish = json.loads(path.read_text())
+    path.write_text(json.dumps({**finish, 'commitment': {'request_digest': 'substituted'}}))
+    with pytest.raises(ValueError, match='commitment'):
+        evaluate_retained_run(bundle, workload, attempts=bundle.attempts())
+
+    path.write_text(json.dumps(finish))
+
+    def exceed_context(request):
+        response = reconcile(request)
+        return response.model_copy(update={'usage': TokenUsage(input_tokens=1_048_571, output_tokens=6)})
+
+    with pytest.raises(ValueError, match='Reported provider usage exceeds'):
+        execute(bundle, live=True, provider=exceed_context, max_new_attempts=1)
+    assert bundle.attempt_count == 3
