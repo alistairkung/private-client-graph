@@ -126,13 +126,8 @@ class RetainedGraphPlan(ExperimentPlan):
 
     def maximum_usd(self, slots: tuple[GraphModelAllowance, ...]) -> Decimal:
         assert self.pricing is not None and self.admission is not None
-        input_rate = Decimal(str(self.pricing.input_per_million))
-        output_rate = Decimal(str(self.pricing.output_per_million))
-        # The provider caps input plus output at the context window. Only output
-        # above the input rate can increase the worst-case cost of that window.
-        peak = self.admission.provider_context_tokens * input_rate + self.admission.output_tokens * max(
-            Decimal(0), output_rate - input_rate)
-        return len(slots) * peak / 1_000_000
+        return self.pricing.maximum_context_usd(
+            self.admission.provider_context_tokens, self.admission.output_tokens, len(slots))
 
 
 class GraphOutcome(BaseModel):

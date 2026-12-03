@@ -1927,8 +1927,9 @@ def _check_completeness_workflow(root, experiment_id, reflector, workload):
 
 
 def _check_bm25_workbench_run(root, experiment_id, frozen, approve, workload):
-    from private_client_graph.workbench.planning import open_executable
+    from private_client_graph.research.live_accounting import read_run_authorization
     from private_client_graph.research.retrieval_run import inspect_retrieval
+    from private_client_graph.workbench.planning import open_executable
 
     unopened, _ = open_executable(root, frozen.id)
     with pytest.raises(ValueError, match='approval is required'):
@@ -1936,12 +1937,41 @@ def _check_bm25_workbench_run(root, experiment_id, frozen, approve, workload):
     assert unopened.attempt_count == 0
     assert frozen.preview.reconciliation_call_maximum == frozen.preview.total_call_maximum == 34
     assert frozen.preview.evidence_call_maximum == frozen.preview.extraction_call_maximum == 0
-    assert frozen.preview.maximum_cost_usd > 0
+    assert frozen.preview.maximum_cost_usd == 10.9461504
+    assert frozen.preview.agent_token_limits == (1_048_576, 8192)
     bundle = approve(frozen, 'approve-bm25')
+    grant = read_run_authorization(bundle, 'approve-bm25')
+    assert grant['reconciliation_usd_ceiling'] == '10.9461504'
+    assert (grant['provider_context_tokens'], grant['output_tokens']) == (1_048_576, 8192)
+    key = f'{frozen.id}-approve-bm25.json'
+    shared = bundle.task_ledger / 'authorizations' / key
+    local = bundle.path / 'authorizations' / 'approve-bm25.json'
+    for path in (shared, local):
+        path.write_text(json.dumps({**grant, 'reconciliation_usd_ceiling': '999.00'}))
+    with pytest.raises(ValueError, match='reconciliation.*ceiling'):
+        execute(bundle, live=True, provider=lambda _: pytest.fail('Altered grant must not dispatch'))
+    assert bundle.attempt_count == 0
+    for path in (shared, local):
+        path.write_text(json.dumps(grant))
     assert bundle.plan.evidence_stage is None
     assert len(bundle.plan.retrieval.conditions) == 35
     first = inspect_retrieval(bundle, workload, bundle.plan.inputs[1].sample_id)
     assert first.trace is not None and first.receipt.admits_attempt
+    assert first.receipt.input_envelope < 200_000
+    request = first.prepared.request.model_dump(mode='json')
+    with pytest.raises(ValueError, match='outside the frozen reconciliation inventory'):
+        bundle.reserve('unexpected-reconciliation', request)
+    slot = bundle.plan.planned_slots[1]
+    with pytest.raises(ValueError, match='differs from the frozen reconciliation request'):
+        bundle.reserve(slot.reconciliation_attempt_id, request, commitment={'request_digest': 'substituted'})
+    assert bundle.attempt_count == 0
+
+    changed_price = root / 'updated-peak-pricing.json'
+    changed_price.write_text(bundle.plan.pricing.model_copy(update={'input_per_million': 0.31}).model_dump_json())
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv('PCG_BENCHMARK_V4_PRICING_FILE', str(changed_price))
+        with pytest.raises(ValueError, match='Current pricing differs'):
+            open_executable(root, frozen.id)
     seen = []
 
     def reconcile(request):
@@ -1952,7 +1982,7 @@ def _check_bm25_workbench_run(root, experiment_id, frozen, approve, workload):
                    if row.candidate.source_name != row.candidate.target_name)
         seen.append(request)
         reference = row.evidence_reference if len(seen) == 1 else 'retrieved-passage-1'
-        return ModelResponse(usage=TokenUsage(input_tokens=25, cached_tokens=0, output_tokens=10),
+        return ModelResponse(usage=TokenUsage(input_tokens=200_000, cached_tokens=0, output_tokens=10),
             payload={'relationships': [{'relationship':row.candidate.model_dump(exclude={'source_id', 'supporting_text'}),
                 'anchor': row.reference, 'evidence_refs': [reference], 'rationale': 'Fixture documentary reasoning.'}]})
 
@@ -1967,3 +1997,13 @@ def _check_bm25_workbench_run(root, experiment_id, frozen, approve, workload):
     path.write_text(json.dumps({**finish, 'commitment': {'request_digest': 'substituted'}}))
     with pytest.raises(ValueError, match='commitment'):
         evaluate_retained_run(bundle, workload, attempts=bundle.attempts())
+
+    path.write_text(json.dumps(finish))
+
+    def exceed_context(request):
+        response = reconcile(request)
+        return response.model_copy(update={'usage': TokenUsage(input_tokens=1_048_571, output_tokens=6)})
+
+    with pytest.raises(ValueError, match='Reported provider usage exceeds'):
+        execute(bundle, live=True, provider=exceed_context, max_new_attempts=1)
+    assert bundle.attempt_count == 3

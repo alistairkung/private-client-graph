@@ -1,4 +1,5 @@
 """Single-configuration execution matrices, additive to historical study plans."""
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -13,7 +14,7 @@ from .agent_designs import (
 )
 from .plan import FiniteExperimentPlan
 from .case_metadata import CaseMetadata
-from .evidence_stage import EvidenceStage
+from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, EvidenceStage
 from .retrieval_contracts import FrozenRetrievalPlan
 from .recovery_inputs import RetainedRecoveryLineage, ordered_source_digest
 from .retained_inputs import RetainedCompletenessLineage, RetainedDiscoveryLineage, RetainedInputLineage, input_digests
@@ -269,6 +270,12 @@ class RunPlan(FiniteExperimentPlan):
     @property
     def is_retrieved_reconciliation(self) -> bool:
         return self.agent_design is not None and self.agent_design.id == RETRIEVED_HYBRID_RECONCILIATION
+
+    @property
+    def reconciliation_usd_ceiling(self) -> Decimal:
+        if not self.is_retrieved_reconciliation or self.pricing is None:
+            raise ValueError('Provider context spending applies to retrieved reconciliation')
+        return self.pricing.maximum_context_usd(AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, self.maximum_attempts)
 
     @property
     def uses_final_supported_response(self) -> bool:

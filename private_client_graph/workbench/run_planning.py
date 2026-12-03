@@ -17,7 +17,7 @@ from private_client_graph.research.inputs import ResearchInput
 from private_client_graph.research.plan import Pricing
 from private_client_graph.research.evidence_stage import (
     EvidenceStage, AGENT_PEAK_PRICING, JUDGE_PRICING, JUDGE_MODEL, PAIR_EVIDENCE_CONTRACT, PAIR_JUDGE_CALL_LIMIT,
-    RELIABILITY_POLICY, AGENT_OUTPUT_LIMIT,
+    RELIABILITY_POLICY, AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, flash_peak_pricing,
 )
 from private_client_graph.research.case_metadata import CaseMetadata
 from private_client_graph.research.recovery_inputs import RetainedRecoveryLineage
@@ -72,7 +72,7 @@ def _planned_run(configuration: RunConfiguration, root: Path, *, run_id: str = '
     maximum = extractions + resolutions + (retained_reviews or 0) + 2 * (recovery_flags or 0) + (completeness_maximum or 0)
     pricing = run_pricing() if configuration.benchmark_v4_sha256 else None
     if configuration.benchmark_v4_sha256 and budget:
-        pricing = pricing or AGENT_PEAK_PRICING
+        pricing = flash_peak_pricing(pricing) if retrieval is not None else pricing or AGENT_PEAK_PRICING
         stage = None if recovery or completeness or retrieval is not None else _evidence_stage(configuration, inputs, pricing)
     else:
         stage = None
@@ -112,12 +112,12 @@ def _planned_run(configuration: RunConfiguration, root: Path, *, run_id: str = '
     plan = _run_plan(configuration, reviewed.task_id or 'offline-preview',
                      maximum, inputs, metadata, lineage, settings, stage, pricing, retrieval=retrieval, run_id=run_id)
     if retrieval is not None:
-        assert pricing is not None
-        ceilings = [row.receipt.input_envelope or 0 for row in retrieval.conditions.values()
-                    if row.receipt.admits_attempt]
-        _attach_review_budget(reviewed, pricing, maximum, max(ceilings, default=0), AGENT_OUTPUT_LIMIT,
-                              total_input=sum(ceilings))
-        reviewed.cost_reason = 'Graph-only reconciliation ceiling uses the frozen individual request envelopes at peak rates.'
+        reviewed.evidence_call_maximum = 0
+        reviewed.total_call_maximum = maximum
+        reviewed.agent_token_limits = (AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT)
+        reviewed.maximum_cost_usd = float(plan.reconciliation_usd_ceiling)
+        reviewed.cost_reason = ('Graph-only reconciliation uses the provider context and output limits at peak rates. '
+                                'Request byte limits apply to request admission.')
     elif recovery:
         assert pricing is not None
         _attach_recovery_budget(reviewed, pricing, maximum)
@@ -139,7 +139,7 @@ def _attach_recovery_budget(reviewed: Preview, pricing: Pricing, maximum: int) -
 
 
 def _attach_review_budget(reviewed: Preview, pricing: Pricing, maximum: int,
-                          input_tokens: int, output_tokens: int, *, total_input: int | None = None) -> None:
+                          input_tokens: int, output_tokens: int) -> None:
     configuration = reviewed.proposal
     peak_input = max(AGENT_PEAK_PRICING.input_per_million, pricing.input_per_million,
                      pricing.cached_input_per_million or 0)
@@ -151,9 +151,8 @@ def _attach_review_budget(reviewed: Preview, pricing: Pricing, maximum: int,
     reviewed.evidence_call_maximum = 0
     reviewed.total_call_maximum = maximum
     reviewed.agent_token_limits = (input_tokens, output_tokens)
-    input_total = maximum * input_tokens if total_input is None else total_input
-    reviewed.maximum_cost_usd = float((input_total * Decimal(str(peak_input))
-        + maximum * output_tokens * Decimal(str(peak_output))) / 1_000_000)
+    reviewed.maximum_cost_usd = float(maximum * (
+        input_tokens * Decimal(str(peak_input)) + output_tokens * Decimal(str(peak_output))) / 1_000_000)
 
 
 def _evidence_stage(configuration: RunConfiguration, inputs: list[ResearchInput], pricing: Pricing) -> EvidenceStage:

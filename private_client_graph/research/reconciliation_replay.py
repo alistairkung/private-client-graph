@@ -16,7 +16,7 @@ from private_client_graph.graph import build_canonical_state
 from private_client_graph.models import SourcedExtractionResult
 
 from .benchmark_v4_discovery_origin import DiscoveryOrigin
-from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT
+from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, exceeds_provider_limits
 from .metrics import estimate_cost
 from .provider import ModelRequest, ModelResponse, ModelSettings, request_messages
 from .results import ReconciliationAudit, ResearchResult
@@ -86,10 +86,10 @@ def build_reconciliation_result(plan: RunPlan, origin: DiscoveryOrigin, slot: Ob
     response = ModelResponse.model_validate(attempt['response'])
     result.usage = response.usage
     result.incremental_cost = estimate_cost(response.usage, plan.pricing)
-    input_limit = receipt.input_envelope if receipt is not None else AGENT_INPUT_LIMIT
-    if input_limit is None:
-        raise ValueError('A retrieved reconciliation attempt lacks an input ceiling')
-    if ((response.usage.input_tokens or 0) > input_limit
+    if receipt is not None:
+        if exceeds_provider_limits(response.usage, AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT):
+            raise ValueError('Reported provider usage exceeds the frozen reconciliation allowance')
+    elif ((response.usage.input_tokens or 0) > AGENT_INPUT_LIMIT
             or (response.usage.output_tokens or 0) > AGENT_OUTPUT_LIMIT):
         raise ValueError('Reconciliation usage exceeded the frozen token envelope')
     schema = FinalSupportedResponse if plan.uses_final_supported_response else ReconciliationResult

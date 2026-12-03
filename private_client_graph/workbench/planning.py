@@ -182,6 +182,12 @@ def open_executable(root: Path, identity: str) -> tuple[Bundle, FrozenPlan]:
     if bundle.task_ledger != expected or expected.is_symlink():
         raise ValueError('Task ledger relocation is unsafe')
     if bundle.plan.kind == 'live_experiment':
+        if isinstance(bundle.plan, RunPlan) and bundle.plan.is_retrieved_reconciliation:
+            from private_client_graph.research.evidence_stage import flash_peak_pricing
+            from .benchmark_v4 import run_pricing
+
+            if bundle.plan.pricing != flash_peak_pricing(run_pricing()):
+                raise ValueError('Current pricing differs from the frozen reconciliation proposal')
         if live_budget(root).task_id != frozen.task_id:
             raise ValueError('Live task identity mismatch')
     else:
