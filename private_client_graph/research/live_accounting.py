@@ -13,8 +13,10 @@ from typing import Any, Iterator, Literal, TYPE_CHECKING
 from uuid import uuid4
 
 from .artifacts import BudgetExceeded, checksum, utc_now, write_json_once
+from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, exceeds_provider_limits
 from .provider import ModelRequest, TokenUsage, json_request_envelope, model_request_digest
 from .retained_graph_plan import GraphModelAllowance, RetainedGraphPlan
+from .run_plan import RunPlan
 
 if TYPE_CHECKING:
     from .artifacts import Bundle
@@ -122,9 +124,19 @@ def read_run_authorization(bundle: 'Bundle', invocation: str) -> dict:
         raise ValueError('Approval does not match this plan, task and invocation')
     if record != json.loads((bundle.path / 'authorizations' / f'{invocation}.json').read_text()):
         raise ValueError('Approval publication is incomplete')
-    if isinstance(bundle.plan, RetainedGraphPlan):
-        _hybrid_phase_slots(bundle.plan, record)
+    plan = bundle.plan
+    if isinstance(plan, RetainedGraphPlan):
+        _hybrid_phase_slots(plan, record)
+    elif isinstance(plan, RunPlan) and plan.is_retrieved_reconciliation:
+        if (record.get('invocation_cap') != plan.maximum_attempts
+                or any(record.get(key) != value for key, value in reconciliation_grant(plan).items())):
+            raise ValueError('Approved reconciliation attempt or dollar ceiling differs from the frozen Run')
     return record
+
+
+def reconciliation_grant(plan: RunPlan) -> dict[str, str | int]:
+    return {'reconciliation_usd_ceiling': str(plan.reconciliation_usd_ceiling),
+            'provider_context_tokens': AGENT_INPUT_LIMIT, 'output_tokens': AGENT_OUTPUT_LIMIT}
 
 
 def _hybrid_phase_slots(plan: RetainedGraphPlan, authority: dict) -> tuple[GraphModelAllowance, ...]:
@@ -193,8 +205,7 @@ def verify_retained_attempt(bundle: 'Bundle', attempt_id: str, attempt: Mapping[
         if attempt['status'] == 'completed':
             usage = TokenUsage.model_validate(attempt['response']['usage'])
             assert plan.admission is not None
-            if ((usage.input_tokens or 0) + (usage.output_tokens or 0) > plan.admission.provider_context_tokens
-                    or (usage.output_tokens or 0) > plan.admission.output_tokens):
+            if exceeds_provider_limits(usage, plan.admission.provider_context_tokens, plan.admission.output_tokens):
                 raise ValueError('Reported provider usage exceeds the frozen Hybrid allowance')
 
 
@@ -260,6 +271,9 @@ def _reserve(bundle: 'Bundle', entries: list[tuple[Path, dict]]) -> bool:
             spent = tuple(slot for slot in slots if slot.attempt_id in already_reserved)
             if plan.maximum_usd(spent + added) > plan.maximum_usd(slots):
                 raise BudgetExceeded('Frozen Hybrid phase dollar ceiling exhausted')
+        elif isinstance(bundle.plan, RunPlan) and bundle.plan.is_retrieved_reconciliation:
+            for _, _, record in pending:
+                _verify_reconciliation_slot(bundle.plan, record)
         # Shared records spend the slots, even if publication or dispatch is interrupted.
         authorized = [(path, shared, {**record, 'authorization': authority['authorization']})
                       for path, shared, record in pending]
@@ -268,6 +282,21 @@ def _reserve(bundle: 'Bundle', entries: list[tuple[Path, dict]]) -> bool:
         for path, _, record in authorized:
             write_json_once(path, record)
         return True
+
+
+def _verify_reconciliation_slot(plan: RunPlan, record: Mapping[str, Any]) -> None:
+    from .retrieval_run import attempt_commitment
+
+    assert plan.retrieval is not None
+    slot = next((slot for slot in plan.planned_slots
+                 if slot.reconciliation_attempt_id == record['attempt_id']), None)
+    if slot is None:
+        raise ValueError('Attempt is outside the frozen reconciliation inventory')
+    condition = plan.retrieval.conditions[slot.sample_id.removesuffix('_fresh_01')]
+    commitment = attempt_commitment(condition)
+    request = ModelRequest.model_validate(record['request'])
+    if record.get('commitment') != commitment or model_request_digest(request) != commitment['request_digest']:
+        raise ValueError('Reservation differs from the frozen reconciliation request')
 
 
 def authorize_external_invocation(root: Path, *, purpose: str, task_cap: int,

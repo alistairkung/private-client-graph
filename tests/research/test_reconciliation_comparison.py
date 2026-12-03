@@ -227,3 +227,12 @@ def test_hybrid_reconciliation_accepts_an_explicit_context_strategy_for_prefligh
     assert prepared.request.reconciliation.workers == packet.workers
     assert prepared.request.reconciliation.evidence == packet.evidence
     assert prepared.authoritative_sources == tuple(sources)
+
+
+def test_bm25_comparison_requires_matching_hybrid_parent_lineage():
+    retained = _run('hybrid', 'hybrid-reconciliation', [_row('case', 'scored')], origin='shared')
+    treatment = _run('bm25', 'bm25-hybrid-reconciliation', [_row('case', 'provider_failure')], origin='shared')
+    paired = compare_benchmark_v4_runs(treatment, retained).benchmark_v4
+    assert paired.reconciliation.conditions[0].graph_lost
+    unrelated = _run('bm25', 'bm25-hybrid-reconciliation', [], origin='other')
+    assert compare_benchmark_v4_runs(retained, unrelated).benchmark_v4.reconciliation is None

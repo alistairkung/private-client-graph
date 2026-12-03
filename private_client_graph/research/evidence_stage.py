@@ -1,11 +1,12 @@
 """Bounds committed before the final graph and its eligible evidence pairs are known."""
 from decimal import Decimal
+from math import isfinite
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from .plan import Pricing
-from .provider import ModelSettings
+from .provider import ModelSettings, TokenUsage
 
 JUDGE_MODEL = 'deepseek-v4-pro'
 JUDGE_CALL_LIMIT: Literal[71] = 71
@@ -27,6 +28,21 @@ JUDGE_PRICING = Pricing(model=JUDGE_MODEL, input_per_million=1.32, output_per_mi
 AGENT_PEAK_PRICING = Pricing(model='deepseek-flash', input_per_million=.30, output_per_million=1.20,
                             cached_input_per_million=.006,
                             source_url=PRICING_URL, retrieved_at=PRICING_DATE)
+
+
+def flash_peak_pricing(pricing: Pricing | None) -> Pricing:
+    published = AGENT_PEAK_PRICING
+    pricing = pricing or published
+    rates = (pricing.input_per_million, pricing.cached_input_per_million or 0, pricing.output_per_million)
+    if pricing.model != published.model or pricing.currency != 'USD' or not all(map(isfinite, rates)):
+        raise ValueError('Review pricing must be finite USD rates for DeepSeek Flash')
+    return published.model_copy(update={'input_per_million': max(published.input_per_million, *rates[:2]),
+                                       'output_per_million': max(published.output_per_million, rates[2])})
+
+
+def exceeds_provider_limits(usage: TokenUsage, context_tokens: int, output_tokens: int) -> bool:
+    output = usage.output_tokens or 0
+    return (usage.input_tokens or 0) + output > context_tokens or output > output_tokens
 
 
 class EvidenceStage(BaseModel):

@@ -128,7 +128,7 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
   await expect(design).toHaveValue("extractor-v1");
   await expect(design.getByRole("option")).toHaveText([
     "Hackathon Baseline", "Evidence-Focused Extraction", "Extraction + Name Resolution", "Parallel Discovery",
-    "Reasoned Reconciliation", "Hybrid Reconciliation", "Parallel Discovery + Reflector",
+    "Reasoned Reconciliation", "Hybrid Reconciliation", "BM25 Hybrid Reconciliation", "Parallel Discovery + Reflector",
     "Parallel Discovery + Reflector + Evidence Recovery", "Parallel Discovery + Reflector + Evidence Completeness",
   ]);
   await design.selectOption("extractor-v2");
@@ -168,6 +168,20 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
   expect(hybridPreview.postDataJSON()).toMatchObject({
     input_ids: inputs.map(item => item.sample_id), input_mode: "saved", execution_mode: "live",
     agent_design_id: "hybrid-reconciliation", retained_experiment_id: experiment, retained_run_id: discoveryOrigin,
+    temperature: null, timeout_seconds: 90,
+  });
+  await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");
+
+  await design.selectOption("bm25-hybrid-reconciliation");
+  await expect(workerOrigin.getByRole("option")).toHaveText(["Run 4 · Parallel Discovery"]);
+  await expect(workerOrigin).toHaveValue(discoveryOrigin);
+  const [retrievalPreview] = await Promise.all([
+    page.waitForRequest(request => new URL(request.url()).pathname === "/api/research/v2/preview"),
+    page.getByRole("button", { name: "Review run" }).click(),
+  ]);
+  expect(retrievalPreview.postDataJSON()).toMatchObject({
+    input_ids: inputs.map(item => item.sample_id), input_mode: "saved", execution_mode: "live",
+    agent_design_id: "bm25-hybrid-reconciliation", retained_experiment_id: experiment, retained_run_id: discoveryOrigin,
     temperature: null, timeout_seconds: 90,
   });
   await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");

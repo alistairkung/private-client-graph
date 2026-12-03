@@ -5,7 +5,9 @@ from math import isfinite
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-from private_client_graph.research.agent_designs import EVIDENCE_COMPLETENESS, EVIDENCE_RECOVERY, HYBRID_RECONCILIATION, PARALLEL_DISCOVERY_REFLECTOR
+from private_client_graph.research.agent_designs import EVIDENCE_COMPLETENESS, EVIDENCE_RECOVERY, HYBRID_RECONCILIATION, PARALLEL_DISCOVERY_REFLECTOR, RETRIEVED_HYBRID_RECONCILIATION
+from private_client_graph.research.benchmark_v4_discovery_origin import DiscoveryOrigin
+from private_client_graph.research.retrieval_contracts import FrozenRetrievalPlan
 from private_client_graph.research.artifacts import Bundle, checksum, write_json_once
 from .benchmark_v4 import load_private_workload, workload_metadata, run_pricing
 from .case_catalog import repository_inputs, frozen_case_metadata
@@ -15,7 +17,7 @@ from private_client_graph.research.inputs import ResearchInput
 from private_client_graph.research.plan import Pricing
 from private_client_graph.research.evidence_stage import (
     EvidenceStage, AGENT_PEAK_PRICING, JUDGE_PRICING, JUDGE_MODEL, PAIR_EVIDENCE_CONTRACT, PAIR_JUDGE_CALL_LIMIT,
-    RELIABILITY_POLICY,
+    RELIABILITY_POLICY, AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, flash_peak_pricing,
 )
 from private_client_graph.research.case_metadata import CaseMetadata
 from private_client_graph.research.recovery_inputs import RetainedRecoveryLineage
@@ -31,7 +33,7 @@ def preview_run(configuration: RunConfiguration, root: Path) -> Preview:
     return _planned_run(configuration, root)[0]
 
 
-def _planned_run(configuration: RunConfiguration, root: Path) -> tuple[Preview, RunPlan]:
+def _planned_run(configuration: RunConfiguration, root: Path, *, run_id: str = 'preview') -> tuple[Preview, RunPlan]:
     configuration = RunConfiguration.model_validate(configuration.model_dump(mode='python'))
     if configuration.agent_design_version is not None:
         raise ValueError('New Reflector Runs require the current contract')
@@ -39,6 +41,12 @@ def _planned_run(configuration: RunConfiguration, root: Path) -> tuple[Preview, 
     settings = ModelSettings(model=configuration.model, temperature=configuration.temperature,
                              timeout_seconds=configuration.timeout_seconds)
     inputs, metadata, lineage = _selected_inputs(configuration, root, settings, budget.task_id if budget else None)
+    retrieval = None
+    if isinstance(lineage, DiscoveryOrigin):
+        from private_client_graph.research.retrieval_run import freeze_retrieval_plan
+
+        retrieval = freeze_retrieval_plan(run_id, lineage, settings)
+        lineage = lineage.lineage
     samples = {sample.sample_id: sample for sample in inputs}
     if len(set(configuration.input_ids)) != len(configuration.input_ids) or any(
             identity not in samples for identity in configuration.input_ids):
@@ -55,6 +63,8 @@ def _planned_run(configuration: RunConfiguration, root: Path) -> tuple[Preview, 
     recovery = bool(design and design.label.id == EVIDENCE_RECOVERY)
     recovery_flags = lineage.flag_count if isinstance(lineage, RetainedRecoveryLineage) else None
     retained_reviews = lineage.eligible_count if isinstance(lineage, RetainedDiscoveryLineage) else None
+    if retrieval is not None:
+        retained_reviews = retrieval.maximum_attempts
     reflection = retained_reviews if design and design.label.id == PARALLEL_DISCOVERY_REFLECTOR else None
     reconciliation = retained_reviews if design and design.reconciles_retained_workers else None
     completeness = isinstance(lineage, RetainedCompletenessLineage)
@@ -62,11 +72,11 @@ def _planned_run(configuration: RunConfiguration, root: Path) -> tuple[Preview, 
     maximum = extractions + resolutions + (retained_reviews or 0) + 2 * (recovery_flags or 0) + (completeness_maximum or 0)
     pricing = run_pricing() if configuration.benchmark_v4_sha256 else None
     if configuration.benchmark_v4_sha256 and budget:
-        pricing = pricing or AGENT_PEAK_PRICING
-        stage = None if recovery or completeness else _evidence_stage(configuration, inputs, pricing)
+        pricing = flash_peak_pricing(pricing) if retrieval is not None else pricing or AGENT_PEAK_PRICING
+        stage = None if recovery or completeness or retrieval is not None else _evidence_stage(configuration, inputs, pricing)
     else:
         stage = None
-    if (stage or recovery or completeness) and budget:
+    if (stage or recovery or completeness or retrieval is not None) and budget:
         task_cap = max(configuration.task_call_cap, budget.cap, budget.used + maximum + (stage.judge_calls if stage else 0))
         if task_cap > 10000:
             raise ValueError('The task cannot cover the complete Benchmark v4 Run within its supported ceiling')
@@ -100,8 +110,15 @@ def _planned_run(configuration: RunConfiguration, root: Path) -> tuple[Preview, 
         reviewed.task_paid_remaining = budget.remaining
         reviewed.cost_reason = 'Pricing is unavailable; live attempt costs remain explicitly unpriced.'
     plan = _run_plan(configuration, reviewed.task_id or 'offline-preview',
-                     maximum, inputs, metadata, lineage, settings, stage, pricing)
-    if recovery:
+                     maximum, inputs, metadata, lineage, settings, stage, pricing, retrieval=retrieval, run_id=run_id)
+    if retrieval is not None:
+        reviewed.evidence_call_maximum = 0
+        reviewed.total_call_maximum = maximum
+        reviewed.agent_token_limits = (AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT)
+        reviewed.maximum_cost_usd = float(plan.reconciliation_usd_ceiling)
+        reviewed.cost_reason = ('Graph-only reconciliation uses the provider context and output limits at peak rates. '
+                                'Request byte limits apply to request admission.')
+    elif recovery:
         assert pricing is not None
         _attach_recovery_budget(reviewed, pricing, maximum)
     elif completeness:
@@ -163,13 +180,13 @@ def _evidence_stage(configuration: RunConfiguration, inputs: list[ResearchInput]
 def _selected_inputs(configuration: RunConfiguration, root: Path, settings: ModelSettings,
                      task_id: str | None
                      ) -> tuple[list[ResearchInput], dict[str, CaseMetadata],
-                                RetainedInputLineage | RetainedDiscoveryLineage | RetainedRecoveryLineage | RetainedCompletenessLineage | None]:
+                                RetainedInputLineage | RetainedDiscoveryLineage | RetainedRecoveryLineage | RetainedCompletenessLineage | DiscoveryOrigin | None]:
     if configuration.benchmark_v4_sha256:
         workload = load_private_workload()
         if (configuration.benchmark_v4_sha256 != workload.roster.sha256
                 or configuration.input_ids != [item.sample_id for item in workload.inputs]):
             raise ValueError('Select all 35 frozen Benchmark v4 inputs in order')
-        lineage: RetainedInputLineage | RetainedDiscoveryLineage | RetainedRecoveryLineage | RetainedCompletenessLineage | None = None
+        lineage: RetainedInputLineage | RetainedDiscoveryLineage | RetainedRecoveryLineage | RetainedCompletenessLineage | DiscoveryOrigin | None = None
         if configuration.retained_run_id:
             from .retained_inputs import load_benchmark_v4_lineage
             assert configuration.retained_experiment_id is not None and task_id is not None
@@ -202,6 +219,9 @@ def _selected_inputs(configuration: RunConfiguration, root: Path, settings: Mode
                 origin = load_benchmark_v4_discovery_origin(root, configuration.retained_experiment_id,
                     configuration.retained_run_id, workload, task_id,
                     reflection_version=design.label.version if design.label.id == PARALLEL_DISCOVERY_REFLECTOR else None)
+                if design.label.id == RETRIEVED_HYBRID_RECONCILIATION:
+                    assert isinstance(origin, DiscoveryOrigin)
+                    return list(workload.inputs), workload_metadata(workload.roster), origin
                 if isinstance(origin, ReflectionOrigin):
                     require_reflection_envelopes(origin.packets.values(), settings, version=design.label.version)
                 else:
@@ -229,8 +249,8 @@ def _selected_inputs(configuration: RunConfiguration, root: Path, settings: Mode
 def _run_plan(configuration: RunConfiguration, task_id: str, maximum: int,
               inputs: list[ResearchInput], metadata: dict[str, CaseMetadata],
               lineage: RetainedInputLineage | RetainedDiscoveryLineage | RetainedRecoveryLineage | RetainedCompletenessLineage | None, settings: ModelSettings, stage: EvidenceStage | None,
-              pricing: Pricing | None) -> RunPlan:
-    return RunPlan(task_id=task_id,
+              pricing: Pricing | None, *, retrieval: FrozenRetrievalPlan | None, run_id: str) -> RunPlan:
+    return RunPlan(task_id=task_id, retrieval=retrieval, run_id=run_id if retrieval is not None else None,
         experiment_id=(configuration.retained_experiment_id
                        if isinstance(lineage, (RetainedCompletenessLineage, RetainedRecoveryLineage)) else None),
         inputs=inputs, case_metadata=metadata, retained_input_lineage=lineage if isinstance(lineage, RetainedInputLineage) else None,
@@ -268,7 +288,7 @@ def freeze_run(root: Path, experiment_id: str, command: FreezeRun) -> FrozenPlan
             raise ValueError('Draft revision changed; review the current draft')
         if workspace.draft.configuration.retained_run_id and workspace.draft.configuration.retained_experiment_id != experiment_id:
             raise ValueError('Retained inputs must remain in the original Experiment')
-        reviewed, plan = _planned_run(workspace.draft.configuration, root)
+        reviewed, plan = _planned_run(workspace.draft.configuration, root, run_id=identity)
         if (root / identity).exists():
             from .artifacts import _verify_execution_binding
             _verify_execution_binding(root / identity)

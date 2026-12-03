@@ -33,6 +33,6 @@ def retained_review_verification(bundle: Bundle, validate_packets: Callable[[], 
 
     def verify() -> None:
         validate_packets()
-        evaluate_retained_run(bundle, load_workload(custody), attempts=bundle.attempts())
+        evaluate_retained_run(bundle, load_workload(custody), attempts=bundle.attempts(), execution_locked=True)
 
     return verify

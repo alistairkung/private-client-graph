@@ -59,6 +59,11 @@ def _hybrid_reconciliation(*args, **kwargs):
     return execute_reconciliation(*args, behaviour=HYBRID, **kwargs)
 
 
+def _retrieved_hybrid_reconciliation(*args, **kwargs):
+    from .reasoned_reconciliation import RETRIEVED_HYBRID, execute_reconciliation
+    return execute_reconciliation(*args, behaviour=RETRIEVED_HYBRID, **kwargs)
+
+
 def _reflection(*args, **kwargs):
     from .reflection import execute_reflection
     return execute_reflection(*args, **kwargs)
@@ -77,6 +82,7 @@ def _completeness(*args, **kwargs):
 EVIDENCE_COMPLETENESS = 'parallel-discovery-reflector-evidence-completeness'
 REASONED_RECONCILIATION = 'reasoned-reconciliation'
 HYBRID_RECONCILIATION = 'hybrid-reconciliation'
+RETRIEVED_HYBRID_RECONCILIATION = 'bm25-hybrid-reconciliation'
 PARALLEL_DISCOVERY = 'parallel-discovery'
 PARALLEL_DISCOVERY_REFLECTOR = 'parallel-discovery-reflector'
 EVIDENCE_RECOVERY = 'parallel-discovery-reflector-evidence-recovery'
@@ -103,7 +109,7 @@ class AgentDesign:
 
     @property
     def reconciles_retained_workers(self) -> bool:
-        return self.label.id in (REASONED_RECONCILIATION, HYBRID_RECONCILIATION)
+        return self.label.id in (REASONED_RECONCILIATION, HYBRID_RECONCILIATION, RETRIEVED_HYBRID_RECONCILIATION)
 
     def default_settings(self) -> ModelSettings:
         return ModelSettings(model=self.model, temperature=None, timeout_seconds=90)
@@ -178,6 +184,15 @@ _DESIGNS = {
         'v1', 'none', _hybrid_reconciliation, 'hybrid-reconciliation-v1',
         (*WORKER_ROLES, 'reconciliation', 'canonical_graph'),
         (*_PARALLEL_PROMPTS, ('reconciliation', 'e10f82531c897561c6c9fb335bc60ff53f7b85184d9233894ebd693a2448f14d')),
+        execution_modes=('live',),
+        response_schema_sha256='43bd6eaf6397184279bbd7d2635f7c5e1c4c02cc500ef02b778046a5ed846cef'),
+    RETRIEVED_HYBRID_RECONCILIATION: AgentDesign(
+        AgentDesignLabel(id=RETRIEVED_HYBRID_RECONCILIATION, version=1, name='BM25 Hybrid Reconciliation',
+            description='Hybrid adjudication over retained Discovery and selected documentary excerpts.',
+            reuse_extraction_from=PARALLEL_DISCOVERY),
+        'v1', 'none', _retrieved_hybrid_reconciliation, 'bm25-hybrid-reconciliation-v1',
+        (*WORKER_ROLES, 'reconciliation', 'canonical_graph'),
+        (*_PARALLEL_PROMPTS, ('reconciliation', 'dde8946cd356e4e3b8a591ffccc9cc5e108d2053336a8c29a5dae6f82cc8f8dc')),
         execution_modes=('live',),
         response_schema_sha256='43bd6eaf6397184279bbd7d2635f7c5e1c4c02cc500ef02b778046a5ed846cef'),
     PARALLEL_DISCOVERY_REFLECTOR: AgentDesign(
