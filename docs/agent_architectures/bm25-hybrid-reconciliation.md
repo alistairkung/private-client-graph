@@ -1,6 +1,6 @@
 # BM25-backed Hybrid Reconciliation
 
-**Design grill in progress.** The decisions below marked open require agreement. Implementation and paid execution require separate approval.
+**Design approved.** The eight grill decisions below form the implementation specification. Paid execution requires separate approval against the frozen Workbench proposal.
 
 ## Research question and hypotheses
 
@@ -254,7 +254,7 @@ Six provider-free tests passed for existing retained-record tampering, uncertain
 
 ## Grill decision 8 · Paired evaluation and progression
 
-**Open.** Recommend practical per-arm quality floors and an equal-arm savings hurdle for a development progression decision. Use these practical tolerances to decide whether the architecture warrants another development experiment. The two arms share a frozen development benchmark. Their separate results and equal-weight mean describe this experiment's quality and cost trade-off.
+**Agreed.** Apply practical per-arm quality floors and an equal-arm savings hurdle for a development progression decision. Use these practical tolerances to decide whether the architecture warrants another development experiment. The two arms share a frozen development benchmark. Their separate results and equal-weight mean describe this experiment's quality and cost trade-off.
 
 ### Primary matched comparison
 
@@ -285,7 +285,7 @@ Run exact evaluation and reuse compatible sealed semantic judgments first. The p
 - All reserved slots enter the cost comparison, including failures. For unknown spend use zero to the verified per-slot approved ceiling and report the interval. Give per-arm percentage savings ranges and their equal-weight mean. The conservative endpoint is `1 - treatment_upper / control_lower`; the optimistic endpoint is `1 - treatment_lower / control_upper` when the control denominator is positive. The input-token gate uses each arm's baseline-known usage slots, fixed before treatment, and requires corresponding verified treatment usage. Keep any missing pairs visible.
 - Score passage coverage offline by finding each reference quote verbatim in its attributed Source and checking that an exact occurrence is fully covered by selected intervals. Report approved proof-member and complete-route coverage for selected excerpts, existing worker quotations, and their union. A complete route requires every member of at least one approved alternative. Evaluate Source-reference coverage where a reference is available, qualification and contradiction coverage where the reference supplies labels, and worker finding coverage as a distinct proxy. Report recovered worker-quote surroundings, candidate and finding-only coverage, Source coverage, empty outcomes, duplicated or overlapping passages, compression, mandatory and supplementary size, budget omissions and ordering-related starvation. These diagnostics stay evaluator-only and add no publication credit.
 
-### Proposed progression gates
+### Progression gates
 
 | Decision area | Practical requirement |
 | --- | --- |
@@ -294,7 +294,7 @@ Run exact evaluation and reuse compatible sealed semantic judgments first. The p
 | Documentary Evidence | Evidence-Adjusted F1 and Evidence Support drop by at most **2 points each**, and Proof Completion and Multi-Source Coverage by at most **3 points each**, in each arm. One completed proof changes Proof Completion by about 1.41 points. |
 | Incremental savings | At least **10% lower reconciliation input tokens** and **10% lower normalized cache-aware reconciliation cost**, each as the equal-weight mean of the two per-arm relative reductions. Normalized cache-aware stage cost must be no higher in either arm. Report whole-pipeline implications independently. |
 
-Use unrounded values. For a bounded semantic metric, the conservative delta is `treatment_lower - control_upper`, and the optimistic delta is `treatment_upper - control_lower`. Advance only when the conservative endpoints clear the gates. A breached hard gate or an optimistic endpoint below its threshold blocks progression. A range spanning a gate is inconclusive. These ranges describe unresolved comparisons or spend. Limit inference to the paired development results. A result of insufficient savings, excessive quality loss or inconclusive evidence ends this experimental iteration unless the owner separately scopes further work.
+Use unrounded values. For a bounded semantic metric, the conservative delta is `treatment_lower - control_upper`, and the optimistic delta is `treatment_upper - control_lower`. Advance only when the conservative endpoints clear the gates. A breached hard gate or an optimistic endpoint below its threshold blocks progression. A range spanning a gate is inconclusive. These ranges describe unresolved comparisons or spend. Limit inference to the paired development results. Record a passed, failed or inconclusive outcome. Apply the frozen progression criteria and retrieval configuration throughout this experimental iteration. Any follow-up belongs to a separately scoped task.
 
 ### Workbench admission and planning estimate
 
