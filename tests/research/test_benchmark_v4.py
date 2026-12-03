@@ -1264,7 +1264,17 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
 
         from private_client_graph.extraction.final_supported_relationships import final_supported_prompt_for_commitment
         from private_client_graph.research.benchmark_v4_discovery_origin import verify_discovery_origin
-        from private_client_graph.research.reasoned_reconciliation import execute_retained_reconciliation
+        from dataclasses import replace
+        from private_client_graph.research.reasoned_reconciliation import HYBRID, execute_reconciliation, execute_retained_reconciliation
+
+        custom = replace(HYBRID, request=lambda packet, settings: HYBRID.request(
+            packet, settings.model_copy(update={'temperature': 0.5})))
+        before = child_bundle.attempt_count
+        with pytest.raises(ValueError, match='frozen reconciliation request'):
+            execute_reconciliation(child_bundle, behaviour=custom, origin=verify_discovery_origin(child_bundle, workload),
+                provider=lambda _: pytest.fail('An altered request must never reach the provider'),
+                max_new_attempts=None, should_stop=lambda: False, tracing=None)
+        assert child_bundle.attempt_count == before
 
         original = 'b911e681b8f109534079ca60eb25a65684f4aa4775105f2d025e4ce953b726bd'
         provenance['response_schema_sha256'] = child_bundle.plan.benchmark_design().response_schema_sha256
@@ -1280,6 +1290,12 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
             execute_retained_reconciliation(historic, hybrid=True, origin=origin, provider=lambda _: pytest.fail(
                 'An archived prompt must never dispatch a call'), max_new_attempts=None, should_stop=lambda: False,
                 tracing=None)
+        with pytest.raises(ValueError, match='Live Hybrid execution requires the current prompt'):
+            execute_reconciliation(historic, behaviour=replace(HYBRID, require_current_commitment=False),
+                origin=origin, provider=lambda _: pytest.fail('An archived prompt must never dispatch a call'),
+                max_new_attempts=None, should_stop=lambda: False, tracing=None)
+        assert child_bundle.attempt_count == before
+
 
     def reconcile(request):
         assert request.stage == 'reconciliation'
