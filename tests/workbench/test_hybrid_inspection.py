@@ -1,10 +1,12 @@
 """Protect the retained, read-only Hybrid Workbench projection."""
 import json
+from pathlib import Path
 
 import pytest
 
 from private_client_graph.research.artifacts import checksum
 from private_client_graph.research.live_accounting import initialize_task
+from private_client_graph.workbench.artifacts import artifact_digest
 from private_client_graph.workbench.hybrid_study import find_hybrid_semantic, import_completed_study
 from private_client_graph.workbench.run_inspection import read_run
 from private_client_graph.workbench.semantic_evidence_api import SemanticPairAssessment
@@ -80,15 +82,38 @@ def test_archive_import_rejects_task_ledger_substitution_before_publication(tmp_
     for directory in (root, task, evaluation):
         directory.mkdir(mode=0o700)
     initialize_task(task, 'Substituted Hybrid ledger')
-    files = {'full-evaluation.json': {}, 'study-findings.json': {},
-             'run-commitments.json': {'task_ledger_artifacts_sha256': '0' * 64}}
+    _seal_evaluation(evaluation, {'full-evaluation.json': {}, 'study-findings.json': {},
+                                 'run-commitments.json': {'task_ledger_artifacts_sha256': '0' * 64}})
+
+    with pytest.raises(ValueError, match='Hybrid task ledger differs from the sealed evaluation custody'):
+        import_completed_study(root, task, evaluation)
+    assert not (root / 'experiments').exists()
+
+
+def test_archive_import_rejects_changed_arm_labels_before_publication(tmp_path):
+    root, task, evaluation = (tmp_path / name for name in ('workbench', 'task', 'evaluation'))
+    for directory in (root, task, evaluation):
+        directory.mkdir(mode=0o700)
+    ledger = Path(initialize_task(task, 'Hybrid arm commitments')['ledger'])
+    frozen = [{'id': str(index) * 32, 'arm': 1 + index // 2, 'parent': 'p' * 32,
+               'treatment': ['hybrid-pruning', 'hybrid-evidence-completeness'][index % 2], 'plan_digest': 'a' * 64}
+              for index in range(4)]
+    (task / 'frozen-canary-runs.json').write_text(json.dumps(frozen))
+    reports = [{**frozen[0], 'arm': 2}, *frozen[1:]]
+    commitments = {row['id']: {**row, 'frozen_plan_sha256': row['plan_digest']} for row in frozen}
+    _seal_evaluation(evaluation, {'full-evaluation.json': {'runs': reports},
+        'study-findings.json': {row['id']: {} for row in frozen},
+        'run-commitments.json': {'task_ledger_artifacts_sha256': artifact_digest(ledger), 'runs': commitments}})
+
+    with pytest.raises(ValueError, match='Hybrid evaluation Run identity differs from frozen custody'):
+        import_completed_study(root, task, evaluation)
+    assert not (root / 'experiments').exists()
+
+
+def _seal_evaluation(evaluation, files):
     manifest = []
     for name, value in files.items():
         raw = json.dumps(value).encode()
         (evaluation / name).write_bytes(raw)
         manifest.append(f'{checksum(raw)}  {name}')
     (evaluation / 'SHA256SUMS').write_text('\n'.join(manifest))
-
-    with pytest.raises(ValueError, match='Hybrid task ledger differs from the sealed evaluation custody'):
-        import_completed_study(root, task, evaluation)
-    assert not (root / 'experiments').exists()

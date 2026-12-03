@@ -61,11 +61,16 @@ def import_completed_study(root: Path, task: Path, evaluation: Path) -> str:
     ledger = Path(read_task(task)['ledger'])
     if custody['task_ledger_artifacts_sha256'] != artifact_digest(ledger):
         raise ValueError('Hybrid task ledger differs from the sealed evaluation custody')
-    task_rows = json.loads((task / 'frozen-canary-runs.json').read_bytes())
+    task_rows = {row['id']: row for row in json.loads((task / 'frozen-canary-runs.json').read_bytes())}
     rows = {row['id']: row for row in report['runs']}
-    if len(rows) != 4 or rows.keys() != {row['id'] for row in task_rows} or verdicts.keys() != rows.keys() or (
+    if len(rows) != 4 or rows.keys() != task_rows.keys() or verdicts.keys() != rows.keys() or (
             rows.keys() != custody['runs'].keys()):
         raise ValueError('Hybrid study requires four matched complete treatment Runs')
+    for identity, row in rows.items():
+        frozen, commitment = task_rows[identity], custody['runs'][identity]
+        if (any(row[field] != frozen[field] or row[field] != commitment[field] for field in ('arm', 'parent', 'treatment'))
+                or row['plan_digest'] != frozen['plan_digest'] or row['plan_digest'] != commitment['frozen_plan_sha256']):
+            raise ValueError('Hybrid evaluation Run identity differs from frozen custody')
     study_id = uuid5(NAMESPACE_URL, 'pcg-hybrid-v4:' + ':'.join(sorted(rows))).hex
     workload = load_private_workload()
     with workspace_lock(root):
