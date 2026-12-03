@@ -34,6 +34,8 @@ from private_client_graph.models.source import Source
 from private_client_graph.models import ExtractionResult
 from private_client_graph.resolution import EndpointEdits, ResolutionRequest, resolution_messages
 
+from .digests import value_digest
+
 REFLECTOR_BASE_URL = 'https://api.deepseek.com/v1'
 RecoveryStage = Literal['recovery_planning', 'recovery_reassessment']
 RECOVERY_STAGES: tuple[RecoveryStage, RecoveryStage] = ('recovery_planning', 'recovery_reassessment')
@@ -130,6 +132,11 @@ class ModelRequest(BaseModel):
         return self
 
 
+def extraction_model_request(source: str, settings: ModelSettings, *, sources: list[Source] | None = None,
+                             version: ExtractorVersion = 'v1') -> ModelRequest:
+    return ModelRequest(stage='extraction', source=source, sources=sources, settings=settings, extractor_version=version)
+
+
 def resolution_model_request(request: ResolutionRequest, settings: ModelSettings) -> ModelRequest:
     return ModelRequest(stage='resolution', source=request.source, extraction=request.extraction, settings=settings)
 
@@ -178,6 +185,10 @@ def request_messages(request: ModelRequest) -> list[tuple[str, str]]:
         return reconciliation_messages(request.reconciliation)
     assert request.extraction is not None
     return resolution_messages(request.source, request.extraction)
+
+
+def model_request_digest(request: ModelRequest) -> str:
+    return value_digest({'request': request.model_dump(mode='json'), 'messages': request_messages(request)})
 
 
 def json_request_envelope(request: ModelRequest) -> int:

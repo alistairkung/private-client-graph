@@ -4,13 +4,13 @@ import json
 from collections.abc import Callable, Mapping
 from time import perf_counter
 from typing import TYPE_CHECKING, Any
-from uuid import uuid4
 
 from private_client_graph.canonical_state import reconstruct_graph
 from private_client_graph.extraction.recovery_search import RecoverySearchRecord
 
-from .artifacts import BudgetExceeded, Bundle, utc_now, write_json_once
-from .live_accounting import recover_reservations, verify_retained_attempt
+from .artifacts import Bundle, write_json_once
+from .execution import Execution, Provider
+from .live_accounting import verify_retained_attempt
 from .provider import ModelRequest, ModelSettings
 from .recovery import AttemptReader, SearchRecorder, recover_observation
 from .recovery_inputs import RecoveryOrigin
@@ -18,50 +18,31 @@ from .results import ResearchResult
 from .run_plan import ObservationSlot, RunPlan
 
 if TYPE_CHECKING:
-    from .runner import Provider
     from .tracing import ResearchTracing
 
 
 def execute_recovery(bundle: Bundle, *, provider: 'Provider', origin: object,
                      max_new_attempts: int | None, should_stop: Callable[[], bool],
                      tracing: 'ResearchTracing | None') -> dict:
-    from .runner import _checkpoint, _observe
+    from .retained_review import execute_retained_conditions
 
     plan = bundle.plan
     if not isinstance(plan, RunPlan) or not plan.is_evidence_recovery or not isinstance(origin, RecoveryOrigin):
         raise ValueError('Evidence Recovery requires verified retained Exact-Edge outcomes')
     if plan.retained_recovery_lineage != origin.lineage:
         raise ValueError('Evidence Recovery origin differs from the frozen plan')
-    stop_reason = 'matrix_complete'
-    with bundle.execution_lock():
-        if plan.execution_mode == 'live':
-            recover_reservations(bundle)
-        _verify_existing_recovery(bundle, plan, origin)
-        initial_count = bundle.attempt_count
 
-        def observe(attempt_id: str, request: ModelRequest) -> Mapping[str, Any] | None:
-            _observe(bundle, attempt_id, request, provider, initial_count, max_new_attempts, should_stop)
-            return bundle.attempt(attempt_id)
+    def review(slot: ObservationSlot, execution: Execution) -> ResearchResult:
+        started = perf_counter()
+        result = build_recovery_result(origin, slot, plan.settings, execution.observe,
+                                       record_search=lambda identity, search: _retain_search(bundle, identity, search))
+        if result is None:
+            raise ValueError('A dispatched recovery slot has no retained attempt')
+        result.downstream_seconds = perf_counter() - started
+        return result
 
-        try:
-            for slot in plan.planned_slots:
-                _checkpoint(should_stop)
-                if bundle.has_result(slot.observation_id):
-                    continue
-                started = perf_counter()
-                result = build_recovery_result(origin, slot, plan.settings, observe,
-                                               record_search=lambda identity, search: _retain_search(bundle, identity, search))
-                if result is None:
-                    raise ValueError('A dispatched recovery slot has no retained attempt')
-                result.downstream_seconds = perf_counter() - started
-                bundle.save_result(slot.observation_id, result.model_dump(mode='json'))
-        except BudgetExceeded as error:
-            stop_reason = str(error)
-        session = {'finished_at': utc_now(), 'stop_reason': stop_reason,
-                   'new_attempts': bundle.attempt_count - initial_count, 'attempts_total': bundle.attempt_count,
-                   'task_attempts_total': bundle.task_attempt_count}
-        write_json_once(bundle.path / 'sessions' / f'{uuid4().hex}.json', session)
-    return session
+    return execute_retained_conditions(bundle, plan, provider=provider, max_new_attempts=max_new_attempts,
+        should_stop=should_stop, verify=lambda: _verify_existing_recovery(bundle, plan, origin), review=review)
 
 
 def build_recovery_result(origin: RecoveryOrigin, slot: ObservationSlot, settings: ModelSettings,

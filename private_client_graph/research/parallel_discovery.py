@@ -4,18 +4,18 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextvars import copy_context
 import time
 from typing import Any
-from uuid import uuid4
 
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerRole
 
 from . import tracing as trace
-from .artifacts import BudgetExceeded, Bundle, utc_now, write_json_once
+from .artifacts import Bundle
 from .benchmark_v4_origin import ExtractionOrigin
+from .execution import Execution, Provider, invoke_provider, run_execution
 from .inputs import ResearchInput
 from .parallel_discovery_replay import build_parallel_result, worker_request
 from .provider import ModelRequest
 from .run_plan import ObservationSlot, RunPlan
-from .runner import Provider, _checkpoint, _invoke_provider, _trace_result
+from .runner import _trace_result
 
 def execute_parallel_discovery(bundle: Bundle, *, provider: Provider, origin: ExtractionOrigin | None,
                                max_new_attempts: int | None, should_stop: Callable[[], bool],
@@ -25,47 +25,33 @@ def execute_parallel_discovery(bundle: Bundle, *, provider: Provider, origin: Ex
     if not isinstance(plan, RunPlan) or not plan.is_parallel_discovery or origin is not None:
         raise ValueError('Parallel Discovery requires a frozen Run with original Sources')
 
-    with bundle.execution_lock():
-        if plan.kind == 'live_experiment':
-            from .live_accounting import recover_reservations
-            recover_reservations(bundle)
-        initial_count = bundle.attempt_count
+    def perform(execution: Execution) -> None:
         verified_invocations: set[str] = set()
-        stop_reason = 'matrix_complete'
-        try:
-            for template, slot in zip(plan.inputs, plan.planned_slots, strict=True):
-                _checkpoint(should_stop)
-                if bundle.has_result(slot.observation_id):
-                    continue
-                with trace.observation(bundle, tracing, slot.observation_id,
-                                       sample_id=slot.sample_id, template_id=template.sample_id):
-                    _observe_condition(bundle, template, slot, provider, initial_count, max_new_attempts,
-                                       verified_invocations)
-        except BudgetExceeded as error:
-            stop_reason = str(error)
-        session = {'finished_at': utc_now(), 'stop_reason': stop_reason,
-                   'new_attempts': bundle.attempt_count - initial_count,
-                   'attempts_total': bundle.attempt_count,
-                   'task_attempts_total': bundle.task_attempt_count}
-        write_json_once(bundle.path / 'sessions' / f'{uuid4().hex}.json', session)
-    return session
+        for template, slot in zip(plan.inputs, plan.planned_slots, strict=True):
+            execution.checkpoint()
+            if bundle.has_result(slot.observation_id):
+                continue
+            with trace.observation(bundle, tracing, slot.observation_id,
+                                   sample_id=slot.sample_id, template_id=template.sample_id):
+                _observe_condition(execution, template, slot, verified_invocations)
+
+    return run_execution(bundle, provider=provider, max_new_attempts=max_new_attempts,
+                         should_stop=should_stop, perform=perform)
 
 
-def _observe_condition(bundle: Bundle, template: ResearchInput, slot: ObservationSlot, provider: Provider,
-                       initial_count: int, max_new_attempts: int | None,
+def _observe_condition(execution: Execution, template: ResearchInput, slot: ObservationSlot,
                        verified_invocations: set[str]) -> None:
+    bundle = execution.bundle
     assert slot.worker_attempt_ids is not None
+    requests = {role: worker_request(role, template, bundle.plan.settings) for role in WORKER_ROLES}
     attempts = _worker_attempts(bundle, slot.worker_attempt_ids)
     if not attempts:
-        if max_new_attempts is not None and bundle.attempt_count - initial_count + len(WORKER_ROLES) > max_new_attempts:
-            raise BudgetExceeded('Requested checkpoint reached; inspect artifacts before continuing')
-        requests = {slot.worker_attempt_ids[role]: worker_request(role, template, bundle.plan.settings)
-                    for role in WORKER_ROLES}
-        if bundle.reserve_pair({key: request.model_dump(mode='json') for key, request in requests.items()}):
-            _dispatch_workers(bundle, requests, provider)
+        pair = {slot.worker_attempt_ids[role]: request for role, request in requests.items()}
+        if execution.reserve_pair(pair):
+            _dispatch_workers(bundle, pair, execution.provider)
         attempts = _worker_attempts(bundle, slot.worker_attempt_ids)
 
-    _verify_worker_attempts(bundle, template, attempts, verified_invocations)
+    _verify_worker_attempts(bundle, requests, attempts, verified_invocations)
     with trace.span('Deterministic Merge and Graph Construction'):
         started = time.perf_counter()
         result = build_parallel_result(template, slot, attempts, pricing=bundle.plan.pricing)
@@ -80,14 +66,13 @@ def _worker_attempts(bundle: Bundle, ids: Mapping[WorkerRole, str]) -> dict[Work
     return {role: by_id[identity] for role, identity in ids.items() if identity in by_id}
 
 
-def _verify_worker_attempts(bundle: Bundle, template: ResearchInput,
+def _verify_worker_attempts(bundle: Bundle, requests: Mapping[WorkerRole, ModelRequest],
                             attempts: Mapping[WorkerRole, Mapping[str, Any]],
                             verified_invocations: set[str]) -> None:
     from .live_accounting import verify_retained_attempt
 
     for role, attempt in attempts.items():
-        request = worker_request(role, template, bundle.plan.settings)
-        if attempt.get('request') != request.model_dump(mode='json'):
+        if attempt.get('request') != requests[role].model_dump(mode='json'):
             raise ValueError('Retained worker request differs from its frozen inputs')
         if bundle.plan.kind == 'live_experiment':
             verify_retained_attempt(bundle, attempt['attempt_id'], attempt, verified_invocations)
@@ -96,7 +81,7 @@ def _verify_worker_attempts(bundle: Bundle, template: ResearchInput,
 def _dispatch_workers(bundle: Bundle, requests: Mapping[str, ModelRequest], provider: Provider) -> None:
     with ThreadPoolExecutor(max_workers=len(WORKER_ROLES)) as executor:
         started = time.perf_counter()
-        futures = {executor.submit(copy_context().run, _invoke_provider, request, identity, provider): identity
+        futures = {executor.submit(copy_context().run, invoke_provider, request, identity, provider): identity
                    for identity, request in requests.items()}
         latest_finished = started
         for index, future in enumerate(as_completed(futures), start=1):

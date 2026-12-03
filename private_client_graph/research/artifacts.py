@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from .fixtures import ROOT
 from .plan import ExperimentPlan, FiniteExperimentPlan
+from .retained_graph_plan import RetainedGraphPlan
 from .run_plan import RunPlan
 from private_client_graph.resolution import RESOLUTION_PROMPT
 from private_client_graph.extraction import EXTRACTION_PROMPT, ExtractorVersion, sourced_extraction_prompt
@@ -105,6 +106,8 @@ _NO_ECHO_PILOT_SCORING_DIGEST = '4c09e011a370c7a31910725494cf78bb5e094febfffc888
 _RECOVERY_SCORING_DIGEST = 'fbadf9743e15a732badef55ee0cb5f543c4b33ea68bbac79927babf6db4c93ce'
 
 _COMPLETENESS_SCORING_DIGEST = '5bc0a790951d382eacec75800809c6a2b6df23eac9f9c6c907753fa2a028ec0e'
+_COMPOSABLE_EXECUTION_SCORING_DIGEST = '1465cfdc67b9fc6cbea69e4ea1a1501f10cfdc20222d9f28c3ec8e5bab3e88a0'
+_SHARED_PRUNING_SCORING_DIGEST = '3a10afb571ea80a15bd0e96b260cde93f8b87713731a83ac460c6c212d15830e'
 
 
 def benchmark_v4_scoring_identity(digest: str) -> str:
@@ -113,7 +116,8 @@ def benchmark_v4_scoring_identity(digest: str) -> str:
                   _UNIFIED_RUN_SCORING_DIGEST, _PARALLEL_DISCOVERY_SCORING_DIGEST,
                   _REASONED_RECONCILIATION_SCORING_DIGEST, _HYBRID_RECONCILIATION_SCORING_DIGEST,
                   _RELIABILITY_SPRINT_SCORING_DIGEST, _REFLECTOR_SCORING_DIGEST, _EXACT_EDGE_REFLECTOR_SCORING_DIGEST,
-                  _NO_ECHO_PILOT_SCORING_DIGEST, _RECOVERY_SCORING_DIGEST,                  _COMPLETENESS_SCORING_DIGEST):
+                  _NO_ECHO_PILOT_SCORING_DIGEST, _RECOVERY_SCORING_DIGEST, _COMPLETENESS_SCORING_DIGEST,
+                  _COMPOSABLE_EXECUTION_SCORING_DIGEST, _SHARED_PRUNING_SCORING_DIGEST):
         return _LEGACY_V4_SCORING_DIGEST
     return digest
 
@@ -220,7 +224,7 @@ class Bundle:
         self.path = path
         self.manifest = manifest
         plan_types: dict[int, type[ExperimentPlan]] = {1: ExperimentPlan, 2: FiniteExperimentPlan,
-            3: FiniteExperimentPlan, 4: RunPlan}
+            3: FiniteExperimentPlan, 4: RunPlan, 5: RetainedGraphPlan}
         self.plan = plan_types[manifest['schema_version']].model_validate(manifest['plan'])
         if isinstance(self.plan, RunPlan) and self.plan.agent_design is not None:
             hashes = manifest['provenance']['prompt_hashes']
@@ -271,7 +275,7 @@ class Bundle:
                 raise ValueError('New Reflector Runs require the current contract')
             reflection = _require_reflector_contract(plan)
         path.mkdir(parents=True, exist_ok=False)
-        manifest: dict[str, Any] = {'schema_version': plan.plan_version if isinstance(plan, FiniteExperimentPlan) else 1, 'experiment_id': uuid4().hex,
+        manifest: dict[str, Any] = {'schema_version': plan.plan_version if isinstance(plan, (FiniteExperimentPlan, RetainedGraphPlan)) else 1, 'experiment_id': uuid4().hex,
                     'created_at': utc_now(), 'plan': plan.model_dump(mode='json'),
                     'task_ledger': str((task_ledger or ROOT / 'runs/research/task-ledgers' / plan.task_id).resolve()),
                     'provenance': _provenance(plan.extractor_version if isinstance(plan, RunPlan) else 'v1',
@@ -296,17 +300,32 @@ class Bundle:
         if checksum(data) != json.loads((path / 'manifest-checksum.json').read_text()):
             raise ValueError('Manifest checksum mismatch')
         manifest = json.loads(data)
-        if manifest['schema_version'] not in (1, 2, 3, 4):
+        if manifest['schema_version'] not in (1, 2, 3, 4, 5):
             raise ValueError('Unsupported artifact schema version')
         return cls(path, manifest)
 
     @contextmanager
-    def execution_lock(self) -> Iterator[None]:
-        with (self.path / '.execution.lock').open('a') as stream:
+    def execution_lock(self, *, read_only: bool = False) -> Iterator[None]:
+        path = self.path / '.execution.lock'
+        busy = 'Another process is executing this experiment'
+        try:
+            stream = path.open('r' if read_only else 'a')
+        except FileNotFoundError:
+            if not read_only:
+                raise
+            # An unstarted Run may have no lock. Reject a snapshot that raced its first execution.
             try:
-                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                yield
+            finally:
+                if path.exists():
+                    raise ValueError(busy) from None
+            return
+        mode = fcntl.LOCK_SH if read_only else fcntl.LOCK_EX
+        with stream:
+            try:
+                fcntl.flock(stream, mode | fcntl.LOCK_NB)
             except BlockingIOError as error:
-                raise ValueError('Another process is executing this experiment') from error
+                raise ValueError(busy) from error
             try:
                 yield
             finally:
@@ -325,11 +344,13 @@ class Bundle:
             return task_state(self.task_ledger)['used']
         return len(list(self.task_ledger.glob('*.json')))
 
-    def reserve(self, attempt_id: str, request: dict[str, Any]) -> bool:
+    def reserve(self, attempt_id: str, request: dict[str, Any], *, commitment: dict[str, Any] | None = None) -> bool:
         """Reserve a provider call, returning false when a shared reservation is recovered."""
         path = self.path / 'attempts' / f'{_safe_id(attempt_id)}.started.json'
         record = {'attempt_id': attempt_id, 'started_at': utc_now(),
                   'request': request, 'status': 'uncertain'}
+        if commitment is not None:
+            record['commitment'] = commitment
         if self.plan.kind == 'demonstration':
             self._reserve_demonstration(path, record)
             return True
@@ -437,6 +458,10 @@ class Bundle:
     def results(self) -> list[dict[str, Any]]:
         from .results import ResearchResult
 
+        if isinstance(self.plan, RetainedGraphPlan):
+            from .retained_graph import RetainedGraphResult
+            return [RetainedGraphResult.model_validate_json(path.read_text()).model_dump(mode='json')
+                    for path in sorted((self.path / 'results').glob('*.json'))]
         return [
             ResearchResult.model_validate_json(path.read_text()).model_dump(mode='json')
             for path in sorted((self.path / 'results').glob('*.json'))
