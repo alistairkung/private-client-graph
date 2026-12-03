@@ -241,7 +241,10 @@ _RECOVERY_V2 = replace(_RECOVERY_V1,
     prompt_hashes=(('recovery_planning', 'f88e36f735345f775592f968bc8e675c49623cee0a50aa51febe2e8aed3914b3'),
                    _RECOVERY_V1.prompt_hashes[1]))
 _DESIGNS[EVIDENCE_RECOVERY] = replace(_RECOVERY_V2,
-    label=_RECOVERY_V2.label.model_copy(update={'version': CURRENT_RECOVERY_DESIGN_VERSION}),
+    label=_RECOVERY_V2.label.model_copy(update={
+        'version': CURRENT_RECOVERY_DESIGN_VERSION,
+        'description': 'Experimental investigation of unresolved Exact-Edge flags using bounded frozen Source search.',
+    }),
     implementation='parallel-discovery-reflector-evidence-recovery-v3',
     prompt_hashes=(_RECOVERY_V2.prompt_hashes[0],
                    ('recovery_reassessment', '85a9eb1ca4c539f30735a0c7daf7eba3a0fa8a0338b4f12f9baee14712436b78')),

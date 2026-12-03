@@ -25,6 +25,12 @@ from private_client_graph.workbench.semantic_evidence_api import SemanticScoreBo
 BASELINE_ENV = 'PCG_BENCHMARK_V4_ARCHITECTURE_BASELINE'
 BASELINE_PATH = '/api/research/v2/benchmark-v4/architecture-baseline'
 APPROVED_PROMPT_SHA256 = 'cc36c5937a6a77dfe17d7b28e4f05771998e25f69bd4733e407e72959c1a5f1b'
+# The sealed comparison predates later selectable designs and design versions.
+BASELINE_DESIGNS = (
+    ('extractor-v1', 1), ('extractor-v2', 2), ('extractor-v1-generative-resolver', 1),
+    ('parallel-discovery', 1), ('reasoned-reconciliation', 1), ('hybrid-reconciliation', 1),
+    ('parallel-discovery-reflector', 2),
+)
 _DIGEST = re.compile(r'^[a-f0-9]{64}$')
 
 
@@ -325,13 +331,13 @@ def _verify_report_compatibility(report: ArchitectureBaseline) -> None:
     if len(report.rows) != 2 * len({(row.architecture, row.version) for row in report.rows}):
         raise ValueError('Architecture baseline requires one Run in each matched arm')
 
-    roster_keys = {(design.id, design.version) for design in _selectable_designs()}
+    roster_keys = set(BASELINE_DESIGNS)
     seen_slots: set[tuple[str, int, str]] = set()
     run_ids: set[str] = set()
     row_by_run: dict[str, ArchitectureBaselineRow] = {}
     matter_keys = {item.matter for item in roster.inputs[:-1]}
     for row in report.rows:
-        design = get_agent_design(row.architecture, selectable_only=True, version=row.version)
+        design = get_agent_design(row.architecture, version=row.version)
         if (row.architecture, row.version) not in roster_keys or row.label != design.label.name:
             raise ValueError('Architecture baseline row does not match the registered Agent Design')
         slot_key = row.architecture, row.version, row.arm
@@ -350,7 +356,7 @@ def _verify_report_compatibility(report: ArchitectureBaseline) -> None:
             raise ValueError('Architecture baseline per-Matter condition totals differ from the roster')
     expected_slots = {(identity, version, arm) for identity, version in roster_keys for arm in ('A', 'B')}
     if seen_slots != expected_slots:
-        raise ValueError('Architecture baseline does not cover every registered design in both arms')
+        raise ValueError('Architecture baseline does not cover its frozen designs in both arms')
 
     comparison_keys: set[tuple[str, str, str]] = set()
     for comparison in report.comparisons:
@@ -363,12 +369,6 @@ def _verify_report_compatibility(report: ArchitectureBaseline) -> None:
         if (right is None or left is None or right.arm != comparison.arm
                 or right.architecture != comparison.architecture or left.arm != comparison.arm):
             raise ValueError('Architecture baseline comparison references an incompatible Run')
-
-
-def _selectable_designs():
-    from private_client_graph.research.agent_designs import agent_design_catalogue
-
-    return agent_design_catalogue()
 
 
 def _decimal(value: str) -> Decimal:
