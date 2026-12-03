@@ -630,7 +630,8 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   selectedState = "pending";
   await actions.click();
   await refreshEvaluation.click();
-  await expect(evaluation.getByText("Exact-only baseline · evidence equivalence pending or interrupted")).toBeVisible();
+  await expect(evaluation.getByText("Canonical semantic evaluation pending", { exact: true })).toBeVisible();
+  await expect(performance.getByText("56 incomplete recovered proofs · Canonical evaluation pending")).toBeVisible();
   await expect(performance.getByText("79.79%", { exact: true })).toBeVisible();
   await expect(truePositives.getByRole("definition")).toHaveText(["11", "56", "38"]);
   await expect(penalty.getByText("35.19 units")).toBeVisible();
