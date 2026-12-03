@@ -197,7 +197,10 @@ def open_executable(root: Path, identity: str) -> tuple[Bundle, FrozenPlan]:
     if authority['recordings_digest'] != checksum((path / 'recorded-responses.json').read_bytes()):
         raise ValueError('Recorded provider responses changed since freezing')
     if authority['execution_code_digest'] != execution_code_digest():
-        raise ValueError('Execution code changed since the plan was frozen')
+        if not isinstance(bundle.plan, RetainedGraphPlan):
+            raise ValueError('Execution code changed since the plan was frozen')
+        from .hybrid_continuation import remainder_binding
+        remainder_binding(bundle)
     return bundle, frozen
 
 

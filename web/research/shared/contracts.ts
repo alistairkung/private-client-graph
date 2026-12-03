@@ -894,6 +894,7 @@ export type LiveApproval = {
   task_cap: number;
   continuation: boolean;
   hybrid_phase?: "canary" | "remainder" | null;
+  hybrid_remainder_binding_sha256?: string | null;
 };
 
 export type Metrics = {
