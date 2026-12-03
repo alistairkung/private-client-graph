@@ -32,7 +32,6 @@ _CODE = ('extraction/final_supported_relationships.py', 'extraction/reasoned_rec
          'research/reasoned_reconciliation.py')
 
 
-
 class _ReceiptIdentity(TypedDict):
     run_id: str
     condition_id: str
@@ -119,7 +118,6 @@ def inspect_retrieval(bundle: Bundle, workload: BenchmarkWorkload, condition_id:
         origin = verify_discovery_origin(bundle, workload)
         if not isinstance(origin, DiscoveryOrigin):
             raise ValueError('Retrieved treatment requires verified Discovery workers')
-        verify_retrieval_binding(plan.retrieval)
         return _verified_derivation(plan.retrieval, plan.run_id, condition_id,
             origin.lineage.conditions[condition_id], origin.packets.get(f'{condition_id}_fresh_01'), plan.settings)
 
@@ -127,6 +125,7 @@ def inspect_retrieval(bundle: Bundle, workload: BenchmarkWorkload, condition_id:
 def _verified_derivation(frozen: FrozenRetrievalPlan, run_id: str, condition_id: str,
                          lineage: RetainedDiscoveryCondition, packet: ReconciliationPacket | None,
                          settings: ModelSettings) -> DerivedTreatment:
+    verify_retrieval_binding(frozen)
     row = frozen.conditions[condition_id]
     derived = derive_treatment_condition(run_id, condition_id, lineage, packet, settings, frozen.binding)
     if row.receipt_sha256 != derived.receipt.digest or row.receipt != derived.receipt:
@@ -156,7 +155,6 @@ def _build_receipt(base: _ReceiptIdentity, retrieved: RetrievedContext,
         input_envelope=retrieved.input_envelope, query_sha256=value_digest([asdict(query) for query in retrieved.queries]),
         rankings_sha256=value_digest(rankings), assembly_sha256=value_digest([asdict(row) for row in retrieved.assembly.decisions]),
         context_sha256=value_digest(context.model_dump(mode='json')), request_sha256=model_request_digest(prepared.request))
-
 
 
 def verify_retrieval_binding(frozen: FrozenRetrievalPlan) -> None:

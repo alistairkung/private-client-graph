@@ -65,3 +65,25 @@ def test_treatment_freeze_keeps_empty_context_and_refuses_oversized_worker_mater
     rejected = derive(oversized)
     assert rejected.prepared is None and rejected.receipt.disposition == 'request_envelope_overflow'
     assert not rejected.receipt.admits_attempt
+
+
+def test_same_version_receipt_cannot_admit_an_output_compatible_runtime_substitution():
+    import pytest
+
+    from private_client_graph.research.retrieval_contracts import FrozenRetrievalPlan, RetrievalCondition
+    from private_client_graph.research.retrieval_run import (
+        derive_treatment_condition, trusted_retrieval_binding, verify_treatment_condition,
+    )
+
+    sources = [Source(id='notice', title='Notice', text='Office hours.')]
+    empty = WorkerOutput(relationships=[], findings=[])
+    packet = build_reconciliation_packet(sources, {role: empty for role in WORKER_ROLES})
+    lineage = RetainedDiscoveryCondition(source_digest='fixture', receipt_digests={},
+        packet_digest=value_digest(packet.model_dump(mode='json')))
+    substitute = trusted_retrieval_binding().model_copy(update={'code_sha256': '0' * 64})
+    derived = derive_treatment_condition('run', 'condition', lineage, packet, ModelSettings(), substitute)
+    frozen = FrozenRetrievalPlan(binding=substitute, conditions={'condition': RetrievalCondition(
+        receipt=derived.receipt, receipt_sha256=derived.receipt.digest)})
+
+    with pytest.raises(ValueError, match='implementation or runtime'):
+        verify_treatment_condition(frozen, 'run', 'condition', lineage, packet, ModelSettings())
