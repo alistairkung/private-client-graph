@@ -3,6 +3,7 @@ import json
 from collections.abc import Callable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -130,7 +131,12 @@ def execute_graph(bundle: Bundle, origin: HybridOrigin, capability: GraphCapabil
                 _condition_result(graph, condition, frozen, plan.settings, records, dispatch)
         except BudgetExceeded as error:
             reason = str(error)
-        return GraphExecution(_verify_records(bundle, plan, origin, graph), reason)
+        results = _verify_records(bundle, plan, origin, graph)
+        if reason == 'matrix_complete':
+            closure = _closure_path(bundle)
+            if not closure.exists():
+                write_json_once(closure, _closed_matrix(bundle, results))
+        return GraphExecution(results, reason)
 
 
 @dataclass
@@ -159,6 +165,7 @@ def _verified_attempt(identity: str, start: dict, finish: dict | None) -> dict:
             or not start['started_at'] or not isinstance(start['request'], dict)
             or not isinstance(start['commitment'], dict)):
         raise ValueError('Invalid retained model reservation')
+    started_at = _attempt_timestamp(start['started_at'], 'Invalid retained model reservation')
     if finish is None:
         return start
     status = finish.get('status')
@@ -168,11 +175,27 @@ def _verified_attempt(identity: str, start: dict, finish: dict | None) -> dict:
             or finish['attempt_id'] != identity or not finish['finished_at']
             or finish['commitment'] != start['commitment']):
         raise ValueError('Sealed receipt differs from its model reservation')
+    finished_at = _attempt_timestamp(finish['finished_at'], 'Invalid sealed model completion')
+    seconds = finish['provider_seconds']
+    if finished_at < started_at or type(seconds) not in (int, float) or not 0 <= seconds < float('inf'):
+        raise ValueError('Invalid sealed model completion')
     if status == 'completed':
         ModelResponse.model_validate(finish['response'])
     elif not isinstance(finish['error_type'], str):
         raise ValueError('Sealed provider failure requires a recorded error type')
     return {**start, **finish}
+
+
+def _attempt_timestamp(value: object, error: str) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError(error)
+    try:
+        timestamp = datetime.fromisoformat(value)
+    except ValueError as problem:
+        raise ValueError(error) from problem
+    if timestamp.utcoffset() is None:
+        raise ValueError(error)
+    return timestamp
 
 
 def _read_rows(directory: Path) -> dict[str, dict]:
@@ -219,7 +242,20 @@ def _verify_records(bundle: Bundle, plan: RetainedGraphPlan, origin: HybridOrigi
             results.append(result)
     if records.attempts or records.tools or records.results:
         raise ValueError('Retained operations fall outside the reconstructed action sequence')
+    closure = _closure_path(bundle)
+    if closure.exists() and (len(results) != len(plan.conditions)
+                             or json.loads(closure.read_bytes()) != _closed_matrix(bundle, results)):
+        raise ValueError('The completed Run is missing committed outcomes or differs from its session closure')
     return tuple(results)
+
+
+def _closure_path(bundle: Bundle) -> Path:
+    return bundle.path / 'sessions' / 'recorded-matrix-complete.json'
+
+
+def _closed_matrix(bundle: Bundle, results: list[RetainedGraphResult] | tuple[RetainedGraphResult, ...]) -> dict:
+    return {'stop_reason': 'matrix_complete', 'attempts_total': bundle.attempt_count,
+            'outcomes_sha256': value_digest([row.model_dump(mode='json') for row in results])}
 
 
 def _condition_result(graph: _BoundGraph, condition: HybridCondition, frozen: GraphConditionPlan,
@@ -228,16 +264,20 @@ def _condition_result(graph: _BoundGraph, condition: HybridCondition, frozen: Gr
     steps = {step.id: step for step in frozen.steps}
     while True:
         action = graph.selector.next_action(condition, deepcopy(outcomes), settings.model_copy(deep=True))
+        if type(action) not in (ModelCall, ToolCall, Publish, Terminate):
+            raise ValueError('Capability requested an unknown graph action')
+        expected = graph.authority.next_action(condition, deepcopy(outcomes), settings.model_copy(deep=True))
         if isinstance(action, (Publish, Terminate)):
-            expected = graph.authority.next_action(condition, deepcopy(outcomes), settings.model_copy(deep=True))
-            if action != expected:
+            if not isinstance(expected, (Publish, Terminate)) or expected != action:
                 raise ValueError('Terminal action differs from the trusted publication contract')
-            return _finish_condition(graph.authority, condition, frozen, action, outcomes, records, dispatch)
+            return _finish_condition(graph.authority, condition, frozen, expected, outcomes, records, dispatch)
         step = steps.get(action.step)
         kind = 'model' if isinstance(action, ModelCall) else 'tool'
         if step is None or step.kind != kind or step.id in outcomes:
             raise ValueError('Capability requested an operation outside the frozen Condition plan')
         predecessors = _required_outcomes(step, outcomes)
+        if expected != action:
+            raise ValueError('Requested action differs from the trusted operation contract')
         commitment = {'projection': frozen.projection_digest, 'rule': step.rule, 'sequence': len(outcomes),
                       'predecessors': {key: value_digest(value) for key, value in predecessors.items()}}
         identity = _safe_id(f'{condition.id}-{step.id}')
