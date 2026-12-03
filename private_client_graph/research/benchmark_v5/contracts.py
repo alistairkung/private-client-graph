@@ -3,7 +3,8 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic_core import InitErrorDetails, PydanticCustomError
 
 from benchmark_v3.exploratory_consensus import Citation, Position, Review
 from private_client_graph.evaluation import _edge
@@ -125,15 +126,22 @@ class RemediationPolicy(Contract):
         return self
 
 
-class ToolExecutionPolicy(Contract):
-    version: Literal['pcg-v5-tool-execution-v2'] = 'pcg-v5-tool-execution-v2'
-    stages: tuple[Stage, ...] = Field(min_length=1)
-    reviewer_reconsideration: bool = False
-    model_turns: int = Field(default=4, ge=1, le=8)
-    tool_actions: int = Field(default=4, ge=1, le=8)
+class ToolTaskLimits(Contract):
+    model_turns: int = Field(default=4, ge=1, le=20)
+    tool_actions: int = Field(default=4, ge=1, le=20)
     input_tokens: int = Field(default=131072, gt=0)
     output_tokens: int = Field(default=32768, gt=0)
     seconds: int = Field(default=540, gt=0)
+
+    def payable_turns(self, route: ModelRoute) -> int:
+        return min(self.model_turns, self.input_tokens // route.input_limit, self.output_tokens // route.output_limit)
+
+
+class ToolExecutionPolicy(ToolTaskLimits):
+    version: Literal['pcg-v5-tool-execution-v2'] = 'pcg-v5-tool-execution-v2'
+    stages: tuple[Stage, ...] = Field(min_length=1)
+    reviewer_reconsideration: bool = False
+    stage_limits: dict[Stage, ToolTaskLimits] = Field(default_factory=dict, exclude_if=lambda value: not value)
 
     @model_validator(mode='after')
     def valid_scope(self):
@@ -141,10 +149,16 @@ class ToolExecutionPolicy(Contract):
             raise ValueError('Tool execution stages must be unique')
         if self.reviewer_reconsideration and 'review' not in self.stages:
             raise ValueError('Reviewer reconsideration requires reviewer tool execution')
+        if not set(self.stage_limits) <= set(self.stages):
+            raise ValueError('Stage limits may override only enabled tool execution stages')
+        for stage in self.stages:
+            bounds = self.limits_for(stage)
+            if stage != 'design' and max(bounds.model_turns, bounds.tool_actions) > 8:
+                raise ValueError('Only the Designer may have more than eight corrective turns or actions')
         return self
 
-    def payable_turns(self, route: ModelRoute) -> int:
-        return min(self.model_turns, self.input_tokens // route.input_limit, self.output_tokens // route.output_limit)
+    def limits_for(self, stage: Stage) -> ToolTaskLimits:
+        return self.stage_limits.get(stage, self)
 
 
 class Limits(Contract):
@@ -168,7 +182,7 @@ class Limits(Contract):
 
 class CoordinationPolicy(Contract):
     version: Literal['pcg-v5-objective-v1'] = 'pcg-v5-objective-v1'
-    decisions_per_revision: int = Field(default=3, ge=1, le=4)
+    decisions_per_revision: int = Field(default=3, ge=1, le=6)
     allow_source_extension: bool = False
     allow_documentary_reauthoring: bool = False
 
@@ -207,13 +221,50 @@ class MatterPlan(Contract):
 
     @model_validator(mode='after')
     def dependencies_precede_use(self):
+        dates = {brief.id: brief.date for brief in self.sources}
         seen: dict[str, date] = {}
-        for brief in self.sources:
-            if (brief.id in seen or brief.date > self.cutoff or len(set(brief.received)) != len(brief.received)
-                    or any(key not in seen or seen[key] > brief.date for key in brief.received)):
-                raise ValueError('Source IDs and dated correspondence must be valid in dependency order')
+        errors: list[InitErrorDetails] = []
+        for index, brief in enumerate(self.sources):
+            path = ('sources', index)
+            if brief.id in seen:
+                errors.append(_plan_error((*path, 'id'), brief.id, 'duplicate_source_id',
+                                          f'Use a unique Source ID. {brief.id} is already in the plan.'))
+            if brief.date > self.cutoff:
+                errors.append(_plan_error((*path, 'date'), brief.date, 'source_after_cutoff',
+                                          f'Source date {brief.date} is after the cutoff {self.cutoff}.'))
+            received: set[str] = set()
+            for position, key in enumerate(brief.received):
+                problem = _dependency_problem(brief, key, received, seen, dates)
+                if problem:
+                    errors.append(_plan_error((*path, 'received', position), key, *problem))
+                received.add(key)
             seen[brief.id] = brief.date
+        if errors:
+            raise ValidationError.from_exception_data('MatterPlan', errors)
         return self
+
+
+def _dependency_problem(brief: SourceBrief, key: str, received: set[str],
+                        seen: dict[str, date], dates: dict[str, date]) -> tuple[str, str] | None:
+    if key in received:
+        return 'duplicate_source_dependency', f'List earlier Source {key} once in received.'
+    if key == brief.id:
+        return 'self_source_dependency', f'A Source cannot receive itself. Remove {key} from received.'
+    if key not in dates:
+        return 'unknown_source_dependency', f'Source {key} is absent from the plan. Use an existing earlier Source ID.'
+    dependency_date = seen.get(key, dates[key])
+    if dependency_date > brief.date:
+        return ('source_dependency_later_date',
+                f'{brief.id} ({brief.date}) cannot receive {key} ({dependency_date}). Use only correspondence '
+                'already available on the receiving Source date.')
+    if key not in seen:
+        return ('source_dependency_order',
+                f'Place received Source {key} before {brief.id} in the plan if that correspondence was available.')
+    return None
+
+
+def _plan_error(path: tuple[str | int, ...], value: str | date, code: str, message: str) -> InitErrorDetails:
+    return {'type': PydanticCustomError(code, message), 'loc': path, 'input': value}
 
 
 class DocumentaryText(Contract):

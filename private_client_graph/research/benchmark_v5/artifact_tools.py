@@ -90,6 +90,10 @@ class AgentTurn(Contract):
 class RejectedAction(ValueError):
     """A prevented action with no effect on the draft or campaign authority."""
 
+    def __init__(self, reason: str, *, diagnostic: Diagnostic | None = None):
+        super().__init__(reason)
+        self.diagnostic = diagnostic
+
 
 @dataclass(frozen=True)
 class ToolResult:
@@ -232,11 +236,22 @@ class ArtifactTools(Generic[T]):
         except RecursionError as error:
             raise RejectedAction('The replacement artifact has excessive nesting') from error
         if parse_failure:
+            if self.stage == 'design':
+                diagnostic, _ = self.assess(ProviderResponse(output={}, output_error=parse_failure))
+                assert diagnostic is not None
+                raise RejectedAction(diagnostic.reason, diagnostic=diagnostic)
             raise RejectedAction('The replacement must be one complete JSON artifact with unique keys')
-        try:
-            revised = self.contract.model_validate(parsed).model_dump(mode='json')
-        except ValidationError as error:
-            raise RejectedAction('The replacement does not meet the original artifact schema') from error
+        if self.stage == 'design':
+            diagnostic, validated = self.assess(ProviderResponse(output=parsed))
+            if diagnostic:
+                raise RejectedAction(diagnostic.reason, diagnostic=diagnostic)
+            assert validated is not None
+        else:
+            try:
+                validated = self.contract.model_validate(parsed)
+            except ValidationError as error:
+                raise RejectedAction('The replacement does not meet the original artifact schema') from error
+        revised = validated.model_dump(mode='json')
         self._scope(draft, revised, issue, 'resubmit_artifact')
         return revised
 

@@ -1,10 +1,13 @@
 from pathlib import Path
 
 import pytest
+import yaml
 
+from private_client_graph.research.benchmark_v5.__main__ import RequestLoader
 from private_client_graph.research.benchmark_v5.case import continue_case, preflight_case, submit_case, verify_case
-from private_client_graph.research.benchmark_v5.contracts import preferred_qualification
+from private_client_graph.research.benchmark_v5.contracts import CaseRequest, preferred_qualification
 from private_client_graph.research.benchmark_v5.providers import ProviderResponse
+from private_client_graph.research.fixtures import ROOT
 
 from test_benchmark_v5_case import DocumentaryProvider, request
 
@@ -28,6 +31,27 @@ def utility():
     return answer(documentary_realism='adequate', natural_evidence='adequate', ontology_fit='adequate',
                   history_independence='not_assessed', portfolio_contribution='adequate',
                   rationale='The dated appointment tests the source relationship directly.')
+
+
+@pytest.mark.parametrize(('restricted', 'message'), [
+    ({'attempts': 195}, 'Insufficient authorization'),
+    ({'max_usd': '19.525631'}, 'Insufficient authorization'),
+    ({'total_output_tokens': 1318911}, 'Insufficient token authorization'),
+])
+def test_exploratory_completion_envelope_protects_both_rounds(tmp_path, restricted, message):
+    tmp_path.chmod(0o700)
+    path = ROOT / 'research/protocols/benchmark-v5-feasibility/exploratory-completion-cost.yml'
+    data = yaml.load(path.read_text(), Loader=RequestLoader)
+    data['limits'].update(restricted)
+    identity = submit_case(tmp_path, preflight_case(CaseRequest.model_validate(data)), request_key='short-reserve')
+
+    def provider(packet):
+        pytest.fail(f'No dispatch is permitted for an underfunded full path: {packet.stage}')
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'limits_reached' and message in result.reason
+    assert result.attempts == 0
+    assert verify_case(tmp_path, identity) == result
 
 
 def test_v5_completes_only_after_qualification_criteria_and_independent_utility(tmp_path):

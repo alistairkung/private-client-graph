@@ -1,5 +1,8 @@
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -130,6 +133,111 @@ def test_source_authoring_waits_for_a_designer_coverage_reflection(tmp_path):
     assert result.disposition == 'failed'
     assert 'coverage_reflection' in result.reason
     assert result.attempts == 1
+    assert verify_case(tmp_path, identity) == result
+
+
+def test_designer_recovers_with_current_submission_diagnostics(tmp_path):
+    """Recreate the dependency, wrapper and identifier failures from the first objective pilot."""
+    tmp_path.chmod(0o700)
+    plan = preflight_case(request(limits={'repairs': 0, 'tool_execution': {'stages': ['design']}}))
+    identity = submit_case(tmp_path, plan, request_key='design-feedback')
+    baseline = DocumentaryProvider()
+    initial = baseline(SimpleNamespace(stage='design')).output
+    brief = initial['sources'][0]
+    initial['sources'] = [
+        {**brief, 'received': ['appointment']},
+        {**brief, 'id': 'appointment', 'date': '2025-02-01', 'received': ['letter']},
+        {**brief, 'id': 'letter', 'date': '2025-02-10', 'received': ['query']},
+        {**brief, 'id': 'query', 'date': '2025-02-12'},
+    ]
+    repaired = deepcopy(initial)
+    for previous, current in zip(repaired['sources'], repaired['sources'][1:]):
+        current['received'] = [previous['id']]
+    repaired['sources'][0]['received'] = []
+    wrapped = {'draft': repaired}
+    non_string = deepcopy(initial)
+    non_string['sources'][0]['received'] = [{'source_id': 'appointment'}]
+    turns = []
+    rejections = [wrapped, initial, non_string]
+
+    def restore(payload):
+        return ProviderResponse(output={'reflection': 'Address the latest validation errors.', 'action': {
+            'tool': 'restore_structure', 'artifact_json': json.dumps(payload),
+        }})
+
+    def provider(packet):
+        if packet.stage != 'design':
+            assert 'latest_rejected_submission' not in packet.payload
+            return baseline(packet)
+        if 'task' not in packet.payload:
+            return ProviderResponse(output=initial)
+        task = packet.payload['task']
+        turns.append(task)
+        assert task['draft'] == initial
+        if len(turns) == 1:
+            assert task.get('latest_rejected_submission') is None
+            errors = task['draft_diagnostic']['errors']
+            assert [item['path'] for item in errors] == [['sources', index, 'received', 0] for index in range(3)]
+            assert '2025-02-01' in errors[0]['message'] and '2025-01-01' in errors[0]['message']
+            return restore(wrapped)
+        latest = task['latest_rejected_submission']
+        assert json.loads(latest['artifact_json']) == rejections[len(turns) - 2]
+        errors = latest['diagnostic']['errors']
+        if len(turns) == 2:
+            assert any(item['path'] == ['draft'] and item['code'] == 'extra_forbidden' for item in errors)
+            assert all('dependency' not in item['code'] for item in errors)
+            return restore(initial)
+        if len(turns) == 3:
+            assert [item['code'] for item in errors] == ['source_dependency_later_date'] * 3
+            return restore(non_string)
+        assert errors == [{'path': ['sources', 0, 'received', 0], 'code': 'string_type',
+                           'message': 'Input should be a valid string'}]
+        return restore(repaired)
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'admitted'
+    assert len(turns) == 4
+    assert len(result.admission.reference.sources) == 4
+    assert verify_case(tmp_path, identity) == result
+
+
+def test_designer_stage_budget_can_use_its_twentieth_correction(tmp_path):
+    tmp_path.chmod(0o700)
+    plan = preflight_case(request(qualification={'max_sources': 1},
+                                  limits={'repairs': 0, 'attempts': 35, 'max_usd': 8, 'tool_execution': {
+        'stages': ['design', 'review'], 'model_turns': 1, 'tool_actions': 1,
+        'stage_limits': {'design': {'model_turns': 20, 'tool_actions': 20,
+                                    'input_tokens': 655360, 'output_tokens': 81920, 'seconds': 2400}},
+    }}))
+    identity = submit_case(tmp_path, plan, request_key='design-20-turns')
+    baseline = DocumentaryProvider()
+    design_turns = []
+    review_turns = []
+
+    def provider(packet):
+        if packet.stage == 'design':
+            if 'task' not in packet.payload:
+                return ProviderResponse(output={'setting': 'A draft with missing fields'})
+            design_turns.append(packet.payload['task']['turns_remaining'])
+            if design_turns[-1] > 1:
+                return ProviderResponse(output={'reflection': 'Inspect the draft.', 'action': {'tool': 'inspect'}})
+            return ProviderResponse(output={'reflection': 'Replace the incomplete draft.', 'action': {
+                'tool': 'restore_structure', 'artifact_json': json.dumps(baseline(packet).output),
+            }})
+        if packet.stage == 'review' and not review_turns:
+            if 'task' not in packet.payload:
+                return ProviderResponse(output={})
+            review_turns.append(packet.payload['task']['turns_remaining'])
+            return ProviderResponse(output={'reflection': 'Restore the missing fields.', 'action': {
+                'tool': 'restore_structure', 'artifact_json': json.dumps(baseline(packet).output),
+            }})
+        return baseline(packet)
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'admitted'
+    assert design_turns == list(range(20, 0, -1))
+    assert review_turns == [1]
+    assert result.attempts == 29
     assert verify_case(tmp_path, identity) == result
 
 

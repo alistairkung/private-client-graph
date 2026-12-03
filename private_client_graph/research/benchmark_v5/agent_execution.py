@@ -4,13 +4,14 @@ import time
 from typing import Literal, TypedDict, TypeVar
 
 from langgraph.graph import END, START, StateGraph
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
-from .artifact_tools import AgentTurn, ArtifactTools, RejectedAction
-from .contracts import ToolExecutionPolicy
+from .artifact_tools import AgentTurn, ArtifactTools, RejectedAction, Restore
+from .contracts import ToolTaskLimits
 from .providers import Packet, ProviderResponse, input_fits, packet_wire_input
 from .remediation import (
-    Diagnostic, OutputContractFailure, RemediationFailure, _scientific, _unwrap, portable_schema, validate_stage_output,
+    Diagnostic, OutputContractFailure, RemediationFailure, _design_validation_error, _scientific, _unwrap,
+    portable_schema, validate_stage_output,
 )
 from .storage import (
     AttemptFailure, DefinitiveConnectionFailure, Journal, JournalIntegrityError, ProviderAuthorityFailure,
@@ -28,6 +29,7 @@ class AgentState(TypedDict, total=False):
     issue: Diagnostic | None
     original_fragment: str | None
     feedback: dict
+    latest_rejected_submission: dict
     terminal: str
     accepted: bool
     classification: Literal['individual_budget', 'provider_failure', 'declined']
@@ -38,6 +40,8 @@ def execute_tool_task(journal: Journal, slot: str, packet: Packet, contract: typ
     """Reconstruct drafts and decisions from the initial and subsequent immutable receipts."""
     policy = journal.limits.tool_execution
     assert policy is not None and packet.stage in policy.stages
+    limits = policy.limits_for(packet.stage)
+    turns = limits.payable_turns(packet.route)
     tools = ArtifactTools(packet.stage, contract,
                           {source['id']: source['text'] for source in packet.payload.get('sources', ())},
                           policy.reviewer_reconsideration, validate)
@@ -76,15 +80,14 @@ def execute_tool_task(journal: Journal, slot: str, packet: Packet, contract: typ
         return state
 
     def act(state: AgentState) -> AgentState:
-        turns = policy.payable_turns(packet.route)
-        if state['turn'] >= turns or state['actions'] >= policy.tool_actions:
+        if state['turn'] >= turns or state['actions'] >= limits.tool_actions:
             return {'terminal': 'Individual task turn, action, or token budget exhausted', 'classification': 'individual_budget'}
         turn = state['turn'] + 1
         attempt = f'agent-{slot}-{turn}'
-        if _time_exhausted(journal, slot, attempt, policy.seconds):
+        if _time_exhausted(journal, slot, attempt, limits.seconds):
             return {'terminal': 'Individual task elapsed time exhausted', 'classification': 'individual_budget'}
 
-        request = _action_packet(packet, state, turns, policy)
+        request = _action_packet(packet, state, turns, limits)
         if not input_fits(request, *packet_wire_input(request)):
             return {'terminal': 'Individual task input exceeds its committed token envelope', 'classification': 'individual_budget'}
 
@@ -106,7 +109,7 @@ def execute_tool_task(journal: Journal, slot: str, packet: Packet, contract: typ
     graph.add_edge(START, 'initial')
     for node in ('initial', 'act'):
         graph.add_conditional_edges(node, lambda state: END if 'terminal' in state else 'act')
-    result = graph.compile().invoke({}, config={'recursion_limit': policy.model_turns + 4})
+    result = graph.compile().invoke({}, config={'recursion_limit': turns + 4})
     terminal = result['terminal']
     if result.get('accepted'):
         journal.retain(f'{slot}.terminal.json', {'artifact': result['draft'], 'agent_outcome': terminal})
@@ -148,6 +151,15 @@ def _apply_turn(journal: Journal, attempt: str, tools: ArtifactTools[T], state: 
     except (RejectedAction, OutputContractFailure) as error:
         feedback = {'status': 'rejected', 'reason': str(error),
                     'tool': proposal.action.tool if proposal else None}
+        if tools.stage == 'design':
+            if isinstance(error, RejectedAction) and proposal and isinstance(proposal.action, Restore):
+                submission = {'slot': attempt, 'artifact_json': proposal.action.artifact_json,
+                              'diagnostic': _diagnostic(error.diagnostic) or {'reason': str(error)}}
+                updates['latest_rejected_submission'] = submission
+                feedback['submission_diagnostic'] = submission['diagnostic']
+            elif isinstance(error.__cause__, ValidationError):
+                feedback['action_diagnostic'] = _diagnostic(_design_validation_error(
+                    error.__cause__, 'The proposed tool action failed validation'))
     journal.retain(f'{attempt}.tool.json', {
         'proposal': proposal.model_dump(mode='json') if proposal else None,
         'feedback': feedback, 'draft': draft, 'diagnostic': _diagnostic(issue),
@@ -159,7 +171,7 @@ def _diagnostic(issue: Diagnostic | None) -> dict | None:
     return issue.model_dump(mode='json') if issue else None
 
 
-def _action_packet(packet: Packet, state: AgentState, turns: int, policy: ToolExecutionPolicy) -> Packet:
+def _action_packet(packet: Packet, state: AgentState, turns: int, limits: ToolTaskLimits) -> Packet:
     schema = AgentTurn.model_json_schema()
     portable_schema(schema, explicit_fields=True)
     _strict_action_literals(schema)
@@ -173,9 +185,18 @@ def _action_packet(packet: Packet, state: AgentState, turns: int, policy: ToolEx
               'Use declare_inability when you cannot finish under the authorized bounds.')
     payload = {'original_input': packet.payload, 'task': {
         'draft': state['draft'], 'diagnostic': _diagnostic(state.get('issue')), 'feedback': state['feedback'],
-        'turns_remaining': turns-state['turn'], 'actions_remaining': policy.tool_actions-state['actions'],
+        'turns_remaining': turns-state['turn'], 'actions_remaining': limits.tool_actions-state['actions'],
         'initial_fragment': state.get('original_fragment'),
     }}
+    if packet.stage == 'design':
+        task = payload['task']
+        task['draft_diagnostic'] = task.pop('diagnostic')
+        task['latest_rejected_submission'] = state.get('latest_rejected_submission')
+        prompt += (' For restore_structure, artifact_json must encode the MatterPlan object itself. '
+                   'Use no draft wrapper. In each Source, received is a list of strings naming '
+                   'earlier-listed Sources available on that Source date. The draft_diagnostic describes '
+                   'the unchanged stored draft. If a replacement was rejected, use its own artifact_json '
+                   'and diagnostic under latest_rejected_submission to continue the attempted repair.')
     return packet.model_copy(update={'prompt': prompt, 'payload': payload, 'output_schema': schema,
                                      'response_mode': 'json_schema'})
 

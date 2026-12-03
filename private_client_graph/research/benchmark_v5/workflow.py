@@ -197,7 +197,9 @@ def _design(request: CaseRequest, journal: Journal, state: State) -> State:
         require_path_capacity(request, journal)
     def validate(plan: MatterPlan) -> None:
         if len(plan.sources) > profile.max_sources:
-            raise ArtifactIssue(Diagnostic(kind='structural', reason='Matter plan exceeds the committed Source limit'))
+            raise ArtifactIssue(Diagnostic(kind='structural', paths=(('sources',),),
+                                           reason=f'Matter plan has {len(plan.sources)} Sources. '
+                                                  f'The committed maximum is {profile.max_sources}.'))
 
     inputs = _design_input(request, state['inventory'])
     plan = _ask(journal, 'design', 'design', inputs, profile.designer, MatterPlan, validate=validate)
@@ -247,7 +249,7 @@ def _round_routes(profile: Qualification, journal: Journal, *, native_evidence=F
 def _task_routes(stage: Stage, route: ModelRoute, journal: Journal) -> list[ModelRoute]:
     limits = journal.limits
     if limits.tool_execution and stage in limits.tool_execution.stages:
-        return [route] * (1 + limits.tool_execution.payable_turns(route))
+        return [route] * (1 + limits.tool_execution.limits_for(stage).payable_turns(route))
     if limits.remediation and stage in limits.remediation.stages:
         return [route, route]
     return [route] * (1 + int(bool(limits.output_retries and stage in {'author', 'review'})))

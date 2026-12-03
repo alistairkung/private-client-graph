@@ -29,11 +29,19 @@ Action = Literal['unwrap_exact_json', 'resubmit_artifact', 'correct_quotations',
 PathPart = int | str
 
 
+class ValidationDetail(Contract):
+    path: tuple[PathPart, ...]
+    code: str
+    message: str
+
+
 class Diagnostic(Contract):
     kind: Issue
     reason: str
     paths: tuple[tuple[PathPart, ...], ...] = ()
     edges: tuple[SemanticEdge, ...] = ()
+    errors: tuple[ValidationDetail, ...] = Field(default=(), exclude_if=lambda value: not value)
+    omitted_errors: int = Field(default=0, exclude_if=lambda value: not value)
 
 
 class ArtifactIssue(ValueError):
@@ -198,6 +206,8 @@ def _inspect(response: ProviderResponse, contract: type[T],
         edges = _affected_review_edges(value, review_kind, texts)
         return Diagnostic(kind=review_kind, reason=str(error), edges=edges), None
     except OutputContractFailure as error:
+        if stage == 'design' and isinstance(error.__cause__, ValidationError):
+            return _design_validation_error(error.__cause__, 'Matter plan validation failed'), None
         kind: Issue = ('truncated' if response.finish_reason == 'length'
                        else 'integrity' if response.output_error == 'duplicate_json_key'
                        else 'provider' if response.finish_reason not in {None, 'stop'}
@@ -209,6 +219,14 @@ def _inspect(response: ProviderResponse, contract: type[T],
     except ValueError as error:
         return Diagnostic(kind='documentary', reason=str(error)), None
     return None, value
+
+
+def _design_validation_error(error: ValidationError, reason: str) -> Diagnostic:
+    entries = error.errors(include_url=False, include_input=False, include_context=False)
+    details = tuple(ValidationDetail(path=item['loc'], code=item['type'], message=item['msg'])
+                    for item in entries[:24])
+    return Diagnostic(kind='structural', reason=reason, paths=tuple(item.path for item in details),
+                      errors=details, omitted_errors=len(entries) - len(details))
 
 
 def _affected_review_edges(value: ReviewerResponse, kind: Issue, texts: dict[str, str]) -> tuple[SemanticEdge, ...]:
