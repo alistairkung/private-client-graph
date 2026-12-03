@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from private_client_graph.canonical_state import reconstruct_graph
 from .agent_designs import AgentDesign
-from .artifacts import BudgetExceeded, Bundle, _safe_id, write_json_once
+from .artifacts import BudgetExceeded, Bundle, _safe_id, utc_now, write_json_once
 from .digests import value_digest
 from .hybrid_origin import HybridCondition, HybridOrigin
 from .provider import ModelRequest, ModelResponse, ModelSettings, request_messages
@@ -114,7 +114,8 @@ def execute_graph(bundle: Bundle, origin: HybridOrigin, capability: GraphCapabil
     if bundle.plan != plan:
         raise ValueError('Verified parent inputs or capability differ from the frozen retained-graph plan')
     if recorded is None:
-        return GraphExecution(_verify_records(bundle, plan, origin, graph), 'replay')
+        with bundle.execution_lock(read_only=True):
+            return GraphExecution(_verify_records(bundle, plan, origin, graph), 'replay')
 
     if type(recorded) is not dict or any(type(key) is not str or
             (value is not None and type(value) is not ModelResponse) for key, value in recorded.items()):
@@ -135,7 +136,8 @@ def execute_graph(bundle: Bundle, origin: HybridOrigin, capability: GraphCapabil
         if reason == 'matrix_complete':
             closure = _closure_path(bundle)
             if not closure.exists():
-                write_json_once(closure, _closed_matrix(bundle, results))
+                write_json_once(closure, {**_closed_matrix(bundle, results), 'finished_at': utc_now(),
+                                         'new_attempts': bundle.attempt_count - dispatch.initial_count})
         return GraphExecution(results, reason)
 
 
@@ -243,9 +245,15 @@ def _verify_records(bundle: Bundle, plan: RetainedGraphPlan, origin: HybridOrigi
     if records.attempts or records.tools or records.results:
         raise ValueError('Retained operations fall outside the reconstructed action sequence')
     closure = _closure_path(bundle)
-    if closure.exists() and (len(results) != len(plan.conditions)
-                             or json.loads(closure.read_bytes()) != _closed_matrix(bundle, results)):
-        raise ValueError('The completed Run is missing committed outcomes or differs from its session closure')
+    if closure.exists():
+        session = json.loads(closure.read_bytes())
+        if not isinstance(session, dict):
+            raise ValueError('Invalid recorded session closure')
+        _attempt_timestamp(session.pop('finished_at', None), 'Invalid recorded session closure')
+        new_attempts = session.pop('new_attempts', None)
+        if (type(new_attempts) is not int or not 0 <= new_attempts <= bundle.attempt_count
+                or len(results) != len(plan.conditions) or session != _closed_matrix(bundle, results)):
+            raise ValueError('The completed Run is missing committed outcomes or differs from its session closure')
     return tuple(results)
 
 
@@ -255,6 +263,7 @@ def _closure_path(bundle: Bundle) -> Path:
 
 def _closed_matrix(bundle: Bundle, results: list[RetainedGraphResult] | tuple[RetainedGraphResult, ...]) -> dict:
     return {'stop_reason': 'matrix_complete', 'attempts_total': bundle.attempt_count,
+            'task_attempts_total': bundle.task_attempt_count,
             'outcomes_sha256': value_digest([row.model_dump(mode='json') for row in results])}
 
 
