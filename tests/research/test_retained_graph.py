@@ -18,7 +18,7 @@ from private_client_graph.research.hybrid_origin import DomainValue, HybridCondi
 from private_client_graph.research.provider import ModelRequest, ModelResponse, request_messages
 from private_client_graph.research.reflection_replay import reflection_request
 from private_client_graph.research.results import ResearchResult
-from private_client_graph.research.retained_graph import ModelCall, Terminate, execute_graph, freeze_graph_plan
+from private_client_graph.research.retained_graph import ModelCall, Terminate, ToolCall, execute_graph, freeze_graph_plan
 
 
 QUOTE = 'Ada accepted the appointment on 4 May.'
@@ -282,3 +282,44 @@ def test_pruning_cannot_publish_an_added_relationship_with_no_changes(tmp_path, 
                             recorded=_fixtures({'reflection': {'decisions': []}})).results
     assert result.reflection.decisions == []
     assert result.state == parent.conditions[0].state.read()
+
+
+def test_completeness_cannot_force_search_after_an_empty_plan(tmp_path, parent):
+    class ForceSearch(HybridCompleteness):
+        def next_action(self, condition, outcomes, settings):
+            if 'completeness_search' in outcomes and 'source_search' not in outcomes:
+                return ToolCall('source_search')
+            return super().next_action(condition, outcomes, settings)
+
+    bundle = _bundle(tmp_path, parent, HybridCompleteness())
+    with pytest.raises(ValueError, match='trusted operation contract'):
+        execute_graph(bundle, parent, ForceSearch(), recorded=_fixtures({'completeness_search': {'searches': []}}))
+    assert bundle.attempt_count == 1
+    assert not list((bundle.path / 'tools').glob('*.json'))
+    assert not list((bundle.path / 'results').glob('*.json'))
+
+
+def test_completed_run_cannot_lose_its_terminal_result(tmp_path, parent):
+    capability = HybridPruning()
+    bundle = _bundle(tmp_path, parent, capability)
+    execute_graph(bundle, parent, capability, recorded=_fixtures({'reflection': {'decisions': []}}))
+    (bundle.path / 'results' / 'A1.json').unlink()
+    with pytest.raises(ValueError, match='completed Run is missing'):
+        execute_graph(bundle, parent, capability)
+
+
+@pytest.mark.parametrize(('field', 'value'), [('finished_at', 'not a timestamp'), ('provider_seconds', -10)])
+def test_malformed_completion_cannot_unlock_search(tmp_path, parent, field, value):
+    capability = HybridCompleteness()
+    bundle = _bundle(tmp_path, parent, capability)
+    checkpoints = iter((False, True))
+    fixtures = _fixtures({'completeness_search': PLAN})
+    execute_graph(bundle, parent, capability, recorded=fixtures, should_stop=lambda: next(checkpoints))
+    receipt = bundle.path / 'attempts' / 'A1-completeness_search.finished.json'
+    completion = json.loads(receipt.read_bytes())
+    completion[field] = value
+    receipt.write_text(json.dumps(completion))
+    with pytest.raises(ValueError, match='Invalid sealed model completion'):
+        execute_graph(bundle, parent, capability, recorded=fixtures)
+    assert bundle.attempt_count == 1
+    assert not list((bundle.path / 'tools').glob('*.json'))
