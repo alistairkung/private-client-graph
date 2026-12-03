@@ -1,8 +1,7 @@
 """Paired execution over frozen inputs, with explicit live gates and no retries."""
 import time
 from collections.abc import Callable, Iterator
-from typing import Any, Literal, Protocol
-from uuid import uuid4
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from private_client_graph.evaluation import evaluate_graph
 from private_client_graph.graph import build_graph, build_canonical_state
@@ -14,7 +13,7 @@ from private_client_graph.models.canonical_state import CanonicalState
 from private_client_graph.pipeline import Pipeline, PipelineConfig, PipelineInput, PipelineExecutionError
 from private_client_graph.resolution import EndpointEdits, ResolutionRequest, ResolutionProvider
 from . import tracing as trace
-from .artifacts import Bundle, BudgetExceeded, code_snapshot, dependency_versions, utc_now, write_json_once
+from .artifacts import Bundle, BudgetExceeded, code_snapshot, dependency_versions, write_json_once
 from .benchmark_v4_discovery_origin import DiscoveryOrigin, ReflectionOrigin
 from .benchmark_v4_origin import ExtractionOrigin
 from .completeness import CompletenessOrigin
@@ -22,11 +21,14 @@ from .inputs import ResearchInput
 from .plan import FiniteExperimentPlan
 from .run_plan import RunPlan
 from .metrics import IdentityDiagnostics, estimate_cost, identity_diagnostics
-from .provider import ModelRequest, ModelResponse, TokenUsage, resolution_model_request
+from .provider import ModelRequest, ModelResponse, TokenUsage, extraction_model_request, resolution_model_request
 from .recovery_inputs import RecoveryOrigin
 from .retained_graph_plan import RetainedGraphPlan
 from .results import ResearchResult
 from .source_attribution import diagnose_source_attribution
+
+if TYPE_CHECKING:
+    from .execution import Execution
 
 Provider = Callable[[ModelRequest], ModelResponse]
 
@@ -57,24 +59,17 @@ def execute_shared_pipeline(bundle: Bundle, *, provider: Provider,
                             tracing: trace.ResearchTracing | None) -> dict[str, Any]:
     if isinstance(origin, (DiscoveryOrigin, ReflectionOrigin, RecoveryOrigin, CompletenessOrigin)):
         raise ValueError('The shared extraction pipeline cannot run retained discovery packets')
-    initial_count = bundle.attempt_count
-    stop_reason = 'matrix_complete'
-    with bundle.execution_lock():
-        # All writes, including task-wide budget reservations, precede dispatch.
-        try:
-            for sample in origin.samples.values() if origin else _ordered_inputs(bundle):
-                _checkpoint(should_stop)
-                _run_pair(bundle, sample, provider, initial_count, max_new_attempts, should_stop, tracing)
-            for sample in _fresh_inputs(bundle, provider, initial_count, max_new_attempts, should_stop, tracing):
-                _run_pair(bundle, sample, provider, initial_count, max_new_attempts, should_stop, tracing)
-        except BudgetExceeded as error:
-            stop_reason = str(error)
-        session = {'finished_at': utc_now(), 'stop_reason': stop_reason,
-                   'new_attempts': bundle.attempt_count - initial_count,
-                   'attempts_total': bundle.attempt_count,
-                   'task_attempts_total': bundle.task_attempt_count}
-        write_json_once(bundle.path / 'sessions' / f'{uuid4().hex}.json', session)
-    return session
+    from .execution import run_execution
+
+    def perform(execution: 'Execution') -> None:
+        for sample in origin.samples.values() if origin else _ordered_inputs(bundle):
+            execution.checkpoint()
+            _run_pair(bundle, sample, execution, tracing)
+        for sample in _fresh_inputs(bundle, execution, tracing):
+            _run_pair(bundle, sample, execution, tracing)
+
+    return run_execution(bundle, provider=provider, max_new_attempts=max_new_attempts,
+                         should_stop=should_stop, perform=perform)
 
 
 def validate_execution(bundle: Bundle, live: bool
@@ -171,18 +166,15 @@ def _invoke_provider(request: ModelRequest, attempt_id: str, provider: Provider)
     return {**observation, 'provider_seconds': provider_seconds}, finished
 
 
-def _run_pair(bundle: Bundle, sample: ResearchInput, provider: Provider,
-              initial_count: int, limit: int | None,
-              should_stop: Callable[[], bool], tracing: trace.ResearchTracing | None) -> None:
+def _run_pair(bundle: Bundle, sample: ResearchInput, execution: 'Execution',
+              tracing: trace.ResearchTracing | None) -> None:
     assert sample.extraction is not None
     if not isinstance(bundle.plan, RunPlan) or bundle.plan.resolver == 'none':
         _save_baseline_if_needed(bundle, sample, tracing)
     repetitions = bundle.plan.resolution_repetitions
     for repetition in range(1, repetitions + 1):
-        _checkpoint(should_stop)
-        _run_resolution_repetition(
-            bundle, sample, repetition, provider, initial_count, limit, should_stop, tracing
-        )
+        execution.checkpoint()
+        _run_resolution_repetition(bundle, sample, repetition, execution, tracing)
 
 
 def _save_baseline_if_needed(bundle: Bundle, sample: ResearchInput,
@@ -215,10 +207,7 @@ def _run_resolution_repetition(
     bundle: Bundle,
     sample: ResearchInput,
     repetition: int,
-    provider: Provider,
-    initial_count: int,
-    limit: int | None,
-    should_stop: Callable[[], bool],
+    execution: 'Execution',
     tracing: trace.ResearchTracing | None,
 ) -> None:
     attempt_id = f'{sample.sample_id}-resolve-{repetition}'
@@ -233,7 +222,7 @@ def _run_resolution_repetition(
         operational_request = resolution_model_request(request, bundle.plan.settings)
         with trace.span('Resolution'):
             started = time.perf_counter()
-            observation = _observe(bundle, attempt_id, operational_request, provider, initial_count, limit, should_stop)
+            observation = execution.observe(attempt_id, operational_request)
             observation_seconds = time.perf_counter() - started
             return EndpointEdits.model_validate(_observed_payload(observation))
 
@@ -413,14 +402,13 @@ def _trace_result(result: ResearchResult) -> None:
         trace.mark_error(result.error_type)
 
 
-def _fresh_inputs(bundle: Bundle, provider: Provider, initial_count: int,
-                  limit: int | None, should_stop: Callable[[], bool],
+def _fresh_inputs(bundle: Bundle, execution: 'Execution',
                   tracing: trace.ResearchTracing | None) -> Iterator[ResearchInput]:
     if not bundle.plan.fresh_extractions:
         return
     include_baseline = not isinstance(bundle.plan, RunPlan) or bundle.plan.resolver == 'none'
     for template, sample_id in _fresh_templates(bundle):
-        _checkpoint(should_stop)
+        execution.checkpoint()
         sample = _fresh_sample(template, sample_id)
         attempt_id = f'{sample_id}-extraction'
         baseline_id = f'{sample_id}-noop'
@@ -431,18 +419,17 @@ def _fresh_inputs(bundle: Bundle, provider: Provider, initial_count: int,
             with trace.observation(bundle, shared_tracing, attempt_id, sample_id=sample_id,
                                    template_id=template.sample_id, shared_extraction=True):
                 with trace.span('Semantic Extraction'):
-                    observation = _observe(bundle, attempt_id, request, provider, initial_count, limit, should_stop)
+                    observation = execution.observe(attempt_id, request)
                     return _observed_payload(observation)
 
         def extract(source: str) -> ExtractionResult:
             return ExtractionResult.model_validate(payload(
-                ModelRequest(stage='extraction', source=source, settings=bundle.plan.settings)))
+                extraction_model_request(source, bundle.plan.settings)))
 
         def extract_sources(sources: list[Source]) -> SourcedExtractionResult:
             plan = bundle.plan
-            return SourcedExtractionResult.model_validate(payload(ModelRequest(stage='extraction',
-                source=sample.source, sources=sources, settings=plan.settings,
-                extractor_version=plan.extractor_version if isinstance(plan, RunPlan) else 'v1')))
+            return SourcedExtractionResult.model_validate(payload(extraction_model_request(sample.source, plan.settings, sources=sources,
+                version=plan.extractor_version if isinstance(plan, RunPlan) else 'v1')))
 
         baseline_tracing = tracing if include_baseline and not bundle.has_result(baseline_id) else None
         with trace.observation(bundle, baseline_tracing, baseline_id, sample_id=sample_id,

@@ -130,6 +130,11 @@ class ModelRequest(BaseModel):
         return self
 
 
+def extraction_model_request(source: str, settings: ModelSettings, *, sources: list[Source] | None = None,
+                             version: ExtractorVersion = 'v1') -> ModelRequest:
+    return ModelRequest(stage='extraction', source=source, sources=sources, settings=settings, extractor_version=version)
+
+
 def resolution_model_request(request: ResolutionRequest, settings: ModelSettings) -> ModelRequest:
     return ModelRequest(stage='resolution', source=request.source, extraction=request.extraction, settings=settings)
 
