@@ -29,7 +29,7 @@ class AgentState(TypedDict, total=False):
     original_fragment: str | None
     feedback: dict
     terminal: str
-    submitted: bool
+    accepted: bool
     classification: Literal['individual_budget', 'provider_failure', 'declined']
 
 
@@ -67,7 +67,7 @@ def execute_tool_task(journal: Journal, slot: str, packet: Packet, contract: typ
         state = _draft_state(draft, issue)
         if issue is None:
             state['terminal'] = 'accepted initial artifact'
-            state['submitted'] = True
+            state['accepted'] = True
         elif issue.kind in {'provider', 'integrity'}:
             state['terminal'] = issue.reason
             state['classification'] = 'provider_failure'
@@ -108,7 +108,7 @@ def execute_tool_task(journal: Journal, slot: str, packet: Packet, contract: typ
         graph.add_conditional_edges(node, lambda state: END if 'terminal' in state else 'act')
     result = graph.compile().invoke({}, config={'recursion_limit': policy.model_turns + 4})
     terminal = result['terminal']
-    if result.get('submitted'):
+    if result.get('accepted'):
         journal.retain(f'{slot}.terminal.json', {'artifact': result['draft'], 'agent_outcome': terminal})
         return contract.model_validate(result['draft'])
     issue = result.get('issue')
@@ -137,11 +137,14 @@ def _apply_turn(journal: Journal, attempt: str, tools: ArtifactTools[T], state: 
         draft = outcome.draft
         feedback = {'status': outcome.status, 'tool': proposal.action.tool, **outcome.details}
         if outcome.status == 'applied':
-            issue, _ = tools.assess(ProviderResponse(output=draft))
-        if outcome.status in {'submitted', 'declined'}:
-            updates = {'terminal': outcome.details.get('reason', 'submitted'), 'submitted': outcome.status == 'submitted'}
-            if outcome.status == 'declined':
-                updates['classification'] = 'declined'
+            issue, validated = tools.assess(ProviderResponse(output=draft))
+            if issue is None:
+                assert validated is not None
+                draft = validated.model_dump(mode='json')
+                feedback['automatic_completion'] = True
+                updates = {'terminal': 'accepted validated correction', 'accepted': True}
+        elif outcome.status == 'declined':
+            updates = {'terminal': outcome.details['reason'], 'classification': 'declined'}
     except (RejectedAction, OutputContractFailure) as error:
         feedback = {'status': 'rejected', 'reason': str(error),
                     'tool': proposal.action.tool if proposal else None}
@@ -162,9 +165,11 @@ def _action_packet(packet: Packet, state: AgentState, turns: int, policy: ToolEx
     _strict_action_literals(schema)
     prompt = (packet.prompt + '\nContinue your own task by returning reflection and exactly one typed action. '
               'Read only the authorized packet and tool results. Rejected actions leave your draft unchanged. '
-              'For quotation patches use diagnosed paths and exact quotations. Only reconsider eligible opinions. '
+              'For quotation patches use diagnosed paths and select a returned passage_id or an authorized source_id '
+              'with absolute start and end offsets. Offsets count Unicode characters from zero and exclude the end. '
+              'The tool builds the verbatim quotation. Only reconsider eligible opinions. '
               'For a Source ID that cannot be resolved, keep it in an added unresolved note as an invalid identifier. '
-              'Restore structure only for invalid representations. Validate or submit your current draft when ready. '
+              'Restore structure only for invalid representations. The task completes as soon as a corrected draft validates. '
               'Use declare_inability when you cannot finish under the authorized bounds.')
     payload = {'original_input': packet.payload, 'task': {
         'draft': state['draft'], 'diagnostic': _diagnostic(state.get('issue')), 'feedback': state['feedback'],

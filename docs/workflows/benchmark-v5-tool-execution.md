@@ -1,5 +1,7 @@
 # Benchmark v5 tool-using execution
 
+This document describes Case protocol v6 and the completed feasibility pilot. Use `ac70a1c8` to replay that pilot. [Case protocol v7](benchmark-v5-tool-completion-and-quotations.md) adds deterministic completion and quotation selection.
+
 ## What failed
 
 The previous reviewer remediation probe dispatched one initial review and one corrective turn. The corrective reply fixed three quotations and swapped the endpoints of three directed relationships. The legacy scope guard correctly rejected the derivative. It then stopped the campaign because the provider could only return a whole replacement artifact and the workflow classified a prevented mutation as a hard stop. The other nine seats never ran. The earlier run and its receipts remain verifiable with `ee39ee7d`.

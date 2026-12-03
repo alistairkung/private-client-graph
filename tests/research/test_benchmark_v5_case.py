@@ -707,11 +707,11 @@ def test_case_tool_roles_replay_through_admission(tmp_path):
                 'tool': 'restore_structure', 'artifact_json':
                 '{"title":"Appointment","text":"Marta Bell is trustee of Alder Trust."}',
             }})
-        return ProviderResponse(output={'reflection': 'The document now validates.', 'action': {'tool': 'submit'}})
+        pytest.fail('A valid author correction requires no additional provider turn')
 
     result = continue_case(tmp_path, identity, provider)
     assert result.disposition == 'admitted'
-    assert result.attempts == 10
+    assert result.attempts == 9
     assert len(result.admission.reference.proofs) == 1
     assert verify_case(tmp_path, identity) == result
 
@@ -730,7 +730,7 @@ def test_exhausted_reviewer_task_does_not_block_other_seats(tmp_path):
         if packet.stage == 'review':
             if 'task' in packet.payload:
                 return ProviderResponse(output={'reflection': 'Tried an ineligible action.', 'action': {
-                    'tool': 'correct_quotations', 'edits': [{'path': ['source'], 'source_id': 'deed', 'quote': 'Marta'}],
+                    'tool': 'correct_quotations', 'edits': [{'path': ['source'], 'selection': {'source_id': 'deed', 'start': 0, 'end': 5}}],
                 }})
             initial += 1
             if initial == 1:
@@ -793,11 +793,12 @@ def test_adjudication_tool_changes_only_the_diagnosed_quote(tmp_path):
             assert packet.payload['task']['diagnostic']['paths'] == [['rulings', 0, 'support', 0]]
             return ProviderResponse(output={'reflection': 'Use the exact signed sentence.', 'action': {
                 'tool': 'correct_quotations', 'edits': [{
-                    'path': ['rulings', 0, 'support', 0], 'source_id': 'deed',
-                    'quote': 'Marta Bell is trustee of Alder Trust.',
+                    'path': ['rulings', 0, 'support', 0],
+                    'selection': {'source_id': 'deed', 'start': 0, 'end': len('Marta Bell is trustee of Alder Trust.')},
+
                 }],
             }})
-        return ProviderResponse(output={'reflection': 'Submit the unchanged ruling.', 'action': {'tool': 'submit'}})
+        pytest.fail('A valid ruling correction requires no additional provider turn')
 
     result = continue_case(tmp_path, identity, provider)
     assert result.disposition == 'admitted'

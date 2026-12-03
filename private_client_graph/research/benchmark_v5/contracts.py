@@ -125,7 +125,7 @@ class RemediationPolicy(Contract):
 
 
 class ToolExecutionPolicy(Contract):
-    version: Literal['pcg-v5-tool-execution-v1'] = 'pcg-v5-tool-execution-v1'
+    version: Literal['pcg-v5-tool-execution-v2'] = 'pcg-v5-tool-execution-v2'
     stages: tuple[Stage, ...] = Field(min_length=1)
     reviewer_reconsideration: bool = False
     model_turns: int = Field(default=4, ge=1, le=8)

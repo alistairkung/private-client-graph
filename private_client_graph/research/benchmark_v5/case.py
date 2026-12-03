@@ -26,7 +26,7 @@ from .workflow import PROMPTS, case_graph, validate_stage_output
 
 
 class CasePlan(Contract):
-    version: Literal['pcg-v5-case-v6'] = 'pcg-v5-case-v6'
+    version: Literal['pcg-v5-case-v7'] = 'pcg-v5-case-v7'
     pricing_policy: str = PRICE_POLICY
     request: CaseRequest
     prompt_digest: str

@@ -7,6 +7,8 @@ from typing import Generic, Literal, TypeVar
 from benchmark_v3.exploratory_consensus import Opinion
 from pydantic import BaseModel, Field, ValidationError
 
+from private_client_graph.research.retained_inputs import value_digest
+
 from .contracts import Contract, Stage, Text
 from .providers import ProviderResponse, _parse_content
 from .remediation import (
@@ -37,10 +39,19 @@ class Validate(Contract):
     tool: Literal['validate']
 
 
+class SourceSpan(Contract):
+    source_id: Text
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+
+
+class PassageSelection(Contract):
+    passage_id: str = Field(min_length=1, max_length=160)
+
+
 class QuoteEdit(Contract):
     path: list[str | int] = Field(min_length=1, max_length=16)
-    source_id: Text
-    quote: Text
+    selection: SourceSpan | PassageSelection
 
 
 class CorrectQuotations(Contract):
@@ -63,16 +74,12 @@ class Restore(Contract):
     artifact_json: Text
 
 
-class Submit(Contract):
-    tool: Literal['submit']
-
-
 class DeclareInability(Contract):
     tool: Literal['declare_inability']
     reason: Text
 
 
-Tool = Inspect | ReadSource | SearchSources | Validate | CorrectQuotations | Consolidate | Reconsider | Restore | Submit | DeclareInability
+Tool = Inspect | ReadSource | SearchSources | Validate | CorrectQuotations | Consolidate | Reconsider | Restore | DeclareInability
 
 
 class AgentTurn(Contract):
@@ -86,7 +93,7 @@ class RejectedAction(ValueError):
 
 @dataclass(frozen=True)
 class ToolResult:
-    status: Literal['observed', 'applied', 'submitted', 'declined']
+    status: Literal['observed', 'applied', 'declined']
     details: dict
     draft: dict
 
@@ -122,10 +129,6 @@ class ArtifactTools(Generic[T]):
             return ToolResult('observed', self._documentary_tool(action), draft)
         if isinstance(action, DeclareInability):
             return ToolResult('declined', {'reason': action.reason}, draft)
-        if isinstance(action, Submit):
-            if issue:
-                raise RejectedAction('The current artifact has an unresolved validation diagnostic')
-            return ToolResult('submitted', {}, draft)
         if isinstance(action, Consolidate):
             if self.stage != 'review':
                 raise RejectedAction('Consolidation is available only for reviews')
@@ -135,10 +138,10 @@ class ArtifactTools(Generic[T]):
                 raise RejectedAction(str(error)) from error
             return ToolResult('applied', {}, consolidated.model_dump(mode='json'))
         if issue is None:
-            raise RejectedAction('The current artifact is valid and can be submitted')
+            raise RejectedAction('The current artifact already validates')
         allowed = _permitted_action(issue, reviewer_reconsideration=self.reviewer_reconsideration, texts=self.sources)
         if isinstance(action, CorrectQuotations) and allowed == 'correct_quotations':
-            return ToolResult('applied', {}, self._correct_citations(draft, action.edits, issue))
+            return self._correct_citations(draft, action.edits, issue)
         if isinstance(action, Reconsider) and self.stage == 'review' and allowed == 'reconsider_own_review':
             return ToolResult('applied', {}, self._reconsider(draft, action, issue))
         if isinstance(action, Restore) and (allowed == 'resubmit_artifact' or issue.kind == 'connection'):
@@ -148,37 +151,70 @@ class ArtifactTools(Generic[T]):
     def _documentary_tool(self, action: ReadSource | SearchSources) -> dict:
         if isinstance(action, ReadSource):
             text = self.sources.get(action.source_id)
-            if text is None or action.offset > len(text):
+            if text is None or action.offset >= len(text):
                 raise RejectedAction('Source or offset is outside this role’s documentary packet')
-            return {'source_id': action.source_id, 'offset': action.offset, 'text': text[action.offset:action.offset+800]}
+            end = min(len(text), action.offset + 800)
+            return self._passage(SourceSpan(source_id=action.source_id, start=action.offset, end=end))
         if not action.query.strip():
             raise RejectedAction('Search requires a literal expression')
         matches = []
         for source_id, text in self.sources.items():
             position = text.find(action.query)
             if position != -1:
-                start = max(0, position-120)
-                matches.append({'source_id': source_id, 'offset': start, 'text': text[start:position+len(action.query)+120]})
+                match_end = position + len(action.query)
+                span = SourceSpan(source_id=source_id, start=max(0, position-120), end=min(len(text), match_end+120))
+                literal = SourceSpan(source_id=source_id, start=position, end=match_end)
+                matches.append({**self._passage(span), 'match': self._selection_record(literal)})
             if len(matches) == 4:
                 break
         return {'matches': matches}
 
-    def _correct_citations(self, draft: dict, edits: list[QuoteEdit], issue: Diagnostic) -> dict:
+    def _correct_citations(self, draft: dict, edits: list[QuoteEdit], issue: Diagnostic) -> ToolResult:
         paths = [tuple(item.path) for item in edits]
         if len(set(paths)) != len(paths) or not set(paths) <= set(issue.paths):
             raise RejectedAction('Each quotation edit must address a different diagnosed citation')
         revised = deepcopy(draft)
+        selections = []
         for path, edit in zip(paths, edits, strict=True):
+            span = self._resolve_selection(edit.selection)
             parent = revised
             for part in path[:-1]:
                 parent = parent[part]
             prior = parent[path[-1]]
-            if prior['source_id'] in self.sources and prior['source_id'] != edit.source_id:
+            if prior['source_id'] in self.sources and prior['source_id'] != span.source_id:
                 raise RejectedAction('A quotation edit cannot change a known Source ID')
-            if not edit.quote.strip() or edit.quote not in self.sources.get(edit.source_id, ''):
-                raise RejectedAction('The replacement is not an exact quotation of an authorized Source')
-            parent[path[-1]] = {'source_id': edit.source_id, 'quote': edit.quote}
-        return revised
+            quote = self.sources[span.source_id][span.start:span.end]
+            if not quote.strip():
+                raise RejectedAction('A selected quotation must contain documentary text')
+            parent[path[-1]] = {'source_id': span.source_id, 'quote': quote}
+            selections.append({'path': edit.path, **self._selection_record(span)})
+        return ToolResult('applied', {'selections': selections}, revised)
+
+    def _passage(self, span: SourceSpan) -> dict:
+        return {**self._selection_record(span), 'text': self.sources[span.source_id][span.start:span.end]}
+
+    def _selection_record(self, span: SourceSpan) -> dict:
+        text = self.sources[span.source_id]
+        fingerprint = value_digest([span.source_id, text, span.start, span.end])
+        return {**span.model_dump(mode='json'),
+                'passage_id': f'{span.source_id}:{span.start}:{span.end}:{fingerprint[:16]}'}
+
+    def _resolve_selection(self, selection: SourceSpan | PassageSelection) -> SourceSpan:
+        if isinstance(selection, PassageSelection):
+            try:
+                source_id, start, end, _ = selection.passage_id.rsplit(':', 3)
+                span = SourceSpan(source_id=source_id, start=int(start), end=int(end))
+            except ValueError as error:
+                raise RejectedAction('Invalid passage identifier') from error
+        else:
+            span = selection
+        text = self.sources.get(span.source_id)
+        if text is None or not 0 <= span.start < span.end <= len(text):
+            raise RejectedAction('Quotation selection is outside an authorized Source body')
+        if (isinstance(selection, PassageSelection)
+                and self._selection_record(span)['passage_id'] != selection.passage_id):
+            raise RejectedAction('Passage identifier does not match the frozen Source text')
+        return span
 
     def _reconsider(self, draft: dict, action: Reconsider, issue: Diagnostic) -> dict:
         original = ReviewerResponse.model_validate(draft)
