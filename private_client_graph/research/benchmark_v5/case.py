@@ -13,20 +13,19 @@ from pydantic import TypeAdapter
 
 from private_client_graph.research.artifacts import BudgetExceeded, checksum
 from private_client_graph.research.fixtures import ROOT
-from private_client_graph.research.live_accounting import read_task, task_lock
 from private_client_graph.research.retained_inputs import value_digest
 
 from .contracts import (Admission, CaseRequest, CaseResult, Contract, Disposition, DisputeReview, Key, MatterPlan,
                         PanelDiagnostics, Qualification, Reference)
-from .providers import PRICE_POLICY, CaseProvider, OpenRouter, resolve_qualification
+from .providers import PRICE_POLICY, CaseProvider, OpenRouter, ProviderResponse, resolve_qualification
 from .qualification import criteria_results, votes
-from .storage import (AttemptFailure, Cancelled, Journal, LiveAuthority, case_dir, locked,
-                      private_root, put_record, read_record)
-from .workflow import PROMPTS, case_graph
+from .storage import (AttemptFailure, Cancelled, Journal, LiveAuthority, bind_live_authority, case_dir, locked,
+                      private_root, put_record, read_record, retry_slot)
+from .workflow import PROMPTS, case_graph, validate_stage_output
 
 
 class CasePlan(Contract):
-    version: Literal['pcg-v5-case-v2'] = 'pcg-v5-case-v2'
+    version: Literal['pcg-v5-case-v3'] = 'pcg-v5-case-v3'
     pricing_policy: str = PRICE_POLICY
     request: CaseRequest
     prompt_digest: str
@@ -76,11 +75,7 @@ def submit_case(root: Path, plan: CasePlan, *, request_key: str,
             raise ValueError('The request key already binds another case plan or authority')
         put_record(directory / 'submission.json', record)
         if authority:
-            task = read_task(root)
-            ledger = Path(task['ledger'])
-            with task_lock(ledger):
-                put_record(ledger / 'authorizations' / f'v5-{identity}.json',
-                           {**authority.model_dump(mode='json'), 'task_id': task['task_id'], 'kind': 'v5-case'})
+            bind_live_authority(root, identity, authority, kind='v5-case')
         if not (directory / 'runtime.json').exists():
             put_record(directory / 'runtime.json', _runtime_origin())
         if not (directory / 'inventory.json').exists():
@@ -249,6 +244,8 @@ def _panels(journal: Journal, profile: Qualification) -> tuple[PanelDiagnostics,
         valid = {}
         for seat in profile.seats:
             slot = f'r{revision}-review-{seat.id}'
+            if journal.has_attempt(retry_slot(slot)):
+                slot = retry_slot(slot)
             receipt = directory / f'{slot}.result.json'
             if not receipt.exists():
                 statuses[seat.id] = 'uncertain' if journal.has_attempt(slot) else 'not_dispatched'
@@ -258,7 +255,8 @@ def _panels(journal: Journal, profile: Qualification) -> tuple[PanelDiagnostics,
                 statuses[seat.id] = 'failed'
                 continue
             try:
-                valid[seat.id] = Review.model_validate(retained['response']['output'])
+                response = ProviderResponse.model_validate(retained['response'])
+                valid[seat.id] = validate_stage_output(response, Review)
             except ValueError:
                 statuses[seat.id] = 'malformed'
             else:

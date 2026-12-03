@@ -319,3 +319,140 @@ def test_uncommitted_openrouter_observation_retains_usage_and_fails_closed(tmp_p
     assert record['response']['provider'] == 'unapproved'
     assert result.attempts == 1 and result.reported_usd is not None
     assert verify_case(tmp_path, identity) == result
+
+
+@pytest.mark.parametrize(('stage', 'kind'), [
+    ('author', 'schema_echo'),
+    ('author', 'wrapped_document'),
+    ('review', 'truncated'),
+    ('review', 'markdown_and_prose'),
+    ('review', 'identical_duplicate'),
+    ('review', 'conflicting_positions'),
+    ('review', 'connect_error'),
+    ('review', 'read_timeout'),
+])
+def test_output_failure_retries_are_bounded_and_replayable(tmp_path, stage, kind):
+    import httpx2
+
+    def provider(packet):
+        response = DocumentaryProvider()(packet)
+        if packet.stage != stage or any(attempts.iterdir()):
+            return response
+        (attempts / 'first-call').touch(exist_ok=True)
+        if kind == 'schema_echo':
+            return ProviderResponse(output={'type': 'object', 'properties': {}, 'required': ['title', 'text']})
+        if kind == 'wrapped_document':
+            return ProviderResponse(output={'type': 'json_object', 'json_object': response.output})
+        if kind == 'truncated':
+            return ProviderResponse(output={}, raw_content='{"relationships":[{"source_id',
+                                    finish_reason='length', native_finish_reason='max_output_tokens',
+                                    reasoning_tokens=3584)
+        if kind == 'markdown_and_prose':
+            raw = '```json\n{"relationships":[],"unresolved":[],"contradictions":[]}\nReader notes'
+            return ProviderResponse(output={}, raw_content=raw, finish_reason='stop')
+        if kind == 'connect_error':
+            raise httpx2.ConnectError('provider connection could not be established')
+        if kind == 'read_timeout':
+            raise httpx2.ReadTimeout('dispatch outcome unknown')
+        opinion = response.output['relationships'][0]
+        repeated = opinion if kind == 'identical_duplicate' else {**opinion, 'position': 'uncertain'}
+        return ProviderResponse(output={**response.output, 'relationships': [opinion, repeated]})
+
+    import threading
+
+    lock = threading.Lock()
+
+    def fixture(packet):
+        with lock:
+            return provider(packet)
+
+    attempts = tmp_path / 'fixture'
+    attempts.mkdir()
+    tmp_path.chmod(0o700)
+    plan = preflight_case(request(limits={'output_retries': 1}))
+    identity = submit_case(tmp_path, plan, request_key=kind)
+    result = continue_case(tmp_path, identity, fixture)
+    terminal = kind in {'identical_duplicate', 'conflicting_positions', 'read_timeout'}
+    assert result.disposition == ('failed' if terminal else 'admitted')
+    retries = [name for name in result.receipt_digests if name.startswith('retry-') and name.endswith('.start.json')]
+    assert len(retries) == (0 if terminal else 1)
+    if kind == 'truncated':
+        assert all(status == 'valid' for status in result.panels[0].seats.values())
+    assert verify_case(tmp_path, identity) == result
+
+
+def test_native_openrouter_schema_and_completion_metadata(monkeypatch):
+    import json
+
+    import httpx2
+    from benchmark_v3.exploratory_consensus import Review
+
+    from private_client_graph.research.benchmark_v5.contracts import DocumentaryText
+    from private_client_graph.research.benchmark_v5.providers import OpenRouter
+    from private_client_graph.research.benchmark_v5.workflow import stage_packet
+
+    plan = preflight_case(CaseRequest())
+    route = plan.request.qualification.author
+    assert route.output_limit == 2048
+    reviewer = plan.request.qualification.seats[0].route
+    assert reviewer.output_limit == 8192
+
+    def post(url, *, json: dict, **kwargs):
+        calls.append(json)
+        return httpx2.Response(200, request=httpx2.Request('POST', url), json={
+            'model': route.model, 'provider': 'DeepInfra', 'id': 'fixture',
+            'choices': [{'finish_reason': 'length', 'native_finish_reason': 'max_output_tokens',
+                         'message': {'content': '{"part'}}],
+            'usage': {'prompt_tokens': 111, 'completion_tokens': 2048, 'cost': 0.001,
+                      'completion_tokens_details': {'reasoning_tokens': 1900}},
+        })
+
+    calls = []
+    monkeypatch.setattr(httpx2, 'post', post)
+    author_packet = stage_packet('author', {'purpose': 'fictional example'}, route, DocumentaryText)
+    result = OpenRouter('unused-key')(author_packet)
+    sent = calls[0]
+    assert sent['response_format'] == {'type': 'json_schema', 'json_schema': {
+        'name': 'pcg_case_author', 'strict': True, 'schema': author_packet.output_schema}}
+    assert sent['provider']['require_parameters'] is True
+    assert sent['plugins'] == [{'id': 'response-healing', 'enabled': False}, {'id': 'web', 'enabled': False}]
+    assert sent['max_tokens'] == 2048
+    assert json.loads(sent['messages'][1]['content']) == {'documentary_input': author_packet.payload}
+    assert set(author_packet.output_schema['properties']) == {'title', 'text'}
+    assert author_packet.output_schema['additionalProperties'] is False
+    assert result.finish_reason == 'length'
+    assert result.native_finish_reason == 'max_output_tokens'
+    assert result.reasoning_tokens == 1900
+    assert result.raw_content == '{"part'
+
+    review_packet = stage_packet('review', {}, reviewer, Review)
+    assert review_packet.output_schema['$defs']['Opinion']['additionalProperties'] is False
+    assert set(review_packet.output_schema['$defs']['Citation']['required']) == {'source_id', 'quote'}
+
+
+def test_discovered_profiles_display_preflight_stage_limits(capsys):
+    import json
+
+    from private_client_graph.research.benchmark_v5.__main__ import main
+
+    main(['discover'])
+    for profile in json.loads(capsys.readouterr().out)['qualification'].values():
+        committed = preflight_case(CaseRequest.model_validate({'qualification': profile})).request.qualification
+        assert committed.author.output_limit == 2048
+        assert {seat.route.output_limit for seat in committed.seats} == {8192}
+
+
+@pytest.mark.parametrize('retries', [0, 1])
+def test_schema_failure_stops_after_authorized_attempts(tmp_path, retries):
+    def malformed_author(packet):
+        if packet.stage == 'author':
+            return ProviderResponse(output={'json_object': {'title': 'Draft', 'text': 'Text'}})
+        return DocumentaryProvider()(packet)
+
+    tmp_path.chmod(0o700)
+    plan = preflight_case(request(limits={'output_retries': retries}))
+    identity = submit_case(tmp_path, plan, request_key='invalid-both-times')
+    result = continue_case(tmp_path, identity, malformed_author)
+    assert result.disposition == 'failed'
+    assert result.attempts == 2 + retries
+    assert verify_case(tmp_path, identity) == result

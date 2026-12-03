@@ -1,12 +1,12 @@
 """Case provider boundary with explicit per-request model and routing commitments."""
 import json
 from decimal import Decimal
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import httpx2
 from pydantic import Field
 
-from .contracts import Contract, ModelRoute, Qualification, Stage
+from .contracts import AUTHOR_OUTPUT_LIMIT, REVIEW_OUTPUT_LIMIT, Contract, ModelRoute, Qualification, Stage
 
 
 # Reviewed text-only routes. These envelopes include headroom over listed rates;
@@ -31,10 +31,17 @@ def resolve_route(route: ModelRoute) -> ModelRoute:
 def resolve_qualification(profile: Qualification) -> Qualification:
     return profile.model_copy(update={
         'designer': resolve_route(profile.designer),
-        'author': resolve_route(profile.author),
+        'author': _stage_route(profile.author, output_limit=AUTHOR_OUTPUT_LIMIT),
         'adjudicator': resolve_route(profile.adjudicator),
-        'seats': tuple(seat.model_copy(update={'route': resolve_route(seat.route)}) for seat in profile.seats),
+        'seats': tuple(seat.model_copy(update={'route': _stage_route(seat.route, output_limit=REVIEW_OUTPUT_LIMIT)})
+                       for seat in profile.seats),
     })
+
+
+def _stage_route(route: ModelRoute, *, output_limit: int) -> ModelRoute:
+    if 'output_limit' not in route.model_fields_set:
+        route = route.model_copy(update={'output_limit': output_limit})
+    return resolve_route(route)
 
 
 def _serving_labels(route: ModelRoute) -> tuple[str, ...]:
@@ -50,6 +57,10 @@ class Packet(Contract):
     payload: dict[str, Any]
     output_schema: dict[str, Any]
     route: ModelRoute
+    response_mode: Literal['json_object', 'json_schema'] = 'json_object'
+
+
+OutputError = Literal['invalid_json', 'expected_object', 'duplicate_json_key']
 
 
 class ProviderResponse(Contract):
@@ -61,6 +72,10 @@ class ProviderResponse(Contract):
     prompt_tokens: int | None = Field(default=None, ge=0)
     completion_tokens: int | None = Field(default=None, ge=0)
     usd: Decimal | None = Field(default=None, ge=0)
+    finish_reason: str | None = None
+    native_finish_reason: str | None = None
+    reasoning_tokens: int | None = Field(default=None, ge=0)
+    output_error: OutputError | None = None
 
 
 class RouteObservationError(ValueError):
@@ -83,10 +98,19 @@ class OpenRouter:
         route = packet.route
         if resolve_route(route) != route:
             raise ValueError('OpenRouter call does not use the committed price policy')
-        data = json.dumps({'documentary_input': packet.payload, 'required_json_schema': packet.output_schema},
-                          ensure_ascii=False)
+        user_input = {'documentary_input': packet.payload}
+        response_format: dict[str, Any] = {'type': packet.response_mode}
+        native_schema = packet.response_mode == 'json_schema'
+        if native_schema:
+            response_format['json_schema'] = {
+                'name': f'pcg_case_{packet.stage}', 'strict': True, 'schema': packet.output_schema,
+            }
+        else:
+            user_input['required_json_schema'] = packet.output_schema
+        data = json.dumps(user_input, ensure_ascii=False)
+        schema_bytes = len(json.dumps(response_format, ensure_ascii=False).encode())
         # A byte budget with protocol headroom bounds ordinary textual inputs conservatively.
-        if len((packet.prompt + data).encode()) + 512 > route.input_limit:
+        if len((packet.prompt + data).encode()) + schema_bytes + 512 > route.input_limit:
             raise ValueError('Case request exceeds its authorized input envelope')
         body = {
             'model': route.model,
@@ -96,9 +120,11 @@ class OpenRouter:
                               'completion': float(route.output_usd_per_million), 'request': 0},
             },
             'messages': [{'role': 'system', 'content': packet.prompt}, {'role': 'user', 'content': data}],
-            'response_format': {'type': 'json_object'},
+            'response_format': response_format,
             'max_tokens': route.output_limit,
         }
+        if native_schema:
+            body['plugins'] = [{'id': 'response-healing', 'enabled': False}, {'id': 'web', 'enabled': False}]
         if route.temperature is not None:
             body['temperature'] = route.temperature
         response = httpx2.post('https://openrouter.ai/api/v1/chat/completions', json=body,
@@ -107,13 +133,13 @@ class OpenRouter:
         response.raise_for_status()
         result = response.json()
         usage = result.get('usage') or {}
-        content = result['choices'][0]['message']['content']
-        try:
-            answer = json.loads(content)
-        except (ValueError, TypeError):
-            answer = None
+        choice = (result.get('choices') or [{}])[0]
+        content = (choice.get('message') or {}).get('content')
+        output, error = _parse_content(content, unique_keys=native_schema)
         observation = ProviderResponse(
-            output=answer if isinstance(answer, dict) else {},
+            output=output, output_error=error,
+            finish_reason=choice.get('finish_reason'), native_finish_reason=choice.get('native_finish_reason'),
+            reasoning_tokens=(usage.get('completion_tokens_details') or {}).get('reasoning_tokens'),
             raw_content=content if isinstance(content, str) else None,
             model=result.get('model'), provider=result.get('provider'), generation_id=result.get('id'),
             prompt_tokens=usage.get('prompt_tokens'), completion_tokens=usage.get('completion_tokens'),
@@ -121,6 +147,29 @@ class OpenRouter:
         )
         _verify_observation(route, observation)
         return observation
+
+
+class _DuplicateKey(ValueError):
+    pass
+
+
+def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    values = dict(pairs)
+    if len(pairs) != len(values):
+        raise _DuplicateKey
+    return values
+
+
+def _parse_content(content: Any, *, unique_keys: bool) -> tuple[dict, OutputError | None]:
+    try:
+        answer = json.loads(content, object_pairs_hook=_unique_object if unique_keys else None)
+    except _DuplicateKey:
+        return {}, 'duplicate_json_key'
+    except (ValueError, TypeError):
+        return {}, 'invalid_json'
+    if not isinstance(answer, dict):
+        return {}, 'expected_object'
+    return answer, None
 
 
 def _verify_observation(route: ModelRoute, observation: ProviderResponse) -> None:

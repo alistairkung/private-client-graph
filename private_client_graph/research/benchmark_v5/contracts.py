@@ -45,6 +45,10 @@ class CaseCriterion(Contract):
         return self
 
 
+AUTHOR_OUTPUT_LIMIT = 2048
+REVIEW_OUTPUT_LIMIT = 8192
+
+
 class ModelRoute(Contract):
     model: Text = 'deepseek/deepseek-v4-flash'
     provider: Text = 'deepinfra'
@@ -64,7 +68,7 @@ class ModelRoute(Contract):
 
 class ReviewerSeat(Contract):
     id: Key
-    route: ModelRoute = Field(default_factory=ModelRoute)
+    route: ModelRoute = Field(default_factory=lambda: ModelRoute(output_limit=REVIEW_OUTPUT_LIMIT))
 
 
 class Qualification(Contract):
@@ -73,7 +77,7 @@ class Qualification(Contract):
         default_factory=lambda: tuple(ReviewerSeat(id=f'r{i}') for i in range(1, 6)), min_length=1)
     threshold: int = Field(default=3, gt=0)
     designer: ModelRoute = Field(default_factory=ModelRoute)
-    author: ModelRoute = Field(default_factory=ModelRoute)
+    author: ModelRoute = Field(default_factory=lambda: ModelRoute(output_limit=AUTHOR_OUTPUT_LIMIT))
     adjudicator: ModelRoute = Field(default_factory=ModelRoute)
     search_followup: bool = False
     max_sources: int = Field(default=6, ge=1, le=65)
@@ -89,9 +93,11 @@ class Qualification(Contract):
 
 def preferred_qualification() -> Qualification:
     routes = (
-        ModelRoute(),
-        ModelRoute(model='openai/gpt-5-mini', provider='openai', family='openai'),
-        ModelRoute(model='anthropic/claude-haiku-4.5', provider='anthropic', family='anthropic'),
+        ModelRoute(output_limit=REVIEW_OUTPUT_LIMIT),
+        ModelRoute(model='openai/gpt-5-mini', provider='openai', family='openai',
+                   output_limit=REVIEW_OUTPUT_LIMIT),
+        ModelRoute(model='anthropic/claude-haiku-4.5', provider='anthropic', family='anthropic',
+                   output_limit=REVIEW_OUTPUT_LIMIT),
     )
     return Qualification(
         seats=tuple(ReviewerSeat(id=f'r{index}', route=route)
@@ -105,6 +111,7 @@ class Limits(Contract):
     attempts: int = Field(default=40, gt=0)
     max_usd: Decimal = Field(default=Decimal('4'), ge=0)
     repairs: int = Field(default=1, ge=0, le=1)
+    output_retries: Literal[0, 1] = 0
     parallelism: int = Field(default=5, gt=0, le=32)
     seconds: int = Field(default=2700, gt=0)
 

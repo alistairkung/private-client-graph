@@ -1,5 +1,7 @@
 # Two-Matter Benchmark v5 Case Generation feasibility pilot
 
+This document records the original feasibility protocol. Use revision `921d797393297e462f985e0c7496227ac5833e31` for its plans and offline verification. See the [output reliability investigation](benchmark-v5-output-reliability.md) for the proposed follow-up under Case protocol v3.
+
 Use the standalone Case Generation interface for two separate development commissions. Run the [exploratory request](../../research/protocols/benchmark-v5-feasibility/exploratory.yml) first and the [hypothesis-driven request](../../research/protocols/benchmark-v5-feasibility/hypothesis-driven.yml) second. The exploratory request leaves the hypothesis and documentary brief unset. The second exercises whether an operative trustee appointment can require complementary documentary proof. The hypothesis describes an observation to investigate. The designer determines the documentary history and the qualification workflow independently determines the reference.
 
 The exploratory request asks for four to six Sources and at least one formal Evidence target. The hypothesis-driven request asks for four to six Sources and one qualified Multi-Source trusteeship target. Record each Matter's independent qualification outcome and each criterion's attainment. A shortfall is a pilot result. Keep both commissions' artifacts, including diagnostic or rejected attempts.

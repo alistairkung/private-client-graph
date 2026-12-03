@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import fcntl
+import httpx2
 from pydantic import TypeAdapter
 
 from private_client_graph.research.artifacts import BudgetExceeded, checksum, write_json_once
@@ -20,6 +21,18 @@ from .providers import CaseProvider, OpenRouter, Packet, ProviderResponse, Route
 
 class AttemptFailure(ValueError):
     pass
+
+
+class DefinitiveConnectionFailure(AttemptFailure):
+    pass
+
+
+class RouteCommitmentFailure(AttemptFailure):
+    pass
+
+
+def retry_slot(slot: str) -> str:
+    return f'retry-{slot}'
 
 
 class Cancelled(ValueError):
@@ -62,12 +75,22 @@ class LiveAuthority(Contract):
     approval_reference: str
 
 
+def bind_live_authority(root: Path, identity: str, authority: LiveAuthority, *, kind: str) -> None:
+    task = read_task(root)
+    ledger = Path(task['ledger'])
+    with task_lock(ledger):
+        put_record(ledger / 'authorizations' / f'v5-{identity}.json',
+                   {**authority.model_dump(mode='json'), 'task_id': task['task_id'], 'kind': kind})
+
+
 class Journal:
-    def __init__(self, directory: Path, limits: Limits, provider: CaseProvider | None, *, replay: bool = False):
+    def __init__(self, directory: Path, limits: Limits, provider: CaseProvider | None, *,
+                 replay: bool = False, kind: str = 'v5-case'):
         self.directory = directory
         self.limits = limits
         self.provider = provider
         self.replay = replay
+        self.kind = kind
         start = directory / 'execution-start.json'
         if not self.replay and self.provider is not None and not start.exists():
             put_record(start, {'started': time.time()})
@@ -170,6 +193,8 @@ class Journal:
             record = {'response': response.model_dump(mode='json'), 'failure': None}
         except RouteObservationError as error:
             record = {'response': error.response.model_dump(mode='json'), 'failure': str(error)}
+        except (httpx2.ConnectError, httpx2.ConnectTimeout) as error:
+            record = {'response': None, 'failure': type(error).__name__, 'definitive_connection_failure': True}
         except Exception as error:
             record = {'response': None, 'failure': type(error).__name__}
         record['latency_seconds'] = time.perf_counter() - started
@@ -189,7 +214,7 @@ class Journal:
         with task_lock(ledger):
             state = task_state(ledger)
             approval = read_record(ledger / 'authorizations' / f'{identity}.json')
-            if approval != {**authority, 'task_id': state['task_id'], 'kind': 'v5-case'}:
+            if approval != {**authority, 'task_id': state['task_id'], 'kind': self.kind}:
                 raise ValueError('Case authority differs from the task ledger')
             path = ledger / 'reservations' / f'{identity}-{slot}.json'
             if path.exists():
@@ -201,8 +226,11 @@ class Journal:
 
     @staticmethod
     def _response(record: dict) -> ProviderResponse:
+        if record.get('definitive_connection_failure') is True:
+            raise DefinitiveConnectionFailure(record['failure'])
         if record['failure']:
-            raise AttemptFailure(record['failure'])
+            failure = RouteCommitmentFailure if record['response'] is not None else AttemptFailure
+            raise failure(record['failure'])
         return ProviderResponse.model_validate(record['response'])
 
     def reconcile_live(self) -> None:

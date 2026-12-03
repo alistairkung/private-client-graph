@@ -8,7 +8,7 @@ from typing import Annotated, Any, TypedDict, TypeVar
 
 from benchmark_v3.exploratory_consensus import Citation, Position, Review
 from langgraph.graph import END, START, StateGraph
-from pydantic import BaseModel, Field, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from private_client_graph.extraction.recovery_search import scan_recovery_sources
 from private_client_graph.models.evaluation_result import SemanticEdge
@@ -18,9 +18,9 @@ from private_client_graph.research.retained_inputs import value_digest
 
 from .contracts import (Adjudication, CaseRequest, Contract, Dispute, DisputeKind, DisputeReview, DocumentaryText, MatterPlan,
                         ModelRoute, Reference, Stage, Triage)
-from .providers import Packet
+from .providers import Packet, ProviderResponse
 from .qualification import adjudication_input, exact, qualify, votes
-from .storage import Journal, put_record, read_record
+from .storage import DefinitiveConnectionFailure, Journal, put_record, read_record, retry_slot
 
 
 PROMPTS = {
@@ -31,10 +31,28 @@ PROMPTS = {
                'explain how this history differs from the supplied summaries, including documentary mechanisms '
                'rather than renamed parties. State when the inventory gives no basis for comparison.'),
     'author': ('Write this fictional Source in the participant’s voice using only the as-of knowledge and '
-               'applicable received correspondence. Write the authentic title and body without answer-key cues.'),
-    'review': ('Independently infer in-scope canonical endpoint names and relationships at the cutoff from the '
-               'documentary Sources. Distinguish support, rejection, uncertainty and omission. Cite exact body '
-               'text and keep alternatives intact. Record contradictory evidence and unresolved issues.'),
+               'applicable received correspondence. Avoid answer-key cues. Return exactly one JSON object '
+               'with two top-level string fields: title (the authentic document title) and text (the full body). '
+               'Use escaped newlines inside JSON strings. Do not return the schema, a wrapper, code fences, or '
+               'commentary. Generic example of the output format only: '
+               '{"title":"Delivery confirmation","text":"I received the signed copy on Tuesday."}'),
+    'review': ('Independently infer in-scope relationships at the cutoff from the documentary Sources. Use exact '
+               'endpoint names. For parent_of put parent first and child second. For settlor_of, trustee_of and '
+               'beneficiary_of put the person first and the trust second. For symmetric spouse_of and sibling_of '
+               'put the endpoint names in ascending order and treat the reverse order as the same proposition. '
+               'Give exactly one opinion per canonical (source, predicate, target), including across documents, '
+               'dates and evidence routes. Decide one position at the cutoff: support, reject or uncertain. '
+               'Explain evidence for and against a position in its reason or the unresolved/contradictions lists; '
+               'omit propositions you did not assess. Cite exact Source body text and keep distinct routes as '
+               'separate objects in the same opinion. Use empty lists when appropriate. Return exactly one JSON '
+               'object with relationships, unresolved and contradictions. Do not include a wrapper, code fences '
+               'or trailing commentary. Keep reasons concise. Generic example of the format only; use no example '
+               'names, quotations or IDs in your review: '
+               '{"relationships":[{"source":"Avery Park","predicate":"parent_of","target":"Casey Park",'
+               '"position":"support","confidence":"high","timing":"Recorded before cutoff",'
+               '"reason":"Signed record identifies the parent.","routes":[{"complete":true,"members":'
+               '[{"source_id":"EXAMPLE","quote":"Avery Park is Casey Park’s parent."}]}]}],'
+               '"unresolved":[],"contradictions":[]}'),
     'adjudicate': ('Decide what each specified majority proposition is established by, without inferring from '
                    'vote strength. Use only the complete frozen Sources at the cutoff. Require exact body '
                    'quotes. Distinguish support from sufficient proof. Give each essential member a material '
@@ -109,7 +127,8 @@ def case_graph(request: CaseRequest, journal: Journal, checkpointer=None):
 def _design(request: CaseRequest, journal: Journal, state: State) -> State:
     profile = request.qualification
     if not journal.has_attempt('design'):
-        routes = [profile.designer, *([profile.author] * profile.max_sources), *[r.route for r in profile.seats],
+        stage_routes = [*([profile.author] * profile.max_sources), *[seat.route for seat in profile.seats]]
+        routes = [profile.designer, *(stage_routes * (1 + request.limits.output_retries)),
                   profile.adjudicator, profile.adjudicator]
         if profile.search_followup:
             routes.append(profile.adjudicator)
@@ -257,10 +276,58 @@ def _disputes(reference: Reference, threshold: int) -> tuple[Dispute, ...]:
     return tuple(issue for _, issue in sorted(issues.items()))
 
 
+class OutputContractFailure(ValueError):
+    def __init__(self, reason: str, *, retryable: bool):
+        super().__init__(reason)
+        self.retryable = retryable
+
+
+def stage_packet(stage: Stage, payload: dict, route: ModelRoute, contract: type[BaseModel]) -> Packet:
+    schema = contract.model_json_schema()
+    native = stage in {'author', 'review'}
+    if native:
+        _portable_schema(schema)
+    return Packet(stage=stage, route=route, prompt=PROMPTS[stage], payload=payload, output_schema=schema,
+                  response_mode='json_schema' if native else 'json_object')
+
+
+def _portable_schema(schema: dict) -> None:
+    # Use the structural common subset on the wire. Full constraints still apply locally.
+    for keyword in ('title', 'minLength', 'minItems', 'pattern'):
+        schema.pop(keyword, None)
+    for children in (schema.get('properties', {}), schema.get('$defs', {})):
+        for child in children.values():
+            _portable_schema(child)
+    if 'items' in schema:
+        _portable_schema(schema['items'])
+
+
+def validate_stage_output(response: ProviderResponse, contract: type[T]) -> T:
+    if response.finish_reason not in {None, 'stop'}:
+        raise OutputContractFailure(f'Provider completion ended with {response.finish_reason}',
+                                    retryable=response.finish_reason == 'length')
+    if response.output_error:
+        raise OutputContractFailure(f'Provider response violates JSON output contract: {response.output_error}',
+                                    retryable=response.output_error != 'duplicate_json_key')
+    try:
+        return contract.model_validate(response.output)
+    except ValidationError as error:
+        # Model validators reject invalid identities or conflicting/duplicate canonical positions.
+        # Re-sampling those replies could select a different substantive judgment.
+        retryable = all(item['type'] != 'value_error' for item in error.errors(include_url=False))
+        raise OutputContractFailure(str(error), retryable=retryable) from error
+
+
 def _ask(journal: Journal, slot: str, stage: Stage, payload: dict, route: ModelRoute, contract: type[T]) -> T:
-    packet = Packet(stage=stage, route=route, prompt=PROMPTS[stage],
-                    payload=payload, output_schema=contract.model_json_schema())
-    return contract.model_validate(journal.attempt(slot, packet).output)
+    packet = stage_packet(stage, payload, route, contract)
+    if packet.response_mode != 'json_schema':
+        return contract.model_validate(journal.attempt(slot, packet).output)
+    try:
+        return validate_stage_output(journal.attempt(slot, packet), contract)
+    except (DefinitiveConnectionFailure, OutputContractFailure) as error:
+        if not journal.limits.output_retries or (isinstance(error, OutputContractFailure) and not error.retryable):
+            raise
+    return validate_stage_output(journal.attempt(retry_slot(slot), packet), contract)
 
 
 def _parallel(items: Iterable[Item], limit: int, call: Callable[[Item], Result]) -> list[Result]:
