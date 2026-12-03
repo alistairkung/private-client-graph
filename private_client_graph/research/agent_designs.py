@@ -276,7 +276,10 @@ _COMPLETENESS_V3 = replace(_COMPLETENESS_V2,
     label=_COMPLETENESS_V2.label.model_copy(update={'version': 3}),
     implementation='reflector-evidence-completeness-v3')
 _DESIGNS[EVIDENCE_COMPLETENESS] = replace(_COMPLETENESS_V3,
-    label=_COMPLETENESS_V3.label.model_copy(update={'version': 4}),
+    label=_COMPLETENESS_V3.label.model_copy(update={
+        'version': 4,
+        'description': 'Experimental additive Evidence enrichment for retained Exact-Edge Reflector relationships.',
+    }),
     implementation='reflector-evidence-completeness-v4', selectable=True,
     prompt_hashes=(*_COMPLETENESS_V3.prompt_hashes[:-1],
                    ('completeness_selection', '673db0aefd84b63b563da7ecf388e3cd4d3937e867628001fd2f2ed61c7bb356')))
