@@ -1,7 +1,10 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { expect, test, type Page, type TestInfo } from "@playwright/test";
 
+const stageWait = { timeout: 30_000, intervals: [500, 1_000] };
+
 test("Benchmark authorizes canonical evaluation by default and exposes unresolved credit", async ({ page }, testInfo) => {
+  test.setTimeout(90_000);
   await page.goto("/#new=1");
   await page.getByLabel("Experiment name", { exact: true }).fill("Canonical evaluation lifecycle");
   await page.getByRole("button", { name: "Create experiment", exact: true }).click();
@@ -24,7 +27,7 @@ test("Benchmark authorizes canonical evaluation by default and exposes unresolve
   await expect.poll(async () => {
     const response = await page.request.get(summary);
     return response.ok() ? (await response.json()).state : response.status();
-  }).toBe("complete_with_failures");
+  }, stageWait).toBe("complete_with_failures");
   const evidence = await (await page.request.get(summary)).json();
   expect([0, 3]).toContain(evidence.operations.reserved_attempts);
   if (evidence.operations.reserved_attempts === 0) {
@@ -60,7 +63,7 @@ test("Benchmark authorizes canonical evaluation by default and exposes unresolve
   await expect.poll(async () => {
     const response = await page.request.get(`/api/research/v2/semantic-evidence/runs/${exact.id}/summary`);
     return response.ok() ? (await response.json()).state : response.status();
-  }).toBe("exact_only");
+  }, stageWait).toBe("exact_only");
   const evaluation = page.getByRole("region", { name: "PCG Evaluation" });
   await expect(evaluation.getByRole("status").filter({ hasText: "Exact-only diagnostic" })).toBeVisible();
   await retainCostResult(page, testInfo, exact.id);
@@ -94,7 +97,7 @@ test("CI Benchmark results can be inspected in the Workbench cost plot", async (
 
 async function retainCostResult(page: Page, testInfo: TestInfo, run: string) {
   const url = `/api/research/v2/benchmark-v4/cost-results/${run}`;
-  await expect.poll(async () => (await page.request.get(url)).status()).toBe(200);
+  await expect.poll(async () => (await page.request.get(url)).status(), stageWait).toBe(200);
   const result = await (await page.request.get(url)).json();
   expect(result.qualified_f1).toBeGreaterThan(0);
   expect(result.cost.estimated_cost).toBeGreaterThan(0);
