@@ -4,7 +4,8 @@ import json
 import pytest
 
 from private_client_graph.research.artifacts import checksum
-from private_client_graph.workbench.hybrid_study import find_hybrid_semantic
+from private_client_graph.research.live_accounting import initialize_task
+from private_client_graph.workbench.hybrid_study import find_hybrid_semantic, import_completed_study
 from private_client_graph.workbench.run_inspection import read_run
 from private_client_graph.workbench.semantic_evidence_api import SemanticPairAssessment
 from private_client_graph.workbench.workspace_contracts import DraftUpdate, RunDraft
@@ -72,3 +73,22 @@ def test_semantic_reader_uses_final_sealed_evaluation_and_rejects_a_substitution
     path.write_bytes(raw + b' ')
     with pytest.raises(ValueError, match='Final semantic evaluation differs from the sealed import'):
         find_hybrid_semantic(tmp_path, run_id)
+
+
+def test_archive_import_rejects_task_ledger_substitution_before_publication(tmp_path):
+    root, task, evaluation = (tmp_path / name for name in ('workbench', 'task', 'evaluation'))
+    for directory in (root, task, evaluation):
+        directory.mkdir(mode=0o700)
+    initialize_task(task, 'Substituted Hybrid ledger')
+    files = {'full-evaluation.json': {}, 'study-findings.json': {},
+             'run-commitments.json': {'task_ledger_artifacts_sha256': '0' * 64}}
+    manifest = []
+    for name, value in files.items():
+        raw = json.dumps(value).encode()
+        (evaluation / name).write_bytes(raw)
+        manifest.append(f'{checksum(raw)}  {name}')
+    (evaluation / 'SHA256SUMS').write_text('\n'.join(manifest))
+
+    with pytest.raises(ValueError, match='Hybrid task ledger differs from the sealed evaluation custody'):
+        import_completed_study(root, task, evaluation)
+    assert not (root / 'experiments').exists()

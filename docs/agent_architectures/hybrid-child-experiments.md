@@ -186,8 +186,9 @@ uv run python -m private_client_graph.workbench.hybrid_study \
   --final-semantic "$HYBRID_FINAL_EVALUATION"
 ```
 
-The command verifies the completed graph replay and canonical evaluation
-commitments, then publishes a read-only workspace projection. The selected
+The command verifies the Run, ledger and phase commitments from the replay at
+the reviewed historical revision, then recomputes the canonical graph
+projection against the frozen parent. The selected
 treatment opens against its frozen control in the existing graph and Evidence
 inspector. The final semantic capsule supplies the new sealed assessments for
 both Completeness arms. The original graph-stage evaluation, Run identities,

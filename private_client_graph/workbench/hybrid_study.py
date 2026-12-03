@@ -14,8 +14,9 @@ from private_client_graph.research.benchmark_v4 import BenchmarkWorkload
 from private_client_graph.research.benchmark_v4_run import VerifiedV4Run, evaluate_retained_run
 from private_client_graph.research.benchmark_v4_scoring import evaluate_benchmark_v4
 from private_client_graph.research.evidence_quality import report_evidence_quality
-from private_client_graph.research.live_accounting import retained_run_attempts
-from private_client_graph.research.retained_graph_plan import RetainedGraphPlan
+from private_client_graph.research.digests import value_digest
+from private_client_graph.research.live_accounting import plan_digest, read_task, retained_run_attempts
+from private_client_graph.research.retained_graph_plan import HYBRID_CANARY, RetainedGraphPlan
 from private_client_graph.research.results import ResearchResult
 from private_client_graph.research.run_plan import RunPlan
 from .artifacts import artifact_digest
@@ -56,9 +57,14 @@ def import_completed_study(root: Path, task: Path, evaluation: Path) -> str:
         raise ValueError('Hybrid research import requires owner-only custody')
     report = json.loads(_sealed_evaluation_bytes(evaluation, 'full-evaluation.json'))
     verdicts = json.loads(_sealed_evaluation_bytes(evaluation, 'study-findings.json'))
+    custody = json.loads(_sealed_evaluation_bytes(evaluation, 'run-commitments.json'))
+    ledger = Path(read_task(task)['ledger'])
+    if custody['task_ledger_artifacts_sha256'] != artifact_digest(ledger):
+        raise ValueError('Hybrid task ledger differs from the sealed evaluation custody')
     task_rows = json.loads((task / 'frozen-canary-runs.json').read_bytes())
     rows = {row['id']: row for row in report['runs']}
-    if len(rows) != 4 or rows.keys() != {row['id'] for row in task_rows} or verdicts.keys() != rows.keys():
+    if len(rows) != 4 or rows.keys() != {row['id'] for row in task_rows} or verdicts.keys() != rows.keys() or (
+            rows.keys() != custody['runs'].keys()):
         raise ValueError('Hybrid study requires four matched complete treatment Runs')
     study_id = uuid5(NAMESPACE_URL, 'pcg-hybrid-v4:' + ':'.join(sorted(rows))).hex
     workload = load_private_workload()
@@ -70,7 +76,9 @@ def import_completed_study(root: Path, task: Path, evaluation: Path) -> str:
         target.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=root, prefix='.hybrid-import-') as pending:
             workspace = Path(pending) / study_id
-            study = _verified_projections(study_id, task, evaluation, rows, verdicts, workload, workspace)
+            study = _verified_projections(study_id, task, evaluation, rows, verdicts, workload, workspace, custody['runs'])
+            if custody['task_ledger_artifacts_sha256'] != artifact_digest(ledger):
+                raise ValueError('Hybrid task ledger changed during verification')
             write_record(workspace / 'hybrid-study.json', study.model_dump(mode='json'))
             write_record(workspace / 'workspace.json', {'schema_version': 1, 'id': study_id,
                 'created_at': utc_now(), 'read_only_import': True, 'command': {'request_id': study_id,
@@ -117,10 +125,9 @@ def import_final_semantic_evaluation(root: Path, study_id: str, evaluation: Path
             os.rename(staged, target)
 
 
-def _verified_projections(study_id, task, evaluation, rows, verdicts, workload, workspace) -> HybridStudy:
+def _verified_projections(study_id, task, evaluation, rows, verdicts, workload, workspace, commitments) -> HybridStudy:
     from private_client_graph.research.hybrid_children import graph_authority
     from private_client_graph.research.hybrid_origin import load_hybrid_origin
-    from private_client_graph.research.retained_graph import replay_authorized_graph
     from .hybrid_evaluation import _prediction
 
     controls: dict[str, tuple[Bundle, VerifiedV4Run]] = {}
@@ -134,11 +141,11 @@ def _verified_projections(study_id, task, evaluation, rows, verdicts, workload, 
             raise ValueError('Hybrid study provenance differs from the frozen treatment')
         parent_bundle, control = _control(controls, Path(plan.admission.parent_path), workload)
         origin = load_hybrid_origin(parent_bundle.path, workload, workers=graph_authority(plan.capability).requires_workers)
-        execution = replay_authorized_graph(bundle, origin, graph_authority(plan.capability))
-        if execution.stop_reason != 'matrix_complete' or tuple(r.sample_id for r in execution.results) != tuple(
-                item.id for item in workload.roster.inputs):
-            raise ValueError('Hybrid inspection requires 35 sealed Condition outcomes')
-        results: dict[str, ResearchResult] = {r.sample_id: r for r in execution.results}
+        if (origin.run_id != plan.parent_run_id or origin.manifest_digest != plan.parent_manifest_digest
+                or tuple((item.id, item.commitment) for item in origin.conditions)
+                != tuple((item.id, item.projection_digest) for item in plan.conditions)):
+            raise ValueError('Hybrid inspection parent differs from the original frozen projection')
+        results = _sealed_graph_outcomes(bundle, plan, commitments[identity])
         predictions = {key: _prediction(result, control.predictions[key]) for key, result in results.items()}
         scores = evaluate_benchmark_v4(workload, predictions, observation_origin='live', complete=True)
         scores.summary.scoring_sha256 = control.evaluation.summary.scoring_sha256
@@ -160,6 +167,29 @@ def _verified_projections(study_id, task, evaluation, rows, verdicts, workload, 
         detail = _detail(study_id, bundle, workload, control, bundle.plan.benchmark_design().label, None, None)
         _publish_projection(workspace, evaluation, detail)
     return HybridStudy(experiment_id=study_id, rows=board)
+
+
+def _sealed_graph_outcomes(bundle: Bundle, plan: RetainedGraphPlan, commitment: dict) -> dict[str, ResearchResult]:
+    """Read the graph archive sealed after replay at the reviewed historical revision."""
+    from private_client_graph.research.retained_graph import RetainedGraphResult
+
+    with bundle.execution_lock(read_only=True):
+        if ((commitment['parent'], commitment['treatment'], commitment['frozen_plan_sha256'],
+             commitment['run_artifacts_sha256']) != (plan.parent_run_id, plan.capability, plan_digest(bundle),
+                                                    artifact_digest(bundle.path))):
+            raise ValueError('Hybrid Run differs from the sealed graph archive')
+        raw = bundle.results()
+        indexed = {row['sample_id']: row for row in raw}
+        conditions = tuple(item.id for item in plan.conditions)
+        if len(raw) != 35 or set(conditions) != indexed.keys():
+            raise ValueError('Hybrid inspection requires 35 sealed Condition outcomes')
+        for phase in ('canary', 'remainder'):
+            snapshot = json.loads((bundle.path / 'sessions' / f'hybrid-{phase}-complete.json').read_bytes())
+            phase_rows = [indexed[key] for key in conditions if (key in HYBRID_CANARY) == (phase == 'canary')]
+            if snapshot != {'outcomes_sha256': value_digest(phase_rows)} or (
+                    phase == 'canary' and value_digest(snapshot) != commitment['original_canary_sha256']):
+                raise ValueError('Hybrid phase outcomes differ from the original seal')
+        return {key: RetainedGraphResult.model_validate(indexed[key]) for key in conditions}
 
 
 def _control(cache, path: Path, workload: BenchmarkWorkload) -> tuple[Bundle, VerifiedV4Run]:
