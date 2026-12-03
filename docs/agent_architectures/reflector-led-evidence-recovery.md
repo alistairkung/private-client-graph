@@ -1,6 +1,6 @@
 # Parallel Discovery + Reflector + Evidence Recovery
 
-This is the approved design for provider-free Phase 1. The paid pilot and the full Benchmark v4 comparison each require separate approval. See [ADR 0012](../adr/0012-bind-evidence-recovery-to-verified-reflection.md).
+Evidence Recovery is an experimental Agent Design. The completed seven-flag experiment cleared two supported uncertainty flags and preserved all 49 published parent graphs and 342 original Evidence attachments. It added no Evidence, and the full matched Benchmark v4 comparison tied the Exact-Edge parents on all five headline metrics. The canonical semantic replay also tied those parents. Live evaluations require separate approval. See [ADR 0012](../adr/0012-bind-evidence-recovery-to-verified-reflection.md).
 
 ## Settled decisions
 
