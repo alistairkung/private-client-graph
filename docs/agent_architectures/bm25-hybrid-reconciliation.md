@@ -122,7 +122,7 @@ The baseline can find conflicting text through an endpoint match or a verified d
 
 ## Grill decision 4 · Mandatory Evidence and surrounding context
 
-**Open.** Recommend carrying the complete verified worker packet, including every registered quotation, as mandatory reconciliation input. Let surrounding documentary text compete as ranked supplementary context. The quote inventory is reconstructed from both original worker outputs and keyed by exact text and Source ID. `ReconciliationEvidence.occurrences` lists worker references and quotation indices. Given a published Evidence item, repeat appearances in the Source share its Evidence identity. [Evidence identity](../../GLOSSARY.md) · [Quotation registration](../../private_client_graph/extraction/reasoned_reconciliation.py#L194) · [Canonical Evidence construction](../../private_client_graph/graph.py#L163)
+**Agreed.** Carry the complete verified worker packet, including every registered quotation, as mandatory reconciliation input. Surrounding documentary text competes for the ranked supplementary budget. The baseline has no mandatory neighborhood or anchor allocation. The quote inventory is reconstructed from both original worker outputs and keyed by exact text and Source ID. `ReconciliationEvidence.occurrences` lists worker references and quotation indices. Given a published Evidence item, repeat appearances in the Source share its Evidence identity. [Evidence identity](../../GLOSSARY.md) · [Quotation registration](../../private_client_graph/extraction/reasoned_reconciliation.py#L194) · [Canonical Evidence construction](../../private_client_graph/graph.py#L163)
 
 | Documentary material | Median qualified A | Median qualified B | U8 A | U8 B |
 | --- | ---: | ---: | ---: | ---: |
@@ -141,15 +141,50 @@ The provider-free profile used the 29 and 27 admitted qualified packets and the 
 
 - Carry worker candidates, Documentary Findings, and the verified `q` inventory into the request intact. Preserve ID, verbatim text, Source attribution and links to worker rows even when a retrieved passage overlaps a quotation. Establish publication authority through the existing `FinalSupportedResponse` and canonical builder. Retrieved spans can help interpret or challenge claims and supply documentary context for the reasoning step. Only an existing worker quotation reference can supply published Evidence. [Response projection and admission](../../private_client_graph/extraction/final_supported_relationships.py#L154) · [Canonical publication](../../private_client_graph/research/reconciliation_replay.py#L93)
 - Source neighborhoods, including a ranked chunk that contains or overlaps a quotation, remain eligible for supplementary context. Derive exact half-open locations from the attributed frozen Source when needed to assess overlap. Include every literal occurrence, including overlaps, for the comparison. Carry any selected passage's actual offsets through replay. A quotation ref keeps its original Source-and-text identity. Each positional occurrence is a possible location for context. Preserve that ambiguity even if only one of the locations appears in the selected passages.
-- Apply the global documentary budget to supplementary context in the context assembly round. Retain the mandatory worker block intact when assessing the total request envelope. Set the explicit outcome for an over-ceiling worker packet in the budget round. Measure how often retrieved passages include additional surroundings in the evaluation so a loss of local context can be distinguished from a missing quotation.
+- Apply the global documentary budget to supplementary context in the context assembly round. Retain the mandatory worker block intact when assessing the total request envelope. Set the explicit outcome for an over-ceiling worker packet in the budget round. Measure how often retrieved passages include additional surroundings as an evaluator-only diagnostic.
 
 The evaluation-specific nearby-context selector already enumerates exact occurrences and also adds bounded clause context for semantic judgments. Any reuse should stay with the literal occurrence mechanic, with context selection owned by this treatment. [Existing occurrence and context selector](../../private_client_graph/research/semantic_evidence/source_context.py#L50)
+
+## Grill decision 5 · Rank fusion, context assembly and budget
+
+**Open.** Recommend merging lists by best rank within each worker-raised relationship, using round-robin selection with Source diversity, and testing one supplementary budget at half the full documentary byte contribution. A single frozen policy applies in both arms.
+
+### Ranking and selection
+
+| Option | Trade-off |
+| --- | --- |
+| Pool native BM25 scores and take a global top-k | Simple, with an ordering affected by the length and inverse-document-frequency weights of each query. Cross-query scores are uncalibrated. |
+| Give each deduplicated query its own top-k or turn | Retains query coverage. A claim with many Documentary Findings and near-duplicate queries has more opportunities to fill the budget. |
+| Sum reciprocal rank contributions across queries | Combines ranks and rewards agreement across queries. The approved query families contain correlated lexical variants for the same relationship, which can turn redundant findings into multiple votes. [Reciprocal Rank Fusion](https://doi.org/10.1145/1571941.1572114) |
+| Use best rank within each relationship and rotate turns | Gives each relationship a turn regardless of finding count. It forgoes consensus bonuses and can prefer a passage returned by a single query. |
+
+1. Start from the full positive-match rankings under Q2. Identify a candidate passage by Source ID and half-open offsets. For each Hybrid-raised relationship key, merge the rankings of its associated queries by taking the passage's best ordinal rank. Break ties by frozen Source order, start and end. Retain the full query ranks and their origins in provenance. A deduplicated query can serve multiple relationship keys.
+2. Visit relationship keys in a stable order by original source name, relationship type value and original target name as represented in their Hybrid keys. Each sweep lets each key admit at most one new fitting span from its merged ranking and each Source contribute at most one new span in that sweep. When a Source has already contributed, defer its remaining candidates to later sweeps and look for the next eligible span. Clear the Source allowance on the next sweep. Stop when an entire sweep admits no new text. Coverage is best effort when the budget cannot hold a fitting passage for every key. Record affected keys, Sources and budget-driven skips in the assembly audit.
+3. Count identical and fully contained spans once. Merge overlapping or touching spans from the same Source using the exact contiguous slice of the authoritative text and retain the contributing passage and query provenance. A span already fully covered adds no text or charge and retains any additional relationship associations. Evaluate fit after overlap consolidation. Greedily skip overbudget candidates, continue looking for smaller candidates, and keep the selected spans verbatim.
+4. Render selected excerpts in frozen Source order, then offset order, with each Source ID and title once and separate start, end and text for each remaining interval. Disclose the excerpt scope in the request. Preserve gaps between noncontiguous passages. Use retrieval ranks for selection and original Source order for reading and replay.
+
+### One supplementary budget
+
+Set the supplementary allowance to `floor((full Sources array bytes - empty Sources array bytes) / 2)`, using the frozen full-context serializer. Measure treatment consumption as the increase in rendered request UTF-8 bytes from its own empty documentary context to its selected context. This includes passage text, attribution and interval metadata. Apply the same versioned serializer at each fit check. The mandatory worker block and treatment prompt are accounted for by the total request envelope. This is a deterministic wire-size budget. Provider-reported input and cached tokens determine the measured savings.
+
+| Provider-free baseline envelope | Qualified A | Qualified B | U8 A | U8 B |
+| --- | ---: | ---: | ---: | ---: |
+| Median full-context rendered input with framing | 26,929 bytes | 26,898 bytes | 86,110 bytes | 84,049 bytes |
+| Median proposed documentary allowance | 3,296 bytes | 3,296 bytes | 23,592 bytes | 23,592 bytes |
+| Median modeled input reduction at a full allowance | 11.5% | 11.9% | 27.4% | 28.1% |
+
+These figures use 29 and 27 admitted qualified packets and the two U8 packets. The worker-only proxy kept the existing control prompt and rendered an empty Source list for measurement. This comparison estimates byte headroom before the retrieved-context prompt is finalized and says nothing about provider billing or relevance. A fixed passage count gives very different coverage across Matters. A fixed byte cap can spend the full documentary volume on the smallest Matters and compress U8 much more. A fixed relative allowance leaves enough variation to observe cost and quality at one predeclared operating point. Multiple budgets would increase the paid matrix and invite development-case tuning.
+
+### Total request limits and empty outcomes
+
+- Independently apply the existing UTF-8 rendered-input envelope with its framing allowance, including the current output reservation and the frozen model context cap. Recompute it from the exact rendered treatment request before reservation. The effective supplementary headroom is the smaller of the documentary allowance and the remaining complete-request capacity. Never truncate the mandatory worker packet. [Request envelope](../../private_client_graph/research/reconciliation_replay.py#L27) · [Frozen output limit](../../private_client_graph/research/evidence_stage.py#L20)
+- If the worker block plus the retrieved-context prompt and empty framing already exceed the complete-request cap, record the Condition as explicitly unavailable for request-envelope overflow before reserving a provider attempt. The merged check raises before any Condition review if any packet overflows. Freeze a treatment preflight disposition alongside the existing worker packet digest and derive model slots from it so only the affected Condition loses its slot. Replay verifies that disposition. Report it under the existing `validation_failure` evaluation outcome with an explicit request-envelope reason, retaining all 35 Conditions and distinguishing upstream worker failure. A contract or retrieval integrity failure fails closed through execution and has its own outcome. [Current whole-Run preflight](../../private_client_graph/research/reasoned_reconciliation.py#L56) · [Attempt slot derivation](../../private_client_graph/research/run_plan.py#L274) · [Unavailable evaluation outcome](../../benchmark_v3/evaluation_protocol.py#L18)
+- With a valid index and worker packet, no queries, zero lexical matches, or no passage that fits produce an explicitly recorded empty documentary context under the same retrieved-context contract. Run the admitted reconciliation slot with the complete worker packet. Apply the same policy to small Matters and retain the retrieved-context request on every admitted slot. Report empty or budget-limited contexts and their outcomes, including how many queries, relationships and Sources remain uncovered.
 
 ## Decisions for subsequent rounds
 
 | Decision | Question to settle |
 | --- | --- |
-| Context assembly and budget | Query result merging, deduplication, ordering, coverage, global budget, empty matches and explicit fallback policy. |
 | Request and replay | Minimal excerpt-specific prompt changes, rendering and version commitments, span verification, minimal authoritative retrieval receipt and historical compatibility. |
 | Evaluation and progression | Evaluation diagnostics, practical quality and cost tolerances, integrity and availability gates, and approval boundaries for any novel semantic judgments. |
 
