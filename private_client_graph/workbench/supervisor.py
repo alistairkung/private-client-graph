@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from private_client_graph.research.artifacts import Bundle, utc_now, write_json_once
 from private_client_graph.research.runner import validate_execution, validate_environment
+from private_client_graph.research.retained_graph_plan import RetainedGraphPlan
 from private_client_graph.research.run_plan import RunPlan
 from .evidence import digest_text
 from .execution_contracts import Command, LiveApproval, RunStatus
@@ -139,7 +140,11 @@ def start(root: Path, identity: str, command: Command, *, continuation: bool = F
             if live:
                 bundle.authorization_id = authorization_id
             write_json_once(request, value)
-            validate_execution(bundle, live=live)
+            if isinstance(bundle.plan, RetainedGraphPlan):
+                from private_client_graph.research.live_accounting import validate_authorization
+                validate_authorization(bundle)
+            else:
+                validate_execution(bundle, live=live)
             event(bundle, 'running', 'Executing the Agent Design and constructing graphs.'
                   if plan.preview.evidence_call_maximum else 'Running live.' if live else 'Running offline.',
                   command.request_id)

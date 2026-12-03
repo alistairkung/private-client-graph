@@ -870,6 +870,7 @@ export type LiveApproval = {
   expected_task_cap: number;
   task_cap: number;
   continuation: boolean;
+  hybrid_phase?: "canary" | "remainder" | null;
 };
 
 export type Metrics = {

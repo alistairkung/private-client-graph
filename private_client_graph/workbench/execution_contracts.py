@@ -7,6 +7,7 @@ from private_client_graph.research.agent_designs import (
     EVIDENCE_COMPLETENESS, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT, PARALLEL_DISCOVERY_REFLECTOR,
     AgentDesignLabel, agent_design_catalogue,
 )
+from private_client_graph.research.retained_graph_plan import HybridPhase
 
 
 class Proposal(BaseModel):
@@ -151,6 +152,8 @@ class LiveApproval(Command):
     expected_task_cap: int = Field(ge=0)
     task_cap: int = Field(ge=1, le=10000)
     continuation: bool = False
+    hybrid_phase: HybridPhase | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
 
 
 class RunStatus(BaseModel):

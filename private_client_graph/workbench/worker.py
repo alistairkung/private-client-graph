@@ -9,6 +9,7 @@ from pathlib import Path
 from private_client_graph.research.demo import recorded_response
 from private_client_graph.research.artifacts import Bundle, checksum, write_json_once
 from private_client_graph.research.benchmark_v4_run import graph_stage_complete
+from private_client_graph.research.retained_graph_plan import RetainedGraphPlan
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.runner import execute
 from .planning import open_executable, require_live
@@ -21,34 +22,60 @@ def run(root: Path, identity: str, invocation: str, parent: int) -> None:
     def should_stop() -> bool:
         return (bundle.path / 'stops' / f'{invocation}.json').exists() or os.getppid() != parent
     try:
-        records = json.loads((bundle.path / 'recorded-responses.json').read_text())
-        live = bundle.plan.kind == 'live_experiment'
-        provider = partial(recorded_response, records=records)
-        stage = bundle.plan.evidence_stage if isinstance(bundle.plan, RunPlan) else None
-        if live:
-            require_live(root)
-            command = json.loads((bundle.path / 'commands' / f'{invocation}.json').read_text())
-            bundle.authorization_id = command.get('authorization_id', invocation)
-            from private_client_graph.research.provider import invoke_deepseek
-            provider = partial(invoke_deepseek, api_key=os.getenv('DEEPSEEK_API_KEY', ''),
-                               max_output_tokens=(2048 if isinstance(bundle.plan, RunPlan) and bundle.plan.is_evidence_recovery
-                                                  else stage.agent_output_tokens if stage else None))
-        if not stage or not graph_stage_complete(bundle):
-            with workbench_tracing(bundle) as tracing:
-                session = execute(bundle, provider=provider, live=live, tracing=tracing,
-                    max_new_attempts=plan.preview.invocation_cap, should_stop=should_stop)
-            reason = session['stop_reason']
-            if reason != 'matrix_complete':
-                _finish(root, bundle, 'stopped', reason, invocation)
-                return
-            if isinstance(bundle.plan, RunPlan) and bundle.plan.unified_benchmark_execution:
-                write_json_once(bundle.path / 'graph-complete.json',
-                                checksum((bundle.path / 'manifest.json').read_bytes()))
-        state, message = _evaluate_evidence(root, bundle, invocation, should_stop) if stage else (
-            'complete', 'Execution complete; inspect retained outcomes.')
+        if isinstance(bundle.plan, RetainedGraphPlan):
+            state, message = _execute_hybrid(bundle, invocation, should_stop)
+        else:
+            state, message = _execute_standard(root, bundle, invocation, plan.preview.invocation_cap, should_stop)
     except Exception as error:
         state, message = 'failed', f'Execution stopped: {type(error).__name__}. Inspect retained artifacts.'
     _finish(root, bundle, state, message, invocation)
+
+
+def _execute_standard(root: Path, bundle: Bundle, invocation: str, invocation_cap: int,
+                      should_stop: Callable[[], bool]) -> tuple[str, str]:
+    records = json.loads((bundle.path / 'recorded-responses.json').read_text())
+    live = bundle.plan.kind == 'live_experiment'
+    provider = partial(recorded_response, records=records)
+    stage = bundle.plan.evidence_stage if isinstance(bundle.plan, RunPlan) else None
+    if live:
+        require_live(root)
+        command = json.loads((bundle.path / 'commands' / f'{invocation}.json').read_text())
+        bundle.authorization_id = command.get('authorization_id', invocation)
+        from private_client_graph.research.provider import invoke_deepseek
+        provider = partial(invoke_deepseek, api_key=os.getenv('DEEPSEEK_API_KEY', ''),
+                           max_output_tokens=(2048 if isinstance(bundle.plan, RunPlan) and bundle.plan.is_evidence_recovery
+                                              else stage.agent_output_tokens if stage else None))
+    if not stage or not graph_stage_complete(bundle):
+        with workbench_tracing(bundle) as tracing:
+            session = execute(bundle, provider=provider, live=live, tracing=tracing,
+                              max_new_attempts=invocation_cap, should_stop=should_stop)
+        if session['stop_reason'] != 'matrix_complete':
+            return 'stopped', session['stop_reason']
+        if isinstance(bundle.plan, RunPlan) and bundle.plan.unified_benchmark_execution:
+            write_json_once(bundle.path / 'graph-complete.json', checksum((bundle.path / 'manifest.json').read_bytes()))
+    if stage:
+        return _evaluate_evidence(root, bundle, invocation, should_stop)
+    return 'complete', 'Execution complete; inspect retained outcomes.'
+
+
+def _execute_hybrid(bundle: Bundle, invocation: str, should_stop: Callable[[], bool]) -> tuple[str, str]:
+    from private_client_graph.research.live_accounting import validate_authorization
+    from private_client_graph.research.provider import invoke_deepseek
+    from .hybrid_execution import execute
+
+    plan = bundle.plan
+    assert isinstance(plan, RetainedGraphPlan) and plan.admission is not None
+    command = json.loads((bundle.path / 'commands' / f'{invocation}.json').read_text())
+    bundle.authorization_id = invocation
+    grant = validate_authorization(bundle)
+    if command.get('approval') != grant['request'] or command.get('plan_digest') != grant['plan_digest']:
+        raise ValueError('Worker command differs from the durable Hybrid phase approval')
+    provider = partial(invoke_deepseek, api_key=os.getenv('DEEPSEEK_API_KEY', ''),
+                       max_output_tokens=plan.admission.output_tokens)
+    reason = execute(bundle, provider, should_stop)
+    if reason == 'matrix_complete':
+        return 'complete', 'Hybrid graph execution complete. Inspect the retained outcomes.'
+    return 'stopped', reason
 
 
 def _evaluate_evidence(root: Path, bundle: Bundle, invocation: str, should_stop: Callable[[], bool]) -> tuple[str, str]:

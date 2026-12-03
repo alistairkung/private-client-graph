@@ -4,6 +4,7 @@ from pathlib import Path
 
 from private_client_graph.research.artifacts import Bundle, utc_now, write_json_once
 from private_client_graph.research.live_accounting import task_lock, task_state
+from private_client_graph.research.retained_graph_plan import RetainedGraphPlan
 from private_client_graph.research.run_plan import RunPlan
 from .execution_contracts import FrozenPlan, LiveApproval
 
@@ -11,10 +12,17 @@ from .execution_contracts import FrozenPlan, LiveApproval
 def authorize(bundle: Bundle, plan: FrozenPlan, approval: LiveApproval, origin: str) -> None:
     if approval.plan_digest != plan.digest:
         raise ValueError('Approval does not match the frozen plan digest')
-    if approval.task_id != plan.task_id or approval.task_cap != plan.preview.proposal.task_call_cap:
+    if approval.task_id != plan.task_id or (not isinstance(bundle.plan, RetainedGraphPlan)
+            and approval.task_cap != plan.preview.proposal.task_call_cap):
         raise ValueError('Approval does not match the frozen task identity and proposed cap')
     from .replay_gate import require_replay_control
     replay_gate_digest = require_replay_control(bundle, approval.request_id)
+    phase_details = {}
+    if isinstance(bundle.plan, RetainedGraphPlan):
+        from .hybrid_execution import review_approval
+        phase_details = review_approval(bundle, approval)
+    elif approval.hybrid_phase is not None:
+        raise ValueError('Hybrid phase approval requires a Hybrid child')
     key = f'{plan.id}-{approval.request_id}'
     shared = bundle.task_ledger / 'authorizations' / f'{key}.json'
     local = bundle.path / 'authorizations' / f'{approval.request_id}.json'
@@ -31,6 +39,8 @@ def authorize(bundle: Bundle, plan: FrozenPlan, approval: LiveApproval, origin: 
             record = json.loads(shared.read_text())
             if record.get('replay_gate_digest') != replay_gate_digest:
                 raise ValueError('Replay control differs from the original authorization')
+            if any(record.get(key) != value for key, value in phase_details.items()):
+                raise ValueError('Hybrid phase differs from the original authorization')
             if record['request'] != approval.model_dump() or record['origin'] != origin:
                 raise ValueError('Approval replay differs from the original authorization')
         else:
@@ -44,12 +54,15 @@ def authorize(bundle: Bundle, plan: FrozenPlan, approval: LiveApproval, origin: 
             invocation_cap = plan.preview.invocation_cap
             if unified:
                 invocation_cap = bundle.plan.max_calls
+            if isinstance(bundle.plan, RetainedGraphPlan):
+                assert approval.hybrid_phase is not None
+                invocation_cap = len(bundle.plan.phase_slots(approval.hybrid_phase))
             record = {'version': 1, 'authorization': key, 'at': utc_now(),
                 'origin': origin, 'actor': 'explicit-local-browser',
                 'task_id': plan.task_id, 'task_cap': approval.task_cap,
                 'plan_digest': plan.digest, 'bundle_path': str(bundle.path.resolve()),
                 'invocation': approval.request_id, 'invocation_cap': invocation_cap,
-                'request': approval.model_dump()}
+                'request': approval.model_dump(), **phase_details}
             if replay_gate_digest is not None:
                 record['replay_gate_digest'] = replay_gate_digest
             write_json_once(shared, record)
