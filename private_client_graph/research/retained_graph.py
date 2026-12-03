@@ -10,13 +10,14 @@ from pydantic import BaseModel
 
 from private_client_graph.canonical_state import reconstruct_graph
 from .agent_designs import AgentDesign
-from .artifacts import BudgetExceeded, Bundle, _safe_id, write_json_once
+from .artifacts import Bundle, _safe_id, write_json_once
 from .digests import value_digest
+from .execution import Execution, run_execution
 from .hybrid_origin import HybridCondition, HybridOrigin
 from .provider import ModelRequest, ModelSettings, request_messages
 from .results import ResearchResult
 from .retained_graph_plan import GraphConditionPlan, GraphOutcome, GraphStep, RetainedGraphPlan
-from .runner import Provider, _checkpoint, _observe, validate_environment
+from .runner import Provider, validate_environment
 
 
 @dataclass(frozen=True)
@@ -100,17 +101,22 @@ def execute_graph(bundle: Bundle, origin: HybridOrigin, capability: GraphCapabil
         return GraphExecution(_verify_records(bundle, plan, origin, capability), 'replay')
 
     validate_environment(bundle)
-    with bundle.execution_lock():
-        _verify_records(bundle, plan, origin, capability)
-        dispatch = _Dispatch(bundle, provider, bundle.attempt_count, max_new_attempts, should_stop)
+
+    def perform(execution: Execution) -> None:
         records = _Records.read(bundle)
-        reason = 'matrix_complete'
-        try:
-            for condition, frozen in zip(origin.conditions, plan.conditions, strict=True):
-                _condition_result(capability, condition, frozen, plan.settings, records, dispatch)
-        except BudgetExceeded as error:
-            reason = str(error)
-        return GraphExecution(_verify_records(bundle, plan, origin, capability), reason)
+        for condition, frozen in zip(origin.conditions, plan.conditions, strict=True):
+            _condition_result(capability, condition, frozen, plan.settings, records, execution)
+
+    results: tuple[RetainedGraphResult, ...] = ()
+
+    def finish() -> None:
+        nonlocal results
+        results = _verify_records(bundle, plan, origin, capability)
+
+    session = run_execution(bundle, provider=provider, max_new_attempts=max_new_attempts, should_stop=should_stop,
+                            perform=perform, verify=lambda: _verify_records(bundle, plan, origin, capability),
+                            finish=finish)
+    return GraphExecution(results, session['stop_reason'])
 
 
 @dataclass
@@ -141,15 +147,6 @@ def _read_rows(directory: Path) -> dict[str, dict]:
     return {path.stem: json.loads(path.read_bytes()) for path in directory.glob('*.json')}
 
 
-@dataclass(frozen=True)
-class _Dispatch:
-    bundle: Bundle
-    provider: Provider
-    initial_count: int
-    limit: int | None
-    should_stop: Callable[[], bool]
-
-
 def _verify_records(bundle: Bundle, plan: RetainedGraphPlan, origin: HybridOrigin,
                     capability: GraphCapability) -> tuple[RetainedGraphResult, ...]:
     records = _Records.read(bundle)
@@ -164,7 +161,7 @@ def _verify_records(bundle: Bundle, plan: RetainedGraphPlan, origin: HybridOrigi
 
 
 def _condition_result(capability: GraphCapability, condition: HybridCondition, frozen: GraphConditionPlan,
-                      settings: ModelSettings, records: _Records, dispatch: _Dispatch | None) -> RetainedGraphResult | None:
+                      settings: ModelSettings, records: _Records, dispatch: Execution | None) -> RetainedGraphResult | None:
     outcomes: dict[str, dict] = {}
     steps = {step.id: step for step in frozen.steps}
     while True:
@@ -199,7 +196,7 @@ def _required_outcomes(step: GraphStep, outcomes: Records) -> dict[str, dict]:
 
 def _model_record(capability: GraphCapability, step: GraphStep, condition: HybridCondition, predecessors: Records,
                   settings: ModelSettings, identity: str, commitment: dict, records: _Records,
-                  dispatch: _Dispatch | None) -> dict | None:
+                  dispatch: Execution | None) -> dict | None:
     request = capability.request(step, condition, deepcopy(predecessors), settings.model_copy(deep=True))
     digest = request_digest(request)
     if (request.settings != settings or request.stage != step.id
@@ -208,9 +205,7 @@ def _model_record(capability: GraphCapability, step: GraphStep, condition: Hybri
     commitment = {**commitment, 'request_digest': digest}
     receipt = records.attempts.pop(identity, None)
     if receipt is None and dispatch is not None:
-        _observe(dispatch.bundle, identity, request, dispatch.provider, dispatch.initial_count,
-                 dispatch.limit, dispatch.should_stop, commitment=commitment)
-        receipt = dispatch.bundle.attempt(identity)
+        receipt = dispatch.observe(identity, request, commitment=commitment)
     if receipt is not None and (receipt.get('commitment') != commitment
                                 or receipt['request'] != request.model_dump(mode='json')):
         raise ValueError('Retained receipt differs from the derived request or its predecessors')
@@ -218,13 +213,13 @@ def _model_record(capability: GraphCapability, step: GraphStep, condition: Hybri
 
 
 def _tool_record(capability: GraphCapability, step: GraphStep, condition: HybridCondition, predecessors: Records,
-                 identity: str, commitment: dict, records: _Records, dispatch: _Dispatch | None) -> dict | None:
+                 identity: str, commitment: dict, records: _Records, dispatch: Execution | None) -> dict | None:
     retained = records.tools.pop(identity, None)
     if retained is None and dispatch is None:
         return None
     if retained is None:
         assert dispatch is not None
-        _checkpoint(dispatch.should_stop)
+        dispatch.checkpoint()
     inputs, output = capability.tool(step, condition, deepcopy(predecessors))
     expected = {'operation_id': identity, 'status': 'completed', 'commitment': commitment,
                 'input': inputs, 'output': output}
@@ -238,13 +233,13 @@ def _tool_record(capability: GraphCapability, step: GraphStep, condition: Hybrid
 
 def _finish_condition(capability: GraphCapability, condition: HybridCondition, frozen: GraphConditionPlan,
                       action: Publish | Terminate, outcomes: Records, records: _Records,
-                      dispatch: _Dispatch | None) -> RetainedGraphResult | None:
+                      dispatch: Execution | None) -> RetainedGraphResult | None:
     retained = records.results.pop(condition.id, None)
     if retained is None and dispatch is None:
         return None
     if retained is None:
         assert dispatch is not None
-        _checkpoint(dispatch.should_stop)
+        dispatch.checkpoint()
     if isinstance(action, Publish):
         if action.projection_digest != frozen.projection_digest or type(action.changes) is not capability.mutation:
             raise ValueError('Publication exceeds the capability mutation authority or changes its parent binding')

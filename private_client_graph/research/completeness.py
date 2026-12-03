@@ -2,6 +2,7 @@
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from time import perf_counter
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import ValidationError
@@ -113,7 +114,8 @@ def completeness_request_digest(request: ModelRequest) -> str:
 def execute_completeness(bundle: Bundle, *, provider: 'Provider', origin: object,
                          max_new_attempts: int | None, should_stop: Callable[[], bool],
                          tracing: 'ResearchTracing | None') -> dict:
-    from .retained_review import execute_retained_review
+    from .execution import Execution
+    from .retained_review import execute_retained_conditions, retained_review_verification
 
     plan = bundle.plan
     if (not isinstance(plan, RunPlan) or not plan.is_completeness or not isinstance(origin, CompletenessOrigin)
@@ -131,12 +133,25 @@ def execute_completeness(bundle: Bundle, *, provider: 'Provider', origin: object
             return None  # The same failure is retained by the atomic result builder.
         return (slot.completeness_selection_attempt_id, request) if request else None
 
-    return execute_retained_review(bundle, provider=provider, max_new_attempts=max_new_attempts,
-        should_stop=should_stop, validate_packets=lambda: None,
-        request_for=lambda sample_id: completeness_request(origin.packets[sample_id], plan.settings, origin.lineage.mode),
-        build_result=lambda slot, attempt: build_completeness_result(plan, origin, slot, attempt,
-            bundle.attempt(slot.completeness_selection_attempt_id) if slot.completeness_selection_attempt_id else None),
-        conditional_request=conditional)
+    def review(slot: ObservationSlot, execution: Execution) -> ResearchResult:
+        attempt = selection = None
+        if slot.completeness_attempt_id is not None:
+            request = completeness_request(origin.packets[slot.sample_id], plan.settings, origin.lineage.mode)
+            attempt = execution.observe(slot.completeness_attempt_id, request)
+            follow_up = conditional(slot, attempt)
+            if follow_up is not None:
+                selection = execution.observe(*follow_up)
+        if selection is None and slot.completeness_selection_attempt_id is not None:
+            selection = bundle.attempt(slot.completeness_selection_attempt_id)
+        started = perf_counter()
+        result = build_completeness_result(plan, origin, slot, attempt, selection)
+        assert result is not None
+        if result.sourced_extraction is not None:
+            result.graph_seconds = result.downstream_seconds = perf_counter() - started
+        return result
+
+    return execute_retained_conditions(bundle, plan, provider=provider, max_new_attempts=max_new_attempts,
+        should_stop=should_stop, verify=retained_review_verification(bundle), review=review)
 
 
 def build_completeness_result(plan: RunPlan, origin: CompletenessOrigin, slot: ObservationSlot,
