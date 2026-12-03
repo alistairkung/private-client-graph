@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { CompletenessComparisonSummary } from "./CompletenessComparisonSummary";
 import type {
   ReconciliationComparison,
   RunDetail,
@@ -293,8 +294,10 @@ function RunComparisonPanel({
           {data.benchmark_v4.left.state === "complete" && data.benchmark_v4.right.state === "complete"
             ? <PCGEvaluationComparison left={left} right={right} scope={graphScope} benchmark={data.benchmark_v4} />
             : <p>The metric comparison becomes available after both Benchmark Runs finish.</p>}
-          {(data.benchmark_v4.recovery || data.benchmark_v4.shared_extraction_run_id) && (
-            <p>{data.benchmark_v4.recovery
+          {(data.benchmark_v4.completeness || data.benchmark_v4.recovery || data.benchmark_v4.shared_extraction_run_id) && (
+            <p>{data.benchmark_v4.completeness
+              ? "Paired Exact-Edge Reflector → Evidence Completeness comparison."
+              : data.benchmark_v4.recovery
               ? "Paired Exact-Edge Reflector → Evidence Recovery comparison."
               : data.benchmark_v4.reflection
               ? "Verified Parallel Discovery parent and retained worker outputs."
@@ -304,6 +307,7 @@ function RunComparisonPanel({
           )}
           <details>
             <summary>Graph delivery and pipeline diagnostics</summary>
+            {data.benchmark_v4.completeness && <CompletenessComparisonSummary comparison={data.benchmark_v4.completeness} />}
             {data.benchmark_v4.recovery && <ReconciliationComparisonSummary
               comparison={data.benchmark_v4.recovery} recovery />}
             {data.benchmark_v4.reflection && <ReconciliationComparisonSummary

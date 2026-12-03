@@ -41,7 +41,7 @@ def run(root: Path, identity: str, invocation: str, parent: int) -> None:
             if reason != 'matrix_complete':
                 _finish(root, bundle, 'stopped', reason, invocation)
                 return
-            if stage or (isinstance(bundle.plan, RunPlan) and bundle.plan.is_evidence_recovery):
+            if isinstance(bundle.plan, RunPlan) and bundle.plan.unified_benchmark_execution:
                 write_json_once(bundle.path / 'graph-complete.json',
                                 checksum((bundle.path / 'manifest.json').read_bytes()))
         state, message = _evaluate_evidence(root, bundle, invocation, should_stop) if stage else (

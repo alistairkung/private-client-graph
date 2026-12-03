@@ -9,10 +9,11 @@ export function ReviewSummary({
   frozen?: boolean;
 }) {
   const configuration = preview.proposal;
+  const completeness = preview.completeness_call_maximum != null;
   const recovery = preview.recovery_flag_count != null;
   const reflection = preview.reflection_call_maximum != null;
   const reconciliation = preview.reconciliation_call_maximum != null;
-  const stageAttempts = recovery
+  const stageAttempts = completeness ? `${preview.completeness_call_maximum} Evidence Completeness` : recovery
     ? `${preview.recovery_planning_call_maximum} recovery planning · ${preview.recovery_reassessment_call_maximum} conditional reassessment`
     : reflection ? `${preview.reflection_call_maximum} Reflector`
     : reconciliation ? `${preview.reconciliation_call_maximum} reconciliation`
@@ -30,7 +31,10 @@ export function ReviewSummary({
       <dl className="review-summary">
         <dt>Pipeline</dt>
         <dd>
-          {recovery ? "Plan missing fact → Search frozen Sources → Reassess exact target → Build graph"
+          {completeness ? configuration.completeness_mode === "full_context"
+            ? "Read full frozen Sources → Validate additions → Publish Evidence"
+            : "Plan gaps → Search frozen Sources → Select Evidence → Validate additions"
+            : recovery ? "Plan missing fact → Search frozen Sources → Reassess exact target → Build graph"
             : reflection ? "Reflect on published parent graph → Build graph"
             : reconciliation ? "Reconcile retained worker outputs → Build graph"
             : configuration.resolver === "generative"
@@ -39,7 +43,7 @@ export function ReviewSummary({
         </dd>
         <dt>Inputs</dt>
         <dd>
-          {recovery ? "Verified Exact-Edge v2 parent Run and frozen Sources"
+          {completeness || recovery ? "Verified Exact-Edge v2 parent Run and frozen Sources"
             : reflection ? "Verified Parallel Discovery parent Run and frozen Sources"
             : reconciliation ? "Verified Parallel Discovery worker outputs"
             : configuration.input_mode === "saved"
@@ -52,7 +56,7 @@ export function ReviewSummary({
             <dt>Agent Design</dt>
             <dd>{preview.agent_design.name}</dd>
           </>}
-          {(recovery || reflection || reconciliation) && configuration.retained_run_id && <>
+          {(completeness || recovery || reflection || reconciliation) && configuration.retained_run_id && <>
             <dt>Verified parent Run</dt>
             <dd><code>{configuration.retained_run_id}</code></dd>
           </>}

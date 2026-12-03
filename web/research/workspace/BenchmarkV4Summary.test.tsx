@@ -22,3 +22,18 @@ it("shows Reflector usage separately from inherited worker and evidence judge us
   expect(screen.getByRole("row", { name: /Reused Parallel Discovery workers 70/ })).toBeVisible();
   expect(screen.getByRole("row", { name: /Evidence judge \(included in this Run\) 4/ })).toBeVisible();
 });
+
+it("attributes Completeness and its inherited Reflector attempts to separate Runs", () => {
+  const stage: BenchmarkStageUsage = {
+    attempts: 2, estimated_cost: 0.05, currency: "USD", unpriced_attempts: 0,
+    provider_seconds: 1, tokens: { input_tokens: 30, cached_tokens: 0, output_tokens: 5 },
+  };
+  render(<PipelineUsage complete usage={{
+    origin_run_id: "reflector", incremental: stage, completeness: stage,
+    reflection: { ...stage, attempts: 3 }, inherited_extraction: { ...stage, attempts: 8 },
+    full_pipeline: { ...stage, attempts: 13 }, full_pipeline_seconds: 6,
+  }} />);
+
+  expect(screen.getByRole("row", { name: /Inherited Reflector 3/ })).toBeVisible();
+  expect(screen.getByRole("row", { name: /Evidence Completeness \(included in this Run\) 2/ })).toBeVisible();
+});

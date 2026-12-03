@@ -67,7 +67,7 @@ export function BenchmarkSampleExplorer({ run }: { run: RunDetail }) {
         {family && <FamilyResearchPanel context={family} axisDefinitions={run.family_context?.axis_definitions ?? {}} />}
         {published && familyMetrics && <p>{familyMetrics.valid_graphs}/{familyMetrics.planned_conditions} valid graphs · {familyMetrics.exact_graphs}/{familyMetrics.planned_conditions} exact graphs</p>}
       </>,
-      retainedStages: observation.reflection && <ConditionStageOutputs observation={observation}
+      retainedStages: (observation.reflection || observation.result?.completeness) && <ConditionStageOutputs observation={observation}
         parentExperimentId={run.plan.preview.proposal.retained_experiment_id ?? run.experiment_id} />,
       metrics,
       inspection: { observation, assessment },

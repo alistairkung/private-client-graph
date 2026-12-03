@@ -5,7 +5,7 @@ from typing import Literal
 from private_client_graph.evaluation import _edge
 from private_client_graph.models.evaluation_result import SemanticEdge
 from private_client_graph.research.agent_designs import (
-    EVIDENCE_RECOVERY, HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_REFLECTOR, REASONED_RECONCILIATION,
+    EVIDENCE_COMPLETENESS, EVIDENCE_RECOVERY, HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_REFLECTOR, REASONED_RECONCILIATION,
 )
 
 from .contracts import RelationshipOutcome
@@ -30,8 +30,12 @@ def compare_recovery(left: RunDetail, right: RunDetail) -> ReconciliationCompari
     return _compare_paired_review(left, right, review='recovery')
 
 
+def compare_completeness(left: RunDetail, right: RunDetail) -> ReconciliationComparison | None:
+    return _compare_paired_review(left, right, review='completeness')
+
+
 def _compare_paired_review(left: RunDetail, right: RunDetail, *,
-                           review: Literal['reconciliation', 'reflection', 'recovery']) -> ReconciliationComparison | None:
+                           review: Literal['reconciliation', 'reflection', 'recovery', 'completeness']) -> ReconciliationComparison | None:
     reflection = review == 'reflection'
     origin = _paired_origin(left, right, review=review)
     baseline, child = left, right
@@ -74,14 +78,15 @@ def _compare_paired_review(left: RunDetail, right: RunDetail, *,
 
 
 def _paired_origin(baseline: RunDetail, child: RunDetail, *,
-                   review: Literal['reconciliation', 'reflection', 'recovery']) -> str | None:
+                   review: Literal['reconciliation', 'reflection', 'recovery', 'completeness']) -> str | None:
     if (baseline.experiment_id != child.experiment_id or baseline.agent_design is None
             or child.agent_design is None or child.pipeline_usage is None):
         return None
     origin = child.pipeline_usage.origin_run_id
-    if review == 'recovery':
+    if review in ('recovery', 'completeness'):
+        design = EVIDENCE_RECOVERY if review == 'recovery' else EVIDENCE_COMPLETENESS
         if (baseline.agent_design.id == PARALLEL_DISCOVERY_REFLECTOR and baseline.agent_design.version == 2
-                and child.agent_design.id == EVIDENCE_RECOVERY and baseline.id == origin):
+                and child.agent_design.id == design and baseline.id == origin):
             return origin
         return None
     if review == 'reflection':
@@ -100,7 +105,8 @@ def _paired_origin(baseline: RunDetail, child: RunDetail, *,
 
 def _compare_condition(parent: RunObservation, child: RunObservation) -> ReconciliationConditionComparison:
     benchmark = parent.benchmark
-    adjudication = child.recovery or child.reflection or child.reconciliation
+    completeness = child.result.completeness if child.result else None
+    adjudication = completeness or child.recovery or child.reflection or child.reconciliation
     row = ReconciliationConditionComparison(
         family=benchmark.family if benchmark else parent.case_id,
         condition=benchmark.condition if benchmark else parent.sample_id,
@@ -115,6 +121,10 @@ def _compare_condition(parent: RunObservation, child: RunObservation) -> Reconci
         return row
 
     row.verified_attachments = _attachment_changes(parent, child)
+    if completeness is not None and row.reference_scope == 'qualified':
+        previous, final = _complete_proofs(parent), _complete_proofs(child)
+        row.newly_completed_proofs = sorted(final - previous)
+        row.regressed_proofs = sorted(previous - final)
     parent_correct = _correct_relationships(parent) if parent.status == 'scored' else {}
     child_correct = _correct_relationships(child) if child.status == 'scored' else {}
     row.preserved_correct_relationships = sorted(parent_correct.keys() & child_correct.keys())
@@ -164,6 +174,12 @@ def _reviewed_edges(child: RunObservation, status: str) -> set[SemanticEdge]:
 
 def _correct_relationships(observation: RunObservation) -> dict[SemanticEdge, RelationshipOutcome]:
     return {row.edge: row for row in observation.relationships if row.outcome in ('matched', 'provenance_failure')}
+
+
+def _complete_proofs(observation: RunObservation) -> set[SemanticEdge]:
+    if observation.benchmark is None:
+        return set()
+    return {proof.edge for proof in observation.benchmark.proof_targets if proof.status == 'complete'}
 
 
 def _published_attachments(observation: RunObservation) -> set[tuple[SemanticEdge, str, str]]:

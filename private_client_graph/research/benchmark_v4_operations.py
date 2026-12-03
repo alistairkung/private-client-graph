@@ -12,6 +12,7 @@ from .metrics import estimate_cost
 from .plan import Pricing
 from .provider import TokenUsage
 from .recovery_inputs import RecoveryOrigin
+from .completeness import CompletenessOrigin
 
 
 class BenchmarkStageUsage(BaseModel):
@@ -32,6 +33,8 @@ class BenchmarkV4Operations(BaseModel):
     reconciliation: BenchmarkStageUsage | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     reflection: BenchmarkStageUsage | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    completeness: BenchmarkStageUsage | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     recovery_planning: BenchmarkStageUsage | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
@@ -71,9 +74,12 @@ def benchmark_v4_operations(retained: VerifiedV4Run, attempts: list[dict], prici
         if len(attempts) == 2 * len(audits):
             pair_seconds = _total([audit.pair_seconds for audit in audits])
         elapsed_provider_seconds = _total([pair_seconds, *[row.get('provider_seconds') for row, _ in evidence]])
-    elif isinstance(origin, (DiscoveryOrigin, ReflectionOrigin, RecoveryOrigin)):
+    elif isinstance(origin, (DiscoveryOrigin, ReflectionOrigin, RecoveryOrigin, CompletenessOrigin)):
         pair_durations = [row['parallel_pair_seconds'] for row, _ in inherited if 'parallel_pair_seconds' in row]
-        expected = (len(origin.conditions) if isinstance(origin, RecoveryOrigin) else len(origin.worker_attempt_ids))
+        if isinstance(origin, CompletenessOrigin):
+            expected = len(origin.discovery.worker_attempt_ids)
+        else:
+            expected = len(origin.conditions) if isinstance(origin, RecoveryOrigin) else len(origin.worker_attempt_ids)
         if len(pair_durations) == expected:
             pair_seconds = _total(pair_durations)
         elapsed_provider_seconds = _total([
@@ -85,9 +91,10 @@ def benchmark_v4_operations(retained: VerifiedV4Run, attempts: list[dict], prici
         inherited_extraction=_usage(inherited, live=live) if origin else None,
         reconciliation=(_usage(own, live=discovery_live)
                         if bundle and isinstance(bundle.plan, RunPlan) and bundle.plan.is_reconciliation else None),
-        reflection=(_usage(reflection, live=discovery_live) if isinstance(origin, RecoveryOrigin) else
+        reflection=(_usage(reflection, live=discovery_live) if isinstance(origin, (RecoveryOrigin, CompletenessOrigin)) else
                     _usage(own, live=discovery_live)
                     if bundle and isinstance(bundle.plan, RunPlan) and bundle.plan.is_reflection else None),
+        completeness=_usage(own, live=live) if isinstance(origin, CompletenessOrigin) else None,
         recovery_planning=_recovery_stage(own, 'recovery_planning', live=live) if isinstance(origin, RecoveryOrigin) else None,
         recovery_reassessment=_recovery_stage(own, 'recovery_reassessment', live=live)
         if isinstance(origin, RecoveryOrigin) else None,
@@ -153,6 +160,9 @@ def _inherited_attempts(retained: VerifiedV4Run, bundle: Bundle | None
     origin = retained.origin
     if origin is None:
         return [], []
+    if isinstance(origin, CompletenessOrigin):
+        return ([(row, origin.discovery.pricing) for row in origin.discovery.attempts],
+                [(row, origin.reflection_pricing) for row in origin.reflection_attempts])
     if not isinstance(origin, RecoveryOrigin):
         return [(row, origin.pricing) for row in origin.attempts], []
     if bundle is None:

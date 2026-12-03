@@ -18,7 +18,7 @@ def authorize(bundle: Bundle, plan: FrozenPlan, approval: LiveApproval, origin: 
     key = f'{plan.id}-{approval.request_id}'
     shared = bundle.task_ledger / 'authorizations' / f'{key}.json'
     local = bundle.path / 'authorizations' / f'{approval.request_id}.json'
-    unified = isinstance(bundle.plan, RunPlan) and (bundle.plan.evidence_stage is not None or bundle.plan.is_evidence_recovery)
+    unified = isinstance(bundle.plan, RunPlan) and bundle.plan.unified_benchmark_execution
     with task_lock(bundle.task_ledger):
         if unified and (approval.continuation or any(
                 path != shared for path in _unified_authorizations(bundle))):

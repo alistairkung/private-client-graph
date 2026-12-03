@@ -69,6 +69,12 @@ def _evidence_recovery(*args, **kwargs):
     return execute_recovery(*args, **kwargs)
 
 
+def _completeness(*args, **kwargs):
+    from .completeness import execute_completeness
+    return execute_completeness(*args, **kwargs)
+
+
+EVIDENCE_COMPLETENESS = 'parallel-discovery-reflector-evidence-completeness'
 REASONED_RECONCILIATION = 'reasoned-reconciliation'
 HYBRID_RECONCILIATION = 'hybrid-reconciliation'
 PARALLEL_DISCOVERY = 'parallel-discovery'
@@ -251,6 +257,38 @@ _DESIGNS[EVIDENCE_RECOVERY] = replace(_RECOVERY_V2,
     selectable=True)
 
 
+_COMPLETENESS_V1 = AgentDesign(
+    AgentDesignLabel(id=EVIDENCE_COMPLETENESS, version=1, name='Parallel Discovery + Reflector + Evidence Completeness',
+        description='Adds material Evidence to retained Exact-Edge Reflector relationships.',
+        reuse_extraction_from=PARALLEL_DISCOVERY_REFLECTOR),
+    'v1', 'none', _completeness, 'reflector-evidence-completeness-v1', ('completeness_search', 'completeness_selection', 'completeness', 'canonical_graph'),
+    (('completeness', '539ac8078d6fb8718c58de6f80bd377a038820b4eb768eef8ee988237665e16b'),
+     ('completeness_search', 'b97222706fe927562ccef99f9eacb29956d78d82ef8605cd5cf9dc093f1c3014'),
+     ('completeness_selection', '0f06258d6988065be5cf2c350cdfc4c10e4af18879dadf41bc7580ce034cccfe')),
+    execution_modes=('live',), selectable=False,
+    response_schema_sha256='a6cd7df82a2bc7ad9242cfd9e2c2800cf8f8e3e49730d2decc38ea8999c15433')
+_COMPLETENESS_V2 = replace(_COMPLETENESS_V1,
+    label=_COMPLETENESS_V1.label.model_copy(update={'version': 2}),
+    implementation='reflector-evidence-completeness-v2',
+    prompt_hashes=(*_COMPLETENESS_V1.prompt_hashes[:-1],
+                   ('completeness_selection', 'a78d99c4ba6d6f25ddb1e6af62d38f51bd396dbb89b621711cc443f4168275b2')))
+_COMPLETENESS_V3 = replace(_COMPLETENESS_V2,
+    label=_COMPLETENESS_V2.label.model_copy(update={'version': 3}),
+    implementation='reflector-evidence-completeness-v3')
+_DESIGNS[EVIDENCE_COMPLETENESS] = replace(_COMPLETENESS_V3,
+    label=_COMPLETENESS_V3.label.model_copy(update={
+        'version': 4,
+        'description': 'Experimental additive Evidence enrichment for retained Exact-Edge Reflector relationships.',
+    }),
+    implementation='reflector-evidence-completeness-v4', selectable=True,
+    prompt_hashes=(*_COMPLETENESS_V3.prompt_hashes[:-1],
+                   ('completeness_selection', '673db0aefd84b63b563da7ecf388e3cd4d3937e867628001fd2f2ed61c7bb356')))
+
+
+def completeness_selector_version(design_version: int) -> int:
+    return {1: 1, 2: 2, 3: 2, 4: 3}[design_version]
+
+
 def get_agent_design(identity: str, *, selectable_only: bool = False, version: int | None = None) -> AgentDesign:
     design = _DESIGNS.get(identity)
     if identity == PARALLEL_DISCOVERY_REFLECTOR:
@@ -263,6 +301,13 @@ def get_agent_design(identity: str, *, selectable_only: bool = False, version: i
             design = _RECOVERY_V1
         elif version == 2:
             design = _RECOVERY_V2
+    elif identity == EVIDENCE_COMPLETENESS:
+        if version == 1:
+            design = _COMPLETENESS_V1
+        elif version == 2:
+            design = _COMPLETENESS_V2
+        elif version == 3:
+            design = _COMPLETENESS_V3
     if (design is None or (version is not None and version != design.label.version)
             or (selectable_only and not design.selectable)):
         raise ValueError(f'Agent Design is unavailable: {identity}')

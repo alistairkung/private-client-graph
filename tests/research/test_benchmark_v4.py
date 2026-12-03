@@ -231,6 +231,7 @@ def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
         ('hybrid-reconciliation', 'Hybrid Reconciliation'),
         ('parallel-discovery-reflector', 'Parallel Discovery + Reflector'),
         ('parallel-discovery-reflector-evidence-recovery', 'Parallel Discovery + Reflector + Evidence Recovery'),
+        ('parallel-discovery-reflector-evidence-completeness', 'Parallel Discovery + Reflector + Evidence Completeness'),
     ]
     assert all(row['description'] for row in catalogue)
     draft = workbench.default_benchmark_draft(tmp_path)
@@ -1484,6 +1485,7 @@ def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workl
     assert comparison.shared_graph_attachments.preserved == 3
 
     _check_recovery_workflow(root, experiment_id, child, bundle, workload, reflect)
+    _check_completeness_workflow(root, experiment_id, child, workload)
 
     saved = json.loads(first.read_text())
     saved['reflection']['decisions'][0]['rationale'] = 'Tampered documentary rationale.'
@@ -1679,3 +1681,160 @@ def _check_recovery_pilot_freeze(root, reflector_id, lineage, workload, bundle):
         patch.setattr('sys.argv', [*args, '--verify', str(earlier_path)])
         recovery_pilot.main()
     assert task_state(bundle.task_ledger) == before
+
+
+
+def _check_completeness_workflow(root, experiment_id, reflector, workload):
+    from dataclasses import replace
+
+    from private_client_graph.research.agent_designs import EVIDENCE_COMPLETENESS
+    from private_client_graph.research.artifacts import write_json_once
+    from private_client_graph.research.completeness import load_completeness_origin
+    from private_client_graph.workbench.approval import authorize
+    from private_client_graph.workbench.execution_contracts import LiveApproval
+    from private_client_graph.workbench.planning import live_budget, open_executable
+    from private_client_graph.workbench.workspace_contracts import DraftUpdate
+    from private_client_graph.workbench.workspaces import read_experiment, save_draft
+
+    control = read_run(root, experiment_id, reflector.id)
+    selections = [workload.inputs[index].sample_id for index in (2, 5, 6, 7, 8)]
+    workspace = read_experiment(root, experiment_id)
+    proposal = RunConfiguration.model_validate({**reflector.preview.proposal.model_dump(),
+        'agent_design_id': EVIDENCE_COMPLETENESS, 'retained_run_id': reflector.id,
+        'retained_experiment_id': experiment_id, 'completeness_input_ids': selections, 'completeness_mode': 'search'})
+    draft = save_draft(root, experiment_id, DraftUpdate(request_id='completeness-draft',
+        expected_revision=workspace.draft.revision, configuration=proposal))
+    run = freeze_run(root, experiment_id, FreezeRun(request_id='completeness', expected_revision=draft.revision))
+    assert run.preview.completeness_call_maximum == run.preview.total_call_maximum == 10
+    assert run.preview.evidence_call_maximum == 0
+    assert run.preview.extraction_call_maximum == run.preview.resolution_call_maximum == 0
+    bundle, _ = open_executable(root, run.id)
+    origin = load_completeness_origin(root, experiment_id, reflector.id, workload,
+                                      bundle.plan.settings, tuple(selections))
+    condition = workload.qualified[2]
+    saved = condition.frozen.saved.model_dump(mode='json')
+    saved['truth']['entities'].append({'id': 'isolated', 'name': 'private-completeness-marker', 'type': 'person'})
+    saved['sufficient_evidence'][0]['alternatives'][0].reverse()
+    altered = replace(condition, frozen=replace(condition.frozen, saved=SavedIdeal.model_validate(saved)))
+    counterfactual = replace(workload, qualified=(*workload.qualified[:2], altered, *workload.qualified[3:]))
+    assert load_completeness_origin(root, experiment_id, reflector.id, counterfactual,
+                                    bundle.plan.settings, tuple(selections)).lineage == origin.lineage
+
+    budget = live_budget(root)
+    authorize(bundle, run, LiveApproval(request_id='approve-completeness', plan_digest=run.digest,
+        approved=True, task_id=run.task_id, expected_task_usage=budget.used, expected_task_cap=budget.cap,
+        task_cap=run.preview.proposal.task_call_cap), 'http://localhost')
+    bundle.authorization_id = 'approve-completeness'
+    calls = []
+
+    def respond(http_request):
+        body = json.loads(http_request.content)
+        assert body['response_format'] == {'type': 'json_object'}
+        assert body['max_tokens'] == 6144
+        system, user = body['messages']
+        assert 'private-completeness-marker' not in user['content']
+        packet = json.loads(user['content'])
+        if 'graph' in packet:
+            calls.append('plan')
+            assert set(packet) == {'graph', 'source_ids'}
+            assert packet['graph']['sources'] == []
+            assert 'existing Evidence' in system['content']
+            if calls.count('plan') == 2:
+                raise TimeoutError('Substituted provider failure')
+            names = {row['id']: row['name'] for row in packet['graph']['entities']}
+            edge = next((edge for edge in packet['graph']['relationships'] if names[edge['source']] == 'Uncertain Trustee'),
+                        packet['graph']['relationships'][0])
+            hint = 'absent documentary phrase' if calls.count('plan') == 5 else 'steward'
+            response = {'searches': [] if calls.count('plan') == 4 else [
+                {'flag_id': edge['id'], 'status': 'search', 'missing_fact': 'Which steward was appointed?',
+                 'hints': [{'id': 'h1', 'kind': 'phrase', 'text': hint}]}]}
+        else:
+            calls.append('select')
+            assert set(packet) == {'plan', 'queries', 'searches'}
+            assert packet['plan']['graph']['sources'] == []
+            query, = packet['queries']
+            result, = packet['searches']
+            assert any(SECOND['supporting_text'] in passage['text'] for passage in result['passages'])
+            response = {'additions': [{'relationship_id': query['flag_id'],
+                'source_id': SECOND['source_id'] if calls.count('select') == 1 else 'invalid-source',
+                'quotation': SECOND['supporting_text'], 'explanation': 'Records the assigned office.'}]}
+            if calls.count('select') == 1:
+                valid = response['additions'][0]
+                response['additions'] = [
+                    {**valid, 'relationship_id': 'unknown-relationship'},
+                    valid,
+                    {**valid, 'quotation': 'Non-verbatim statement.'},
+                    valid,
+                ]
+        return httpx.Response(200, json={'id': 'completeness-fixture', 'model': 'deepseek-flash',
+            'choices': [{'index': 0, 'finish_reason': 'stop', 'message': {
+                'role': 'assistant', 'content': json.dumps(response)}}],
+            'usage': {'prompt_tokens': 20, 'completion_tokens': 10, 'total_tokens': 30}})
+
+    def substitute(request):
+        with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+            return invoke_deepseek(request, api_key='offline-only', http_client=client)
+
+    execute(bundle, live=True, provider=substitute, max_new_attempts=1)
+    assert calls == ['plan']
+    assert read_run(root, experiment_id, run.id).observations[2].result is None
+    execute(bundle, live=True, provider=substitute)
+    assert calls == ['plan', 'select', 'plan', 'plan', 'select', 'plan', 'plan']
+    write_json_once(bundle.path / 'graph-complete.json', checksum((bundle.path / 'manifest.json').read_bytes()))
+    event(bundle, 'complete', 'Completeness fixture complete', bundle.authorization_id)
+    execute(bundle, live=True, provider=lambda _: pytest.fail('Replayed receipt was reissued'))
+    detail = read_run(root, experiment_id, run.id)
+    assert detail.benchmark_v4.qualified == control.benchmark_v4.qualified
+    assert detail.pipeline_usage.completeness.attempts == 7
+    paired = compare_benchmark_v4_runs(control, detail).benchmark_v4.completeness
+    assert paired.parent_run_id == control.id and paired.child_run_id == detail.id
+    assert paired.verified_attachments.added == 1
+    assert paired.verified_attachments.omitted == paired.lost_graphs == 0
+    assert all(not condition.regressed_proofs for condition in paired.conditions)
+    assert compare_benchmark_v4_runs(detail, control).benchmark_v4.completeness == paired
+    target = detail.observations[2].result
+    audit = target.completeness
+    assert audit.status == 'completed' and audit.selection_receipt_sha256
+    assert audit.published_indices == [1] and audit.duplicate_indices == [3]
+    assert [(item.index, item.reason) for item in audit.rejections] == [
+        (0, 'unknown_relationship'), (2, 'non_verbatim'),
+    ]
+    assert len(audit.unresolved) == 2
+    assert sum(len(edge.evidence_ids) for edge in target.state.relationships) == (
+        sum(len(edge.evidence_ids) for edge in control.observations[2].result.state.relationships) + 1)
+    for index in (7, 8):
+        result = detail.observations[index].result
+        assert result.completeness.status == 'completed'
+        assert result.completeness.selection_receipt_sha256 is None
+        assert result.state == control.observations[index].result.state
+    assert len(detail.observations[8].result.completeness.searches) == 1
+    assert detail.observations[8].result.completeness.searches[0].passages == []
+    for index in (5, 6):
+        result = detail.observations[index].result
+        assert result.completeness.status == 'fallback'
+        assert result.state == control.observations[index].result.state
+    assert detail.observations[5].result.completeness.rejections is None
+    invalid_source, = detail.observations[6].result.completeness.rejections
+    assert (invalid_source.index, invalid_source.reason) == (0, 'unknown_source')
+    assert detail.observations[0].result.graph is None
+    assert detail.observations[0].result.completeness.status == 'inherited_unavailable'
+
+    from private_client_graph.research import completeness
+
+    slot = bundle.plan.planned_slots[2]
+    attempt = bundle.attempt(slot.completeness_attempt_id)
+    selection = bundle.attempt(slot.completeness_selection_attempt_id)
+
+    def invalid_construction(_):
+        raise RuntimeError('Substituted construction failure')
+
+    with pytest.MonkeyPatch.context() as failure:
+        failure.setattr(completeness, 'reconstruct_graph', invalid_construction)
+        fallback = completeness.build_completeness_result(bundle.plan, origin, slot, attempt, selection)
+    assert fallback.completeness.status == 'fallback'
+    assert fallback.completeness.failure_detail == 'Additive graph construction failed (RuntimeError)'
+    assert fallback.completeness.proposed == audit.proposed
+    assert fallback.completeness.rejections == audit.rejections
+    assert fallback.completeness.published_indices == []
+    assert fallback.state == control.observations[2].result.state
+    assert fallback.graph == control.observations[2].result.graph

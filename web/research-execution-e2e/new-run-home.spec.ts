@@ -129,7 +129,7 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
   await expect(design.getByRole("option")).toHaveText([
     "Hackathon Baseline", "Evidence-Focused Extraction", "Extraction + Name Resolution", "Parallel Discovery",
     "Reasoned Reconciliation", "Hybrid Reconciliation", "Parallel Discovery + Reflector",
-    "Parallel Discovery + Reflector + Evidence Recovery",
+    "Parallel Discovery + Reflector + Evidence Recovery", "Parallel Discovery + Reflector + Evidence Completeness",
   ]);
   await design.selectOption("extractor-v2");
   await expect(page.getByText("Single-pass extraction prioritising comprehensive documentary evidence.")).toBeVisible();
@@ -198,6 +198,22 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
     input_ids: inputs.map(item => item.sample_id), input_mode: "saved", execution_mode: "live",
     agent_design_id: "parallel-discovery-reflector-evidence-recovery", retained_experiment_id: experiment,
     retained_run_id: reflectorOrigin, temperature: null, timeout_seconds: 90,
+  });
+  await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");
+
+  await design.selectOption("parallel-discovery-reflector-evidence-completeness");
+  await expect(recoveryOrigin.getByRole("option")).toHaveText(["Run 5 · Parallel Discovery + Reflector"]);
+  const context = page.getByRole("combobox", { name: "Evidence context" });
+  await expect(context).toHaveValue("search");
+  await context.selectOption("full_context");
+  const [completenessPreview] = await Promise.all([
+    page.waitForRequest(request => new URL(request.url()).pathname === "/api/research/v2/preview"),
+    page.getByRole("button", { name: "Review run" }).click(),
+  ]);
+  expect(completenessPreview.postDataJSON()).toMatchObject({
+    input_ids: inputs.map(item => item.sample_id), input_mode: "saved", execution_mode: "live",
+    agent_design_id: "parallel-discovery-reflector-evidence-completeness", retained_experiment_id: experiment,
+    retained_run_id: reflectorOrigin, completeness_mode: "full_context", temperature: null, timeout_seconds: 90,
   });
   await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");
 

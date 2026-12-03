@@ -1,7 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
-import type { RunDetail, RunObservation } from "../shared/contracts";
+import type { CompletenessAudit, RunDetail, RunObservation } from "../shared/contracts";
+import { CompletenessOutputs } from "./CompletenessOutputs";
 import { RelationshipEvidence } from "./RelationshipEvidence";
 import { RetainedStageOutputs } from "./RetainedStageOutputs";
 
@@ -15,6 +16,27 @@ const condition = {
   kind: "condition", quotations: [{ source_id: "S3", supporting_text: "Delivery must follow approval." }],
   explanation: "The Sources do not confirm delivery.",
 };
+
+it("distinguishes rejected proposals from valid additions withheld by graph fallback", () => {
+  const audit: CompletenessAudit = {
+    parent_run_id: "verified-parent", status: "fallback", eligible_relationship_ids: ["r001"], unresolved: [],
+    attempt_id: null, receipt_sha256: null, request_sha256: null, returned_model: null,
+    failure_detail: "Additive graph construction failed.", search_plan: [], searches: [],
+    selection_receipt_sha256: null, selection_request_sha256: null,
+    proposed: [
+      { relationship_id: "r001", source_id: "S1", quotation: "A proposed quote.", explanation: "Provides authority." },
+      { relationship_id: "r001", source_id: "S2", quotation: "A verified quote.", explanation: "Supplies the date." },
+    ],
+    published_indices: [], duplicate_indices: [], rejections: [
+      { index: 0, reason: "outside_returned_passages", detail: "Quotation is outside the returned passages." },
+    ],
+  };
+  render(<CompletenessOutputs audit={audit} parentExperimentId="experiment" />);
+  const rejected = screen.getByText("r001 · S1 · Rejected").closest("li")!;
+  expect(within(rejected).getByText("Quotation is outside the returned passages.")).toBeVisible();
+  expect(screen.getByText("r001 · S2 · Unpublished")).toBeVisible();
+  expect(screen.getByText(/0 additions · 0 duplicates · 1 rejected/)).toBeVisible();
+});
 
 it("groups original worker outputs and merge provenance by Condition, retaining failed stages", async () => {
   const user = userEvent.setup();

@@ -20,6 +20,12 @@ def require_replay_control(bundle: Bundle, invocation: str) -> str | None:
     plan = bundle.plan
     if not isinstance(plan, RunPlan):
         return None
+    if plan.is_completeness:
+        from private_client_graph.research.completeness import verify_completeness_origin
+        from .benchmark_v4 import load_private_workload
+
+        completeness = verify_completeness_origin(bundle, load_private_workload())
+        return value_digest(completeness.lineage.model_dump(mode='json'))
     if plan.retained_recovery_lineage is not None:
         from private_client_graph.research.recovery_origin import verify_recovery_origin
         from private_client_graph.research.benchmark_v4_run import require_frozen_plan

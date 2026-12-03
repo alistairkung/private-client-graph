@@ -157,7 +157,7 @@ def _observations(bundle: Bundle, evaluation: RunEvaluation) -> list[RunObservat
     for slot in bundle.plan.planned_slots:
         row = results.get((slot.sample_id, slot.configuration, slot.repetition))
         sample = inputs.get(slot.sample_id)
-        paired = bundle.plan.benchmark_v4_sha256 and (bundle.plan.retained_input_lineage or bundle.plan.retained_discovery_lineage or bundle.plan.retained_recovery_lineage)
+        paired = bundle.plan.benchmark_v4_sha256 and (bundle.plan.retained_input_lineage or bundle.plan.retained_discovery_lineage or bundle.plan.retained_recovery_lineage or bundle.plan.retained_completeness_lineage)
         fresh = slot.extraction_attempt_id or slot.worker_attempt_ids or paired
         template_id = slot.sample_id.rsplit('_fresh_', 1)[0] if fresh else slot.sample_id
         metadata = bundle.plan.case_metadata.get(template_id)
