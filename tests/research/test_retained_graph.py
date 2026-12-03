@@ -323,3 +323,25 @@ def test_malformed_completion_cannot_unlock_search(tmp_path, parent, field, valu
         execute_graph(bundle, parent, capability, recorded=fixtures)
     assert bundle.attempt_count == 1
     assert not list((bundle.path / 'tools').glob('*.json'))
+
+
+def test_completed_recorded_run_can_be_summarized(tmp_path, parent):
+    from private_client_graph.research.summary import summarize
+
+    capability = HybridPruning()
+    bundle = _bundle(tmp_path, parent, capability)
+    execute_graph(bundle, parent, capability, recorded=_fixtures({'reflection': {'decisions': []}}))
+    session, = summarize(Bundle.open(bundle.path))['sessions']
+    assert session['stop_reason'] == 'matrix_complete'
+    assert session['attempts_total'] == session['task_attempts_total'] == 1
+    assert session['new_attempts'] == 1
+    assert session['finished_at'] and session['outcomes_sha256']
+
+
+def test_replay_uses_the_execution_lock_for_a_coherent_view(tmp_path, parent):
+    capability = HybridPruning()
+    bundle = _bundle(tmp_path, parent, capability)
+    with bundle.execution_lock():
+        with pytest.raises(ValueError, match='Another process is executing'):
+            execute_graph(bundle, parent, capability)
+    assert execute_graph(bundle, parent, capability).results == ()
