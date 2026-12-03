@@ -13,7 +13,9 @@ from private_client_graph.extraction.evidence_completeness import (
 
 from .agent_designs import EVIDENCE_COMPLETENESS, completeness_selector_version, get_agent_design
 from .artifacts import _completeness_provenance, benchmark_v4_scoring_digest, checksum, write_json_once
-from .completeness import _selection_request, completeness_request, completeness_request_digest, load_completeness_origin
+from .completeness import (
+    completeness_request, completeness_request_digest, load_completeness_origin, selection_after_planning,
+)
 from .completeness_pilot import Panel
 from .evidence_stage import AGENT_PEAK_PRICING
 from .provider import ModelRequest, ModelResponse, ModelSettings, invoke_deepseek, json_request_envelope
@@ -32,7 +34,7 @@ def derive_selector_pair(packet: CompletenessPacket, planner: ModelResponse, set
     if planner.error_type is not None or (planner.usage.input_tokens or 0) > COMPLETENESS_INPUT_LIMIT or (
             planner.usage.output_tokens or 0) > COMPLETENESS_OUTPUT_LIMIT:
         raise ValueError('Planning response is invalid or exceeds the frozen envelope')
-    control = _selection_request(packet, settings, planner, version=completeness_selector_version(CONTROL_VERSION))
+    control = selection_after_planning(packet, settings, planner, version=completeness_selector_version(CONTROL_VERSION))
     if control is None:
         return None
     treatment = control.model_copy(update={'completeness_selection_version':

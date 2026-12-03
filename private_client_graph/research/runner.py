@@ -1,7 +1,7 @@
 """Paired execution over frozen inputs, with explicit live gates and no retries."""
 import time
 from collections.abc import Callable, Iterator
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from private_client_graph.evaluation import evaluate_graph
 from private_client_graph.graph import build_graph, build_canonical_state
@@ -17,20 +17,16 @@ from .artifacts import Bundle, BudgetExceeded, code_snapshot, dependency_version
 from .benchmark_v4_discovery_origin import DiscoveryOrigin, ReflectionOrigin
 from .benchmark_v4_origin import ExtractionOrigin
 from .completeness import CompletenessOrigin
+from .execution import Execution, Provider as Provider, run_execution
 from .inputs import ResearchInput
 from .plan import FiniteExperimentPlan
 from .run_plan import RunPlan
 from .metrics import IdentityDiagnostics, estimate_cost, identity_diagnostics
-from .provider import ModelRequest, ModelResponse, TokenUsage, extraction_model_request, resolution_model_request
+from .provider import ModelRequest, TokenUsage, extraction_model_request, resolution_model_request
 from .recovery_inputs import RecoveryOrigin
 from .retained_graph_plan import RetainedGraphPlan
 from .results import ResearchResult
 from .source_attribution import diagnose_source_attribution
-
-if TYPE_CHECKING:
-    from .execution import Execution
-
-Provider = Callable[[ModelRequest], ModelResponse]
 
 
 class MatrixExecutor(Protocol):
@@ -59,9 +55,8 @@ def execute_shared_pipeline(bundle: Bundle, *, provider: Provider,
                             tracing: trace.ResearchTracing | None) -> dict[str, Any]:
     if isinstance(origin, (DiscoveryOrigin, ReflectionOrigin, RecoveryOrigin, CompletenessOrigin)):
         raise ValueError('The shared extraction pipeline cannot run retained discovery packets')
-    from .execution import run_execution
 
-    def perform(execution: 'Execution') -> None:
+    def perform(execution: Execution) -> None:
         for sample in origin.samples.values() if origin else _ordered_inputs(bundle):
             execution.checkpoint()
             _run_pair(bundle, sample, execution, tracing)
@@ -122,51 +117,7 @@ def _ordered_inputs(bundle: Bundle) -> list[ResearchInput]:
     return sorted(bundle.plan.inputs, key=lambda sample: priorities.get(sample.sample_id, 2))
 
 
-def _observe(bundle: Bundle, attempt_id: str, request: ModelRequest,
-             provider: Provider, initial_count: int, limit: int | None,
-             should_stop: Callable[[], bool] = lambda: False, *,
-             commitment: dict[str, Any] | None = None) -> dict[str, Any]:
-    existing = bundle.attempt(attempt_id)
-    if existing is not None:
-        return existing
-    _checkpoint(should_stop)
-    if limit is not None and bundle.attempt_count - initial_count >= limit:
-        raise BudgetExceeded('Requested checkpoint reached; inspect artifacts before continuing')
-    request_data = request.model_dump(mode='json')
-    reserved = (bundle.reserve(attempt_id, request_data) if commitment is None
-                else bundle.reserve(attempt_id, request_data, commitment=commitment))
-    if not reserved:
-        recovered = bundle.attempt(attempt_id)
-        assert recovered is not None
-        return recovered
-    observation, _ = _invoke_provider(request, attempt_id, provider)
-    if commitment is not None:
-        observation['commitment'] = commitment
-    bundle.complete(attempt_id, observation)
-    return {**observation, 'attempt_id': attempt_id}
-
-
-def _invoke_provider(request: ModelRequest, attempt_id: str, provider: Provider) -> tuple[dict[str, Any], float]:
-    """Capture one reserved provider call without exposing exception messages."""
-    with trace.generation(request, attempt_id) as generation:
-        started = time.perf_counter()
-        try:
-            response = provider(request)
-        except Exception as error:
-            finished = time.perf_counter()
-            provider_seconds = finished - started
-            # Provider exception strings may contain request headers or credentials.
-            observation: dict[str, Any] = {'status': 'provider_error', 'error_type': type(error).__name__}
-            trace.generation_result(generation, None, provider_seconds, type(error).__name__)
-        else:
-            finished = time.perf_counter()
-            provider_seconds = finished - started
-            observation = {'status': 'completed', 'response': response.model_dump(mode='json')}
-            trace.generation_result(generation, response, provider_seconds, None)
-    return {**observation, 'provider_seconds': provider_seconds}, finished
-
-
-def _run_pair(bundle: Bundle, sample: ResearchInput, execution: 'Execution',
+def _run_pair(bundle: Bundle, sample: ResearchInput, execution: Execution,
               tracing: trace.ResearchTracing | None) -> None:
     assert sample.extraction is not None
     if not isinstance(bundle.plan, RunPlan) or bundle.plan.resolver == 'none':
@@ -207,7 +158,7 @@ def _run_resolution_repetition(
     bundle: Bundle,
     sample: ResearchInput,
     repetition: int,
-    execution: 'Execution',
+    execution: Execution,
     tracing: trace.ResearchTracing | None,
 ) -> None:
     attempt_id = f'{sample.sample_id}-resolve-{repetition}'
@@ -402,7 +353,7 @@ def _trace_result(result: ResearchResult) -> None:
         trace.mark_error(result.error_type)
 
 
-def _fresh_inputs(bundle: Bundle, execution: 'Execution',
+def _fresh_inputs(bundle: Bundle, execution: Execution,
                   tracing: trace.ResearchTracing | None) -> Iterator[ResearchInput]:
     if not bundle.plan.fresh_extractions:
         return
@@ -507,11 +458,6 @@ def _save_fresh_input_snapshot(bundle: Bundle, sample: ResearchInput) -> None:
     snapshot = bundle.path / 'fresh_inputs' / f'{sample.sample_id}.json'
     if not snapshot.exists():
         write_json_once(snapshot, sample.model_dump(mode='json'))
-
-
-def _checkpoint(should_stop: Callable[[], bool]) -> None:
-    if should_stop():
-        raise BudgetExceeded('Stopped after the current attempt; explicit continuation required')
 
 
 def _legacy_projection(extraction: SourcedExtractionResult) -> ExtractionResult:

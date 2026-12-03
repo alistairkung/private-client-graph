@@ -16,7 +16,7 @@ from private_client_graph.extraction.recovery_publication import (
     ValidatedRecoveryChange, publish_recovery, validate_recovery_change,
 )
 from private_client_graph.extraction.recovery_search import (
-    RecoverySearchRecord, recovery_source_hashes, scan_recovery_sources, verify_recovery_spans,
+    RecoverySearchRecord, recovery_source_hashes,
 )
 
 from .provider import RECOVERY_INPUT_LIMIT, RECOVERY_OUTPUT_LIMIT, ModelRequest, ModelResponse, ModelSettings, json_request_envelope
@@ -25,6 +25,7 @@ from .recovery_inputs import (
     RecoveryCondition, RecoveryFlagCommitment, ordered_source_digest, planning_request, reassessment_request, request_digest,
 )
 from .digests import value_digest
+from .retrieval import LITERAL_SOURCE_TOOL, RetrievalTool
 
 AttemptReader = Callable[[str, ModelRequest], Mapping[str, Any] | None]
 SearchRecorder = Callable[[str, RecoverySearchRecord], None]
@@ -44,7 +45,8 @@ class RecoveryObservation:
 
 
 def recover_observation(condition: RecoveryCondition, settings: ModelSettings, observe: AttemptReader, *,
-                        parent_run_id: str, discovery_run_id: str, record_search: SearchRecorder | None = None
+                        parent_run_id: str, discovery_run_id: str, record_search: SearchRecorder | None = None,
+                        retrieval: RetrievalTool = LITERAL_SOURCE_TOOL,
                         ) -> RecoveryObservation | None:
     _verify_condition(condition)
     audit = RecoveryAudit(parent_run_id=parent_run_id, discovery_run_id=discovery_run_id, status='no_flags')
@@ -58,7 +60,7 @@ def recover_observation(condition: RecoveryCondition, settings: ModelSettings, o
 
     changes = []
     for flag, frozen in zip(condition.flags, condition.commitment.flags, strict=True):
-        outcome = _review_flag(flag, frozen, condition, settings, observe, record_search)
+        outcome = _review_flag(flag, frozen, condition, settings, observe, record_search, retrieval)
         if outcome is None:
             return None
         audit.flags.append(outcome.audit)
@@ -79,7 +81,8 @@ def recover_observation(condition: RecoveryCondition, settings: ModelSettings, o
 
 
 def _review_flag(flag: RecoveryFlag, frozen: RecoveryFlagCommitment, condition: RecoveryCondition,
-                 settings: ModelSettings, observe: AttemptReader, record_search: SearchRecorder | None
+                 settings: ModelSettings, observe: AttemptReader, record_search: SearchRecorder | None,
+                 retrieval: RetrievalTool,
                  ) -> FlagResult | None:
     request = planning_request(flag, settings, version=condition.planning_version)
     if frozen.flag_id != flag.flag_id or frozen.planning_request_sha256 != request_digest(request):
@@ -103,8 +106,7 @@ def _review_flag(flag: RecoveryFlag, frozen: RecoveryFlagCommitment, condition: 
         audit.diagnostic = intent.reason
         return FlagResult(audit)
     try:
-        search = scan_recovery_sources(intent, condition.sources, expected_source_hashes=condition.commitment.source_hashes)
-        verify_recovery_spans(search, condition.sources)
+        search = retrieval.search(intent, condition.sources)
     except ValueError as error:
         audit.diagnostic = f'Search failed: {error}'
         return FlagResult(audit)

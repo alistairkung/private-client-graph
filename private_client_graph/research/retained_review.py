@@ -3,10 +3,9 @@ from collections.abc import Callable
 
 from .artifacts import Bundle
 from .benchmark_v4_run import evaluate_retained_run
-from .execution import Execution, run_execution
+from .execution import Execution, Provider, run_execution
 from .results import ResearchResult
 from .run_plan import ObservationSlot, RunPlan
-from .runner import Provider
 
 
 def execute_retained_conditions(bundle: Bundle, plan: RunPlan, *, provider: Provider,

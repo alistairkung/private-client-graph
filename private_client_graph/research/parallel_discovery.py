@@ -10,12 +10,12 @@ from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, Wor
 from . import tracing as trace
 from .artifacts import Bundle
 from .benchmark_v4_origin import ExtractionOrigin
-from .execution import Execution, run_execution
+from .execution import Execution, Provider, invoke_provider, run_execution
 from .inputs import ResearchInput
 from .parallel_discovery_replay import build_parallel_result, worker_request
 from .provider import ModelRequest
 from .run_plan import ObservationSlot, RunPlan
-from .runner import Provider, _invoke_provider, _trace_result
+from .runner import _trace_result
 
 def execute_parallel_discovery(bundle: Bundle, *, provider: Provider, origin: ExtractionOrigin | None,
                                max_new_attempts: int | None, should_stop: Callable[[], bool],
@@ -81,7 +81,7 @@ def _verify_worker_attempts(bundle: Bundle, requests: Mapping[WorkerRole, ModelR
 def _dispatch_workers(bundle: Bundle, requests: Mapping[str, ModelRequest], provider: Provider) -> None:
     with ThreadPoolExecutor(max_workers=len(WORKER_ROLES)) as executor:
         started = time.perf_counter()
-        futures = {executor.submit(copy_context().run, _invoke_provider, request, identity, provider): identity
+        futures = {executor.submit(copy_context().run, invoke_provider, request, identity, provider): identity
                    for identity, request in requests.items()}
         latest_finished = started
         for index, future in enumerate(as_completed(futures), start=1):

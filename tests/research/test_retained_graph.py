@@ -12,7 +12,7 @@ from private_client_graph.graph import build_canonical_state
 from private_client_graph.models import SourcedExtractionResult, SourcedRelationshipCandidate
 from private_client_graph.models.source import Source
 from private_client_graph.research.artifacts import Bundle
-from private_client_graph.research.completeness import _selection_request, completeness_request
+from private_client_graph.research.completeness import completeness_request, selection_after_planning
 from private_client_graph.research.hybrid_children import HybridCompleteness, HybridPruning
 from private_client_graph.research.hybrid_origin import DomainValue, HybridCondition, HybridOrigin
 from private_client_graph.research.provider import ModelRequest, ModelResponse, request_messages
@@ -99,7 +99,7 @@ def test_completeness_continues_at_each_operation_boundary(tmp_path, parent, int
     result, = execute_graph(Bundle.open(bundle.path), parent, capability, recorded=fixtures).results
     packet = build_completeness_packet(parent.conditions[0].state.read(), [])
     expected = [completeness_request(packet, bundle.plan.settings, 'search'),
-                _selection_request(packet, bundle.plan.settings, ModelResponse(payload=PLAN), version=3)]
+                selection_after_planning(packet, bundle.plan.settings, ModelResponse(payload=PLAN), version=3)]
     assert _requests(bundle) == expected
     assert [evidence.supporting_text for evidence in result.state.evidence] == [
         'Ada was appointed trustee of Fir Trust.', QUOTE,
@@ -284,6 +284,45 @@ def test_pruning_cannot_publish_an_added_relationship_with_no_changes(tmp_path, 
     assert result.state == parent.conditions[0].state.read()
 
 
+def test_completeness_uses_explicit_versioned_retrieval_binding(tmp_path, parent):
+    from private_client_graph.extraction.evidence_recovery import RecoverySearchPlan
+    from private_client_graph.extraction.recovery_search import scan_recovery_sources
+    from private_client_graph.research.retrieval import RecordedRetrieval
+
+    intent = RecoverySearchPlan.model_validate(PLAN['searches'][0])
+    sources = [value.read() for value in parent.conditions[0].sources]
+    literal_result = scan_recovery_sources(intent, sources)
+    alternate = literal_result.model_copy(update={'passages': [], 'hints_with_passages': []})
+    retrieval = RecordedRetrieval.freeze('fixture-retrieval-v1', [(intent, sources, alternate)])
+    substitution = RecordedRetrieval.freeze(retrieval.version, [(intent, sources, literal_result)])
+    capability = HybridCompleteness()
+    plan = freeze_graph_plan(parent, capability, retrieval=retrieval)
+    bundle = Bundle.create(tmp_path / 'recorded', plan)
+    fixtures = _fixtures({'completeness_search': PLAN})
+    checkpoints = iter((False, True))
+    assert not execute_graph(bundle, parent, capability, retrieval=retrieval, recorded=fixtures,
+                             should_stop=lambda: next(checkpoints)).results
+    assert bundle.attempt_count == 1 and not list((bundle.path / 'tools').glob('*.json'))
+    with pytest.raises(ValueError, match='frozen retained-graph plan'):
+        execute_graph(bundle, parent, capability, retrieval=substitution, recorded=fixtures)
+    assert bundle.attempt_count == 1 and not list((bundle.path / 'tools').glob('*.json'))
+    result, = execute_graph(bundle, parent, capability, retrieval=retrieval, recorded=fixtures).results
+    search = json.loads((bundle.path / 'tools' / 'A1-source_search.json').read_bytes())
+    assert search['output']['records'] == [alternate.model_dump(mode='json')]
+    assert result.retained_graph.unused_model_steps == ('completeness_selection',)
+    assert result.state == parent.conditions[0].state.read()
+    with pytest.raises(ValueError, match='frozen retained-graph plan'):
+        execute_graph(bundle, parent, capability)
+
+
+def test_pruning_cannot_run_against_an_incompatible_graph_origin(tmp_path, parent):
+    from private_client_graph.research.agent_designs import PARALLEL_DISCOVERY_REFLECTOR
+
+    incompatible = replace(parent, design_id=PARALLEL_DISCOVERY_REFLECTOR)
+    with pytest.raises(ValueError, match='origin'):
+        freeze_graph_plan(incompatible, HybridPruning())
+
+
 def test_completeness_cannot_force_search_after_an_empty_plan(tmp_path, parent):
     class ForceSearch(HybridCompleteness):
         def next_action(self, condition, outcomes, settings):
@@ -297,6 +336,17 @@ def test_completeness_cannot_force_search_after_an_empty_plan(tmp_path, parent):
     assert bundle.attempt_count == 1
     assert not list((bundle.path / 'tools').glob('*.json'))
     assert not list((bundle.path / 'results').glob('*.json'))
+
+
+def test_recorded_graph_cannot_run_an_unregistered_callable_tool(tmp_path, parent):
+    from private_client_graph.research.retrieval import RetrievalTool
+
+    def forbidden(*args):
+        pytest.fail('A recorded graph tool must not execute an unrestricted callable')
+
+    binding = RetrievalTool('fixture-unregistered-v1', forbidden)
+    with pytest.raises(ValueError, match='registered literal tool or recorded retrieval fixtures'):
+        freeze_graph_plan(parent, HybridCompleteness(), retrieval=binding)
 
 
 def test_completed_run_cannot_lose_its_terminal_result(tmp_path, parent):

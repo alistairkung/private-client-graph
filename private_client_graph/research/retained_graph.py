@@ -14,9 +14,11 @@ from .agent_designs import AgentDesign
 from .artifacts import BudgetExceeded, Bundle, _safe_id, utc_now, write_json_once
 from .digests import value_digest
 from .hybrid_origin import HybridCondition, HybridOrigin
-from .provider import ModelRequest, ModelResponse, ModelSettings, request_messages
+from .provider import ModelRequest, ModelResponse, ModelSettings
+from .provider import model_request_digest as request_digest
 from .results import ResearchResult
 from .retained_graph_plan import GraphConditionPlan, GraphOutcome, GraphStep, RetainedGraphPlan
+from .retrieval import LITERAL_SOURCE_TOOL, RecordedRetrieval, RetrievalTool
 from .runner import validate_environment
 
 
@@ -60,6 +62,8 @@ class GraphAuthority(GraphCapability, Protocol):
     def mutation(self) -> type[BaseModel]: ...
     @property
     def requires_workers(self) -> bool: ...
+    @property
+    def compatible_origins(self) -> tuple[str, ...]: ...
 
     def steps(self, condition: HybridCondition, settings: ModelSettings) -> tuple[GraphStep, ...]: ...
     def request(self, step: GraphStep, condition: HybridCondition, predecessors: Records,
@@ -68,27 +72,37 @@ class GraphAuthority(GraphCapability, Protocol):
     def publish(self, condition: HybridCondition, action: Publish) -> ResearchResult: ...
 
 
-def request_digest(request: ModelRequest) -> str:
-    return value_digest({'request': request.model_dump(mode='json'), 'messages': request_messages(request)})
-
-
 @dataclass(frozen=True)
 class _BoundGraph:
     selector: GraphCapability
     authority: GraphAuthority
 
 
-def freeze_graph_plan(origin: HybridOrigin, capability: GraphCapability) -> RetainedGraphPlan:
-    from .hybrid_children import graph_authority
+def freeze_graph_plan(origin: HybridOrigin, capability: GraphCapability, *,
+                      retrieval: RetrievalTool | RecordedRetrieval = LITERAL_SOURCE_TOOL) -> RetainedGraphPlan:
+    graph = _bind_graph(origin, capability, retrieval)
+    return _freeze_graph_plan(origin, graph.authority)
 
-    authority = graph_authority(capability.name)
+
+def _freeze_graph_plan(origin: HybridOrigin, authority: GraphAuthority) -> RetainedGraphPlan:
     settings = authority.design.default_settings()
     conditions = tuple(GraphConditionPlan(id=row.id, projection_digest=row.commitment,
                                          steps=authority.steps(row, settings.model_copy(deep=True)))
                        for row in origin.conditions)
     return RetainedGraphPlan(parent_run_id=origin.run_id, parent_manifest_digest=origin.manifest_digest,
-        capability=capability.name, design_contract=authority.design.commit(), settings=settings,
+        parent_design=origin.design_id, capability=authority.name, design_contract=authority.design.commit(), settings=settings,
         conditions=conditions, max_calls=sum(step.kind == 'model' for row in conditions for step in row.steps))
+
+
+def _bind_graph(origin: HybridOrigin, selector: GraphCapability,
+                retrieval: RetrievalTool | RecordedRetrieval) -> _BoundGraph:
+    from .hybrid_children import graph_authority
+
+    authority = graph_authority(selector.name, retrieval=retrieval)
+    if origin.design_id not in authority.compatible_origins or any(
+            condition.parent_run_id != origin.run_id for condition in origin.conditions):
+        raise ValueError('Graph capability cannot use this verified origin')
+    return _BoundGraph(selector, authority)
 
 
 class RetainedGraphResult(ResearchResult):
@@ -105,12 +119,11 @@ class GraphExecution:
 
 def execute_graph(bundle: Bundle, origin: HybridOrigin, capability: GraphCapability, *,
                   recorded: RecordedResponses | None = None, max_new_attempts: int | None = None,
+                  retrieval: RetrievalTool | RecordedRetrieval = LITERAL_SOURCE_TOOL,
                   should_stop: Callable[[], bool] = lambda: False) -> GraphExecution:
     """Verify retained records, then optionally continue with explicit response fixtures."""
-    from .hybrid_children import graph_authority
-
-    plan = freeze_graph_plan(origin, capability)
-    graph = _BoundGraph(capability, graph_authority(capability.name))
+    graph = _bind_graph(origin, capability, retrieval)
+    plan = _freeze_graph_plan(origin, graph.authority)
     if bundle.plan != plan:
         raise ValueError('Verified parent inputs or capability differ from the frozen retained-graph plan')
     if recorded is None:

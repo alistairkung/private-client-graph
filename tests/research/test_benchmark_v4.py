@@ -19,7 +19,7 @@ from private_client_graph.models.source import Source
 from private_client_graph.models.sourced_extraction import SourcedRelationshipCandidate
 from private_client_graph.research import benchmark_v4
 from private_client_graph.research.agent_designs import get_agent_design
-from private_client_graph.research.artifacts import Bundle, benchmark_v4_scoring_digest, checksum
+from private_client_graph.research.artifacts import Bundle, benchmark_v4_scoring_digest, checksum, write_json_once
 from private_client_graph.research.benchmark_v4 import BenchmarkWorkload, load_roster, load_workload
 from private_client_graph.research.benchmark_v4_run import evaluate_retained_run, require_frozen_plan
 from private_client_graph.research.benchmark_v4_scoring import evaluate_benchmark_v4
@@ -1265,7 +1265,10 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
         from private_client_graph.extraction.final_supported_relationships import final_supported_prompt_for_commitment
         from private_client_graph.research.benchmark_v4_discovery_origin import verify_discovery_origin
         from dataclasses import replace
-        from private_client_graph.research.reasoned_reconciliation import HYBRID, execute_reconciliation, execute_retained_reconciliation
+        from private_client_graph.research.reasoned_reconciliation import (
+            HYBRID, ReconciliationBehaviour, ReconciliationContextStrategy, execute_reconciliation,
+            execute_retained_reconciliation,
+        )
 
         custom = replace(HYBRID, request=lambda packet, settings: HYBRID.request(
             packet, settings.model_copy(update={'temperature': 0.5})))
@@ -1276,18 +1279,26 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
                 max_new_attempts=None, should_stop=lambda: False, tracing=None)
         assert child_bundle.attempt_count == before
 
-        def mutate_source(packet, settings):
-            packet.sources[0].title = 'Substituted Source title'
-            return HYBRID.request(packet, settings)
+        class MutatesVerifiedPacket(ReconciliationBehaviour):
+            def prepare(self, packet, settings, **kwargs):
+                packet.sources[0].title = 'Substituted Source title'
+                return super().prepare(packet, settings, **kwargs)
 
         origin = verify_discovery_origin(child_bundle, workload)
         source_titles = {name: packet.sources[0].title for name, packet in origin.packets.items()}
         with pytest.raises(ValueError, match='frozen reconciliation request'):
-            execute_reconciliation(child_bundle, behaviour=replace(HYBRID, request=mutate_source), origin=origin,
-                provider=lambda _: pytest.fail('A mutable packet must never reach the provider'),
+            execute_reconciliation(child_bundle, behaviour=MutatesVerifiedPacket(HYBRID.design_id, HYBRID.request),
+                origin=origin, provider=lambda _: pytest.fail('A mutable packet must never reach the provider'),
                 max_new_attempts=None, should_stop=lambda: False, tracing=None)
         assert child_bundle.attempt_count == before
         assert {name: packet.sources[0].title for name, packet in origin.packets.items()} == source_titles
+
+        context = ReconciliationContextStrategy('fixture-retrieved-v1', lambda packet: packet.sources[:1])
+        with pytest.raises(ValueError, match='frozen full-Source strategy'):
+            execute_reconciliation(child_bundle, behaviour=HYBRID, context=context, origin=origin,
+                provider=lambda _: pytest.fail('An unapproved context must never reach the provider'),
+                max_new_attempts=None, should_stop=lambda: False, tracing=None)
+        assert child_bundle.attempt_count == before
 
         original = 'b911e681b8f109534079ca60eb25a65684f4aa4775105f2d025e4ce953b726bd'
         provenance['response_schema_sha256'] = child_bundle.plan.benchmark_design().response_schema_sha256
@@ -1303,8 +1314,11 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
             execute_retained_reconciliation(historic, hybrid=True, origin=origin, provider=lambda _: pytest.fail(
                 'An archived prompt must never dispatch a call'), max_new_attempts=None, should_stop=lambda: False,
                 tracing=None)
+        class AllowsHistoricalPrompt(ReconciliationBehaviour):
+            require_current_commitment = False
+
         with pytest.raises(ValueError, match='Live Hybrid execution requires the current prompt'):
-            execute_reconciliation(historic, behaviour=replace(HYBRID, require_current_commitment=False),
+            execute_reconciliation(historic, behaviour=AllowsHistoricalPrompt(HYBRID.design_id, HYBRID.request),
                 origin=origin, provider=lambda _: pytest.fail('An archived prompt must never dispatch a call'),
                 max_new_attempts=None, should_stop=lambda: False, tracing=None)
         assert child_bundle.attempt_count == before
@@ -1392,12 +1406,48 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
     # A changed worker receipt cannot start further paid attempts, even when its parsed meaning is unchanged.
     parent_slot = parent_bundle.plan.planned_slots[1]
     receipt_path = parent_bundle.path / 'attempts' / f"{parent_slot.worker_attempt_ids['graph_worker']}.finished.json"
-    receipt = json.loads(receipt_path.read_text())
+    original_worker_receipt = receipt_path.read_bytes()
+    receipt = json.loads(original_worker_receipt)
     receipt['response']['raw_response'] = {'content': 'another retained response'}
     receipt_path.write_text(json.dumps(receipt))
     with pytest.raises(ValueError, match='worker receipts|frozen worker lineage'):
         execute(child_bundle, live=True, provider=reconcile)
     assert len(calls) == 2
+
+    receipt_path.write_bytes(original_worker_receipt)
+    assert execute(child_bundle, live=True, provider=reconcile)['stop_reason'] == 'matrix_complete'
+    write_json_once(child_bundle.path / 'graph-complete.json', checksum((child_bundle.path / 'manifest.json').read_bytes()))
+    event(child_bundle, 'complete', 'Provider-free fixture complete', 'approve-child')
+    assert read_run(tmp_path, workspace.id, child.id).benchmark_v4.state == 'complete'
+    if hybrid:
+        from private_client_graph.research.hybrid_children import HybridCompleteness, HybridPruning
+
+        pruning = HybridPruning()
+        _check_recorded_child(tmp_path, parent_bundle, workload, pruning, 'reflection', {'decisions': []})
+        _check_recorded_child(tmp_path, child_bundle, workload, pruning, 'reflection', {'decisions': []})
+        _check_recorded_child(tmp_path, child_bundle, workload, HybridCompleteness(),
+                              'completeness_search', {'searches': []})
+
+
+def _check_recorded_child(root, parent, workload, capability, stage, response):
+    from private_client_graph.research.hybrid_children import freeze_hybrid_child, run_hybrid_child
+    from private_client_graph.research.hybrid_origin import load_graph_origin
+
+    path = root / f'recorded-{parent.path.name}-{stage}'
+    origin = load_graph_origin(parent.path, workload, workers=stage == 'reflection')
+    bundle = freeze_hybrid_child(path, parent.path, workload, capability)
+    recorded = {f'{row.id}-{stage}': ModelResponse(payload=response) for row in bundle.plan.conditions if row.steps}
+    assert recorded
+    run = run_hybrid_child(path, parent.path, workload, capability, recorded=recorded)
+    assert run.stop_reason == 'matrix_complete'
+    assert run.results == run_hybrid_child(path, parent.path, workload, capability).results
+    assert len(run.results) == len(origin.conditions) == 35
+    for result, projection in zip(run.results, origin.conditions, strict=True):
+        assert result.state == (projection.state.read() if projection.state is not None else None)
+        assert result.retained_graph.projection_digest == projection.commitment
+        if result.completeness is not None:
+            assert result.completeness.unresolved == [value.read() for value in projection.reflection_decisions
+                                                      if value.read().status == 'unresolved']
 
 
 def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workload, version):
@@ -1515,6 +1565,9 @@ def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workl
 
     _check_recovery_workflow(root, experiment_id, child, bundle, workload, reflect)
     _check_completeness_workflow(root, experiment_id, child, workload)
+    from private_client_graph.research.hybrid_children import HybridCompleteness
+
+    _check_recorded_child(root, bundle, workload, HybridCompleteness(), 'completeness_search', {'searches': []})
 
     saved = json.loads(first.read_text())
     saved['reflection']['decisions'][0]['rationale'] = 'Tampered documentary rationale.'
