@@ -26,24 +26,24 @@ from .provider import ModelRequest, ModelSettings, json_request_envelope
 from .reflection_replay import reflection_request, require_reflection_envelopes, review_reflection_attempt
 from .results import CompletenessAudit, ReflectionAudit, ResearchResult
 from .retained_graph import (
-    GraphAction, GraphCapability, GraphExecution, ModelCall, Publish, Records, Terminate, ToolCall,
+    GraphAction, GraphAuthority, GraphCapability, GraphExecution, ModelCall, Publish, RecordedResponses, Records,
+    Terminate, ToolCall,
     execute_graph, freeze_graph_plan, request_digest,
 )
 from .retained_graph_plan import GraphStep
-from .execution import Provider
 
 
 def freeze_hybrid_child(path: Path, parent: Path, workload: BenchmarkWorkload, capability: GraphCapability) -> Bundle:
-    origin = load_hybrid_origin(parent, workload, workers=capability.requires_workers)
+    origin = load_hybrid_origin(parent, workload, workers=graph_authority(capability.name).requires_workers)
     return Bundle.create(path, freeze_graph_plan(origin, capability))
 
 
 def run_hybrid_child(path: Path, parent: Path, workload: BenchmarkWorkload, capability: GraphCapability, *,
-                     provider: Provider | None = None, max_new_attempts: int | None = None,
+                     recorded: RecordedResponses | None = None, max_new_attempts: int | None = None,
                      should_stop: Callable[[], bool] = lambda: False) -> GraphExecution:
-    """Run with an injected recorded provider, or replay with provider access absent."""
-    origin = load_hybrid_origin(parent, workload, workers=capability.requires_workers)
-    return execute_graph(Bundle.open(path), origin, capability, provider=provider,
+    """Continue with recorded fixtures, or verify sealed outcomes without new execution."""
+    origin = load_hybrid_origin(parent, workload, workers=graph_authority(capability.name).requires_workers)
+    return execute_graph(Bundle.open(path), origin, capability, recorded=recorded,
                          max_new_attempts=max_new_attempts, should_stop=should_stop)
 
 
@@ -189,6 +189,7 @@ class HybridCompleteness:
         result.attempt_id = audit.attempt_id
         audit.receipt_sha256 = value_digest(attempt)
         audit.request_sha256 = request_digest(completeness_request(packet, settings, 'search'))
+        _require_request_commitment(attempt, audit.request_sha256)
         audit.eligible_relationship_ids = [item.id for item in packet.relationships]
         try:
             _record_usage(result, audit, None, attempt)
@@ -208,6 +209,7 @@ class HybridCompleteness:
             if selection is None:
                 return ModelCall('completeness_selection')
             audit.selection_request_sha256 = request_digest(request)
+            _require_request_commitment(selection, audit.selection_request_sha256)
             audit.selection_receipt_sha256 = value_digest(selection)
             _record_usage(result, audit, None, selection)
             response = CompletenessResponse.model_validate(_parse_response(selection).payload)
@@ -272,3 +274,16 @@ def _search_records(record: dict) -> list[RecoverySearchRecord]:
 def _no_additions(condition: HybridCondition, result: ResearchResult) -> Publish:
     return Publish(condition.commitment,
         CompletenessChanges(accepted=CompletenessResponse(additions=[]), proposal_indices=()), result)
+
+
+def graph_authority(name: str) -> GraphAuthority:
+    if name == HybridPruning.name:
+        return HybridPruning()
+    if name == HybridCompleteness.name:
+        return HybridCompleteness()
+    raise ValueError('Unknown recorded graph capability')
+
+
+def _require_request_commitment(receipt: dict, digest: str) -> None:
+    if receipt['commitment']['request_digest'] != digest:
+        raise RuntimeError('Completeness audit differs from the verified request commitment')
