@@ -96,6 +96,7 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         assert not packet.payload.get('permitted_designs')
         assert 'commission' not in {tool['function']['name'] for tool in packet.tools}
         assert 'PRIVATE-PREVIOUS-REASONING' not in user_message['content']
+        assert 'PRIVATE-DELEGATED-REASONING' not in str(body)
         assert 'substituted-deepseek' not in str(body)
         assert str(env_file) not in str(body)
         if direct:
@@ -150,6 +151,8 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
                              prompt_cache_hit_tokens=0, prompt_cache_miss_tokens=131072)
             if answer.tool_calls:
                 reason_messages[identity] = message['reasoning_content'] = f'PRIVATE-PREVIOUS-REASONING {identity}'
+            else:
+                message['reasoning_content'] = 'PRIVATE-DELEGATED-REASONING'
         return {'id': identity, 'model': body['model'], 'provider': 'OpenAI',
                 'choices': [{'finish_reason': 'tool_calls' if answer.tool_calls else 'stop', 'message': message}],
                 'usage': usage}
