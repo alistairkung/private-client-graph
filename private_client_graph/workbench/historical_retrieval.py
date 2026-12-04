@@ -1,0 +1,97 @@
+"""Read old retrieval Runs through an operator-configured, provider-free verifier."""
+from collections.abc import Sequence
+import json
+import os
+from pathlib import Path
+import subprocess
+from typing import TYPE_CHECKING
+
+from private_client_graph.research.artifacts import Bundle
+from private_client_graph.research.retrieval_execution import verify_registered_binding
+from private_client_graph.research.run_plan import RunPlan
+from .artifacts import artifact_digest
+
+if TYPE_CHECKING:
+    from .run_inspection import RunDetail
+
+_UNAVAILABLE = 'Exact historical retrieval replay is unavailable. Sealed canonical results remain in the architecture leaderboard.'
+_READ = """
+import json
+from pathlib import Path
+import sys
+sys.path.insert(0, str(Path.cwd()))
+from private_client_graph.research.artifacts import Bundle
+from private_client_graph.workbench.artifacts import artifact_digest
+
+view, root, run_id, experiment, conditions = sys.argv[1:]
+root = Path(root)
+if view == 'detail':
+    from private_client_graph.workbench.run_inspection import read_run
+    print(read_run(root, experiment, run_id).model_dump_json())
+elif view == 'diagnostics':
+    from private_client_graph.research.benchmark_v4 import configured_custody, load_workload
+    from private_client_graph.research.retrieval_diagnostics import diagnose_condition
+    bundle = Bundle.open(root / run_id)
+    workload = load_workload(configured_custody())
+    rows = {condition: diagnose_condition(bundle, workload, condition) for condition in json.loads(conditions)}
+    print(json.dumps({'digest': artifact_digest(bundle.path), 'rows': rows}, allow_nan=False))
+else:
+    raise ValueError('Unknown historical replay view')
+"""
+
+
+def read_historical_run(bundle: Bundle, experiment_id: str, digest: str) -> 'RunDetail | None':
+    if not _needs_original_verifier(bundle):
+        return None
+    from .run_inspection import RunDetail
+
+    detail = RunDetail.model_validate_json(_read_original(bundle, 'detail', experiment_id))
+    if (detail.id != bundle.path.name or detail.experiment_id != experiment_id
+            or detail.artifact_digest != digest or artifact_digest(bundle.path) != digest):
+        raise ValueError('Historical inspection differs from the frozen Run or its current artifacts')
+    return detail.model_copy(update={'can_archive': False})
+
+
+def read_historical_diagnostics(bundle: Bundle, condition_ids: Sequence[str]) -> dict[str, dict] | None:
+    if not _needs_original_verifier(bundle):
+        return None
+    assert isinstance(bundle.plan, RunPlan) and bundle.plan.retrieval is not None
+    digest = artifact_digest(bundle.path)
+    record = json.loads(_read_original(bundle, 'diagnostics', bundle.plan.experiment_id or '', condition_ids))
+    rows = record['rows']
+    if (record['digest'] != digest or artifact_digest(bundle.path) != digest or set(rows) != set(condition_ids)
+            or any(rows[condition]['receipt_sha256'] != bundle.plan.retrieval.conditions[condition].receipt_sha256
+                   for condition in condition_ids)):
+        raise ValueError('Historical diagnostics differ from the sealed retrieval receipts')
+    return rows
+
+
+def _needs_original_verifier(bundle: Bundle) -> bool:
+    plan = bundle.plan
+    if (not isinstance(plan, RunPlan) or plan.retrieval is None
+            or plan.is_lexical_dense_reconciliation):
+        return False
+    try:
+        verify_registered_binding(plan.retrieval)
+    except ValueError:
+        return True
+    return False
+
+
+def _read_original(bundle: Bundle, view: str, experiment: str, conditions: Sequence[str] = ()) -> str:
+    checkout = Path(os.getenv('PCG_HISTORICAL_RETRIEVAL_CHECKOUT', ''))
+    interpreter = Path(os.getenv('PCG_HISTORICAL_RETRIEVAL_PYTHON', ''))
+    if not (checkout.is_absolute() and checkout.is_dir() and interpreter.is_absolute() and interpreter.is_file()):
+        raise ValueError(_UNAVAILABLE)
+    environment = {name: os.environ[name] for name in ('PATH', 'PCG_BENCHMARK_V4_CUSTODY', 'PCG_DENSE_MODEL_DIR')
+                   if name in os.environ}
+    try:
+        process = subprocess.run(
+            [str(interpreter), '-I', '-B', '-c', _READ, view, str(bundle.path.parent.resolve()),
+             bundle.path.name, experiment, json.dumps(list(conditions))],
+            cwd=checkout, env=environment, capture_output=True, text=True, check=False, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ValueError(_UNAVAILABLE) from error
+    if process.returncode != 0:
+        raise ValueError(_UNAVAILABLE)
+    return process.stdout

@@ -69,6 +69,11 @@ def _dense_hybrid_reconciliation(*args, **kwargs):
     return execute_dense_reconciliation(*args, **kwargs)
 
 
+def _lexical_dense_hybrid_reconciliation(*args, **kwargs):
+    from .lexical_dense_execution import execute_lexical_dense_reconciliation
+    return execute_lexical_dense_reconciliation(*args, **kwargs)
+
+
 def _reflection(*args, **kwargs):
     from .reflection import execute_reflection
     return execute_reflection(*args, **kwargs)
@@ -89,7 +94,9 @@ REASONED_RECONCILIATION = 'reasoned-reconciliation'
 HYBRID_RECONCILIATION = 'hybrid-reconciliation'
 RETRIEVED_HYBRID_RECONCILIATION = 'bm25-hybrid-reconciliation'
 DENSE_HYBRID_RECONCILIATION = 'dense-hybrid-reconciliation'
-RETRIEVED_RECONCILIATION_DESIGNS = (RETRIEVED_HYBRID_RECONCILIATION, DENSE_HYBRID_RECONCILIATION)
+LEXICAL_DENSE_HYBRID_RECONCILIATION = 'lexical-dense-hybrid-reconciliation'
+LOCAL_EMBEDDING_DESIGNS = (DENSE_HYBRID_RECONCILIATION, LEXICAL_DENSE_HYBRID_RECONCILIATION)
+RETRIEVED_RECONCILIATION_DESIGNS = (RETRIEVED_HYBRID_RECONCILIATION, *LOCAL_EMBEDDING_DESIGNS)
 PARALLEL_DISCOVERY = 'parallel-discovery'
 PARALLEL_DISCOVERY_REFLECTOR = 'parallel-discovery-reflector'
 EVIDENCE_RECOVERY = 'parallel-discovery-reflector-evidence-recovery'
@@ -207,6 +214,15 @@ _DESIGNS = {
             description='Hybrid adjudication over retained Discovery and documentary excerpts ranked by local BGE.',
             reuse_extraction_from=PARALLEL_DISCOVERY),
         'v1', 'none', _dense_hybrid_reconciliation, 'dense-bge-hybrid-reconciliation-v1',
+        (*WORKER_ROLES, 'reconciliation', 'canonical_graph'),
+        (*_PARALLEL_PROMPTS, ('reconciliation', 'dde8946cd356e4e3b8a591ffccc9cc5e108d2053336a8c29a5dae6f82cc8f8dc')),
+        execution_modes=('live',),
+        response_schema_sha256='43bd6eaf6397184279bbd7d2635f7c5e1c4c02cc500ef02b778046a5ed846cef'),
+    LEXICAL_DENSE_HYBRID_RECONCILIATION: AgentDesign(
+        AgentDesignLabel(id=LEXICAL_DENSE_HYBRID_RECONCILIATION, version=1, name='Lexical–Dense Hybrid Reconciliation',
+            description='Hybrid adjudication over retained Discovery and excerpts ranked by BM25 and local BGE.',
+            reuse_extraction_from=PARALLEL_DISCOVERY),
+        'v1', 'none', _lexical_dense_hybrid_reconciliation, 'lexical-dense-hybrid-reconciliation-v1',
         (*WORKER_ROLES, 'reconciliation', 'canonical_graph'),
         (*_PARALLEL_PROMPTS, ('reconciliation', 'dde8946cd356e4e3b8a591ffccc9cc5e108d2053336a8c29a5dae6f82cc8f8dc')),
         execution_modes=('live',),

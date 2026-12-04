@@ -20,6 +20,13 @@ def require_replay_control(bundle: Bundle, invocation: str) -> str | None:
     plan = bundle.plan
     if not isinstance(plan, RunPlan):
         return None
+    if plan.is_lexical_dense_reconciliation:
+        from private_client_graph.research.lexical_dense_execution import record_lexical_dense_timing
+        from private_client_graph.research.lexical_dense_verification import require_fresh_lexical_dense_replay
+
+        report = require_fresh_lexical_dense_replay(bundle)
+        record_lexical_dense_timing(bundle.path, report['timing'])
+        return report['commitment']
     if plan.is_dense_reconciliation:
         from private_client_graph.research.dense_execution import record_dense_timing
         from private_client_graph.research.dense_verification import require_fresh_dense_replay
