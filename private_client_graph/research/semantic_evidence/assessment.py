@@ -547,7 +547,8 @@ def execute(directory: Path, *, approved_digest: str, approval_reference: str,
 
 
 def execute_for_run(run: Bundle, directory: Path, *, api_key: str, should_stop: Callable[[], bool],
-                    snapshot_inputs: AssessmentInputs | None = None, judge: Judge | None = None) -> bool:
+                    snapshot_inputs: AssessmentInputs | None = None, judge: Judge | None = None,
+                    http_client: httpx.Client | None = None) -> bool:
     """Execute the frozen assessment against the Workbench invocation's original ledger."""
     plan, digest, task = open_plan(directory)
     if not plan.run_plan_sha256 or _bound_run(plan).path != run.path:
@@ -597,7 +598,8 @@ def execute_for_run(run: Bundle, directory: Path, *, api_key: str, should_stop: 
         with dispatch_session(plan, digest, task) as faults:
             _verify_pending_slots(plan, reservations, task)
             return _dispatch_remaining(plan, reservations, faults,
-                                       lambda item: _dispatch_for_run(run, directory, plan, item, api_key, judge=judge),
+                                       lambda item: _dispatch_for_run(run, directory, plan, item, api_key, judge=judge,
+                                                                      http_client=http_client),
                                        should_stop)
 
 
@@ -622,7 +624,7 @@ def _dispatch_remaining(plan: Plan, reservations: 'ReservationSnapshot', faults:
 
 
 def _dispatch_for_run(run: Bundle, directory: Path, plan: Plan, item: AssessmentRequest,
-                      api_key: str, *, judge: Judge | None = None) -> Receipt | None:
+                      api_key: str, *, judge: Judge | None = None, http_client: httpx.Client | None = None) -> Receipt | None:
     attempt_id = f'evidence-{item.id}'
     lock = _attempt_lock(directory, item)
     lock.parent.mkdir(mode=0o700, exist_ok=True)
@@ -630,7 +632,7 @@ def _dispatch_for_run(run: Bundle, directory: Path, plan: Plan, item: Assessment
         fcntl.flock(stream, fcntl.LOCK_EX)
         if not run.reserve(attempt_id, _run_request(plan, item.id)):
             return None
-        receipt = _invoke(plan, item, api_key, None, judge=judge)
+        receipt = _invoke(plan, item, api_key, http_client, judge=judge)
         path = _receipt_path(directory, item)
         write_json_once(path, receipt.model_dump(mode='json'))
         completion = {'status': receipt_status(plan, item, receipt), 'artifact_sha256': checksum(path.read_bytes())}

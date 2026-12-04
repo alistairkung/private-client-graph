@@ -4,7 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from private_client_graph.research.benchmark_v5.comparison import (
-    ComparisonPlan, ConfigurationChange, _operational_changes, freeze_comparison,
+    ComparisonPlan, ConfigurationChange, operational_changes, freeze_comparison,
 )
 from private_client_graph.research.benchmark_v5.evaluation import (
     EvaluationPlan, EvaluationRequest, EvaluationResult, continue_evaluation, preflight_evaluation, submit_evaluation, verify_evaluation,
@@ -41,7 +41,8 @@ def architecture_directory(root: Path, runtime: Admission) -> Path:
 def evaluate_architecture(root: Path, owner: StudyPlan, snapshot: Snapshot, runtime: Admission,
                           transport: LiveGraphTransport, *, pair: ProtectedPair | None = None,
                           round_id: str | None = None, comparator: dict | None = None,
-                          treatment: str | None = None, check_dispatch: Callable[[], None]) -> dict:
+                          treatment: str | None = None, check_dispatch: Callable[[], None],
+                          should_stop_dispatch: Callable[[], bool]) -> dict:
     policy = owner.spec.rsi_study
     assert policy is not None and policy.live is not None
     directory = architecture_directory(root, runtime)
@@ -83,7 +84,7 @@ def evaluate_architecture(root: Path, owner: StudyPlan, snapshot: Snapshot, runt
             comparison_kind='complete_architectures',
             permitted_differences=(ConfigurationChange(
                 path='protected_rsi_graph', before=comparator['publication'], after=publication),),
-            operational_differences=tuple(_operational_changes(left, plan))))
+            operational_differences=tuple(operational_changes(left, plan))))
     authority = reserve_capacity(root, operation, plan.digest,
         Budget(attempts=plan.run.max_calls, usd=plan.maximum_usd), kind='evaluation', protected=interpretation,
         protected_providers=ProviderLimits(openrouter=interpretation.usd))
@@ -94,7 +95,8 @@ def evaluate_architecture(root: Path, owner: StudyPlan, snapshot: Snapshot, runt
     put_record(run_path, record)
     check_dispatch()
     result = continue_evaluation(root, identity, api_key=transport.api_key,
-                                 should_stop=check_dispatch)
+                                 parent_should_stop=should_stop_dispatch, judge_client=transport.client)
+    check_dispatch()
     settle_architecture(root, directory, record, result)
     return record
 

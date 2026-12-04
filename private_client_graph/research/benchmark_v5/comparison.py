@@ -81,7 +81,7 @@ def compare_runs(root: Path, incumbent: str, candidate: str, *, owner_reference:
     if bool(baseline.run.protected_rsi_graph) != bool(treatment.run.protected_rsi_graph):
         result['cost_deltas_usd'] = {}
     result['intervention'] = [change.model_dump() for change in _configuration_changes(baseline, treatment)]
-    controls = _operational_changes(baseline, treatment)
+    controls = operational_changes(baseline, treatment)
     result['operational_differences'] = [change.model_dump(mode='json') for change in controls]
     result['execution_allowances'] = {
         'incumbent': _allowances(baseline),
@@ -151,7 +151,7 @@ def _verify_controls(root, plan, *, owner_reference=None):
     declared = plan.permitted_differences
     if not actual or sorted(actual, key=lambda change: change.path) != sorted(declared, key=lambda change: change.path):
         raise ValueError('Actual configuration differences must exactly match the predeclared treatment')
-    operational = _operational_changes(incumbent, candidate)
+    operational = operational_changes(incumbent, candidate)
     if operational != sorted(plan.operational_differences, key=lambda change: change.path):
         raise ValueError('Actual operational differences must exactly match the comparison commitment')
     if plan.comparison_kind == 'controlled_intervention':
@@ -219,7 +219,7 @@ def _control_values(plan: EvaluationPlan) -> dict[OperationalPath, int | str | t
             'reuse_from': tuple(f'{identity}@{plan.donor_commitments[identity]}' for identity in request.reuse_from)}
 
 
-def _operational_changes(incumbent: EvaluationPlan, candidate: EvaluationPlan) -> list[OperationalChange]:
+def operational_changes(incumbent: EvaluationPlan, candidate: EvaluationPlan) -> list[OperationalChange]:
     before, after = _control_values(incumbent), _control_values(candidate)
     return [OperationalChange(path=key, before=before[key], after=after[key])
             for key in sorted(before) if before[key] != after[key]]

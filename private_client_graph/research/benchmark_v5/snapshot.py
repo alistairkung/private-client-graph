@@ -7,7 +7,7 @@ from pydantic import Field, TypeAdapter, model_validator
 
 from private_client_graph.research.retained_inputs import value_digest
 
-from .case import _all_admissions, _case_released, admitted_cases, case_result, verify_case
+from .case import _all_admissions, _case_released, _snapshot_release, admitted_cases, case_result, verify_case
 from .contracts import Admission, CaseCriterion, Contract, Key, Text
 from .fixed_development import (FixedDevelopmentCase, bind_v4_custody, load_v4_development_cases,
                                 retained_v4_custody)
@@ -79,13 +79,22 @@ def publish_snapshot(root: Path, selection: SnapshotSelection, *, owner_referenc
         raise ValueError('Untouched publication requires owner authorization')
     if v4_custody is not None and not selection.v4_development:
         raise ValueError('Benchmark v4 custody requires a fixed v4 development selection')
-    snapshot = _resolve(root, selection, owner_reference=owner_reference, v4_custody=v4_custody)
-    if v4_custody is not None:
-        bind_v4_custody(root, v4_custody)
-    if selection.purpose == 'untouched':
-        _store_owner(root, snapshot.digest, owner_reference)
-    _store(root / 'v5-snapshots' / f'{snapshot.digest}.json', snapshot)
+    with locked(root / '.v5-snapshot.lock'):
+        snapshot = _resolve(root, selection, owner_reference=owner_reference, v4_custody=v4_custody)
+        if v4_custody is not None:
+            bind_v4_custody(root, v4_custody)
+        if selection.purpose == 'untouched':
+            require_unexposed_snapshot(root, snapshot)
+            put_record(root / 'v5-snapshot-owners' / f'{snapshot.digest}.json',
+                       {'owner_reference': owner_reference})
+        put_record(root / 'v5-snapshots' / f'{snapshot.digest}.json', snapshot.model_dump(mode='json'))
     return snapshot
+
+
+def require_unexposed_snapshot(root: Path, snapshot: Snapshot) -> None:
+    if (snapshot.selection.purpose == 'untouched'
+            and any(_case_released(root, identity) for identity, _ in snapshot.roster)):
+        raise ValueError('Previously released Cases cannot be used for untouched Evaluation')
 
 
 def inspect_snapshot(root: Path, digest: str, *, owner_reference: str | None = None) -> Snapshot:
@@ -95,7 +104,7 @@ def inspect_snapshot(root: Path, digest: str, *, owner_reference: str | None = N
     if snapshot.digest != digest:
         raise ValueError('Snapshot commitment differs')
     if (snapshot.selection.purpose == 'untouched'
-            and not (path.parent.parent / 'v5-releases' / path.name).is_file()):
+            and not _snapshot_release(root, digest)):
         owner_path = path.parent.parent / 'v5-snapshot-owners' / path.name
         if not owner_reference or read_record(owner_path)['owner_reference'] != owner_reference:
             raise ValueError('Untouched snapshot requires owner authorization')
@@ -132,7 +141,7 @@ def release_snapshot(root: Path, digest: str, *, owner_reference: str) -> None:
         raise ValueError('Only untouched populations require an exposure record')
     root = private_root(root)
     path = root / 'v5-releases' / f'{digest}.json'
-    with locked(root / '.v5-snapshot.lock'):
+    with locked(root / '.v5-untouched-execution.lock'), locked(root / '.v5-snapshot.lock'):
         put_record(path, {'snapshot': digest, 'cases': [identity for identity, _ in snapshot.roster],
                           'owner_reference': owner_reference, 'scope': 'development'})
 
@@ -191,7 +200,7 @@ def _snapshot(selection: SnapshotSelection, rows: Sequence[Admission | FixedDeve
 
 def _owned_untouched(root: Path, owner_reference: str):
     for item in _all_admissions(root):
-        if item.visibility != 'untouched':
+        if item.visibility != 'untouched' or _case_released(root, item.case_id):
             continue
         try:
             case_result(root, item.case_id, owner_reference=owner_reference)
@@ -200,11 +209,6 @@ def _owned_untouched(root: Path, owner_reference: str):
                 raise
         else:
             yield item
-
-
-def _store_owner(root: Path, digest: str, owner_reference: str | None) -> None:
-    with locked(root / '.v5-snapshot.lock'):
-        put_record(root / 'v5-snapshot-owners' / f'{digest}.json', {'owner_reference': owner_reference})
 
 
 def _checked_entry(admissions, identity, commitment):

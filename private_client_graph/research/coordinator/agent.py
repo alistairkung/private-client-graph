@@ -248,11 +248,12 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
         else:
             unavailable.add('inspect_fixed_case')
     names = tuple(name for name in names if name not in unavailable)
+    case_policy = study.plan.spec.case_policy
     packet = Packet(stage='coordinate', prompt=_RSI_PROMPT if policy else _PROMPT, route=route, output_schema={},
                     payload={'research_objective': study.plan.spec.objective,
                              'desired_independent_cases': study.plan.spec.desired_cases,
                              'dispatch_deadline': study.deadline.isoformat(),
-                             'approved_case_limits': study.plan.spec.case_policy.limits.model_dump(mode='json'),
+                             'approved_case_limits': case_policy.limits.model_dump(mode='json') if case_policy else None,
                              'extended_case_limits': (study.plan.spec.extended_case_limits.model_dump(mode='json')
                                                       if study.plan.spec.extended_case_limits else None),
                              'require_preservation': study.plan.spec.require_preservation,

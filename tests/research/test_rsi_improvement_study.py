@@ -37,7 +37,7 @@ def _authorization(root, policy, **overrides):
         'attempts': 100,
         'max_usd': '51',
         'deadline': datetime.now(timezone.utc) + timedelta(minutes=15),
-        'case_policy': request(),
+        'case_policy': request() if policy.mode != 'fixed' else None,
         'provider_limits': ProviderLimits(deepseek=35, openrouter=16),
         'rsi_study': policy,
     } | overrides))

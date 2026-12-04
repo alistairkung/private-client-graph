@@ -11,7 +11,7 @@ from private_client_graph.models.source import Source
 from private_client_graph.research.benchmark_v4 import load_roster
 
 from .contracts import Contract, Key, MultiSource
-from .storage import locked, put_record, read_record
+from .storage import put_record, read_record
 
 
 class FixedDevelopmentAlternative(Contract):
@@ -58,8 +58,8 @@ def load_v4_development_cases(custody: Path, case_ids: tuple[str, ...]) -> tuple
 
 
 def bind_v4_custody(root: Path, custody: Path) -> None:
-    with locked(root / '.v5-snapshot.lock'):
-        put_record(root / 'v5-fixed-development-custody.json', {'v4_custody': str(custody)})
+    """Record the custody binding while the caller holds the snapshot lock."""
+    put_record(root / 'v5-fixed-development-custody.json', {'v4_custody': str(custody)})
 
 
 def retained_v4_custody(root: Path) -> Path:

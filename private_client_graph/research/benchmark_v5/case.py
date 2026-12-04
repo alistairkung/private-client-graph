@@ -1,4 +1,5 @@
 """Primary single-Matter interface. Retained artifacts own admission and replay."""
+from collections import Counter
 from concurrent.futures import Executor, Future
 from decimal import Decimal
 import fcntl
@@ -18,7 +19,10 @@ from private_client_graph.research.retained_inputs import value_digest
 from .contracts import (Admission, CaseRequest, CaseResult, Contract, Disposition, DisputeReview, Key, MatterPlan,
                         ObjectiveOutcome, PanelDiagnostics, Qualification, Reference)
 from .evidence_resources import CaseOpenRouter, native_evidence_route
-from .providers import PRICE_POLICY, CaseProvider, OpenRouter, ProviderResponse, construction_route, resolve_qualification
+from .providers import (
+    PRICE_POLICY, CaseProvider, OpenRouter, ProviderResponse, committed_construction_route,
+    requires_cross_family_panel, resolve_qualification,
+)
 from .qualification import criteria_results, votes
 from .remediation import RemediationFailure
 from .reviewer import REVIEWER_CONTRACT, ReviewerResponse, canonicalize_review
@@ -46,7 +50,7 @@ def preflight_case(request: CaseRequest) -> CasePlan:
         if criterion.unit == 'sources' and criterion.minimum > request.qualification.max_sources:
             raise ValueError('Minimum Source count exceeds the qualification configuration')
     case_files = ('agent_execution.py', 'artifact_tools.py', 'case.py', 'contracts.py', 'coordination.py', 'construction_tools.py',
-                  'evidence_resources.py', 'providers.py',
+                  'evidence_resources.py', 'provider_errors.py', 'providers.py',
                   'qualification.py', 'remediation.py', 'reviewer.py', 'storage.py', 'workflow.py')
     shared_files = ('benchmark_v3/exploratory_consensus.py', 'private_client_graph/evaluation.py',
                     'private_client_graph/graph.py', 'private_client_graph/extraction/recovery_search.py',
@@ -65,7 +69,7 @@ def preflight_case(request: CaseRequest) -> CasePlan:
 def _check_coordination(request: CaseRequest) -> None:
     if request.limits.native_construction and (
             not request.coordination or not request.coordination.reflection or
-            resolve_qualification(request.qualification).designer != construction_route()):
+            not committed_construction_route(request.qualification.designer)):
         raise ValueError('Native construction requires reflective coordination and the committed frontier route')
     if not request.coordination:
         return
@@ -75,6 +79,10 @@ def _check_coordination(request: CaseRequest) -> None:
             or profile.adjudicator.family in {profile.designer.family, profile.author.family,
                                               *(seat.route.family for seat in profile.seats)}):
         raise ValueError('Objective coordination requires a development Case and independent native Evidence route')
+    if limits.native_construction and requires_cross_family_panel(profile.designer):
+        seats_by_family = Counter(seat.route.family for seat in profile.seats)
+        if max(seats_by_family.values()) >= profile.threshold:
+            raise ValueError('This frontier profile requires a cross-family reviewer majority')
     if limits.total_input_tokens is None or limits.total_output_tokens is None:
         raise ValueError('Objective coordination requires aggregate token ceilings')
     for correction in (limits.tool_execution, limits.remediation):
@@ -231,7 +239,23 @@ def _require_case_visibility(directory: Path, plan: CasePlan, owner_reference: s
 
 
 def _case_released(root: Path, identity: str) -> bool:
-    return any(identity in read_record(path)['cases'] for path in (root / 'v5-releases').glob('*.json'))
+    return any(identity in _snapshot_release(root, path.stem) for path in (root / 'v5-releases').glob('*.json'))
+
+
+def _snapshot_release(root: Path, digest: str) -> tuple[str, ...]:
+    from .snapshot import Snapshot
+
+    path = root / 'v5-releases' / f'{digest}.json'
+    if not path.is_file():
+        return ()
+    snapshot = Snapshot.model_validate(read_record(root / 'v5-snapshots' / f'{digest}.json'))
+    owner = read_record(root / 'v5-snapshot-owners' / f'{digest}.json')['owner_reference']
+    identities = tuple(identity for identity, _ in snapshot.roster)
+    expected = {'snapshot': digest, 'cases': list(identities), 'owner_reference': owner, 'scope': 'development'}
+    if (snapshot.digest != digest or snapshot.selection.purpose != 'untouched'
+            or not owner or read_record(path) != expected):
+        raise ValueError('Release differs from the retained untouched Snapshot commitment')
+    return identities
 
 
 def _staged_completion(directory: Path) -> bool:

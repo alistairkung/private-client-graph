@@ -21,7 +21,7 @@ from .agent_execution import execute_tool_task
 from .contracts import (Adjudication, CaseRequest, Contract, Dispute, DisputeKind, DisputeReview, DocumentaryText, MatterPlan,
                         ModelRoute, Qualification, Reference, Stage, Triage)
 from .evidence_resources import EVIDENCE_POLICY, attempt_evidence, native_evidence_route
-from .providers import CONSTRUCTION_MODEL, Packet, construction_repair_route
+from .providers import Packet, construction_repair_route, supports_frontier_artifacts
 from .qualification import adjudication_input, exact, qualify, votes
 from .reviewer import ReviewerResponse, canonicalize_review
 from .remediation import (ArtifactIssue, Diagnostic, OutputContractFailure, RemediationFailure,
@@ -294,7 +294,7 @@ def _design_input(request: CaseRequest, inventory: list[dict]) -> dict:
 
 
 def _round_routes(profile: Qualification, journal: Journal, *, native_evidence=False) -> list[ModelRoute]:
-    return [*(_author_capacity(profile.author, journal) * profile.max_sources),
+    return [*(_author_capacity(profile, journal) * profile.max_sources),
             *_qualification_routes(profile, journal, native_evidence=native_evidence)]
 
 
@@ -325,11 +325,12 @@ def _completion_routes(request: CaseRequest, journal: Journal) -> list[ModelRout
     return routes
 
 
-def _author_capacity(route: ModelRoute, journal: Journal) -> list[ModelRoute]:
+def _author_capacity(profile: Qualification, journal: Journal) -> list[ModelRoute]:
+    route = profile.author
     normal = _task_routes('author', route, journal)
     if not journal.limits.construction_handoff:
         return normal
-    repair_route = construction_repair_route()
+    repair_route = construction_repair_route(profile.designer)
     direct = _task_routes('author', repair_route, journal)
     # At preflight the coordinator has not verified any targets. Reserve both possible paths per slot.
     shared_slots = min(len(normal), len(direct))
@@ -381,7 +382,7 @@ def planned_capacity(profile: Qualification, journal: Journal, request: CaseRequ
 
 def _staged_path(request: CaseRequest, journal: Journal, *, revision: bool, extension: bool) -> list[ModelRoute]:
     profile = request.qualification
-    authors = _author_capacity(profile.author, journal) * profile.max_sources
+    authors = _author_capacity(profile, journal) * profile.max_sources
     routes = [*authors, *_completion_routes(request, journal)]
     if revision:
         return [profile.designer, *routes] if extension else routes
@@ -435,7 +436,8 @@ def _authors(request: CaseRequest, journal: Journal, state: State) -> State:
         draft = state.get('draft_revision', 0)
         prefix = f'r{revision}-draft-{draft}' if not revision and draft else f'r{revision}'
         direct_repair = bool(request.limits.construction_handoff and revision and defect)
-        route = construction_repair_route() if direct_repair else request.qualification.author
+        profile = request.qualification
+        route = construction_repair_route(profile.designer) if direct_repair else profile.author
         answer = _ask(journal, f'{prefix}-author-{brief.id}', 'author', payload, route, DocumentaryText,
                       prompt_suffix=_REPAIR_AUTHOR_PROMPT if direct_repair else None)
         return brief.id, answer.model_dump()
@@ -619,7 +621,8 @@ def _disputes(reference: Reference, threshold: int) -> tuple[Dispute, ...]:
 def stage_packet(stage: Stage, payload: dict, route: ModelRoute, contract: type[BaseModel],
                  *, structured: bool = False) -> Packet:
     schema = contract.model_json_schema()
-    frontier_schema = route.model == CONSTRUCTION_MODEL and stage in {'design', 'audit_construction', 'extension'}
+    frontier_schema = (supports_frontier_artifacts(route)
+                       and stage in {'design', 'audit_construction', 'extension'})
     native = stage in {'author', 'review'} or frontier_schema or structured
     if native:
         portable_schema(schema, explicit_fields=frontier_schema or structured)

@@ -1,11 +1,13 @@
 """Frozen v5 binding to the native Run and retained evidence verification."""
 from collections.abc import Callable
+from contextlib import nullcontext
 from decimal import Decimal
 from functools import partial
 from time import time
 from pathlib import Path
 from typing import Any, Literal, TypedDict
 
+import httpx
 from langgraph.graph import END, START, StateGraph
 from pydantic import Field, TypeAdapter
 
@@ -53,7 +55,7 @@ from .contracts import Admission, Contract, Key
 from .evidence import assessment_directory, assessment_inputs, assessment_items, assessment_report
 from .fixed_development import FixedDevelopmentCase
 from .protected_rsi import load_rsi_graph_observations, protected_pair, read_rsi_publication
-from .snapshot import Snapshot, inspect_snapshot, load_cases, verify_snapshot
+from .snapshot import Snapshot, inspect_snapshot, load_cases, require_unexposed_snapshot, verify_snapshot
 from .storage import LiveAuthority, locked, private_root, put_record, read_record
 from .upstream import load_upstream, seal_parallel_parent, verify_parallel_publication
 
@@ -295,12 +297,13 @@ def submit_evaluation(root: Path, plan: EvaluationPlan, *, request_key: str,
         from .comparison import verify_comparison_candidate
         verify_comparison_candidate(root, comparison, plan, owner_reference=owner_reference)
     identity = value_digest(['pcg-v5-run', TypeAdapter(Key).validate_python(request_key)])[:32]
-    with locked(root / '.v5-run.lock'):
+    with locked(root / '.v5-snapshot.lock'), locked(root / '.v5-run.lock'):
         directory = root / identity
         if directory.exists():
             if Bundle.open(directory).plan != plan.run:
                 raise ValueError('The request key already binds another Run plan')
         else:
+            require_unexposed_snapshot(root, inspect_snapshot(root, plan.request.snapshot, owner_reference=owner_reference))
             Bundle.create(directory, plan.run, task_ledger=ledger)
         put_record(directory / 'v5-binding.json', plan.model_dump(mode='json'))
         put_record(directory / 'v5-owner.json', {'reference': owner_reference})
@@ -324,7 +327,8 @@ class EvaluationState(TypedDict, total=False):
 def continue_evaluation(root: Path, identity: str, provider: Provider | None = None, judge: Judge | None = None,
                         *, owner_reference: str | None = None, api_key: str = '',
                         max_new_graph_attempts: int | None = None,
-                        should_stop: Callable[[], None] | None = None) -> EvaluationResult:
+                        parent_should_stop: Callable[[], bool] | None = None,
+                        judge_client: httpx.Client | None = None) -> EvaluationResult:
     if max_new_graph_attempts is not None and max_new_graph_attempts < 0:
         raise ValueError('Continuation checkpoint must be nonnegative')
     bundle, plan, snapshot = _open_verified(root, identity, owner_reference=owner_reference)
@@ -336,10 +340,13 @@ def continue_evaluation(root: Path, identity: str, provider: Provider | None = N
             raise ValueError('A substituted judge cannot establish a live protected result')
         if api_key:
             require_live_rsi_judge(bundle)
-    with locked(bundle.path / '.v5-evaluation.lock'):
+    custody = (locked(root / '.v5-untouched-execution.lock')
+               if snapshot.selection.purpose == 'untouched' else nullcontext())
+    with custody, locked(bundle.path / '.v5-evaluation.lock'):
         path = bundle.path / 'v5-report.json'
         if path.exists() or (bundle.path / 'v5-stop.json').exists():
             return verify_evaluation(root, identity, owner_reference=owner_reference)
+        require_unexposed_snapshot(root, snapshot)
         live = plan.request.execution_mode == 'live'
         if live:
             bundle.authorization_id = 'v5-authorized'
@@ -350,11 +357,8 @@ def continue_evaluation(root: Path, identity: str, provider: Provider | None = N
         deadline = read_record(start_path)['started'] + plan.request.seconds
 
         def stop():
-            if time() >= deadline or (bundle.path / 'v5-cancel.json').exists():
-                return True
-            if should_stop is not None:
-                should_stop()
-            return False
+            return (time() >= deadline or (bundle.path / 'v5-cancel.json').exists()
+                    or (parent_should_stop is not None and parent_should_stop()))
 
         graph = StateGraph(EvaluationState)
         graph.add_node('native', lambda _: {'native': _execute_graphs(
@@ -362,7 +366,7 @@ def continue_evaluation(root: Path, identity: str, provider: Provider | None = N
             max_new_graph_attempts=max_new_graph_attempts)})
         graph.add_node('assess', lambda state: {'report': _assess(
             root, bundle, plan, snapshot, judge=judge, api_key=api_key, should_stop=stop,
-            deadline=deadline, native_stop=state['native']['stop_reason']).model_dump(mode='json')})
+            deadline=deadline, native_stop=state['native']['stop_reason'], judge_client=judge_client).model_dump(mode='json')})
         graph.add_edge(START, 'native')
         graph.add_edge('native', 'assess')
         graph.add_edge('assess', END)
@@ -545,7 +549,7 @@ def _candidate_input(case: Admission | FixedDevelopmentCase) -> ResearchInput:
 
 def _assess(root: Path, bundle: Bundle, plan: EvaluationPlan, snapshot: Snapshot, *,
             judge: Judge | None, api_key: str, should_stop: Callable[[], bool], deadline: float,
-            native_stop: str) -> EvaluationResult:
+            native_stop: str, judge_client: httpx.Client | None) -> EvaluationResult:
     inputs, cases, origin = _verified_graphs(root, bundle, snapshot)
     if (native_stop == 'matrix_complete' and plan.run.is_parallel_discovery
             and plan.request.execution_mode == 'live' and all(row['outcome'] != 'unattempted' for row in cases)):
@@ -565,7 +569,7 @@ def _assess(root: Path, bundle: Bundle, plan: EvaluationPlan, snapshot: Snapshot
         if judge is not None or api_key or not retained.payable:
             try:
                 execute_for_run(bundle, directory, api_key=api_key, should_stop=should_stop,
-                                snapshot_inputs=inputs, judge=judge)
+                                snapshot_inputs=inputs, judge=judge, http_client=judge_client)
             except (AssessmentStopped, BudgetExceeded) as error:
                 put_record(bundle.path / 'v5-stop.json', {'reason': str(error)})
     if time() >= deadline and not (bundle.path / 'v5-stop.json').exists():

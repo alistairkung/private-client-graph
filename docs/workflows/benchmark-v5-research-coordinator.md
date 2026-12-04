@@ -157,8 +157,11 @@ uv run --locked python -m private_client_graph.research.coordinator --root "$STU
 
 Once the owner separately approves live execution, use `authorize study.yml
 --approve-digest DIGEST --approval-reference REFERENCE` to retain the grant,
-then `run` from the same clean reviewed checkout. The worker uses the existing
-`OPENROUTER_API_KEY` and `DEEPSEEK_API_KEY` execution configuration. Use
+then `run` from the same clean reviewed checkout. The trusted launcher uses
+the existing `OPENROUTER_API_KEY` and `DEEPSEEK_API_KEY` execution configuration.
+Use `run --env-file /absolute/path/to/project/.env` to load the original
+project configuration from a separate reviewed checkout. The file and provider
+credentials stay in host custody outside the candidate environment. Use
 `cancel` to request cancellation. After an interruption, invoke `run` with
 the original approved root and checkout to reconcile the same study and
 continue its authorized work. A reserved reasoning turn without a retained

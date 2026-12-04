@@ -8,6 +8,7 @@ from pathlib import Path
 import subprocess
 
 import httpx
+from dotenv import dotenv_values
 import yaml
 
 from private_client_graph.research.benchmark_v5.__main__ import RequestLoader
@@ -32,7 +33,9 @@ def main() -> None:
     authorize.add_argument('spec', type=Path)
     authorize.add_argument('--approve-digest', required=True)
     authorize.add_argument('--approval-reference', required=True)
-    for name in ('run', 'status', 'verify', 'cancel'):
+    run = commands.add_parser('run')
+    run.add_argument('--env-file', type=Path, default=REPOSITORY / '.env')
+    for name in ('status', 'verify', 'cancel'):
         commands.add_parser(name)
     args = parser.parse_args()
     try:
@@ -61,8 +64,12 @@ def _dispatch(args: argparse.Namespace) -> dict:
         return study_status(args.root)
     _clean_checkout()
     plan, _ = open_grant(args.root)
-    router_key = os.environ.get('OPENROUTER_API_KEY', '')
-    deepseek_key = os.environ.get('DEEPSEEK_API_KEY', '')
+    env_file = getattr(args, 'env_file', REPOSITORY / '.env').expanduser().absolute()
+    if plan.spec.rsi_study is not None:
+        candidate = plan.spec.rsi_study.repository.resolve()
+        if any(path.is_relative_to(candidate) for path in (env_file, env_file.resolve())):
+            raise ValueError('Provider credentials must stay outside the candidate checkout')
+    router_key, deepseek_key = _provider_keys(env_file)
     if not router_key or not deepseek_key:
         raise ValueError('Authorized execution requires OpenRouter and DeepSeek credentials')
     fixed = plan.spec.rsi_study is not None and plan.spec.rsi_study.live is not None
@@ -73,6 +80,15 @@ def _dispatch(args: argparse.Namespace) -> dict:
                          case_provider=_disabled_case_generation if fixed else CaseOpenRouter(router_key),
                          candidate=partial(invoke_deepseek, api_key=deepseek_key, max_output_tokens=AGENT_OUTPUT_LIMIT),
                          api_key=deepseek_key, rsi_transport=transport, rsi_graphs=live_graphs)
+
+
+def _provider_keys(env_file: Path) -> tuple[str, str]:
+    """Load credentials into the trusted launcher without changing the process environment."""
+    values = dotenv_values(env_file, interpolate=False)
+    router_key = (os.environ.get('OPENROUTER_API_KEY') or values.get('OPENROUTER_API_KEY')
+                  or values.get('OPENROUTER_SECRET_KEY') or values.get('OPEN_ROUTER_SECRET_KEY') or '')
+    deepseek_key = os.environ.get('DEEPSEEK_API_KEY') or values.get('DEEPSEEK_API_KEY') or ''
+    return router_key.strip(), deepseek_key.strip()
 
 
 def _disabled_case_generation(_):

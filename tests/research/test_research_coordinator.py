@@ -116,6 +116,16 @@ def test_recorded_study_pairs_native_runs_and_replays_after_reopening(tmp_path):
     assert status['budget']['attempts_used'] > 6
     assert Decimal(status['budget']['usd_used']) < Decimal('40')
 
+    from private_client_graph.research.coordinator.study import study_directory
+
+    directory = study_directory(root)
+    operation = json.loads((directory / 'rounds' / 'first' / 'baseline-run.json').read_text())['operation']
+    settlement = directory / 'settled' / f'{operation}.json'
+    charge = json.loads(settlement.read_text())
+    settlement.write_text(json.dumps({**charge, 'usd': '0'}))
+    with pytest.raises(ValueError, match='Native operation settlement differs from its reservations'):
+        verify_study(root)
+
 
 def test_failed_eligibility_does_not_reach_the_evaluator(tmp_path):
     root = tmp_path / 'study'
@@ -342,22 +352,31 @@ def test_owner_window_and_extended_case_allowance_are_bound_once(tmp_path, study
     assert verify_study(root)['rounds']['first']['commissioning']['cases'][0]['disposition'] == 'admitted'
 
 
-def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, monkeypatch):
+@pytest.mark.parametrize('owner_stop', [False, True])
+@pytest.mark.parametrize('frontier', [None, 'deepseek-v4-pro'])
+def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, monkeypatch, frontier, owner_stop):
     from argparse import Namespace
     from types import SimpleNamespace
 
     import httpx2
     import yaml
 
+    from private_client_graph.research.benchmark_v5.providers import construction_route
     from private_client_graph.research.coordinator.__main__ import _dispatch
     from private_client_graph.research.coordinator.authority import REPOSITORY
     from test_benchmark_v5_objective_case import utility
     from test_semantic_evidence import _judgment
 
     root = tmp_path / 'study'
-    spec = StudySpec.model_validate(yaml.safe_load(
-        (REPOSITORY / 'research/protocols/benchmark-v5-first-coordinator-study.yml').read_text()))
+    data = yaml.safe_load((REPOSITORY / 'research/protocols/benchmark-v5-first-coordinator-study.yml').read_text())
+    route = construction_route(frontier or 'gpt-5.5')
+    if frontier:
+        data['reasoning_profile'] = frontier
+        data['case_policy']['qualification']['designer'] = route.model_dump(mode='json')
+    spec = StudySpec.model_validate(data)
     preview = preview_study(spec)
+    assert preview.route.model == route.model
+    assert preview.route.provider == route.provider
     assert preview.case_path.attempts == 202
     assert preview.extended_case_path.attempts == 242
     authorize_study(root, spec, approved_digest=preview.digest, approval_reference='fixture-owner')
@@ -387,7 +406,11 @@ def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, mo
         data = wire['documentary_input']
         if 'tools' in body:
             names = {tool['function']['name'] for tool in body['tools']}
-            assert body['reasoning']['effort'] == 'high'
+            assert body['model'] == route.model and body['provider']['only'] == [route.provider]
+            assert body['reasoning'] == {'effort': 'high', 'exclude': True}
+            assert body['provider']['require_parameters']
+            assert body['tool_choice'] == ('auto' if frontier else 'required')
+            assert all(tool['function']['strict'] for tool in body['tools'])
             if 'study_status' in data:
                 last = data['last_tool_result']
                 if 'commit_round' not in names:
@@ -426,6 +449,8 @@ def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, mo
         schema = body['response_format'].get('json_schema', {})
         stage = schema['name'].removeprefix('pcg_case_') if schema else wire['required_json_schema']['title']
         stages.append(stage)
+        if stage == 'design':
+            assert body['model'] == route.model and schema['strict']
         if stage == 'author':
             wording = ('Signed [name].' if stages.count('author') == 1 else
                        f'Marta Bell is trustee of Alder Trust. {alternate_quote}')
@@ -456,9 +481,11 @@ def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, mo
             message = {'tool_calls': response.tool_calls}
         return httpx2.Response(200, request=httpx2.Request('POST', url), json={
             'id': f'fixture-router-{len(stages)}-{len(decisions)}-{len(graph_stages)}',
-            'model': body['model'], 'provider': body['provider']['only'][0],
+            'model': body['model'],
+            'provider': body['provider']['only'][0].removesuffix('/fp8'),
             'choices': [{'finish_reason': finish, 'message': message}],
-            'usage': {'prompt_tokens': 300, 'completion_tokens': 60, 'cost': '0.001'},
+            'usage': {'prompt_tokens': 300, 'completion_tokens': 60, 'cost': '0.001',
+                      'completion_tokens_details': {'reasoning_tokens': 12}},
         })
 
     def route_deepseek(_client, request, **_kwargs):
@@ -472,6 +499,11 @@ def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, mo
             message = {'role': 'assistant', 'content': json.dumps(_judgment(json.loads(user)))}
         elif body.get('tools'):
             graph_stages.append('discovery')
+            if owner_stop and graph_stages.count('discovery') == 2:
+                from private_client_graph.research.benchmark_v5.storage import put_record
+                from private_client_graph.research.coordinator.study import study_directory
+
+                put_record(study_directory(root) / 'cancel.json', {'reason': 'owner_cancelled'})
             reply = discover(SimpleNamespace(stage='graph_worker')).payload
             reply['relationships'][0]['supporting_text'] = alternate_quote
             tool = body['tools'][0]['function']['name']
@@ -495,6 +527,12 @@ def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, mo
     monkeypatch.setattr(httpx2.Client, 'send', route_deepseek)
     monkeypatch.setattr('private_client_graph.research.coordinator.__main__._clean_checkout', lambda: None)
     status = _dispatch(Namespace(action='run', root=root))
+    if owner_stop:
+        assert status['terminal']['reason'] == 'owner_cancelled', status
+        assert graph_stages == ['discovery', 'discovery']
+        assert status['round_progress']['first']['verdict'] is None
+        assert not _dispatch(Namespace(action='verify', root=root))['rounds']
+        return
     assert status['terminal']['reason'] == 'no_useful_action', status
     assert decisions.count('inspect') == 8
     assert decisions[-2:] == ['invalid', 'recorded']
@@ -639,3 +677,49 @@ def test_inflight_target_does_not_expose_its_required_control_reserve(tmp_path):
     replay = verify_study(root)['rounds']['first']
     assert set(replay['cohorts']) == {'target', 'control'}
     assert replay['comparison']['right']['operations']['upstream_run_id'] == replay['baseline']
+
+
+def test_five_case_round_uses_canonical_paired_allowances(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from private_client_graph.research.coordinator.contracts import Commission, Eligibility, RoundPlan, RoundRef, Slot
+    from private_client_graph.research.coordinator.study import Study
+    from test_benchmark_v5_retained_upstream import usage
+
+    class DistinctCases(RecordedCaseTransport):
+        index = 0
+
+        def __call__(self, packet):
+            response = super().__call__(packet)
+            output = json.loads(json.dumps(response.output)
+                                .replace('Marta Bell', f'Marta Bell{self.index}')
+                                .replace('family trust review', f'family trust review {self.index}')
+                                .replace('dated appointment', f'dated appointment {self.index}'))
+            return response.model_copy(update={'output': output})
+
+    root = tmp_path / 'study'
+    approval(root, desired_cases=5, attempts=500, max_usd='200')
+    provider = DistinctCases()
+    plan = round_plan()
+    plan['cohorts'][0].update(count=5, minimum=5)
+
+    def candidate(packet):
+        if packet.stage == 'reflection':
+            return usage({'decisions': []})
+        return usage({'relationships': [], 'findings': []})
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        study = Study(root, executor=executor, case_provider=provider, candidate=candidate)
+        study.commit_round(RoundPlan.model_validate(plan))
+        for index in range(5):
+            provider.index = index
+            slot = {'round_id': 'first', 'slot': f'case-{index}'}
+            study.commission(Commission(**slot, cohort='target', brief='An operative appointment.'))
+            assert study.await_case(Slot(**slot))['disposition'] == 'admitted'
+            study.assess_case(Eligibility(**slot, eligible=True, rationale='The deed states the appointment.',
+                                          evidence=[{'source_id': 'deed',
+                                                     'quote': f'Marta Bell{index} is trustee of Alder Trust.'}]))
+        study.evaluate(RoundRef(round_id='first'))
+    result = verify_study(root)['rounds']['first']
+    assert result['comparison']['classification'] == 'controlled_intervention'
+    assert len(result['cases']) == 5

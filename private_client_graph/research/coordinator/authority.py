@@ -13,13 +13,17 @@ from pydantic import AwareDatetime, Field, TypeAdapter, model_validator
 from private_client_graph.research.benchmark_v5.case import CasePlan, preflight_case, verified_case_usage
 from private_client_graph.research.benchmark_v5.contracts import CaseRequest, CaseResult, Contract, Key, Limits, Text
 from private_client_graph.research.benchmark_v5.providers import (
-    ModelRoute, Packet, ProviderResponse, _verify_observation, construction_route,
+    FrontierProfile, ModelRoute, Packet, ProviderResponse, _verify_observation, construction_route,
 )
 from private_client_graph.research.benchmark_v5.storage import (
     CaseCapacity, Journal, JournalIntegrityError, LiveAuthority, private_root, put_record, read_record,
 )
 from private_client_graph.research.benchmark_v5.workflow import planned_capacity, require_path_capacity
 from private_client_graph.research.artifacts import checksum
+from private_client_graph.research.evidence_stage import (
+    AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, AGENT_PEAK_PRICING, JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT,
+    JUDGE_PRICING, _maximum,
+)
 from private_client_graph.research.live_accounting import (
     benchmark_stage_grant, initialize_task, is_graph_attempt, read_task, task_lock, task_state,
 )
@@ -80,7 +84,8 @@ class StudySpec(Contract):
     max_usd: Decimal = Field(gt=0)
     deadline: AwareDatetime | None = None
     dispatch_window_seconds: int | None = Field(default=None, gt=0)
-    case_policy: CaseRequest
+    case_policy: CaseRequest | None = Field(default=None, exclude_if=lambda value: value is None)
+    reasoning_profile: FrontierProfile | None = Field(default=None, exclude_if=lambda value: value is None)
     extended_case_limits: Limits | None = None
     approved_history: tuple[HistoricalRun, ...] = ()
     max_active_children: int = Field(default=1, ge=1, le=1)
@@ -99,6 +104,11 @@ class StudySpec(Contract):
             raise ValueError('Choose one absolute deadline or an authorization-relative dispatch window')
         return self
 
+    def commissioning_policy(self) -> CaseRequest:
+        if self.case_policy is None or (self.rsi_study is not None and self.rsi_study.mode == 'fixed'):
+            raise ValueError('This study has no Case Generation authority')
+        return self.case_policy
+
     @property
     def budget(self) -> Budget:
         return Budget(attempts=self.attempts, usd=self.max_usd)
@@ -114,7 +124,7 @@ class StudyPlan(Contract):
     spec: StudySpec
     revision: str
     code: dict[str, str]
-    case_policy_digest: str
+    case_policy_digest: str | None = Field(default=None, exclude_if=lambda value: value is None)
     case_path: CasePathCapacity
     extended_case_policy_digest: str | None = None
     extended_case_path: CasePathCapacity | None = None
@@ -133,8 +143,6 @@ class StudyPlan(Contract):
 
 
 def preview_study(spec: StudySpec) -> StudyPlan:
-    if spec.case_policy.visibility != 'development':
-        raise ValueError('A Coordinator grant is limited to development Cases and results')
     if any(not run.root.is_absolute() or (run.custody is not None and not run.custody.is_absolute())
            for run in spec.approved_history):
         raise ValueError('Approved historical Run roots must be absolute')
@@ -142,28 +150,22 @@ def preview_study(spec: StudySpec) -> StudyPlan:
         raise ValueError('Approved historical Run labels must be unique')
     if spec.rsi_study:
         spec = _rsi_study_spec(spec)
-    standard = preflight_case(spec.case_policy)
-    # Native defaults depend on whether a route field was supplied. Freeze the resolved policy.
-    spec = spec.model_copy(update={'case_policy': standard.request})
-    if spec.staged_case_capacity and spec.provider_limits is None:
-        raise ValueError('Staged Case capacity requires a provider-capped development grant')
-    extended = None
-    if spec.extended_case_limits is not None:
-        _verify_extended_limits(spec.case_policy.limits, spec.extended_case_limits)
-        extended = preflight_case(spec.case_policy.model_copy(update={'limits': spec.extended_case_limits}))
+    fixed = spec.rsi_study is not None and spec.rsi_study.mode == 'fixed'
+    standard, extended = (None, None) if fixed else _commissioning_plans(spec)
+    if standard is not None:
+        spec = spec.model_copy(update={'case_policy': standard.request})
     for reference in spec.approved_history:
         inspect_retained_history(reference)
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=REPOSITORY, text=True).strip()
     files = sorted(Path(__file__).parent.glob('*.py'))
-    fixed = spec.rsi_study is not None and spec.rsi_study.mode == 'fixed'
-    case_path = (CasePathCapacity(input_tokens=0, output_tokens=0) if fixed
-                 else _case_path_capacity(standard, staged=spec.staged_case_capacity))
+    case_path = (_case_path_capacity(standard, staged=spec.staged_case_capacity) if standard
+                 else CasePathCapacity(input_tokens=0, output_tokens=0))
     plan = StudyPlan(spec=spec, revision=revision,
                      code={path.name: checksum(path.read_bytes()) for path in files},
-                     case_policy_digest=standard.digest, case_path=case_path,
+                     case_policy_digest=standard.digest if standard else None, case_path=case_path,
                      extended_case_policy_digest=extended.digest if extended else None,
                      extended_case_path=_case_path_capacity(extended, staged=spec.staged_case_capacity) if extended else None,
-                     route=construction_route().model_copy(update={'input_limit': 65536}))
+                     route=construction_route(spec.reasoning_profile or 'gpt-5.5').model_copy(update={'input_limit': 65536}))
     if spec.rsi_recorded:
         plan = plan.model_copy(update={'operations': (*plan.operations, 'recorded_rsi_admission')})
     if spec.rsi_implementation:
@@ -200,7 +202,25 @@ def _rsi_study_spec(spec: StudySpec) -> StudySpec:
         raise ValueError('Fixed RSI study cannot authorize Case Generation')
     if spec.provider_limits is None:
         raise ValueError('RSI study requires owner-approved DeepSeek and OpenRouter ceilings')
-    return spec.model_copy(update={'permitted_designs': ()})
+    updates: dict = {'permitted_designs': ()}
+    if spec.rsi_study.mode == 'fixed':
+        updates['case_policy'] = None
+    return spec.model_copy(update=updates)
+
+
+def _commissioning_plans(spec: StudySpec) -> tuple[CasePlan, CasePlan | None]:
+    policy = spec.commissioning_policy()
+    if policy.visibility != 'development':
+        raise ValueError('A Coordinator grant is limited to development Cases and results')
+    if spec.staged_case_capacity and spec.provider_limits is None:
+        raise ValueError('Staged Case capacity requires a provider-capped development grant')
+    # Native defaults depend on whether a route field was supplied. Freeze the resolved policy.
+    standard = preflight_case(policy)
+    if spec.extended_case_limits is None:
+        return standard, None
+    _verify_extended_limits(standard.request.limits, spec.extended_case_limits)
+    extended = standard.request.model_copy(update={'limits': spec.extended_case_limits})
+    return standard, preflight_case(extended)
 
 
 def _verify_rsi_study_budget(plan: StudyPlan) -> None:
@@ -541,6 +561,10 @@ def _verify_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Bud
     kind = hold['kind']
     if 'provider' in hold:
         _verify_provider_settlement(root, ledger, key, hold, used)
+    elif kind in ('case', 'evaluation'):
+        if used != _native_charge(ledger, key, kind):
+            raise JournalIntegrityError('Native operation settlement differs from its reservations')
+        return
     if kind != 'reasoning' or used == bound:
         return
 
@@ -563,6 +587,17 @@ def _verify_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Bud
             or value_digest(request) != hold['digest'] or value_digest(response) != receipt.get('artifact_sha256')
             or receipt['outcome'] != 'completed' or used != expected):
         raise JournalIntegrityError('Reasoning capacity release requires a verified provider cost receipt')
+
+
+def _native_charge(ledger: Path, key: str, kind: Literal['case', 'evaluation']) -> Budget:
+    records = _operation_reservations(ledger, key, kind)
+    if kind == 'case':
+        return Budget(attempts=len(records),
+                      usd=sum((Decimal(row['reserved_usd']) for row in records), Decimal(0)))
+    judges = sum(row['request'].get('stage') == 'evidence_equivalence' for row in records)
+    graph_reservation = _maximum(AGENT_PEAK_PRICING, AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT)
+    judge_reservation = _maximum(JUDGE_PRICING, JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT)
+    return Budget(attempts=len(records), usd=(len(records) - judges) * graph_reservation + judges * judge_reservation)
 
 
 def _verify_provider_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Budget) -> None:
@@ -605,7 +640,10 @@ def _verified_evaluation_charge(root: Path, key: str, digest: str, rows: list[di
 
     directory = root / _native_identity('evaluation', key)
     plan = EvaluationPlan.model_validate(read_record(directory / 'v5-binding.json'))
-    if plan.digest != digest or not any((directory / name).exists() for name in ('v5-report.json', 'v5-stop.json')):
+    cancelled = directory / 'v5-cancel.json'
+    cancellation_verified = cancelled.is_file() and read_record(cancelled) == {'run_id': directory.name}
+    terminal = cancellation_verified or any((directory / name).is_file() for name in ('v5-report.json', 'v5-stop.json'))
+    if plan.digest != digest or not terminal:
         raise JournalIntegrityError('Evaluation settlement requires the committed terminal Run')
     grant = benchmark_stage_grant(plan.run)
     graphs = sum(is_graph_attempt(row) for row in rows)

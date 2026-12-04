@@ -1,10 +1,12 @@
 """Exercise the production CLI with all chargeable transports substituted."""
 
 from argparse import Namespace
-from decimal import Decimal
 import json
+from types import SimpleNamespace
 
 import httpx
+import httpx2
+import pytest
 
 from private_client_graph.models import SourcedExtractionResult
 from private_client_graph.research.artifacts import checksum
@@ -12,20 +14,20 @@ from private_client_graph.research.benchmark_v5.providers import ProviderRespons
 from private_client_graph.research.benchmark_v5.snapshot import SnapshotSelection, publish_snapshot
 from private_client_graph.research.coordinator import __main__ as cli, rsi_contracts, rsi_live_graphs
 from private_client_graph.research.coordinator.rsi_contracts import LiveFixedPolicy, RsiStudyPolicy, StandingRequirements
-from private_client_graph.research.coordinator.study import verify_study
+from private_client_graph.research.coordinator.study import study_directory, verify_study
 from private_client_graph.research.retained_inputs import value_digest
-from private_client_graph.research.semantic_evidence import assessment
 from private_client_graph.rsi.execution import Exchange, Observation
 
 from test_benchmark_v5_fixed_development import BENEFICIARY, ROUTES, v4_archive
-from test_benchmark_v5_semantic_evidence import observation
+from test_semantic_evidence import _response
 from test_coordinator_rsi_implementation import _owner_grant, _stubs
 from test_research_coordinator import call
 from test_rsi_improvement_study import _authorization, intervention_plan
 
 
+@pytest.mark.parametrize('scenario', ['normal', 'cancel', 'tamper'])
 def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted_comparator(
-        tmp_path, monkeypatch, v4_archive):
+        tmp_path, monkeypatch, v4_archive, scenario):
     root = tmp_path / 'study'
     custody, _, _ = v4_archive
     scope = publish_snapshot(root, SnapshotSelection(v4_development=('v4_a0',),
@@ -43,29 +45,59 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
                             baseline=baseline, baseline_tree=template.parent_tree, image=template.image,
                             regression_tests=3, implementation_attempts=2, live=live,
                             standing=StandingRequirements(graph_f1=0, evidence_adjusted_f1=0, maximum_unavailable=0))
-    _authorization(root, policy)
+    plan = _authorization(root, policy)
+    assert plan.spec.case_policy is None and plan.case_policy_digest is None
+    assert plan.case_path.attempts == 0
+    assert 'development_commission' not in plan.operations
     _stubs(monkeypatch)
     monkeypatch.setattr(cli, '_clean_checkout', lambda: None)
-    monkeypatch.setenv('OPENROUTER_API_KEY', 'substituted-router')
-    monkeypatch.setenv('DEEPSEEK_API_KEY', 'substituted-deepseek')
+    with pytest.raises(ValueError, match='outside the candidate checkout'):
+        cli._dispatch(Namespace(action='run', root=root, env_file=policy.repository / '.env'))
+    monkeypatch.delenv('OPENROUTER_API_KEY', raising=False)
+    monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
+    env_file = tmp_path / 'trusted.env'
+    env_file.write_text('OPENROUTER_SECRET_KEY=substituted-router\nDEEPSEEK_API_KEY=substituted-deepseek\n')
+    env_file.chmod(0o600)
     timeline: list[str] = []
     graphs: list[str] = []
     judgments = []
     responses = iter(_actions(baseline))
 
-    def reasoning(packet):
+    def openrouter(url, *, headers, **kwargs):
+        body = kwargs['json']
+        assert url == 'https://openrouter.ai/api/v1/chat/completions'
+        assert headers['Authorization'] == 'Bearer substituted-router'
+        assert body['model'] == 'openai/gpt-5.5'
+        assert body['provider']['only'] == ['openai']
+        payload = json.loads(body['messages'][1]['content'])['documentary_input']
+        stage = 'coordinate' if 'study_status' in payload else 'diagnose_development'
+        packet = SimpleNamespace(stage=stage, payload=payload, tools=body.get('tools', ()))
         timeline.append(packet.stage)
         assert 'approved_history' not in packet.payload.get('brief', {})
         assert not packet.payload.get('permitted_designs')
         assert 'commission' not in {tool['function']['name'] for tool in packet.tools}
         if packet.stage == 'diagnose_development':
             assert packet.payload['case_id'] == 'v4_a0'
+            assert body['reasoning']['effort'] == 'low'
             answer = ProviderResponse(output={'hypotheses': [], 'limitation': 'Fixture evidence only.'})
         else:
             assert packet.payload['study_status']['rsi']['fixed_baseline']['state'] == 'complete'
+            assert packet.payload['approved_case_limits'] is None
             answer = next(responses)
-        return answer.model_copy(update={'model': packet.route.model, 'provider': 'OpenAI',
-            'generation_id': f'transport-fixture-{len(timeline)}', 'usd': Decimal('0.001')})
+            if scenario == 'tamper' and answer.tool_calls[0]['function']['name'] == 'promote_candidate':
+                path = study_directory(root) / 'rounds' / 'first' / 'result.json'
+                retained = json.loads(path.read_text())
+                assert retained['promotion_eligibility'] == 'eligible'
+                path.write_text(json.dumps({**retained, 'hypothesis_disposition': 'refuted'}))
+        assert 'substituted-deepseek' not in str(body)
+        assert str(env_file) not in str(body)
+        message = ({'tool_calls': answer.tool_calls} if answer.tool_calls
+                   else {'content': json.dumps(answer.output)})
+        return httpx2.Response(200, request=httpx2.Request('POST', url), json={
+            'id': f'transport-fixture-{len(timeline)}', 'model': body['model'], 'provider': 'OpenAI',
+            'choices': [{'finish_reason': 'tool_calls' if answer.tool_calls else 'stop', 'message': message}],
+            'usage': {'prompt_tokens': 100, 'completion_tokens': 20, 'cost': '0.001'},
+        })
 
     def deepseek(request):
         data = json.loads(request.content)
@@ -73,7 +105,13 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         assert request.headers['Authorization'] == 'Bearer substituted-deepseek'
         packet = {'model': data['model'], 'choices': [],
                   'usage': {'prompt_tokens': 100, 'completion_tokens': 20}}
-        if data['stream']:
+        if data.get('response_format') == {'type': 'json_object'}:
+            assert data['model'] == 'deepseek-v4-pro'
+            judgments.append(request)
+            if scenario == 'cancel' and len(judgments) == 1:
+                (study_directory(root) / 'cancel.json').write_text('{"reason":"owner_cancelled"}')
+            return _response(json.loads(data['messages'][1]['content']))
+        if data.get('stream'):
             timeline.append('coding')
             return httpx.Response(200, content=f'data: {json.dumps(packet)}\n\ndata: [DONE]\n\n')
         timeline.append('graph')
@@ -89,25 +127,31 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
             prediction=SourcedExtractionResult.model_validate({'relationships': rows}), outcome='scored',
             exchanges=(Exchange(request=body, response=reply, disposition='substituted'),))
 
-    native_invoke = assessment._invoke
-
-    def substitute_judge(plan, item, api_key, http_client, *, judge=None):
-        assert api_key == 'substituted-deepseek' and judge is None
-        judgments.append(item.id)
-        return native_invoke(plan, item, api_key, http_client, judge=_judge_packet)
-
-    monkeypatch.setattr(cli, 'OpenRouter', lambda key: reasoning)
+    monkeypatch.setattr(httpx2, 'post', openrouter)
     monkeypatch.setattr(cli.httpx, 'HTTPTransport', lambda **_: httpx.MockTransport(deepseek))
     monkeypatch.setattr(rsi_live_graphs, 'execute', graph)
-    monkeypatch.setattr(assessment, '_invoke', substitute_judge)
-    status = cli._dispatch(Namespace(action='run', root=root))
+    status = cli._dispatch(Namespace(action='run', root=root, env_file=env_file))
+    if scenario == 'cancel':
+        assert status['terminal']['reason'] == 'owner_cancelled', status
+        assert len(judgments) == 1
+        assert not status['active_children']
+        assert not verify_study(root)['rounds']
+        assert len(judgments) == 1
+        return
+    if scenario == 'tamper':
+        assert status['terminal']['reason'] == 'integrity_stop', status
+        assert not (study_directory(root) / 'promotions').exists()
+        assert len(graphs) == 2
+        return
     assert status['terminal']['reason'] == 'no_useful_action', status
     assert timeline[0] == 'graph'
     assert timeline.count('diagnose_development') == 1
     assert timeline.count('coding') == 2
     assert len(graphs) == len(set(graphs)) == 3 and graphs[0] == baseline
     assert judgments
-    result = verify_study(root)
+    before_replay = (len(timeline), len(graphs), len(judgments))
+    result = cli._dispatch(Namespace(action='verify', root=root))
+    assert before_replay == (len(timeline), len(graphs), len(judgments))
     first, second = result['rounds']['first'], result['rounds']['second']
     assert first['hypothesis_disposition'] == 'supported'
     assert first['incumbent_scope'] == 'provisional_development'
@@ -147,16 +191,3 @@ def _candidate_rows():
         trustee | {'source_id': ROUTES[0][1][0], 'supporting_text': ROUTES[0][1][1]},
         beneficiary | {'source_id': BENEFICIARY[0], 'supporting_text': BENEFICIARY[1]},
     ]
-
-
-def _judge_packet(packet):
-    return observation({
-        'decisions': [
-            {**pair.model_dump(), 'verdict': 'Equivalent', 'reason': 'Substituted response.',
-             'material_differences': [],
-             'occurrences': [{'id': occurrence.id, 'basis': 'standalone', 'citations': []}
-                             for occurrence in packet.occurrences[pair.quotation_id]]}
-            for pair in packet.pairs
-        ],
-        'exact_context_reviews': [{**pair.model_dump(), 'flags': []} for pair in packet.exact_context_pairs],
-    })
