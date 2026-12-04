@@ -47,7 +47,8 @@ def test_evaluation_uses_native_runner_and_replays_scores(tmp_path):
     assert verify_evaluation(tmp_path, run) == result
 
 
-def test_authorized_native_run_verifies_semantic_receipts_without_dispatch_on_replay(tmp_path):
+@pytest.mark.parametrize('parent_stopped', [False, True])
+def test_authorized_native_run_verifies_semantic_receipts_without_dispatch_on_replay(tmp_path, parent_stopped):
     import json
     from private_client_graph.research.benchmark_v5.evaluation import (
         EvaluationRequest, continue_evaluation, preflight_evaluation, submit_evaluation, verify_evaluation,
@@ -76,7 +77,11 @@ def test_authorized_native_run_verifies_semantic_receipts_without_dispatch_on_re
     run = submit_evaluation(tmp_path, plan, request_key='run',
                             authority=LiveAuthority(plan_digest=plan.digest, task_cap=2, approval_reference='fixture'))
 
+    stop_dispatch = False
+
     def candidate(_):
+        nonlocal stop_dispatch
+        stop_dispatch = parent_stopped
         return ModelResponse(payload={'relationships': [{'source_name': 'Marta Bell', 'relationship_type': 'trustee_of',
             'target_name': 'Alder Trust', 'source_id': 'deed',
             'supporting_text': 'Marta Bell holds office as trustee of Alder Trust.'}]})
@@ -91,6 +96,16 @@ def test_authorized_native_run_verifies_semantic_receipts_without_dispatch_on_re
                                                                          'citations': []}]}],
             'exact_context_reviews': [],
         })})
+
+    if parent_stopped:
+        from unittest.mock import patch
+
+        with patch('httpx.Client.send', side_effect=AssertionError('Parent stop forbids paid judging')):
+            result = continue_evaluation(tmp_path, run, candidate, api_key='substituted',
+                                         parent_should_stop=lambda: stop_dispatch)
+        assert result.operations['attempts'] == result.operations['graph_attempts'] == 1
+        assert verify_evaluation(tmp_path, run) == result
+        return
 
     result = continue_evaluation(tmp_path, run, candidate, judge)
     assert result.proof_completion == 1.0

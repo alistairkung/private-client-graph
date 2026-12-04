@@ -269,7 +269,8 @@ class EvaluationState(TypedDict, total=False):
 
 def continue_evaluation(root: Path, identity: str, provider: Provider, judge: Judge | None = None,
                         *, owner_reference: str | None = None, api_key: str = '',
-                        max_new_graph_attempts: int | None = None) -> EvaluationResult:
+                        max_new_graph_attempts: int | None = None,
+                        parent_should_stop: Callable[[], bool] | None = None) -> EvaluationResult:
     if max_new_graph_attempts is not None and max_new_graph_attempts < 0:
         raise ValueError('Continuation checkpoint must be nonnegative')
     bundle, plan, snapshot = _open_verified(root, identity, owner_reference=owner_reference)
@@ -287,7 +288,8 @@ def continue_evaluation(root: Path, identity: str, provider: Provider, judge: Ju
         deadline = read_record(start_path)['started'] + plan.request.seconds
 
         def stop():
-            return time() >= deadline or (bundle.path / 'v5-cancel.json').exists()
+            return (time() >= deadline or (bundle.path / 'v5-cancel.json').exists()
+                    or (parent_should_stop is not None and parent_should_stop()))
 
         graph = StateGraph(EvaluationState)
         graph.add_node('native', lambda _: {'native': execute(
