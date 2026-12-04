@@ -1,5 +1,6 @@
 """Frozen v5 binding to the native Run and retained evidence verification."""
 from collections.abc import Callable
+from contextlib import nullcontext
 from decimal import Decimal
 from functools import partial
 from time import time
@@ -275,10 +276,13 @@ def continue_evaluation(root: Path, identity: str, provider: Provider, judge: Ju
     if max_new_graph_attempts is not None and max_new_graph_attempts < 0:
         raise ValueError('Continuation checkpoint must be nonnegative')
     bundle, plan, snapshot = _open_verified(root, identity, owner_reference=owner_reference)
-    with locked(bundle.path / '.v5-evaluation.lock'):
+    custody = (locked(root / '.v5-untouched-execution.lock')
+               if snapshot.selection.purpose == 'untouched' else nullcontext())
+    with custody, locked(bundle.path / '.v5-evaluation.lock'):
         path = bundle.path / 'v5-report.json'
         if path.exists() or (bundle.path / 'v5-stop.json').exists():
             return verify_evaluation(root, identity, owner_reference=owner_reference)
+        require_unexposed_snapshot(root, snapshot)
         live = plan.request.execution_mode == 'live'
         if live:
             bundle.authorization_id = 'v5-authorized'

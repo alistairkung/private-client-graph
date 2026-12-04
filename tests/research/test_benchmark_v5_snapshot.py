@@ -240,7 +240,12 @@ def test_native_run_authorization_does_not_grant_untouched_result_access(tmp_pat
     for run in runs:
         continue_evaluation(tmp_path, run, lambda _: ModelResponse(payload={'relationships': []}),
                             owner_reference=owner)
+    pending = submit_evaluation(tmp_path, run_plan, request_key='pending', authority=authority, owner_reference=owner)
     release_snapshot(tmp_path, snapshot.digest, owner_reference=owner)
+    with pytest.raises(ValueError, match='Previously released Cases'):
+        continue_evaluation(tmp_path, pending, lambda _: pytest.fail('Exposed material cannot dispatch'),
+                            owner_reference=owner)
+    assert verify_evaluation(tmp_path, pending, owner_reference=owner).operations['attempts'] == 0
     with pytest.raises(ValueError, match='Previously released Cases'):
         submit_evaluation(tmp_path, run_plan, request_key='post-release', authority=authority, owner_reference=owner)
     open_bundle = Bundle.open
