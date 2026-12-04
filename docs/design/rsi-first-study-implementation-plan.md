@@ -7,6 +7,10 @@ planning ceilings. Live authorization remains pending integrated verification. T
 [readiness audit](rsi-integration-readiness.md) gives current branch status,
 feasibility closure and integration dependencies.
 
+The estimates below record the original generated-Case proposal. The first live
+study now uses the fixed-benchmark configuration in the
+[Q8 operating amendment](rsi-autonomous-architecture-improvement.md#q8-operating-amendment--4-december-2026).
+
 ## Resource evidence
 
 Case Generation and Coordinator reasoning debit OpenRouter regardless of the

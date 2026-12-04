@@ -625,3 +625,32 @@ review. Live spending requires separate owner authorization.
 
 See the [first study implementation and resource plan](rsi-first-study-implementation-plan.md)
 for the balance-constrained proposal and integration sequence.
+
+## Q8 operating amendment · 4 December 2026
+
+The owner authorized preparing fixed-benchmark development as the first live
+study, with a separate approval still required for model calls. The shared base
+was accepted at `609b3257`. [Coordinator design](benchmark-v5-research-coordinator.md) ·
+[RSI implementation](https://github.com/alistairkung/private-client-graph/pull/283)
+
+Begin at the sealed Hackathon Baseline and independently evaluate it before the
+first Coordinator decision. Use the owner-pinned v4 development Snapshot
+`655afd114ad674a413780c4d364470745e2878bf7641cb6e0b9b1de7a0b61284` of
+34 original-qualified Conditions across 19 documentary histories. Exclude Case
+Generation from this grant. Keep historical human architectures, results and
+feasibility candidates outside the Coordinator, delegated analysis and OpenCode
+contexts. The generated-Case mode retains the commissioning and confirmation
+requirements agreed in Q1–Q8.
+
+Use GPT-5.5 through OpenRouter for the Coordinator and DeepSeek for OpenCode,
+protected graph execution and semantic Evidence Evaluation. The separate
+DeepSeek frontier diagnostic failed typed validation of its retained reflection.
+Its optional frontier profile remains outside the first study configuration.
+
+Prepare a two-hour dispatch window with up to three intervention rounds.
+Development ceilings are proposed at USD 35 for DeepSeek and USD 16 for
+OpenRouter. Independently protect USD 12 per provider for owner-side final
+Evaluation. Each dispatch and its required follow-on work must fit retained
+authority. A fixed-roster promotion is provisional development evidence.
+Untouched final Evaluation, with the original baseline as comparator and
+separate owner custody, remains necessary for a generalization claim.

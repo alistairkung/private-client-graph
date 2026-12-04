@@ -4,6 +4,10 @@ Audit recorded 4 December 2026 against main `3d5a7e70`. The [Q1–Q8 design](rsi
 defines the scientific and engineering requirements. This audit records what
 can be reused and what must be verified before requesting live study authority.
 
+This is the historical closure and readiness audit. For the accepted shared base,
+fixed-benchmark priority, and separate approval gate, see the
+[Q8 operating amendment](rsi-autonomous-architecture-improvement.md#q8-operating-amendment--4-december-2026).
+
 ## Standalone feasibility closure
 
 The workstream is closed. The latest two operations passed their authorized
