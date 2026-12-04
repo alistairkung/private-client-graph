@@ -352,8 +352,9 @@ def test_owner_window_and_extended_case_allowance_are_bound_once(tmp_path, study
     assert verify_study(root)['rounds']['first']['commissioning']['cases'][0]['disposition'] == 'admitted'
 
 
+@pytest.mark.parametrize('owner_stop', [False, True])
 @pytest.mark.parametrize('frontier', [None, 'deepseek-v4-pro'])
-def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, monkeypatch, frontier):
+def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, monkeypatch, frontier, owner_stop):
     from argparse import Namespace
     from types import SimpleNamespace
 
@@ -498,6 +499,11 @@ def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, mo
             message = {'role': 'assistant', 'content': json.dumps(_judgment(json.loads(user)))}
         elif body.get('tools'):
             graph_stages.append('discovery')
+            if owner_stop and graph_stages.count('discovery') == 2:
+                from private_client_graph.research.benchmark_v5.storage import put_record
+                from private_client_graph.research.coordinator.study import study_directory
+
+                put_record(study_directory(root) / 'cancel.json', {'reason': 'owner_cancelled'})
             reply = discover(SimpleNamespace(stage='graph_worker')).payload
             reply['relationships'][0]['supporting_text'] = alternate_quote
             tool = body['tools'][0]['function']['name']
@@ -521,6 +527,12 @@ def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, mo
     monkeypatch.setattr(httpx2.Client, 'send', route_deepseek)
     monkeypatch.setattr('private_client_graph.research.coordinator.__main__._clean_checkout', lambda: None)
     status = _dispatch(Namespace(action='run', root=root))
+    if owner_stop:
+        assert status['terminal']['reason'] == 'owner_cancelled', status
+        assert graph_stages == ['discovery', 'discovery']
+        assert status['round_progress']['first']['verdict'] is None
+        assert not _dispatch(Namespace(action='verify', root=root))['rounds']
+        return
     assert status['terminal']['reason'] == 'no_useful_action', status
     assert decisions.count('inspect') == 8
     assert decisions[-2:] == ['invalid', 'recorded']

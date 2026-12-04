@@ -274,6 +274,7 @@ class Study:
                                      judge=self._invoke_judge if self.judge else None, api_key=self.api_key,
                                      max_new_graph_attempts=plan.graph_checkpoint_attempts,
                                      parent_should_stop=self.should_stop_dispatch)
+        self.check_dispatch()
         if result.state == 'partial' and not result.execution_stop:
             return None
         return self._retain_completed_run(directory, label, key, result)
