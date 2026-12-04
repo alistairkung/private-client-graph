@@ -10,6 +10,8 @@ from private_client_graph.research.benchmark_v5.contracts import Contract, Key
 from private_client_graph.rsi.contracts import Commit, Digest, Disposition, ImplementationRequest
 from private_client_graph.rsi.execution import Observation
 from private_client_graph.rsi.live_authority import allowance
+from private_client_graph.rsi.scope import application_path
+from private_client_graph.rsi.test_authority import TestAuthority
 
 
 RsiPhase = Literal['implementation', 'provisioning', 'graph']
@@ -45,6 +47,8 @@ class ImplementationAdmission(Contract):
     parent: Commit
     tree: Commit
     disposition: Disposition
+    development_disposition: Disposition | None = Field(default=None, exclude_if=lambda value: value is None)
+    trusted_tests: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ProvisioningAdmission(Contract):
@@ -81,6 +85,7 @@ class RsiImplementationGrant(Contract):
     image: Digest
     request: ImplementationRequest
     attempts: int = Field(gt=0, le=allowance('coding').calls)
+    test_authority: TestAuthority | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def require_live_implementation(self):
@@ -89,6 +94,11 @@ class RsiImplementationGrant(Contract):
         if (self.request.model != 'rsi/deepseek-v4-pro' or self.request.continuation is not None
                 or self.request.resources.substituted_calls):
             raise ValueError('Live RSI requires one authorized native coding session')
+        if self.test_authority is not None:
+            if (self.request.edit_scope == 'retry_pilot') != (self.test_authority.acceptance == 'retry_pilot'):
+                raise ValueError('The retry pilot requires its matching modification and acceptance commitments')
+            if any(not application_path(path) for path in self.request.allowed_paths):
+                raise ValueError('The implementation grant includes paths outside the candidate application')
         return self
 
 

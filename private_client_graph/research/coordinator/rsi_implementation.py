@@ -17,11 +17,14 @@ from private_client_graph.research.live_accounting import (
 )
 from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.retained_inputs import value_digest
-from private_client_graph.rsi.contracts import ImplementationResult
+from private_client_graph.rsi.contracts import Digest, ImplementationResult
 from private_client_graph.rsi.deepseek_relay import DeepSeekRelay, constrained_request, response_usage
+from private_client_graph.rsi.execution import Admission
 from private_client_graph.rsi.git_store import _changes, git
 from private_client_graph.rsi.implementation import implement
 from private_client_graph.rsi.live_authority import Phase, runtime_commitments
+from private_client_graph.rsi.scope import scope_problems
+from private_client_graph.rsi.test_authority import TrustedTestReceipt, check_baseline, run_trusted_tests
 
 from .authority import (
     REPOSITORY, RSI_IMPLEMENTATION, Budget, StudyPlan, implementation_budget, open_grant, reserve_capacity, settle_capacity,
@@ -93,7 +96,7 @@ def _launch(root: Path, directory: Path, plan: StudyPlan, grant: RsiImplementati
 
     check_dispatch()
     result = implement(grant.repository, job / 'implementation', f'sha256:{grant.image}', grant.request, [], live=complete)
-    put_record(job / 'seal.json', {'attempt': result.attempt})
+    _retain_seal(plan, grant, job, result)
 
 
 def _settle(root: Path, directory: Path, plan: StudyPlan) -> RsiImplementationOutcome:
@@ -106,6 +109,8 @@ def _settle(root: Path, directory: Path, plan: StudyPlan) -> RsiImplementationOu
 def _check_inputs(grant: RsiImplementationGrant, plan: StudyPlan) -> None:
     if plan.rsi_runtime != runtime_commitments():
         raise ValueError('The approved RSI runtime differs from the active implementation code')
+    if grant.test_authority is None:
+        raise ValueError('Native RSI implementation requires precommitted trusted test authority')
     repository = grant.repository
     location = repository.resolve()
     trusted = REPOSITORY.resolve()
@@ -116,6 +121,7 @@ def _check_inputs(grant: RsiImplementationGrant, plan: StudyPlan) -> None:
         git_directory = Path(git(repository, 'rev-parse', '--path-format=absolute', '--git-common-dir').decode().strip())
         tree = git(repository, 'rev-parse', f'{grant.request.parent}^{{tree}}').decode().strip()
         remotes = git(repository, 'remote')
+        check_baseline(repository, grant.test_authority)
     except CalledProcessError:
         raise ValueError('The owner-approved candidate checkout or parent is unavailable') from None
     if checkout != location or git_directory != location / '.git' or (location / '.git').is_symlink() or remotes:
@@ -148,7 +154,7 @@ def _verified_outcome(root: Path, directory: Path, plan: StudyPlan) -> RsiImplem
         raise JournalIntegrityError('RSI implementation request differs from the shared grant commitment')
     attempts, completed = _verified_reservations(root, directory, plan, grant, job)
     seal = job / 'seal.json'
-    admission = _verified_seal(grant, job, completed) if seal.exists() else None
+    admission = _verified_seal(grant, job, completed, _commitment(plan)) if seal.exists() else None
     return RsiImplementationOutcome(state='sealed' if admission else 'interrupted', implementation=admission,
         reserved_attempts=attempts, maximum_reserved_usd=implementation_budget(attempts).usd)
 
@@ -218,8 +224,36 @@ def _verify_completion(job: Path, invocation: Path, reservation: dict, finished:
     return packet
 
 
-def _verified_seal(grant: RsiImplementationGrant, job: Path, completed: dict[str, dict]) -> ImplementationAdmission:
-    attempt = read_record(job / 'seal.json')['attempt']
+def _retain_seal(plan: StudyPlan, grant: RsiImplementationGrant, job: Path,
+                 result: ImplementationResult) -> None:
+    authority = grant.test_authority
+    assert authority is not None
+    seal = {'attempt': result.attempt}
+    if _eligible_for_trusted_tests(result):
+        commitment = _commitment(plan)
+        target = _test_target(grant.repository, result)
+        tests = run_trusted_tests(grant.repository, authority, commitment, target)
+        tests.admitted(authority, commitment, target)
+        document = tests.model_dump(mode='json')
+        put_record(job / 'trusted-tests.json', document)
+        seal['trusted_tests'] = value_digest(document)
+    put_record(job / 'seal.json', seal)
+
+
+def _eligible_for_trusted_tests(outcome: ImplementationResult) -> bool:
+    return outcome.tests is not None and outcome.disposition in ('passed', 'tests_failed', 'timed_out')
+
+
+def _test_target(repository: Path, outcome: ImplementationResult) -> Admission:
+    tree = git(repository, 'rev-parse', f'{outcome.candidate}^{{tree}}').decode().strip()
+    return Admission(candidate=outcome.candidate, parent=outcome.parent, tree=tree,
+                     image=outcome.image, implementation_attempt=outcome.attempt)
+
+
+def _verified_seal(grant: RsiImplementationGrant, job: Path, completed: dict[str, dict],
+                   commitment: Digest) -> ImplementationAdmission:
+    seal = read_record(job / 'seal.json')
+    attempt = seal['attempt']
     if not isinstance(attempt, str) or re.fullmatch(r'[0-9a-f]{32}', attempt) is None:
         raise JournalIntegrityError('Invalid implementation attempt identity')
     receipts = job / 'implementation' / attempt
@@ -234,23 +268,71 @@ def _verified_seal(grant: RsiImplementationGrant, job: Path, completed: dict[str
             or parents != [candidate, grant.request.parent] or outcome.changed_files != changes
             or outcome.image != grant.image or outcome.substituted_calls or outcome.expenditure_usd is not None):
         raise JournalIntegrityError('RSI implementation differs from its authorized request or Git seal')
-    _verify_coding_exchanges(grant, outcome, read_record(receipts / 'coding.json')['requests'], completed)
-    tree = git(repository, 'rev-parse', f'{candidate}^{{tree}}').decode().strip()
+    eligible = _eligible_for_trusted_tests(outcome)
+    require_complete = eligible if grant.test_authority else outcome.disposition == 'passed'
+    _verify_coding_exchanges(outcome, read_record(receipts / 'coding.json')['requests'], completed,
+                             require_complete=require_complete)
+    target = _test_target(repository, outcome)
+    if grant.test_authority is None:
+        return _historical_admission(grant, outcome, request, target, seal)
+    if eligible and scope_problems(repository, grant.request, candidate, changes):
+        raise JournalIntegrityError('RSI trusted tests require the approved modification scope')
+    trusted_tests, passed = _verify_tests(grant, job, seal, commitment, target, eligible)
+    disposition = outcome.disposition
+    if eligible:
+        disposition = 'passed' if passed else 'tests_failed'
+    return ImplementationAdmission(
+        commitment=value_digest([request, outcome.model_dump(mode='json'), trusted_tests]),
+        candidate=candidate, parent=outcome.parent, tree=target.tree, disposition=disposition,
+        development_disposition=outcome.disposition, trusted_tests=trusted_tests,
+    )
+
+
+def _historical_admission(grant: RsiImplementationGrant, outcome: ImplementationResult, request: dict,
+                          target: Admission, seal: dict) -> ImplementationAdmission:
+    if (set(seal) != {'attempt'} or (outcome.disposition == 'passed'
+            and (scope_problems(grant.repository, grant.request, target.candidate, outcome.changed_files)
+                 or outcome.tests is None or outcome.tests.exit_code != 0))):
+        raise JournalIntegrityError('Historical RSI implementation differs from its retained admission')
     return ImplementationAdmission(commitment=value_digest([request, outcome.model_dump(mode='json')]),
-        candidate=candidate, parent=outcome.parent, tree=tree, disposition=outcome.disposition)
+        candidate=target.candidate, parent=outcome.parent, tree=target.tree, disposition=outcome.disposition)
 
 
-def _verify_coding_exchanges(grant: RsiImplementationGrant, outcome: ImplementationResult,
-                             requests: list[dict], completed: dict[str, dict]) -> None:
+def _verify_tests(grant: RsiImplementationGrant, job: Path, seal: dict, commitment: Digest,
+                  target: Admission, eligible: bool) -> tuple[Digest | None, bool]:
+    path = job / 'trusted-tests.json'
+    if not eligible:
+        if set(seal) != {'attempt'} or path.exists():
+            raise JournalIntegrityError('Ineligible RSI implementation carries trusted tests')
+        return None, False
+    if set(seal) != {'attempt', 'trusted_tests'} or path.is_symlink() or not path.is_file():
+        raise JournalIntegrityError('RSI implementation is missing committed trusted tests')
+    authority = grant.test_authority
+    assert authority is not None
+    try:
+        document = read_record(path)
+        tests = TrustedTestReceipt.model_validate(document)
+    except (ValueError, OSError) as error:
+        raise JournalIntegrityError('Retained trusted tests could not be read') from error
+    digest = value_digest(document)
+    if seal['trusted_tests'] != digest:
+        raise JournalIntegrityError('Retained trusted tests differ from the RSI seal')
+    try:
+        check_baseline(grant.repository, authority)
+        return digest, tests.admitted(authority, commitment, target)
+    except (ValueError, CalledProcessError) as error:
+        raise JournalIntegrityError('Retained trusted tests differ from the committed authority') from error
+
+
+def _verify_coding_exchanges(outcome: ImplementationResult, requests: list[dict],
+                             completed: dict[str, dict], *, require_complete: bool) -> None:
     coding = {row['attempt']: constrained_request('coding', row['body']) for row in requests if row['permitted']}
     if (sum(row['permitted'] for row in requests) != len(coding) or outcome.paid_calls != len(coding)
             or any(completed.get(key) != packet for key, packet in coding.items())):
         raise JournalIntegrityError('RSI coding exchanges differ from authorized delivery')
-    if outcome.disposition == 'passed' and (
-            len(outcome.sessions) != 1 or not coding or coding != completed
-            or any(change.path not in grant.request.allowed_paths for change in outcome.changed_files)
-            or outcome.tests is None or outcome.tests.exit_code != 0):
-        raise JournalIntegrityError('Passing RSI implementation lacks verified coding and offline tests')
+    if require_complete and (len(outcome.sessions) != 1 or not coding or coding != completed
+                             or any(not row['permitted'] for row in requests)):
+        raise JournalIntegrityError('Passing RSI implementation lacks verified coding exchanges')
 
 
 @dataclass(frozen=True)

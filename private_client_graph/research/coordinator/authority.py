@@ -143,6 +143,8 @@ def preview_study(spec: StudySpec) -> StudyPlan:
     if spec.rsi_recorded:
         plan = plan.model_copy(update={'operations': (*plan.operations, 'recorded_rsi_admission')})
     if spec.rsi_implementation:
+        if spec.rsi_implementation.test_authority is None:
+            raise ValueError('Native RSI implementation requires precommitted trusted test authority')
         plan = plan.model_copy(update={
             'operations': (*plan.operations, 'rsi_live_implementation'),
             'rsi_runtime': runtime_commitments(),

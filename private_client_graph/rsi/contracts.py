@@ -2,7 +2,7 @@
 from pathlib import PurePosixPath
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 Commit = Annotated[str, StringConstraints(pattern=r'^[a-f0-9]{40}$')]
 Digest = Annotated[str, StringConstraints(pattern=r'^[a-f0-9]{64}$')]
@@ -24,11 +24,18 @@ class ImplementationRequest(Contract):
     parent: Commit
     intervention: Text
     acceptance: tuple[Text, ...] = Field(min_length=1, max_length=12)
-    allowed_paths: tuple[str, ...] = Field(min_length=1, max_length=32)
+    allowed_paths: tuple[str, ...] = Field(default=(), max_length=32, exclude_if=lambda paths: not paths)
+    edit_scope: Literal['retry_pilot'] | None = Field(default=None, exclude_if=lambda scope: scope is None)
     harness: Literal['opencode'] = 'opencode'
     model: str = Field(default='fixture/deepseek-v4-pro', pattern=r'^(fixture/[a-z0-9.-]{1,60}|rsi/deepseek-v4-pro)$')
     resources: Resources
     continuation: Text | None = None
+
+    @model_validator(mode='after')
+    def one_edit_scope(self):
+        if self.edit_scope and self.allowed_paths:
+            raise ValueError('Choose either the intervention edit scope or exact allowed paths')
+        return self
 
     @field_validator('allowed_paths')
     @classmethod
