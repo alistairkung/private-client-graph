@@ -47,6 +47,7 @@ from .rsi_contracts import (
     CapabilityQuery, FixedCase, PromoteCandidate, RsiAdmissionRequest, RsiImplementationDispatch,
     RsiRoundImplementationDispatch,
 )
+from .rsi_decision_progress import decision_window
 from .rsi_implementation import ImplementationTransport, implementation_active, reconcile_implementation
 from .rsi_rounds import GraphTransport, architecture_references
 from .rsi_tooling import FixedRoundTerms, VerifyReference, describe_architectures, resolve_document, resolve_round
@@ -293,6 +294,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     else:
         closing, decide = not can_continue or turns >= limit, focus or needs_decision
     names, feedback = _turn_policy(state, closing=closing, decide=decide)
+    decision_progress: dict = {}
     unavailable = {'inspect_continuation', 'select_retained_intervention'}
     if study.plan.spec.rsi_recorded is None:
         unavailable.add('admit_recorded_rsi')
@@ -340,19 +342,23 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                 if remaining_rounds == 0 and not state['open_rounds']:
                     unavailable.update(('commit_round', 'implement_rsi'))
                 if policy.live.decision_continuation:
+                    decision = policy.live.decision_continuation
                     unavailable.difference_update(('inspect_continuation', 'select_retained_intervention'))
-                    names = tuple(name for name in names if name in {
-                        'inspect_document', 'inspect_notebook', 'record_research', 'inspect_fixed_case',
-                        'check_capability', 'commit_round', 'finish',
-                    }) + ('inspect_continuation', 'select_retained_intervention', 'commit_round')
-                    names = tuple(dict.fromkeys(names))
                     state['rsi']['continuation'] = history_index(study.inherited_research)
-                    feedback = (
-                        'Investigate the completed comparison and use a retained paired diagnostic or round result '
-                        'before choosing. Commit a distinct new proposal or select an original untested intervention. '
-                        'A selection ends this checkpoint and has no implementation or Evaluation authority. '
-                        'Use finish if no informative next intervention is justified.'
-                    )
+                    if decision.progress_profile:
+                        inherited = study.inherited_research['checkpoint_reads']
+                        window = decision_window(inherited, notebook.outcomes, decision.reasoning_calls,
+                                                 completion_only=not can_continue)
+                        names, feedback, closing = window.tools, window.feedback, window.mode == 'close'
+                        decision_progress = {'decision_checkpoint': window.context(inherited)}
+                    else:
+                        names = _legacy_decision_menu(names)
+                        feedback = (
+                            'Investigate the completed comparison and use a retained paired diagnostic or round result '
+                            'before choosing. Commit a distinct new proposal or select an original untested intervention. '
+                            'A selection ends this checkpoint and has no implementation or Evaluation authority. '
+                            'Use finish if no informative next intervention is justified.'
+                        )
                 if policy.live.retry_untested_round:
                     unavailable.add('commit_round')
                     next_operation = study.pending_recovery_operation()
@@ -397,7 +403,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                                              {'turns_without_experimental_progress': notebook.stalled}),
                                           'protected_execution': execution.model_dump(mode='json'),
                                           'protected_interpretation': study.plan.interpretation.model_dump(mode='json'),
-                                          'next_action_feedback': feedback}},
+                                          'next_action_feedback': feedback, **decision_progress}},
                     tools=tuple(_definition(name, rsi=rsi, references=references, fixed_terms=fixed_terms,
                                             explicit_fields=not rsi or route.provider != DIRECT_PROVIDER)
                                 for name in names))
@@ -438,7 +444,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
             result = development_failure_result(analysis, observation)
         else:
             terminal_override = None
-            if fixed and closing:
+            if fixed and closing and not decision_progress:
                 terminal_override = 'progress_limit' if can_continue else 'limits_reached'
             result = _apply(study, directory, name, action, notebook, terminal_override=terminal_override)
         return {'status': 'accepted', 'tool': name, 'arguments': arguments, 'result': result}
@@ -454,6 +460,13 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
         if rsi and isinstance(error, ToolValidationError):
             return error.rejection()
         return {'status': 'rejected', 'reason': str(error)[:1600]}
+
+
+def _legacy_decision_menu(names: tuple[str, ...]) -> tuple[str, ...]:
+    allowed = {'inspect_document', 'inspect_notebook', 'record_research', 'inspect_fixed_case',
+               'check_capability', 'commit_round', 'finish'}
+    retained = (name for name in names if name in allowed)
+    return tuple(dict.fromkeys((*retained, 'inspect_continuation', 'select_retained_intervention', 'commit_round')))
 
 
 def _turn_policy(state: dict, *, closing: bool, decide: bool) -> tuple[tuple[str, ...], str]:

@@ -187,12 +187,11 @@ class Study:
 
     @cached_property
     def inherited_research(self) -> dict:
-        from .rsi_continuation import continuation_history
+        from .rsi_continuation import decision_history
 
         policy = self.plan.spec.rsi_study
         assert policy and policy.live and policy.live.decision_continuation and policy.live.baseline_recovery
-        return continuation_history(policy.live.baseline_recovery.source_root,
-                                    expected=policy.live.decision_continuation.history_sha256)
+        return decision_history(policy.live.baseline_recovery.source_root, policy.live.decision_continuation)
 
     def _commit_round(self, round_plan: RoundPlan, *, retain: bool = True) -> dict:
         directory = self._round_dir(round_plan)

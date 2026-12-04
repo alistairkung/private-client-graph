@@ -13,9 +13,9 @@ from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.rsi.git_store import git
 
 from .authority import StudyPlan, open_grant, study_ledger, verify_capacity
-from .contracts import RoundPlan
+from .contracts import Finish, RoundPlan
 from .notebook import Notebook
-from .rsi_contracts import UntestedRound
+from .rsi_contracts import DecisionContinuation, UntestedRound
 from .rsi_diagnostics import case_failure_evidence
 from .rsi_implementation import verify_implementation
 from .rsi_rounds import job_key, verify_intervention_grant
@@ -109,6 +109,86 @@ def continuation_history(source: Path, *, expected: str | None = None) -> dict:
     return history
 
 
+def decision_history(source: Path, decision: DecisionContinuation) -> dict:
+    """Use the completed experiment and, for a spent checkpoint, replay its eligible reads."""
+    if not decision.progress_profile:
+        return continuation_history(source, expected=decision.history_sha256)
+    history = resumed_decision_history(source)
+    if value_digest(history) != decision.history_sha256:
+        raise JournalIntegrityError('Checkpoint observations differ from the approved research history')
+    return history
+
+
+def resumed_decision_history(source: Path) -> dict:
+    from .rsi_baseline_recovery import settled_source_clock
+
+    owner, _ = open_grant(source)
+    policy = owner.spec.rsi_study
+    live = policy.live if policy else None
+    if not live or not live.baseline_recovery or not live.decision_continuation:
+        raise JournalIntegrityError('Decision observations require the original checkpoint and its donor')
+    settled_source_clock(source, capped_checkpoint=True)
+    history = continuation_history(live.baseline_recovery.source_root,
+                                   expected=live.decision_continuation.history_sha256)
+    directory = _coordinator(source)
+    reads = [_replay_checkpoint_read(source, path, history)
+             for path in sorted((directory / 'turns').glob('*/outcome.json'))
+             if _is_checkpoint_read(read_record(path))]
+    history['checkpoint_reads'] = reads
+    if not _inherited_comparison_reads(history):
+        raise JournalIntegrityError('The original decision checkpoint has no verified comparison observation')
+    return history
+
+
+def _is_checkpoint_read(outcome: dict) -> bool:
+    return outcome.get('status') == 'accepted' and outcome.get('tool') == 'inspect_continuation'
+
+
+def _replay_checkpoint_read(source: Path, path: Path, history: dict) -> dict:
+    from private_client_graph.research.benchmark_v5.providers import Packet, ProviderResponse
+
+    from .agent import _decode
+    from .deepseek_reasoning import sealed_reason_completion, verify_reason_request
+
+    request = Packet.model_validate(read_record(path.with_name('request.json')))
+    response = ProviderResponse.model_validate(read_record(path.with_name('response.json')))
+    verify_reason_request(path.parent, request)
+    sealed_reason_completion(source, path.parent, response)
+    tool, action = _decode(response, tuple(tool['function']['name'] for tool in request.tools), rsi=True)
+    outcome = read_record(path)
+    if (tool != 'inspect_continuation' or not isinstance(action, ContinuationRead)
+            or action.model_dump(mode='json') != outcome['arguments']
+            or value_digest(outcome['result']) != value_digest(inspect_retained_context(history, action))):
+        raise JournalIntegrityError('A retained checkpoint observation differs from its sealed native read')
+    # Keep a small trustworthy recall handle. The full observation stays available via the existing tool.
+    return {'turn': int(path.parent.name), 'status': 'accepted', 'tool': tool,
+            'arguments': outcome['arguments'], 'observation': _checkpoint_summary(history, action)}
+
+
+def _checkpoint_summary(history: dict, action: ContinuationRead) -> dict:
+    if action.section == 'case':
+        case = history['cases'][action.reference]
+        return {arm: {key: value for key, value in diagnostic.items() if key == 'delivery' or key.endswith('_count')}
+                for arm, diagnostic in case.items()}
+    if action.section == 'round':
+        round_ = history['rounds'][action.reference]
+        completed = round_.get('completed_recovery')
+        if completed:
+            return {'scientific_disposition': completed['hypothesis_disposition'], 'deltas': completed['deltas']}
+        return {'operational_disposition': round_['original_disposition']['verdict'],
+                'scientific_disposition': 'untested'}
+    return {'original_notebook_turn': action.reference}
+
+
+def _inherited_comparison_reads(history: dict) -> list[int]:
+    return [row['turn'] for row in history.get('checkpoint_reads', ())
+            if _comparison_reference(row['arguments'], history['completed_round'])]
+
+
+def _comparison_reference(arguments: dict, completed: str) -> bool:
+    return arguments.get('section') == 'case' or arguments == {'section': 'round', 'reference': completed}
+
+
 def _coordinator(root: Path) -> Path:
     directory = study_ledger(root) / 'coordinator'
     if directory.resolve() != directory or not directory.is_relative_to(root):
@@ -169,8 +249,7 @@ def inspect_retained_context(history: dict, action: ContinuationRead) -> dict:
 def _comparison_reads(notebook: Notebook, completed: str) -> list[int]:
     return [turn for turn, row in notebook.entries.items()
             if row['tool'] == 'inspect_continuation'
-            and (row['arguments'].get('section') == 'case'
-                 or row['arguments'] == {'section': 'round', 'reference': completed})]
+            and _comparison_reference(row['arguments'], completed)]
 
 
 def record_next_decision(study: 'Study', directory: Path, notebook: Notebook,
@@ -181,7 +260,8 @@ def record_next_decision(study: 'Study', directory: Path, notebook: Notebook,
     history = study.inherited_research
     completed = history['completed_round']
     reads = _comparison_reads(notebook, completed)
-    if not reads:
+    inherited_reads = _inherited_comparison_reads(history)
+    if not reads and not inherited_reads:
         raise ValueError('Inspect the completed round or any of its paired Case diagnostics before choosing')
     rounds = history['rounds']
     if isinstance(action, SelectRetainedIntervention):
@@ -198,6 +278,8 @@ def record_next_decision(study: 'Study', directory: Path, notebook: Notebook,
     record = {'research_decision': True, 'proposal': proposal, 'completed_round': completed,
               'history_sha256': live.live.decision_continuation.history_sha256,
               'supporting_comparison_turns': reads, 'decision_turn': int(directory.name)}
+    if live.live.decision_continuation.progress_profile:
+        record['inherited_comparison_turns'] = inherited_reads
     put_record(study.directory / 'recursive-decision.json', record)
     return record
 
@@ -214,11 +296,16 @@ def verify_decision(root: Path, directory: Path, owner: StudyPlan) -> dict | Non
     live = policy.live
     continuation = live.decision_continuation
     assert continuation is not None and live.baseline_recovery is not None
-    history = continuation_history(live.baseline_recovery.source_root, expected=continuation.history_sha256)
+    history = decision_history(live.baseline_recovery.source_root, continuation)
     path = directory / 'recursive-decision.json'
     if not path.exists():
-        if (directory / 'terminal.json').exists() and read_record(directory / 'terminal.json')['reason'] == 'decision_recorded':
-            raise JournalIntegrityError('The retained terminal decision has no scientific proposal')
+        terminal_path = directory / 'terminal.json'
+        if terminal_path.exists():
+            terminal = read_record(terminal_path)
+            if terminal['reason'] == 'decision_recorded':
+                raise JournalIntegrityError('The retained terminal decision has no scientific proposal')
+            if continuation.progress_profile and terminal['reason'] == 'no_useful_action':
+                _verify_declined_decision(root, directory, terminal)
         return None
     record = read_record(path)
     turn_index = record['decision_turn']
@@ -226,8 +313,10 @@ def verify_decision(root: Path, directory: Path, owner: StudyPlan) -> dict | Non
     receipt = read_record(turn / 'outcome.json')
     completed = history['completed_round']
     reads = [read for read in _comparison_reads(Notebook(directory), completed) if read < turn_index]
-    if (record['history_sha256'] != continuation.history_sha256 or record['completed_round'] != completed
-            or not reads or reads != record['supporting_comparison_turns'] or receipt.get('status') != 'accepted'
+    inherited_reads = _inherited_comparison_reads(history)
+    if (record.get('inherited_comparison_turns', []) != inherited_reads
+            or record['history_sha256'] != continuation.history_sha256 or record['completed_round'] != completed
+            or not (reads or inherited_reads) or reads != record['supporting_comparison_turns'] or receipt.get('status') != 'accepted'
             or receipt.get('result') != record):
         raise JournalIntegrityError('The scientific proposal differs from its retained comparison and decision turn')
     def decoded(index: int):
@@ -263,3 +352,27 @@ def verify_decision(root: Path, directory: Path, owner: StudyPlan) -> dict | Non
           or proposal['precommitment'] != history['rounds'][proposal['round_id']]['precommitment']):
         raise JournalIntegrityError('The retained intervention selection differs from its original commitment')
     return record
+
+
+
+def _verify_declined_decision(root: Path, directory: Path, terminal: dict) -> None:
+    from private_client_graph.research.benchmark_v5.providers import Packet, ProviderResponse
+
+    from .agent import _decode
+    from .deepseek_reasoning import sealed_reason_completion, verify_reason_request
+
+    paths = sorted((directory / 'turns').glob('*/outcome.json'))
+    if not paths:
+        raise JournalIntegrityError('A voluntary closure requires a sealed Coordinator interpretation')
+    last = paths[-1]
+    outcome = read_record(last)
+    packet = Packet.model_validate(read_record(last.with_name('request.json')))
+    response = ProviderResponse.model_validate(read_record(last.with_name('response.json')))
+    verify_reason_request(last.parent, packet)
+    sealed_reason_completion(root, last.parent, response)
+    tool, action = _decode(response, tuple(item['function']['name'] for item in packet.tools), rsi=True)
+    if (tool != 'finish' or not isinstance(action, Finish) or action.reason != terminal['reason']
+            or action.interpretation != terminal['interpretation'] or outcome.get('tool') != tool
+            or outcome.get('status') != 'accepted' or outcome.get('result') != terminal
+            or outcome.get('arguments') != action.model_dump(mode='json')):
+        raise JournalIntegrityError('Voluntary closure differs from the sealed Coordinator interpretation')

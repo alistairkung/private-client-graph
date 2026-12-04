@@ -151,6 +151,14 @@ class DecisionContinuation(Contract):
     history_sha256: Digest
     reasoning_calls: int = Field(gt=0, le=24)
 
+    progress_profile: Literal['protected-decision-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode='after')
+    def protected_completion(self):
+        if self.progress_profile and self.reasoning_calls < 6:
+            raise ValueError('Progress-aware RSI needs at least six requests for exploration and protected closure')
+        return self
+
 
 class LiveFixedPolicy(Contract):
     acceptance_file: Path

@@ -79,11 +79,13 @@ class Notebook:
         self.reads: dict[str, dict] = {}
         self.entries: dict[int, dict] = {}
         self.rejections: list[dict] = []
+        self.outcomes: list[dict] = []
         self.fixed_progress = FixedProgress()
         self.progress = Progress()
         for path in sorted((directory / 'turns').glob('*/outcome.json')):
             turn = int(path.parent.name)
             outcome = read_record(path)
+            self.outcomes.append(outcome)
             status = outcome.get('status')
             if status == 'rejected':
                 self.rejections.append({'turn': turn, 'reason': outcome['reason'][:300]})
