@@ -1,10 +1,11 @@
 """One frontier tool caller with a replayable transcript and native dispatch gates."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+import httpx
 import httpx2
 
 from pydantic import Field, ValidationError
@@ -31,17 +32,24 @@ from .authority import (
     reserve_capacity, settle_capacity,
 )
 from .context import (HistoryQuery, InspectCase, InspectRound, brief, inspect_case, inspect_document,
-                      inspect_fixed_case, inspect_history, inspect_round, bounded)
+                      inspect_fixed_case, inspect_history, inspect_round, rsi_round_references, bounded)
 from .contracts import (
-    CloseRound, Commission, Eligibility, Finish, InspectDocument, NotebookRef, ResearchNote, RoundPlan, RoundRef, RunRef, Slot,
+    CloseRound, Commission, Eligibility, Finish, InspectDocument, NotebookRef, RegisteredDesignRoundArguments,
+    ResearchNote, RoundPlan, RoundRef, RsiInspectDocument, RsiRoundArguments, RunRef, Slot,
 )
+from .deepseek_reasoning import DIRECT_PROVIDER, direct_input_fits, with_previous_tool
 from .notebook import INVESTIGATION_TOOLS, READ_TOOLS, Notebook
-from .rsi_contracts import CapabilityQuery, FixedCase, PromoteCandidate, RsiAdmissionRequest, RsiImplementationDispatch
+from .rsi_contracts import (
+    CapabilityQuery, FixedCase, PromoteCandidate, RsiAdmissionRequest, RsiImplementationDispatch,
+    RsiRoundImplementationDispatch,
+)
 from .rsi_implementation import ImplementationTransport, implementation_active, reconcile_implementation
-from .rsi_rounds import GraphTransport
+from .rsi_rounds import GraphTransport, architecture_references
+from .rsi_tooling import FixedRoundTerms, VerifyReference, describe_architectures, resolve_document, resolve_round
 from .rsi_live_graphs import LiveGraphTransport
 from .rsi_diagnostics import DevelopmentFailureRequest, development_failure_packet, development_failure_result
 from .study import Study, cancel_study, implementation_jobs, read_round_plan, study_directory, study_status
+from .tool_feedback import ToolValidationError
 
 
 _PROMPT = """
@@ -113,7 +121,8 @@ _TOOLS: dict[str, tuple[type[Contract], str]] = {
     'inspect_history': (HistoryQuery, 'Inspect an owner-approved historical development Run and one Condition.'),
     'inspect_notebook': (NotebookRef, 'Recall an earlier observation or research note by retained turn number.'),
     'record_research': (ResearchNote, 'Retain a ranked shortlist, tool limitation and alternatives, exploration or checkpoint decision.'),
-    'commit_round': (RoundPlan, 'Precommit a new experimental round before commissioning and outcomes.'),
+    'commit_round': (RegisteredDesignRoundArguments,
+                     'Precommit a round comparing two distinct registered designs before commissioning and outcomes.'),
     'commission': (Commission, 'Submit one development Case asynchronously in a committed cohort.'),
     'case_status': (Slot, 'Inspect a Case without exposing unrelated or untouched material.'),
     'await_case': (Slot, 'Await or continue the same submitted Case and reconcile its result.'),
@@ -133,6 +142,23 @@ _TOOLS: dict[str, tuple[type[Contract], str]] = {
     'diagnose_development': (DevelopmentFailureRequest,
                              'Delegate one bounded failure analysis from the independently evaluated baseline.'),
     'finish': (Finish, 'Finish the study with a scientific interpretation and terminal rationale.'),
+}
+_RSI_TOOLS: dict[str, tuple[type[Contract], str]] = {
+    'commit_round': (RsiRoundArguments, 'Precommit an RSI round with an intervention before implementation and outcomes.'),
+    'inspect_document': (RsiInspectDocument, 'Read an admitted architecture in architecture_references.'),
+    'implement_rsi': (RsiRoundImplementationDispatch, 'Implement a precommitted intervention using its open round_id.'),
+}
+_RSI_TOOL_GUIDANCE = {
+    'inspect_notebook': 'Use a turn in the research notebook index or earlier_turns.',
+    'inspect_case': 'Use a slot in cases_by_slot. Inspection returns source IDs for excerpts.',
+    'inspect_fixed_case': 'Use a case_id from fixed_cases. Inspection returns source IDs for excerpts.',
+    'assess_case': 'Use a commissioned slot. Eligible Cases require admission and verbatim Source citations.',
+    'evaluate': 'Use an open round_id. For fixed RSI this also resumes its protected Evaluation.',
+    'run_status': 'Use the round_id and a bound baseline or treatment arm in runs_by_arm.',
+    'cancel_run': 'Use the round_id and a bound baseline or treatment arm in runs_by_arm.',
+    'inspect_round': 'Use the zero-based index in completed_case_ids for that round.',
+    'promote_candidate': 'Use the evaluated round_id. Promotion requires eligible paired evidence against the incumbent.',
+    'finish': 'Use objective_achieved only after an owner-granted stopping condition and a completed controlled round.',
 }
 
 
@@ -201,9 +227,9 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     accounts = study.protected_providers()
     provider_remaining = (ProviderLimits.model_validate(state['rsi']['remaining_by_provider'])
                           if accounts is not None else None)
-    accounts_can_continue = (accounts is None or (provider_remaining is not None
-        and turn.usd + accounts.openrouter <= provider_remaining.openrouter
-        and accounts.deepseek <= provider_remaining.deepseek))
+    required_accounts = study.protected_providers(reasoning_extra=turn)
+    accounts_can_continue = (required_accounts is None or
+                             (provider_remaining is not None and required_accounts.fits(provider_remaining)))
     can_continue = (turn + protected).fits(remaining) and accounts_can_continue
     must_wait = notebook.stalled >= _EXPLORATION_TURNS or not can_continue
     if must_wait and state['active_children'] and not (directory / 'request.json').exists():
@@ -227,18 +253,37 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     if study.plan.spec.rsi_recorded is None:
         unavailable.add('admit_recorded_rsi')
     policy = study.plan.spec.rsi_study
+    references: dict[str, str] = {}
+    fixed_terms = None
     if (study.plan.spec.rsi_implementation is None and policy is None) or study.rsi_transport is None:
         unavailable.add('implement_rsi')
     if policy is None:
         unavailable.update(('promote_candidate', 'inspect_fixed_case', 'diagnose_development', 'check_capability'))
     else:
+        references = architecture_references(study.directory, policy)
+        state['rsi']['architecture_references'] = references
+        state['rsi']['round_references'] = rsi_round_references(study, state)
+        state['rsi']['finish_reasons'] = (['no_useful_action', 'objective_achieved'] if policy.stopping_condition
+                                          else ['no_useful_action'])
         if policy.live is None:
             unavailable.update(('diagnose_development', 'check_capability'))
         unavailable.add('inspect_history')
         if policy.mode == 'fixed':
             unavailable.update(('commission', 'case_status', 'await_case', 'cancel_case', 'inspect_case', 'assess_case'))
             state['rsi']['fixed_cases'] = [key for key, _ in study.fixed_snapshot().roster]
+            fixed_terms = FixedRoundTerms(len(state['rsi']['fixed_cases']))
             if policy.live is not None:
+                unavailable.add('cancel_run')
+                if not any(row['runs_by_arm'] for row in state['rsi']['round_references'].values()):
+                    unavailable.add('run_status')
+                if any(child['kind'] in {'rsi_graph', 'evaluation'} for child in state['active_children']):
+                    state['rsi']['evaluation_recovery'] = (
+                        'Resume the unsettled protected Evaluation with evaluate and its open round_id. '
+                        'Owner study cancellation can stop protected execution.')
+                    if state['open_rounds'] and 'evaluate' not in names:
+                        names += ('evaluate',)
+                fixed_terms = FixedRoundTerms(fixed_terms.case_count, policy.live.judge_calls_per_architecture,
+                                              policy.live.evaluation_seconds)
                 remaining_rounds = max(0, policy.live.max_rounds - len(state['rounds']))
                 state['rsi']['envelope'] = {'judge_calls': policy.live.judge_calls_per_architecture,
                     'run_seconds': policy.live.evaluation_seconds, 'remaining_rounds': remaining_rounds,
@@ -247,8 +292,11 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                     unavailable.update(('commit_round', 'implement_rsi'))
         else:
             unavailable.add('inspect_fixed_case')
+        if policy.live is not None:
+            state['rsi']['verified_capabilities'] = sorted(_VERIFIED_CAPABILITIES) if policy.image == IMAGE else []
     names = tuple(name for name in names if name not in unavailable)
     case_policy = study.plan.spec.case_policy
+    rsi = policy is not None
     packet = Packet(stage='coordinate', prompt=_RSI_PROMPT if policy else _PROMPT, route=route, output_schema={},
                     payload={'research_objective': study.plan.spec.objective,
                              'desired_independent_cases': study.plan.spec.desired_cases,
@@ -270,19 +318,30 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                                           'protected_execution': execution.model_dump(mode='json'),
                                           'protected_interpretation': study.plan.interpretation.model_dump(mode='json'),
                                           'next_action_feedback': feedback}},
-                    tools=tuple(_definition(name) for name in names))
-    # The conclusion may spend its interpretation allowance while a still-viable experiment remains protected.
-    conclusion_floor = execution if (turn + execution).fits(remaining) else Budget()
-    if closing and accounts is not None:
-        # Interpretation spends only OpenRouter capacity. DeepSeek capacity stays ring-fenced.
-        accounts = ProviderLimits()
-    packet, response = _reason(study, directory, packet, reason, conclusion_floor if closing else protected,
-                               protected_providers=accounts)
+                    tools=tuple(_definition(name, rsi=rsi, references=references, fixed_terms=fixed_terms,
+                                            explicit_fields=not rsi or route.provider != DIRECT_PROVIDER)
+                                for name in names))
+    packet = with_previous_tool(packet, directory, previous)
+    if closing:
+        # An interpretation turn may spend its own allowance and keep still-viable execution protected.
+        required_accounts = study.protected_providers(interpretation=False, reasoning_extra=turn)
+        keep_execution = ((turn + execution).fits(remaining) and
+                          (required_accounts is None or
+                           (provider_remaining is not None and required_accounts.fits(provider_remaining))))
+        protected = execution if keep_execution else Budget()
+        accounts = study.protected_providers(interpretation=False) if keep_execution else None
+    packet, response = _reason(study, directory, packet, reason, protected, protected_providers=accounts)
     if response is None:
         return {'status': 'provider_attempt_unavailable', 'reason': 'The reasoning attempt remains charged.'}
     try:
         study.check_dispatch()
-        name, action = _decode(response, tuple(tool['function']['name'] for tool in packet.tools))
+        advertised = packet.payload['study_status']['rsi']['architecture_references'] if rsi else {}
+        name, action = _decode(response, tuple(tool['function']['name'] for tool in packet.tools), rsi=rsi,
+                               references=advertised, fixed_terms=fixed_terms,
+                               verify_reference=study.verify_architecture_reference if rsi else None)
+        if rsi:
+            fixed_cases = packet.payload['study_status']['rsi'].get('fixed_cases', [])
+            _require_rsi_handle(study, notebook, name, action, fixed_cases)
         arguments = action.model_dump(mode='json')
         if name in READ_TOOLS:
             previous_read = notebook.reads.get(notebook.read_key(name, arguments))
@@ -308,6 +367,8 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
             raise
         if (study.directory / 'cancel.json').exists():
             raise CapacityError('Owner cancellation was received') from error
+        if rsi and isinstance(error, ToolValidationError):
+            return error.rejection()
         return {'status': 'rejected', 'reason': str(error)[:1600]}
 
 
@@ -327,16 +388,20 @@ def _turn_policy(state: dict, *, closing: bool, decide: bool) -> tuple[tuple[str
 def _reason(study: Study, directory: Path, packet: Packet, reason: CaseProvider,
             protected: Budget, *, protected_providers: ProviderLimits | None = None
             ) -> tuple[Packet, ProviderResponse | None]:
-    bound = Budget(attempts=1, usd=packet.route.reservation)
     request = directory / 'request.json'
     reply = directory / 'response.json'
     if request.exists():
         retained = Packet.model_validate(read_record(request))
+        if retained.route != packet.route or retained.stage != packet.stage:
+            raise JournalIntegrityError('Retained reasoning request differs from its committed route or stage')
         packet = retained
     else:
-        if not input_fits(packet, *packet_wire_input(packet)):
+        fits = (direct_input_fits(packet) if packet.route.provider == DIRECT_PROVIDER
+                else input_fits(packet, *packet_wire_input(packet)))
+        if not fits:
             raise CapacityError('The bounded research context exceeds the approved input envelope')
         put_record(request, packet.model_dump(mode='json'))
+    bound = Budget(attempts=1, usd=packet.route.reservation)
     key = f'reason-{directory.name}'
     reserve_capacity(study.root, key, value_digest(packet.model_dump(mode='json')), bound,
                      kind='reasoning', protected=protected, protected_providers=protected_providers)
@@ -359,7 +424,7 @@ def _reason(study: Study, directory: Path, packet: Packet, reason: CaseProvider,
         finish_external_attempt(study.root, authorization=authorization, attempt_id=key, outcome='failed',
                                 error_type=type(error).__name__)
         raise
-    except httpx2.HTTPStatusError as error:
+    except (httpx.HTTPStatusError, httpx2.HTTPStatusError) as error:
         settle_capacity(study.root, key, bound)
         finish_external_attempt(study.root, authorization=authorization, attempt_id=key, outcome='failed',
                                 error_type=type(error).__name__)
@@ -401,31 +466,91 @@ def _reason_authorization(study: Study) -> str:
     return authority['authorization']
 
 
-def _definition(name: str) -> dict:
-    contract, description = _TOOLS[name]
+def _tool(name: str, *, rsi: bool) -> tuple[type[Contract], str]:
+    return _RSI_TOOLS[name] if rsi and name in _RSI_TOOLS else _TOOLS[name]
+
+
+def _definition(name: str, *, rsi: bool = False, references: Mapping[str, str] | None = None,
+                fixed_terms: FixedRoundTerms | None = None, explicit_fields: bool = True) -> dict:
+    contract, description = _tool(name, rsi=rsi)
     schema = contract.model_json_schema()
-    portable_schema(schema, explicit_fields=True)
+    portable_schema(schema, explicit_fields=explicit_fields)
+    if rsi:
+        describe_architectures(name, schema, references or {})
+        if name == 'commit_round':
+            fields = schema['properties']
+            fields['outcome']['description'] = (
+                'Choose a single primary outcome with disconfirm_at_most below support_at_least.')
+            fields['cohorts']['description'] = (
+                'Set minimum no greater than count. A control cohort also requires comparability.')
+            if fixed_terms is not None:
+                fixed_terms.describe(schema)
+        if name in _RSI_TOOL_GUIDANCE:
+            description = f'{description} {_RSI_TOOL_GUIDANCE[name]}'
     return {'type': 'function', 'function': {'name': name, 'description': description,
-                                             'parameters': schema, 'strict': True}}
+                                             'parameters': schema, 'strict': explicit_fields}}
 
 
-def _decode(response: ProviderResponse, names: tuple[str, ...]) -> tuple[str, Contract]:
+def _decode(response: ProviderResponse, names: tuple[str, ...], *, rsi: bool = False,
+            references: Mapping[str, str] | None = None,
+            fixed_terms: FixedRoundTerms | None = None,
+            verify_reference: VerifyReference | None = None) -> tuple[str, Contract]:
     calls = response.tool_calls
     if response.finish_reason not in (None, 'stop', 'tool_calls') or not isinstance(calls, list) or len(calls) != 1:
-        raise ValueError('Return one complete native tool call')
+        raise ToolValidationError(None, field='tool_calls', code='incomplete_tool_call',
+                                  message='Return one complete native tool call')
     call = calls[0]
     function = call.get('function') if isinstance(call, dict) and call.get('type') == 'function' else None
     if not isinstance(function, dict) or function.get('name') not in names:
-        raise ValueError('Select a tool offered in the current turn')
+        raise ToolValidationError(None, field='tool_calls', code='unknown_tool',
+                                  message='Select a tool offered in the current turn')
     name = function['name']
     arguments, error = _parse_content(function.get('arguments'), unique_keys=True)
     if error:
-        raise ValueError('Tool arguments require a JSON object with unique keys')
+        raise ToolValidationError(name, field='arguments', code='invalid_json',
+                                  message='Tool arguments require a JSON object with unique keys')
+    contract, _ = _tool(name, rsi=rsi)
     try:
-        return name, _TOOLS[name][0].model_validate(arguments)
+        action = contract.model_validate(arguments)
+        if isinstance(action, RsiRoundArguments):
+            return name, resolve_round(action, references or {}, fixed_terms, verify_reference)
+        if isinstance(action, RsiInspectDocument):
+            return name, resolve_document(action, references or {}, verify_reference)
+        if name == 'commit_round':
+            action = RoundPlan.model_validate(action.model_dump())
+        return name, action
     except ValidationError as invalid:
+        if rsi:
+            raise ToolValidationError.from_validation(name, invalid) from invalid
         issues = invalid.errors(include_input=False, include_url=False, include_context=False)
         raise ValueError('; '.join(f'{issue["loc"]}: {issue["msg"]}' for issue in issues)) from invalid
+
+
+def _require_rsi_handle(study: Study, notebook: Notebook, name: str, action: Contract,
+                        fixed_cases: list[str]) -> None:
+    if isinstance(action, NotebookRef) and action.turn not in notebook.entries:
+        raise ToolValidationError(name, field='turn', code='unknown_turn',
+                                  message='Use a turn from the notebook index or earlier_turns.')
+    if isinstance(action, (FixedCase, DevelopmentFailureRequest)) and action.case_id not in fixed_cases:
+        raise ToolValidationError(name, field='case_id', code='unknown_development_case',
+                                  message='Use a Case from the owner-pinned fixed_cases roster.')
+    if name == 'commit_round' or not isinstance(action, (RoundRef, RsiRoundImplementationDispatch, PromoteCandidate)):
+        return
+    directory = study.directory / 'rounds' / action.round_id
+    if not (directory / 'plan.json').is_file():
+        raise ToolValidationError(name, field='round_id', code='unknown_round',
+                                  message='Use the round_id of a committed round listed in study_status.')
+    if isinstance(action, RunRef) and not (directory / f'{action.arm}-run.json').is_file():
+        raise ToolValidationError(name, field='arm', code='unbound_arm',
+            message='Use an arm listed in runs_by_arm. Resume an unsettled fixed Evaluation with evaluate.')
+    if isinstance(action, Slot) and not (directory / 'cases' / f'{action.slot}.json').is_file():
+        # Commission creates a new slot. Other Case actions require a previously commissioned slot.
+        if name != 'commission':
+            raise ToolValidationError(name, field='slot', code='unknown_slot',
+                                      message='Use a commissioned slot returned by commission or in cases_by_slot.')
+    if isinstance(action, InspectRound) and not (directory / 'result.json').is_file():
+        raise ToolValidationError(name, field='round_id', code='unsettled_round',
+                                  message='Inspect Case positions only in a completed round.')
 
 
 def _apply(study: Study, directory: Path, name: str, action: Contract, notebook: Notebook) -> dict:

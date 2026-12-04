@@ -2,7 +2,7 @@
 
 from decimal import Decimal
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
@@ -107,6 +107,11 @@ class RsiImplementationDispatch(Contract):
     round_id: Key | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
+class RsiRoundImplementationDispatch(RsiImplementationDispatch):
+    stage: Literal['implementation'] = 'implementation'
+    round_id: Key = Field(description='An open RSI round_id with a precommitted intervention.')
+
+
 class RsiImplementationOutcome(Contract):
     state: Literal['sealed', 'interrupted']
     implementation: ImplementationAdmission | None
@@ -166,14 +171,28 @@ class RsiStudyPolicy(Contract):
         return self
 
 
-class Intervention(Contract):
+class _InterventionCommitments(Contract):
     specification: Text
     acceptance: tuple[Text, ...] = Field(min_length=1, max_length=12)
-    parent: Commit | None = None
-    parent_rationale: Text
-    comparator: Literal['parent', 'incumbent'] = 'parent'
-    additional_ancestry: tuple[Commit, ...] = ()
+    parent_rationale: Text = Field(description='Explain why to use this admitted parent or why to branch.')
+    comparator: Literal['parent', 'incumbent'] = Field(default='parent',
+        description='Compare against the resolved implementation parent or the incumbent at precommitment.')
     uncertainty: Text
+
+
+class Intervention(_InterventionCommitments):
+    parent: Commit | None = None
+    additional_ancestry: tuple[Commit, ...] = ()
+
+
+ArchitectureReference = Annotated[str, Field(pattern=r'^(incumbent|baseline|candidate:[a-zA-Z0-9_-]{1,80})$')]
+
+
+class RsiInterventionArguments(_InterventionCommitments):
+    parent: ArchitectureReference = Field(default='incumbent',
+        description='Implementation parent. Use incumbent (the default), baseline, or an advertised candidate identifier.')
+    additional_ancestry: tuple[ArchitectureReference, ...] = Field(default=(),
+        description='Additional advertised architecture identifiers. Each must resolve to a distinct commit other than the parent.')
 
 
 class PromoteCandidate(Contract):

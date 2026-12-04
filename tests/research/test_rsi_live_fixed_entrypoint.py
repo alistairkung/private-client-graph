@@ -1,6 +1,8 @@
 """Exercise the production CLI with all chargeable transports substituted."""
 
 from argparse import Namespace
+from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 import json
 from types import SimpleNamespace
 
@@ -13,11 +15,15 @@ from private_client_graph.research.artifacts import checksum
 from private_client_graph.research.benchmark_v5.evaluation import run_authorized_evaluation
 from private_client_graph.research.benchmark_v5.providers import ProviderResponse
 from private_client_graph.research.benchmark_v5.snapshot import SnapshotSelection, publish_snapshot
+from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError
 from private_client_graph.research.coordinator import (
     __main__ as cli, rsi_contracts, rsi_live_fixed, rsi_live_graphs,
 )
+from private_client_graph.research.coordinator.authority import ProviderLimits
+from private_client_graph.research.coordinator.contracts import CloseRound
+from private_client_graph.research.coordinator.deepseek_reasoning import DIRECT_PROFILE
 from private_client_graph.research.coordinator.rsi_contracts import LiveFixedPolicy, RsiStudyPolicy, StandingRequirements
-from private_client_graph.research.coordinator.study import study_directory, verify_study
+from private_client_graph.research.coordinator.study import Study, study_directory, study_status, verify_study
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.rsi.execution import Exchange, Observation
 
@@ -28,9 +34,14 @@ from test_research_coordinator import call
 from test_rsi_improvement_study import _authorization, intervention_plan
 
 
-@pytest.mark.parametrize('scenario', ['normal', 'cancel', 'tamper', 'native_resume'])
+@pytest.mark.parametrize(('profile', 'scenario'), [
+    (profile, scenario)
+    for profile in ('gpt-5.5', DIRECT_PROFILE)
+    for scenario in ('normal', 'cancel', 'tamper', 'native_resume')
+] + [(DIRECT_PROFILE, scenario) for scenario in ('reason_resume', 'stream_disconnect', 'stream_no_usage', 'stream_cancel', 'wrong_stream_model',
+    'active_evaluation_resume', 'active_graph_resume', 'active_graph_cancel')])
 def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted_comparator(
-        tmp_path, monkeypatch, v4_archive, scenario):
+        tmp_path, monkeypatch, v4_archive, scenario, profile):
     root = tmp_path / 'study'
     custody, _, _ = v4_archive
     scope = publish_snapshot(root, SnapshotSelection(v4_development=('v4_a0',),
@@ -48,7 +59,9 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
                             baseline=baseline, baseline_tree=template.parent_tree, image=template.image,
                             regression_tests=3, implementation_attempts=2, live=live,
                             standing=StandingRequirements(graph_f1=0, evidence_adjusted_f1=0, maximum_unavailable=0))
-    plan = _authorization(root, policy)
+    direct = profile == DIRECT_PROFILE
+    plan = _authorization(root, policy, reasoning_profile=profile,
+                          provider_limits=ProviderLimits(deepseek=35, openrouter=0 if direct else 16))
     assert plan.spec.case_policy is None and plan.case_policy_digest is None
     assert plan.case_path.attempts == 0
     assert 'development_commission' not in plan.operations
@@ -59,53 +72,149 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
     monkeypatch.delenv('OPENROUTER_API_KEY', raising=False)
     monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
     env_file = tmp_path / 'trusted.env'
-    env_file.write_text('OPENROUTER_SECRET_KEY=substituted-router\nDEEPSEEK_API_KEY=substituted-deepseek\n')
+    env_file.write_text(('' if direct else 'OPENROUTER_SECRET_KEY=substituted-router\n')
+                        + 'DEEPSEEK_API_KEY=substituted-deepseek\n')
     env_file.chmod(0o600)
     timeline: list[str] = []
     graphs: list[str] = []
     judgments = []
-    responses = iter(_actions(baseline))
+    responses = iter(_actions())
 
-    def openrouter(url, *, headers, **kwargs):
-        body = kwargs['json']
-        assert url == 'https://openrouter.ai/api/v1/chat/completions'
-        assert headers['Authorization'] == 'Bearer substituted-router'
-        assert body['model'] == 'openai/gpt-5.5'
-        assert body['provider']['only'] == ['openai']
-        payload = json.loads(body['messages'][1]['content'])['documentary_input']
+    reason_messages = {}
+    interrupted_reasoning = []
+    lost_streams = []
+    continued_counts = []
+    if scenario == 'stream_cancel':
+        responses = iter([call('finish', reason='no_useful_action', interpretation='Should not execute.')])
+    elif direct:
+        invalid = intervention_plan()
+        invalid['intervention']['parent'] = 'admitted-incumbent'
+        responses = iter([call('commit_round', **invalid), *_actions()])
+
+    def reason_reply(body):
+        user_message = body['messages'][-1]
+        payload = json.loads(user_message['content'])['documentary_input']
         stage = 'coordinate' if 'study_status' in payload else 'diagnose_development'
         packet = SimpleNamespace(stage=stage, payload=payload, tools=body.get('tools', ()))
         timeline.append(packet.stage)
         assert 'approved_history' not in packet.payload.get('brief', {})
         assert not packet.payload.get('permitted_designs')
-        assert 'commission' not in {tool['function']['name'] for tool in packet.tools}
+        definitions = {tool['function']['name']: tool['function']['parameters'] for tool in packet.tools}
+        assert 'commission' not in definitions
+        if 'commit_round' in definitions:
+            round_schema = definitions['commit_round']
+            assert 'intervention' in round_schema['required']
+            assert {'baseline', 'treatment'}.isdisjoint(round_schema['properties'])
+        assert 'PRIVATE-PREVIOUS-REASONING' not in user_message['content']
+        assert 'PRIVATE-DELEGATED-REASONING' not in str(body)
+        assert 'substituted-deepseek' not in str(body)
+        assert str(env_file) not in str(body)
+        if direct:
+            assert body['model'] == 'deepseek-v4-pro'
+            assert body['thinking'] == {'type': 'enabled'}
+            assert body['reasoning_effort'] == 'high'
+            assert body['stream'] is True and body['stream_options'] == {'include_usage': True}
+            if packet.tools:
+                assert body['tool_choice'] == 'auto'
+                assert all('strict' not in tool['function'] for tool in packet.tools)
+            if packet.tools:
+                history = body['messages'][1:-1]
+                continued_counts.append(len(history) // 3)
+                for offset in range(0, len(history), 3):
+                    prior_user, assistant, tool = history[offset:offset + 3]
+                    assert prior_user['role'] == 'user'
+                    assert assistant['role'] == 'assistant' and tool['role'] == 'tool'
+                    call_id = tool['tool_call_id']
+                    assert assistant['reasoning_content'] == reason_messages[call_id]
+                    assert assistant['tool_calls'][0]['id'] == call_id
         if packet.stage == 'diagnose_development':
             assert packet.payload['case_id'] == 'v4_a0'
-            assert body['reasoning']['effort'] == 'low'
+            if direct:
+                assert len(body['messages']) == 2
+                assert body['response_format'] == {'type': 'json_object'}
+                assert 'required_json_schema' in json.loads(user_message['content'])
+            else:
+                assert body['reasoning']['effort'] == 'low'
             answer = ProviderResponse(output={'hypotheses': [], 'limitation': 'Fixture evidence only.'})
         else:
             assert packet.payload['study_status']['rsi']['fixed_baseline']['state'] == 'complete'
             assert packet.payload['approved_case_limits'] is None
+            rsi_state = packet.payload['study_status']['rsi']
+            assert rsi_state['architecture_references']['baseline'] == baseline
+            assert rsi_state['architecture_references']['incumbent'] == rsi_state['incumbent']
+            if rsi_state['incumbent'] != baseline:
+                assert rsi_state['architecture_references']['candidate:first'] == rsi_state['incumbent']
+                assert rsi_state['round_references']['first']['completed_case_ids'] == ['v4_a0']
             answer = next(responses)
-            if scenario == 'tamper' and answer.tool_calls[0]['function']['name'] == 'promote_candidate':
+            name = answer.tool_calls[0]['function']['name']
+            if direct and len(reason_messages) == 1:
+                assert len(body['messages']) == 2
+                rejection = packet.payload['last_tool_result']
+                assert rejection['status'] == 'rejected'
+                assert len(rejection['reason']) <= 1600
+                issue, = rejection['validation_feedback']['issues']
+                assert issue['field'] == 'intervention.parent'
+                assert issue['code'] == 'string_pattern_mismatch'
+                assert 'admitted-incumbent' not in str(rejection['validation_feedback'])
+            if scenario == 'tamper' and name == 'promote_candidate':
                 path = study_directory(root) / 'rounds' / 'first' / 'result.json'
                 retained = json.loads(path.read_text())
                 assert retained['promotion_eligibility'] == 'eligible'
                 path.write_text(json.dumps({**retained, 'hypothesis_disposition': 'refuted'}))
-        assert 'substituted-deepseek' not in str(body)
-        assert str(env_file) not in str(body)
-        message = ({'tool_calls': answer.tool_calls} if answer.tool_calls
+        identity = f'transport-fixture-{len(timeline)}'
+        message = ({'tool_calls': [dict(item, id=identity) for item in answer.tool_calls]} if answer.tool_calls
                    else {'content': json.dumps(answer.output)})
-        return httpx2.Response(200, request=httpx2.Request('POST', url), json={
-            'id': f'transport-fixture-{len(timeline)}', 'model': body['model'], 'provider': 'OpenAI',
-            'choices': [{'finish_reason': 'tool_calls' if answer.tool_calls else 'stop', 'message': message}],
-            'usage': {'prompt_tokens': 100, 'completion_tokens': 20, 'cost': '0.001'},
-        })
+        usage = {'prompt_tokens': 100, 'completion_tokens': 20, 'cost': '0.001'}
+        if direct:
+            usage = {'prompt_tokens': 100, 'completion_tokens': 20, 'prompt_cache_hit_tokens': 60,
+                     'prompt_cache_miss_tokens': 40, 'completion_tokens_details': {'reasoning_tokens': 16}}
+            if packet.tools and not reason_messages:
+                usage.update(prompt_tokens=131072, completion_tokens=32768,
+                             prompt_cache_hit_tokens=0, prompt_cache_miss_tokens=131072)
+            if answer.tool_calls:
+                reason_messages[identity] = message['reasoning_content'] = f'PRIVATE-PREVIOUS-REASONING {identity}'
+            else:
+                message['reasoning_content'] = 'PRIVATE-DELEGATED-REASONING'
+        return {'id': identity, 'model': body['model'], 'provider': 'OpenAI',
+                'choices': [{'finish_reason': 'tool_calls' if answer.tool_calls else 'stop', 'message': message}],
+                'usage': usage}
+
+    def openrouter(url, *, headers, **kwargs):
+        assert not direct
+        assert url == 'https://openrouter.ai/api/v1/chat/completions'
+        assert headers['Authorization'] == 'Bearer substituted-router'
+        body = kwargs['json']
+        assert body['model'] == 'openai/gpt-5.5'
+        assert body['provider']['only'] == ['openai']
+        return httpx2.Response(200, request=httpx2.Request('POST', url), json=reason_reply(body))
 
     def deepseek(request):
         data = json.loads(request.content)
         assert request.url.host == 'api.deepseek.com'
         assert request.headers['Authorization'] == 'Bearer substituted-deepseek'
+        if data.get('reasoning_effort') == 'high':
+            assert direct
+            if scenario == 'reason_resume' and not interrupted_reasoning:
+                interrupted_reasoning.append(request)
+                raise KeyboardInterrupt
+            if scenario in ('stream_disconnect', 'stream_no_usage', 'wrong_stream_model') and not lost_streams:
+                lost_streams.append(data)
+                model = 'deepseek-flash' if scenario == 'wrong_stream_model' else data['model']
+                premature = {'model': model, 'id': 'abandoned', 'choices': [{'finish_reason': 'tool_calls',
+                             'message': {'tool_calls': [{'id': 'abandoned', 'type': 'function', 'function': {
+                                 'name': 'finish', 'arguments': json.dumps({'reason': 'no_useful_action',
+                                     'interpretation': 'This tool arrived before final receipt.'}),
+                             }}]}}]}
+                frames = _reasoning_frames(premature)
+                if scenario in ('stream_disconnect', 'wrong_stream_model'):
+                    return httpx.Response(200, stream=_DisconnectedStream(b''.join(frames[:2])),
+                                          headers={'content-type': 'text/event-stream'})
+                return httpx.Response(200, content=b''.join(frames), headers={'content-type': 'text/event-stream'})
+            frames = _reasoning_frames(reason_reply(data))
+            stream = (_CancelDuringReasoning(frames, study_directory(root) / 'cancel.json')
+                      if scenario == 'stream_cancel' else httpx.ByteStream(b''.join(frames)))
+            return httpx.Response(200, stream=stream, headers={'content-type': 'text/event-stream'})
+        assert 'PRIVATE-PREVIOUS-REASONING' not in str(data)
         packet = {'model': data['model'], 'choices': [],
                   'usage': {'prompt_tokens': 100, 'completion_tokens': 20}}
         if data.get('response_format') == {'type': 'json_object'}:
@@ -157,7 +266,72 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         assert len(judgments) == before
         return
 
+    if scenario in ('active_evaluation_resume', 'active_graph_resume', 'active_graph_cancel'):
+        interrupted_pair = []
+        graph_phase = scenario != 'active_evaluation_resume'
+        if graph_phase:
+            observe_case = rsi_live_graphs._observe_case
+
+            def interrupt_candidate_graph_once(job, *args, **kwargs):
+                observe_case(job, *args, **kwargs)
+                if job.binding.round_id and not interrupted_pair:
+                    interrupted_pair.append(job.binding.operation)
+                    raise KeyboardInterrupt
+
+            monkeypatch.setattr(rsi_live_graphs, '_observe_case', interrupt_candidate_graph_once)
+        else:
+            native_continue = rsi_live_fixed.continue_evaluation
+
+            def interrupt_pair_once(run_root, run_id, **kwargs):
+                binding = json.loads((run_root / run_id / 'v5-binding.json').read_text())
+                if binding['request'].get('rsi_pair') and not interrupted_pair:
+                    interrupted_pair.append(run_id)
+                    raise KeyboardInterrupt
+                return native_continue(run_root, run_id, **kwargs)
+
+            monkeypatch.setattr(rsi_live_fixed, 'continue_evaluation', interrupt_pair_once)
+        with pytest.raises(KeyboardInterrupt):
+            cli._dispatch(command)
+        active_id, = interrupted_pair
+        kind = 'rsi_graph' if graph_phase else 'evaluation'
+        assert {'kind': kind, 'id': active_id} in study_status(root)['active_children']
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            study = Study(root, executor=executor, case_provider=lambda _: None, candidate=lambda _: None)
+            with pytest.raises(ValueError, match='Resume the active fixed Evaluation'):
+                study.close_round(CloseRound(round_id='first', rationale='Try to close an unsettled round.'))
+        assert not (study_directory(root) / 'rounds' / 'first' / 'closed.json').exists()
+        if scenario == 'active_graph_cancel':
+            cli._dispatch(Namespace(action='cancel', root=root))
+            graph_calls = list(graphs)
+            status = cli._dispatch(command)
+            assert status['terminal']['reason'] == 'owner_cancelled'
+            assert not status['active_children']
+            assert graphs == graph_calls
+            assert not verify_study(root)['rounds']
+            return
+
+    if scenario == 'reason_resume':
+        with pytest.raises(KeyboardInterrupt):
+            cli._dispatch(command)
+        assert len(interrupted_reasoning) == 1
+        pending = study_directory(root) / 'turns' / '000000'
+        assert (pending / 'request.json').is_file()
+        assert not (pending / 'response.json').exists()
+
     status = cli._dispatch(command)
+    if scenario == 'wrong_stream_model':
+        assert status['terminal']['reason'] == 'integrity_stop', status
+        assert timeline == ['graph'] and len(lost_streams) == 1
+        ledger = study_directory(root)
+        assert not (ledger / 'turns' / '000000' / 'response.json').exists()
+        settled = json.loads((ledger / 'settled' / 'reason-000000.json').read_text())
+        assert Decimal(settled['usd']) == Decimal('0.30277632')
+        return
+    if scenario == 'stream_cancel':
+        assert status['terminal']['reason'] == 'owner_cancelled', status
+        assert timeline == ['graph', 'coordinate']
+        assert not verify_study(root)['rounds']
+        return
     if scenario == 'cancel':
         assert status['terminal']['reason'] == 'owner_cancelled', status
         assert len(judgments) == 1
@@ -189,13 +363,90 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
     assert first['scientific_promotion'] == 'fresh_confirmation_required'
     assert second['baseline'] == first['treatment']
     assert second['lineage']['parent'] == baseline
+    assert second['lineage']['additional_ancestry'] == [first['candidate']]
+    first_commit = json.loads((study_directory(root) / 'rounds' / 'first' / 'plan.json').read_text())
+    assert first_commit['plan']['intervention']['parent'] == baseline
     assert status['rsi']['incumbent'] == first['candidate']
+    if direct:
+        ledger = study_directory(root)
+        requests = sorted((ledger / 'turns').glob('*/request.json'))
+        assert any(json.loads(path.read_text()).get('native_history') for path in requests)
+        assert not json.loads(requests[0].read_text()).get('native_history')
+        assert status['rsi']['remaining_by_provider']['openrouter'] == '0'
+        assert max(continued_counts) >= 2
+        bound = Decimal('0.30277632')
+        reason_keys = sorted((ledger / 'capacity').glob('reason-*.json'))
+        assert reason_keys
+        conservative = {'reason-000000'}
+        uncertain_first = scenario in ('reason_resume', 'stream_disconnect', 'stream_no_usage', 'stream_cancel', 'wrong_stream_model')
+        if uncertain_first:
+            conservative.add('reason-000001')
+            assert not requests[0].with_name('response.json').exists()
+            assert json.loads(requests[0].with_name('outcome.json').read_text())['status'] == 'provider_attempt_unavailable'
+        for hold in reason_keys:
+            record = json.loads(hold.read_text())
+            assert record['provider'] == 'deepseek'
+            assert Decimal(record['bound']['usd']) <= bound
+            settlement = json.loads((ledger / 'settled' / hold.name).read_text())
+            expected = bound if hold.stem in conservative else Decimal('0.00013464')
+            assert Decimal(settlement['usd']) == expected
+        first_received = int(uncertain_first)
+        response = requests[first_received].with_name('response.json')
+        retained = json.loads(response.read_text())
+        response.write_text(json.dumps(retained | {'reasoning_content': 'tampered'}))
+        with pytest.raises(JournalIntegrityError, match='verified provider cost receipt'):
+            cli._dispatch(Namespace(action='verify', root=root))
 
 
-def _actions(baseline):
+class _DisconnectedStream(httpx.SyncByteStream):
+    def __init__(self, first_frame):
+        self.first_frame = first_frame
+
+    def __iter__(self):
+        yield self.first_frame
+        raise httpx.RemoteProtocolError('Provider closed the response before terminal usage')
+
+
+class _CancelDuringReasoning(httpx.SyncByteStream):
+    def __init__(self, frames, cancellation):
+        self.frames = frames
+        self.cancellation = cancellation
+
+    def __iter__(self):
+        yield from self.frames[:2]
+        self.cancellation.write_text('{"reason":"owner_cancelled"}')
+        yield from self.frames[2:]
+
+
+def _reasoning_frames(result):
+    envelope = {'id': result['id'], 'model': result['model']}
+    choice, = result['choices']
+    message = choice['message']
+    initial = {key: value for key, value in message.items() if key != 'tool_calls'}
+    remaining = []
+    if 'tool_calls' in message:
+        initial['tool_calls'] = []
+        for index, call in enumerate(message['tool_calls']):
+            function = call['function']
+            arguments = function['arguments']
+            split = len(arguments) // 2
+            initial['tool_calls'].append({**call, 'index': index, 'function': {
+                'name': function['name'], 'arguments': arguments[:split]}})
+            remaining.append({'index': index, 'function': {'arguments': arguments[split:]}})
+    frames = [{**envelope, 'choices': [{'index': 0, 'delta': initial, 'finish_reason': None}]},
+              {**envelope, 'choices': [{'index': 0, 'delta': {'tool_calls': remaining},
+                                       'finish_reason': choice['finish_reason']}]}]
+    if 'usage' in result:
+        frames.append({**envelope, 'choices': [], 'usage': result['usage']})
+    return [b': keep-alive\r\n\r\n', *(f'data: {json.dumps(frame)}\n\n'.encode() for frame in frames),
+            b'data: [DONE]\n\n']
+
+
+def _actions():
     first = intervention_plan() | {'run_seconds': 60, 'judge_calls': 8}
     second = first | {'round_id': 'second', 'intervention': {
-        **first['intervention'], 'parent': baseline, 'comparator': 'incumbent',
+        **first['intervention'], 'parent': 'baseline', 'comparator': 'incumbent',
+        'additional_ancestry': ['candidate:first'],
         'parent_rationale': 'Isolate the competing mechanism from the original baseline.',
     }}
     return [

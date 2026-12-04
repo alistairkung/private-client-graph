@@ -122,6 +122,7 @@ class Packet(Contract):
     route: ModelRoute
     response_mode: Literal['json_object', 'json_schema'] = 'json_object'
     tools: tuple[dict[str, Any], ...] = Field(default=(), exclude_if=lambda value: not value)
+    native_history: tuple[dict[str, Any], ...] = Field(default=(), exclude_if=lambda value: not value)
 
 
 OutputError = Literal['invalid_json', 'expected_object', 'duplicate_json_key']
@@ -141,6 +142,9 @@ class ProviderResponse(Contract):
     reasoning_tokens: int | None = Field(default=None, ge=0)
     output_error: OutputError | None = None
     tool_calls: Any = Field(default=None, exclude_if=lambda value: value is None)
+    cached_prompt_tokens: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
+    uncached_prompt_tokens: int | None = Field(default=None, ge=0, exclude_if=lambda value: value is None)
+    reasoning_content: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class RouteObservationError(ValueError):

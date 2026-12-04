@@ -5,7 +5,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
 
+from pydantic import TypeAdapter
+
 from private_client_graph.research.benchmark_v5.comparison import ComparisonPlan, ConfigurationChange, freeze_comparison
+from private_client_graph.research.benchmark_v5.contracts import Key
 from private_client_graph.research.benchmark_v5.evaluation import (
     EvaluationRequest, EvaluationResult, continue_evaluation, preflight_evaluation, submit_evaluation,
 )
@@ -21,7 +24,7 @@ from private_client_graph.rsi.execution import Admission, Completion, Observatio
 from private_client_graph.rsi.git_store import git
 from private_client_graph.rsi.test_authority import TestAuthority
 
-from .authority import RSI_IMPLEMENTATION, Budget, ProviderLimits, StudyPlan, reserve_capacity
+from .authority import RSI_IMPLEMENTATION, Budget, StudyPlan, reserve_capacity
 from .contracts import RoundPlan
 from .rsi_acceptance import live_acceptance
 from .rsi_contracts import ImplementationAdmission, RsiImplementationGrant, RsiStudyPolicy
@@ -36,6 +39,38 @@ class GraphTransport:
 
 def job_key(round_id: str) -> str:
     return f'{RSI_IMPLEMENTATION}-{round_id}'
+
+
+def architecture_references(directory: Path, policy: RsiStudyPolicy) -> dict[str, str]:
+    """Publish stable names from this study's admission records and incumbent history."""
+    references = {'incumbent': incumbent(directory, policy), 'baseline': policy.baseline}
+    for job in sorted(directory.glob(f'{RSI_IMPLEMENTATION}-*')):
+        result = job / 'result.json'
+        round_id = job.name.removeprefix(f'{RSI_IMPLEMENTATION}-')
+        if not result.is_file() or not (directory / 'rounds' / round_id / 'plan.json').is_file():
+            continue
+        data = read_record(result)['implementation']
+        if data is None:
+            continue
+        admission = ImplementationAdmission.model_validate(data)
+        if admission.disposition == 'passed' and admission.trusted_tests is not None:
+            references[f'candidate:{TypeAdapter(Key).validate_python(round_id)}'] = admission.candidate
+    return references
+
+
+def verified_architecture_reference(root: Path, directory: Path, owner: StudyPlan, reference: str) -> str | None:
+    policy = owner.spec.rsi_study
+    assert policy is not None
+    if reference == 'incumbent':
+        return incumbent(directory, policy)
+    if reference == 'baseline':
+        return policy.baseline
+    round_id = TypeAdapter(Key).validate_python(reference.removeprefix('candidate:'))
+    key = job_key(round_id)
+    if not (directory / key / 'result.json').is_file() or not (directory / 'rounds' / round_id / 'plan.json').is_file():
+        return None
+    seal = verify_implementation(root, directory, owner, key=key).implementation
+    return seal.candidate if seal and seal.disposition == 'passed' and seal.trusted_tests is not None else None
 
 
 def baseline_runtime(policy: RsiStudyPolicy) -> Admission:
@@ -216,7 +251,7 @@ def evaluate_arm(root: Path, directory: Path, pair: ProtectedPair, snapshot: Sna
     downstream = judge_bound if label == 'baseline' else Budget()
     protected = required + downstream
     authority = reserve_capacity(root, operation, native.digest, bound, protected=protected, kind='evaluation',
-        protected_providers=ProviderLimits(openrouter=required.usd, deepseek=downstream.usd))
+        protected_providers=owner.provider_capacity(reasoning=required, deepseek=downstream))
     run = submit_evaluation(root, native, request_key=operation, comparison=comparison, authority=authority)
     put_record(directory / f'{label}-run.json', {'run_id': run, 'operation': operation,
         'plan_digest': native.digest, 'usd_ceiling': str(request.max_usd), 'comparison': comparison,

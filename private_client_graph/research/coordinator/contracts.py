@@ -9,7 +9,7 @@ from private_client_graph.rsi.contracts import Commit
 from private_client_graph.research.benchmark_v5.contracts import Contract, Key, Text
 
 from .authority import Design
-from .rsi_contracts import Intervention
+from .rsi_contracts import ArchitectureReference, Intervention, RsiInterventionArguments
 
 
 Metric = Literal['graph_f1', 'evidence_adjusted_f1', 'evidence_support', 'proof_completion', 'multi_source_coverage']
@@ -78,12 +78,9 @@ class RunRef(RoundRef):
     arm: Literal['baseline', 'treatment']
 
 
-class RoundPlan(RoundRef):
+class _RoundCommitments(RoundRef):
     hypothesis: Hypothesis
     cohorts: tuple[Cohort, ...] = Field(min_length=1)
-    baseline: Design | None = Field(default=None, exclude_if=lambda value: value is None)
-    treatment: Design | None = Field(default=None, exclude_if=lambda value: value is None)
-    intervention: Intervention | None = Field(default=None, exclude_if=lambda value: value is None)
     outcome: Outcome
     selection_reason: Text
     alternatives: tuple[PrioritizedHypothesis, ...] = ()
@@ -91,8 +88,26 @@ class RoundPlan(RoundRef):
     exploratory: bool = False
     judge_calls: int = Field(default=0, ge=0)
     run_seconds: int = Field(default=600, gt=0)
-    graph_checkpoint_attempts: int | None = Field(default=None, gt=0)
     stopping_rule: str = 'Close the round at its planned allocation or when the minimum contrast is infeasible.'
+
+
+class RegisteredDesignRoundArguments(_RoundCommitments):
+    baseline: Design
+    treatment: Design
+    graph_checkpoint_attempts: int | None = Field(default=None, gt=0)
+
+
+class RsiRoundArguments(_RoundCommitments):
+    round_id: Key = Field(description='A new round ID using 1–80 letters, digits, underscores or hyphens.')
+    intervention: RsiInterventionArguments
+    judge_calls: int = Field(gt=0, description='The semantic judge allowance for each architecture.')
+
+
+class RoundPlan(_RoundCommitments):
+    baseline: Design | None = Field(default=None, exclude_if=lambda value: value is None)
+    treatment: Design | None = Field(default=None, exclude_if=lambda value: value is None)
+    intervention: Intervention | None = Field(default=None, exclude_if=lambda value: value is None)
+    graph_checkpoint_attempts: int | None = Field(default=None, gt=0)
 
     @model_validator(mode='after')
     def distinct(self):
@@ -130,10 +145,18 @@ class Eligibility(Slot):
     evidence: tuple[Citation, ...] = Field(default=(), max_length=8)
 
 
-class InspectDocument(Contract):
+class _DocumentRequest(Contract):
     path: Text
-    candidate: Commit | None = Field(default=None, exclude_if=lambda value: value is None)
     line: int = Field(default=1, ge=1)
+
+
+class InspectDocument(_DocumentRequest):
+    candidate: Commit | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class RsiInspectDocument(_DocumentRequest):
+    candidate: ArchitectureReference = Field(default='baseline',
+        description='Architecture to inspect. Use baseline (the default), incumbent, or an advertised candidate identifier.')
 
 
 class NotebookRef(Contract):

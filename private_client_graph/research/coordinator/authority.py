@@ -30,6 +30,7 @@ from private_client_graph.research.live_accounting import (
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.rsi.live_authority import allowance, runtime_commitments
 
+from .deepseek_reasoning import DIRECT_PROFILE, DIRECT_PROVIDER, DIRECT_ROUTE, DirectReasoningProfile, direct_reasoning_cost
 from .history import inspect_retained_history
 from .rsi_contracts import RsiImplementationGrant, RsiRecordedGrant, RsiStudyPolicy
 
@@ -48,10 +49,16 @@ class Budget(Contract):
         return self.attempts <= limit.attempts and self.usd <= limit.usd
 
 
+ProviderName = Literal['deepseek', 'openrouter']
+
+
 class ProviderLimits(Contract):
     """USD ceilings or balances, separated by billing provider."""
     deepseek: Decimal = Field(default=Decimal(0), ge=0)
     openrouter: Decimal = Field(default=Decimal(0), ge=0)
+
+    def fits(self, limit: 'ProviderLimits') -> bool:
+        return self.deepseek <= limit.deepseek and self.openrouter <= limit.openrouter
 
 
 class Design(Contract):
@@ -85,7 +92,7 @@ class StudySpec(Contract):
     deadline: AwareDatetime | None = None
     dispatch_window_seconds: int | None = Field(default=None, gt=0)
     case_policy: CaseRequest | None = Field(default=None, exclude_if=lambda value: value is None)
-    reasoning_profile: FrontierProfile | None = Field(default=None, exclude_if=lambda value: value is None)
+    reasoning_profile: FrontierProfile | DirectReasoningProfile | None = Field(default=None, exclude_if=lambda value: value is None)
     extended_case_limits: Limits | None = None
     approved_history: tuple[HistoricalRun, ...] = ()
     max_active_children: int = Field(default=1, ge=1, le=1)
@@ -102,6 +109,9 @@ class StudySpec(Contract):
     def check_window(self):
         if (self.deadline is None) == (self.dispatch_window_seconds is None):
             raise ValueError('Choose one absolute deadline or an authorization-relative dispatch window')
+        if (self.reasoning_profile == DIRECT_PROFILE
+                and (self.rsi_study is None or self.rsi_study.mode != 'fixed')):
+            raise ValueError('Direct DeepSeek reasoning requires a fixed-benchmark RSI study')
         return self
 
     def commissioning_policy(self) -> CaseRequest:
@@ -142,6 +152,23 @@ class StudyPlan(Contract):
         return Budget(attempts=count, usd=count * self.route.reservation)
 
 
+    @property
+    def reasoning_provider(self) -> ProviderName:
+        return 'deepseek' if self.route.provider == DIRECT_PROVIDER else 'openrouter'
+
+    def provider_capacity(self, *, deepseek: Budget = Budget(), openrouter: Budget = Budget(),
+                          reasoning: Budget = Budget()) -> ProviderLimits:
+        amounts = {'deepseek': deepseek.usd, 'openrouter': openrouter.usd}
+        amounts[self.reasoning_provider] += reasoning.usd
+        return ProviderLimits(**amounts)
+
+
+def _reasoning_route(profile: FrontierProfile | DirectReasoningProfile | None) -> ModelRoute:
+    if profile == DIRECT_PROFILE:
+        return DIRECT_ROUTE
+    return construction_route(profile or 'gpt-5.5').model_copy(update={'input_limit': 65536})
+
+
 def preview_study(spec: StudySpec) -> StudyPlan:
     if any(not run.root.is_absolute() or (run.custody is not None and not run.custody.is_absolute())
            for run in spec.approved_history):
@@ -165,7 +192,7 @@ def preview_study(spec: StudySpec) -> StudyPlan:
                      case_policy_digest=standard.digest if standard else None, case_path=case_path,
                      extended_case_policy_digest=extended.digest if extended else None,
                      extended_case_path=_case_path_capacity(extended, staged=spec.staged_case_capacity) if extended else None,
-                     route=construction_route(spec.reasoning_profile or 'gpt-5.5').model_copy(update={'input_limit': 65536}))
+                     route=_reasoning_route(spec.reasoning_profile))
     if spec.rsi_recorded:
         plan = plan.model_copy(update={'operations': (*plan.operations, 'recorded_rsi_admission')})
     if spec.rsi_implementation:
@@ -186,8 +213,8 @@ def preview_study(spec: StudySpec) -> StudyPlan:
             'rsi_runtime': runtime_commitments(),
         })
         _verify_rsi_study_budget(plan)
-    if spec.provider_limits and plan.interpretation.usd > spec.provider_limits.openrouter:
-        raise ValueError('OpenRouter capacity must cover the protected interpretation')
+    if spec.provider_limits and not plan.provider_capacity(reasoning=plan.interpretation).fits(spec.provider_limits):
+        raise ValueError('The Coordinator provider capacity must cover the protected interpretation')
     if not plan.interpretation.fits(spec.budget) or spec.attempts <= spec.interpretation_turns:
         raise ValueError('The grant must cover interpretation and at least one research action')
     return plan
@@ -229,7 +256,7 @@ def _verify_rsi_study_budget(plan: StudyPlan) -> None:
     assert policy is not None and provider_limits is not None
     implementation = implementation_budget(policy.implementation_attempts)
     selection = Budget(attempts=1, usd=plan.route.reservation)
-    openrouter = selection + plan.interpretation
+    reasoning = selection + plan.interpretation
     required = implementation
     if policy.live is not None:
         from .rsi_acceptance import live_acceptance
@@ -240,8 +267,8 @@ def _verify_rsi_study_budget(plan: StudyPlan) -> None:
         semantic = Budget(attempts=calls, usd=calls * _maximum(JUDGE_PRICING, JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT))
         arm = graph_budget(policy.graph_calls_per_case * plan.spec.desired_cases) + semantic
         required += arm + arm
-    if not (required + openrouter).fits(plan.spec.budget) or (
-            required.usd > provider_limits.deepseek or openrouter.usd > provider_limits.openrouter):
+    if (not (required + reasoning).fits(plan.spec.budget)
+            or not plan.provider_capacity(deepseek=required, reasoning=reasoning).fits(provider_limits)):
         raise ValueError('RSI study capacity must cover baseline, implementation, Evaluation and protected interpretation')
 
 
@@ -378,13 +405,16 @@ def available(root: Path, plan: StudyPlan) -> Budget:
                       usd=max(Decimal(0), plan.spec.max_usd - committed.usd))
 
 
-ProviderName = Literal['deepseek', 'openrouter']
 OperationKind = Literal['case', 'evaluation', 'reasoning', 'recorded_rsi', 'rsi_implementation', 'rsi_graph']
 OPERATION_PROVIDER: dict[OperationKind, ProviderName | None] = {
-    'case': 'openrouter', 'reasoning': 'openrouter',
+    'case': 'openrouter', 'reasoning': None,
     'evaluation': 'deepseek', 'rsi_implementation': 'deepseek', 'rsi_graph': 'deepseek', 'recorded_rsi': None,
 }
 RSI_IMPLEMENTATION = 'rsi-live-implementation'
+
+
+def _operation_provider(plan: StudyPlan, kind: OperationKind) -> ProviderName | None:
+    return plan.reasoning_provider if kind == 'reasoning' else OPERATION_PROVIDER[kind]
 
 
 def provider_available(root: Path, plan: StudyPlan) -> ProviderLimits | None:
@@ -429,7 +459,7 @@ def reserve_capacity(root: Path, key: str, digest: str, bound: Budget, *,
         hold: dict[str, object] = {'grant': plan.digest, 'digest': digest, 'bound': bound.model_dump(mode='json'),
                                   'kind': kind}
         if plan.spec.provider_limits is not None:
-            hold['provider'] = OPERATION_PROVIDER[kind]
+            hold['provider'] = _operation_provider(plan, kind)
         if plan.spec.provider_limits is None:
             protected_providers = None
         if (protected_providers is not None
@@ -561,6 +591,8 @@ def settle_case_capacity(root: Path, key: str) -> None:
 
 
 def reasoning_charge(route: ModelRoute, response: ProviderResponse) -> Budget:
+    if route.provider == DIRECT_PROVIDER:
+        return Budget(attempts=1, usd=direct_reasoning_cost(route, response))
     cost = route.reservation
     if response.generation_id and response.usd is not None:
         _verify_observation(route, response)
@@ -579,7 +611,7 @@ def _verify_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Bud
         if used != _native_charge(ledger, key, kind):
             raise JournalIntegrityError('Native operation settlement differs from its reservations')
         return
-    if kind != 'reasoning' or used == bound:
+    if kind != 'reasoning' or (used == bound and hold.get('provider') != 'deepseek'):
         return
 
     base = ledger / 'coordinator'
@@ -589,18 +621,25 @@ def _verify_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Bud
     if used == Budget() and not reservation_file.exists():
         return
     if authority is None:
-        raise JournalIntegrityError('Reasoning capacity release requires a retained authority')
+        raise JournalIntegrityError('Reasoning settlement requires a retained authority')
     turn = base / 'turns' / key.removeprefix('reason-')
+    reply = turn / 'response.json'
+    finished = root / 'external-invocations' / authority / 'attempts' / f'{key}.finished.json'
+    receipt = read_record(finished) if finished.exists() else {}
+    if used == bound and not reply.exists() and receipt.get('outcome') != 'completed':
+        # An uncertain or failed dispatch keeps its full reservation without a response.
+        return
+    if not reply.exists() or not reservation_file.exists() or receipt.get('outcome') != 'completed':
+        raise JournalIntegrityError('Reasoning settlement requires a verified provider response')
     request = read_record(turn / 'request.json')
-    response = read_record(turn / 'response.json')
+    response = read_record(reply)
     reservation = read_record(reservation_file)
-    receipt = read_record(root / 'external-invocations' / authority / 'attempts' / f'{key}.finished.json')
-    packet = Packet.model_validate(request)
-    expected = reasoning_charge(packet.route, ProviderResponse.model_validate(response))
     if (reservation['authorization'] != authority or reservation['attempt_id'] != key
-            or value_digest(request) != hold['digest'] or value_digest(response) != receipt.get('artifact_sha256')
-            or receipt['outcome'] != 'completed' or used != expected):
-        raise JournalIntegrityError('Reasoning capacity release requires a verified provider cost receipt')
+            or value_digest(request) != hold['digest'] or value_digest(response) != receipt.get('artifact_sha256')):
+        raise JournalIntegrityError('Reasoning settlement requires a verified provider cost receipt')
+    packet = Packet.model_validate(request)
+    if used != reasoning_charge(packet.route, ProviderResponse.model_validate(response)):
+        raise JournalIntegrityError('Reasoning settlement differs from its verified provider usage')
 
 
 def _native_charge(ledger: Path, key: str, kind: Literal['case', 'evaluation']) -> Budget:
@@ -758,7 +797,7 @@ def _check_reserved_authority(ledger: Path, plan: StudyPlan) -> None:
         if entry['grant'] != plan.digest:
             raise JournalIntegrityError('Capacity commitment belongs to a different study grant')
         if plan.spec.provider_limits is not None:
-            if 'provider' not in entry or kind not in OPERATION_PROVIDER or entry['provider'] != OPERATION_PROVIDER[kind]:
+            if 'provider' not in entry or kind not in OPERATION_PROVIDER or entry['provider'] != _operation_provider(plan, kind):
                 raise JournalIntegrityError('Capacity commitment differs from the operation provider')
         if kind == 'reasoning':
             reason_keys.add(path.stem)
