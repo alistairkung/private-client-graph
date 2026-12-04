@@ -57,14 +57,18 @@ more and the retained sample does not establish a usable yield. As a
 reasoning reference, 24 recent turns cost USD 1.34. Protect interpretation
 and the cost of one next required operation while admitting discretionary work.
 
-For DeepSeek, an illustrative comparison over four Cases with 20 graph calls
-and 80 semantic pair judgments would reserve USD 9.022464 at the committed
-native bounds. Two such comparisons and two 30-attempt coding allowances
-would reserve USD 27.59454720, within development's USD 35. The final USD 12
-can protect one comparison at the illustrative scale. Verify actual workload,
-model routes, pair count and legitimate receipt reuse before freezing either
-comparison. Where uncertainty in the required evidence exceeds the envelope,
-retain the incumbent or withhold the claim.
+For DeepSeek, size an illustrative comparison over four Cases at one
+baseline graph call and up to four candidate calls per Case, plus a
+40-judgment allowance for each arm. At the committed native bounds this
+would reserve USD 9.022464. For 80 requests similar to the retained semantic
+campaign, the observed unit cost implies roughly USD 0.046 in semantic
+spend. The authorization bound for those requests is USD 2.5344. Two
+illustrative comparisons and two 30-attempt coding allowances would reserve
+USD 27.59454720, within development's USD 35. The final USD 12 can protect
+one comparison at this scale. Verify actual workload, model routes, pair
+count and legitimate receipt reuse before freezing either comparison.
+Where uncertainty in the required evidence exceeds the envelope, retain
+the incumbent or withhold the claim.
 [Native graph and judge bounds](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/private_client_graph/research/evidence_stage.py#L16-L38) ·
 [Native comparison capacity](https://github.com/alistairkung/private-client-graph/blob/7c7335ed854ea39a658ac40ef00d15f96a990903/private_client_graph/research/coordinator/study.py#L487-L506)
 
