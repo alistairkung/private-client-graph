@@ -881,3 +881,40 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
         assert recorded['supporting_comparison_turns'] == [0]
         assert recorded['proposal']['proposal']['plan']['round_id'] == 'next'
         assert verify_study(recovery_root) == verified
+
+
+def test_recursive_selection_preserves_the_untested_commitment(tmp_path):
+    from private_client_graph.research.coordinator.rsi_continuation import (
+        SelectRetainedIntervention, record_next_decision,
+    )
+    from private_client_graph.research.coordinator.notebook import Notebook
+
+    turns = tmp_path / 'turns'
+    read = turns / '000000'
+    read.mkdir(parents=True)
+    (read / 'outcome.json').write_text(json.dumps({
+        'status': 'accepted', 'tool': 'inspect_continuation',
+        'arguments': {'section': 'case', 'reference': 'v4_a0'},
+        'result': {'section': 'case', 'reference': 'v4_a0', 'observation': {'treatment': 'fixture'}},
+    }))
+    digest = 'a' * 64
+    history = {'completed_round': 'tested', 'rounds': {
+        'tested': {'precommitment': 'b' * 64},
+        'untested': {'precommitment': digest, 'original_disposition': {'verdict': 'inconclusive'}},
+    }}
+    decision = DecisionContinuation(history_sha256=value_digest(history), reasoning_calls=3)
+    study = SimpleNamespace(
+        plan=SimpleNamespace(spec=SimpleNamespace(rsi_study=SimpleNamespace(
+            live=SimpleNamespace(decision_continuation=decision)))),
+        directory=tmp_path, inherited_research=history,
+    )
+    rationale = 'The prior contrast lost coverage. A different retained mechanism remains untested.'
+    notebook = Notebook(tmp_path)
+    with pytest.raises(ValueError, match='evaluated round cannot be recovered'):
+        record_next_decision(study, turns / '000001', notebook,
+                             SelectRetainedIntervention(round_id='tested', rationale=rationale))
+    selected = record_next_decision(study, turns / '000001', notebook,
+                                   SelectRetainedIntervention(round_id='untested', rationale=rationale))
+    assert selected['proposal']['precommitment'] == digest
+    assert selected['supporting_comparison_turns'] == [0]
+    assert not (tmp_path / 'rounds').exists()
