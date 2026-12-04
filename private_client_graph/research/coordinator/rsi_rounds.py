@@ -21,7 +21,7 @@ from private_client_graph.rsi.execution import Admission, Completion, Observatio
 from private_client_graph.rsi.git_store import git
 from private_client_graph.rsi.test_authority import TestAuthority
 
-from .authority import RSI_IMPLEMENTATION, Budget, ProviderLimits, StudyPlan, reserve_capacity
+from .authority import RSI_IMPLEMENTATION, Budget, StudyPlan, reserve_capacity
 from .contracts import RoundPlan
 from .rsi_acceptance import live_acceptance
 from .rsi_contracts import ImplementationAdmission, RsiImplementationGrant, RsiStudyPolicy
@@ -216,7 +216,7 @@ def evaluate_arm(root: Path, directory: Path, pair: ProtectedPair, snapshot: Sna
     downstream = judge_bound if label == 'baseline' else Budget()
     protected = required + downstream
     authority = reserve_capacity(root, operation, native.digest, bound, protected=protected, kind='evaluation',
-        protected_providers=ProviderLimits(openrouter=required.usd, deepseek=downstream.usd))
+        protected_providers=owner.provider_capacity(reasoning=required, deepseek=downstream))
     run = submit_evaluation(root, native, request_key=operation, comparison=comparison, authority=authority)
     put_record(directory / f'{label}-run.json', {'run_id': run, 'operation': operation,
         'plan_digest': native.digest, 'usd_ceiling': str(request.max_usd), 'comparison': comparison,

@@ -1,0 +1,137 @@
+"""Direct thinking-mode reasoning for RSI's existing Coordinator packets."""
+
+import json
+from decimal import Decimal
+from pathlib import Path
+from typing import Literal
+
+import httpx
+
+from private_client_graph.research.benchmark_v5.providers import (
+    ModelRoute, Packet, ProviderResponse, RouteObservationError, _parse_content, packet_wire_input, wire_limit,
+)
+from private_client_graph.research.benchmark_v5.storage import read_record
+
+
+DirectReasoningProfile = Literal['deepseek-v4-pro-direct']
+DIRECT_PROFILE: DirectReasoningProfile = 'deepseek-v4-pro-direct'
+DIRECT_PROVIDER = 'deepseek-direct'
+DIRECT_ROUTE = ModelRoute(
+    model='deepseek-v4-pro', provider=DIRECT_PROVIDER, family='deepseek',
+    input_limit=65536, output_limit=32768, timeout_seconds=240,
+    input_usd_per_million=Decimal('1.32'), output_usd_per_million=Decimal('3.96'),
+)
+CACHED_INPUT_USD_PER_MILLION = Decimal('0.044')
+_ENDPOINT = 'https://api.deepseek.com/chat/completions'
+
+
+class DeepSeekReasoning:
+    def __init__(self, client: httpx.Client, api_key: str):
+        self.client = client
+        self._api_key = api_key
+
+    def __call__(self, packet: Packet) -> ProviderResponse:
+        _validate_route(packet)
+        body = _body(packet)
+        if not direct_input_fits(packet, body):
+            raise ValueError('The bounded DeepSeek reasoning context exceeds the approved input envelope')
+        response = self.client.post(_ENDPOINT, json=body, headers={'Authorization': f'Bearer {self._api_key}'},
+                                    timeout=packet.route.timeout_seconds)
+        response.raise_for_status()
+        result = response.json()
+        usage = result.get('usage') or {}
+        choice = (result.get('choices') or [{}])[0]
+        message = choice.get('message') or {}
+        content, calls = message.get('content'), message.get('tool_calls')
+        output, error = (({}, None) if packet.tools and not content and calls is not None else
+                         _parse_content(content, unique_keys=True))
+        observation = ProviderResponse(
+            output=output, output_error=error, raw_content=content, tool_calls=calls if packet.tools else None,
+            model=result.get('model'), provider=DIRECT_PROVIDER, generation_id=result.get('id'),
+            finish_reason=choice.get('finish_reason'), prompt_tokens=usage.get('prompt_tokens'),
+            completion_tokens=usage.get('completion_tokens'),
+            reasoning_tokens=(usage.get('completion_tokens_details') or {}).get('reasoning_tokens'),
+            cached_prompt_tokens=usage.get('prompt_cache_hit_tokens'),
+            uncached_prompt_tokens=usage.get('prompt_cache_miss_tokens'),
+            reasoning_content=message.get('reasoning_content') if packet.tools else None,
+        )
+        direct_reasoning_cost(packet.route, observation)
+        return observation
+
+
+def direct_reasoning_cost(route: ModelRoute, response: ProviderResponse) -> Decimal:
+    """Settle at committed peak rates from direct API usage, which has no USD charge field."""
+    if response.model != route.model or response.provider != DIRECT_PROVIDER:
+        raise RouteObservationError('DeepSeek returned a different model from the committed route', response)
+    prompt, output = response.prompt_tokens, response.completion_tokens
+    if ((prompt is not None and prompt > route.input_limit)
+            or (output is not None and output > route.output_limit)
+            or (output is not None and (response.reasoning_tokens or 0) > output)):
+        raise RouteObservationError('DeepSeek usage exceeds the committed envelope', response)
+    if not response.generation_id or prompt is None or output is None:
+        return route.reservation
+    hit, miss = response.cached_prompt_tokens, response.uncached_prompt_tokens
+    verified_hit = hit if hit is not None and miss is not None and hit + miss == prompt else 0
+    return ((prompt - verified_hit) * route.input_usd_per_million
+            + verified_hit * CACHED_INPUT_USD_PER_MILLION
+            + output * route.output_usd_per_million) / 1_000_000
+
+
+def direct_input_fits(packet: Packet, body: dict | None = None) -> bool:
+    wire_body = _body(packet) if body is None else body
+    return len(json.dumps(wire_body, ensure_ascii=False).encode()) + 512 <= wire_limit(packet.route)
+
+
+def with_previous_tool(packet: Packet, directory: Path, previous: dict) -> Packet:
+    """Continue one settled tool exchange when the full reasoning text fits the paid input bound."""
+    if packet.route.provider != DIRECT_PROVIDER or previous.get('status') not in ('accepted', 'retained_observation'):
+        return packet
+    prior = directory.with_name(f'{int(directory.name) - 1:06d}')
+    request, response = prior / 'request.json', prior / 'response.json'
+    if not request.is_file() or not response.is_file():
+        return packet
+    retained = Packet.model_validate(read_record(request))
+    observed = ProviderResponse.model_validate(read_record(response))
+    if retained.route != packet.route or not observed.reasoning_content or not observed.tool_calls:
+        return packet
+    call, = observed.tool_calls
+    call_id = call.get('id')
+    if not isinstance(call_id, str) or not call_id or call['function']['name'] != previous.get('tool'):
+        return packet
+    user, _ = packet_wire_input(retained)
+    continuation = packet.model_copy(update={'native_history': (
+        {'role': 'user', 'content': user},
+        {'role': 'assistant', 'content': observed.raw_content, 'reasoning_content': observed.reasoning_content,
+         'tool_calls': observed.tool_calls},
+        {'role': 'tool', 'tool_call_id': call_id, 'content': json.dumps(packet.payload['last_tool_result'], ensure_ascii=False)},
+    )})
+    return continuation if direct_input_fits(continuation) else packet
+
+
+def _validate_route(packet: Packet) -> None:
+    route = packet.route
+    if (packet.stage not in ('coordinate', 'diagnose_development')
+            or route != DIRECT_ROUTE.model_copy(update={'input_limit': route.input_limit,
+                'wire_byte_limit': route.wire_byte_limit, 'output_limit': route.output_limit})
+            or route.input_limit > DIRECT_ROUTE.input_limit or route.output_limit > DIRECT_ROUTE.output_limit):
+        raise ValueError('Direct DeepSeek reasoning requires the committed RSI route and request bounds')
+
+
+def _body(packet: Packet) -> dict:
+    user, _ = packet_wire_input(packet)
+    messages = [{'role': 'system', 'content': packet.prompt}, *packet.native_history]
+    if not packet.tools:
+        user = json.dumps({'documentary_input': packet.payload, 'required_json_schema': packet.output_schema},
+                          ensure_ascii=False)
+    messages.append({'role': 'user', 'content': user})
+    body = {'model': packet.route.model, 'messages': messages, 'max_tokens': packet.route.output_limit,
+            'thinking': {'type': 'enabled'}, 'reasoning_effort': 'high'}
+    if packet.tools:
+        # The standard API accepts tool schemas. The Coordinator still validates the exact typed action locally.
+        tools = [{'type': tool['type'], 'function': {key: value for key, value in tool['function'].items()
+                                                    if key != 'strict'}} for tool in packet.tools]
+        body.update(tools=tools, tool_choice='auto')
+    else:
+        messages[0]['content'] += '\nReturn one JSON object satisfying required_json_schema.'
+        body['response_format'] = {'type': 'json_object'}
+    return body

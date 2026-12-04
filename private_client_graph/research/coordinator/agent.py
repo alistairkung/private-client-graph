@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+import httpx
 import httpx2
 
 from pydantic import Field, ValidationError
@@ -35,6 +36,7 @@ from .context import (HistoryQuery, InspectCase, InspectRound, brief, inspect_ca
 from .contracts import (
     CloseRound, Commission, Eligibility, Finish, InspectDocument, NotebookRef, ResearchNote, RoundPlan, RoundRef, RunRef, Slot,
 )
+from .deepseek_reasoning import DIRECT_PROVIDER, direct_input_fits, with_previous_tool
 from .notebook import INVESTIGATION_TOOLS, READ_TOOLS, Notebook
 from .rsi_contracts import CapabilityQuery, FixedCase, PromoteCandidate, RsiAdmissionRequest, RsiImplementationDispatch
 from .rsi_implementation import ImplementationTransport, implementation_active, reconcile_implementation
@@ -201,9 +203,9 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     accounts = study.protected_providers()
     provider_remaining = (ProviderLimits.model_validate(state['rsi']['remaining_by_provider'])
                           if accounts is not None else None)
-    accounts_can_continue = (accounts is None or (provider_remaining is not None
-        and turn.usd + accounts.openrouter <= provider_remaining.openrouter
-        and accounts.deepseek <= provider_remaining.deepseek))
+    required_accounts = study.protected_providers(reasoning_extra=turn)
+    accounts_can_continue = (required_accounts is None or
+                             (provider_remaining is not None and required_accounts.fits(provider_remaining)))
     can_continue = (turn + protected).fits(remaining) and accounts_can_continue
     must_wait = notebook.stalled >= _EXPLORATION_TURNS or not can_continue
     if must_wait and state['active_children'] and not (directory / 'request.json').exists():
@@ -271,13 +273,16 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                                           'protected_interpretation': study.plan.interpretation.model_dump(mode='json'),
                                           'next_action_feedback': feedback}},
                     tools=tuple(_definition(name) for name in names))
-    # The conclusion may spend its interpretation allowance while a still-viable experiment remains protected.
-    conclusion_floor = execution if (turn + execution).fits(remaining) else Budget()
-    if closing and accounts is not None:
-        # Interpretation spends only OpenRouter capacity. DeepSeek capacity stays ring-fenced.
-        accounts = ProviderLimits()
-    packet, response = _reason(study, directory, packet, reason, conclusion_floor if closing else protected,
-                               protected_providers=accounts)
+    packet = with_previous_tool(packet, directory, previous)
+    if closing:
+        # An interpretation turn may spend its own allowance and keep still-viable execution protected.
+        required_accounts = study.protected_providers(interpretation=False, reasoning_extra=turn)
+        keep_execution = ((turn + execution).fits(remaining) and
+                          (required_accounts is None or
+                           (provider_remaining is not None and required_accounts.fits(provider_remaining))))
+        protected = execution if keep_execution else Budget()
+        accounts = study.protected_providers(interpretation=False) if keep_execution else None
+    packet, response = _reason(study, directory, packet, reason, protected, protected_providers=accounts)
     if response is None:
         return {'status': 'provider_attempt_unavailable', 'reason': 'The reasoning attempt remains charged.'}
     try:
@@ -334,7 +339,9 @@ def _reason(study: Study, directory: Path, packet: Packet, reason: CaseProvider,
         retained = Packet.model_validate(read_record(request))
         packet = retained
     else:
-        if not input_fits(packet, *packet_wire_input(packet)):
+        fits = (direct_input_fits(packet) if packet.route.provider == DIRECT_PROVIDER
+                else input_fits(packet, *packet_wire_input(packet)))
+        if not fits:
             raise CapacityError('The bounded research context exceeds the approved input envelope')
         put_record(request, packet.model_dump(mode='json'))
     key = f'reason-{directory.name}'
@@ -359,7 +366,7 @@ def _reason(study: Study, directory: Path, packet: Packet, reason: CaseProvider,
         finish_external_attempt(study.root, authorization=authorization, attempt_id=key, outcome='failed',
                                 error_type=type(error).__name__)
         raise
-    except httpx2.HTTPStatusError as error:
+    except (httpx.HTTPStatusError, httpx2.HTTPStatusError) as error:
         settle_capacity(study.root, key, bound)
         finish_external_attempt(study.root, authorization=authorization, attempt_id=key, outcome='failed',
                                 error_type=type(error).__name__)

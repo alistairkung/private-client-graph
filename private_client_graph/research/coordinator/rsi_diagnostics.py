@@ -14,6 +14,7 @@ from private_client_graph.research.benchmark_v5.remediation import portable_sche
 from private_client_graph.research.benchmark_v5.snapshot import load_cases
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, read_record
 
+from .deepseek_reasoning import DIRECT_PROVIDER
 from .rsi_rounds import baseline_runtime
 
 if TYPE_CHECKING:
@@ -33,6 +34,7 @@ _MAX_PROOF_EXAMPLES = 4
 _MAX_SOURCE_EXCERPTS = 4
 _MAX_INPUT = 16_384
 _MAX_OUTPUT = 1_536
+_DIRECT_MAX_OUTPUT = 8_192
 
 
 class DevelopmentFailureRequest(Contract):
@@ -58,13 +60,14 @@ class DevelopmentFailureAnalysis(Contract):
 def development_failure_packet(study: 'Study', request: DevelopmentFailureRequest) -> Packet:
     payload = baseline_case_diagnostic(study, request)
     route = study.plan.route
+    output_limit = _DIRECT_MAX_OUTPUT if route.provider == DIRECT_PROVIDER else _MAX_OUTPUT
     schema = DevelopmentFailureAnalysis.model_json_schema()
     portable_schema(schema, explicit_fields=True)
     packet = Packet(stage='diagnose_development', prompt=_PROMPT, payload=payload, output_schema=schema,
                     response_mode='json_schema', route=route.model_copy(update={
                         'input_limit': min(route.input_limit, _MAX_INPUT),
                         'wire_byte_limit': min(route.wire_byte_limit or route.input_limit, _MAX_INPUT),
-                        'output_limit': min(route.output_limit, _MAX_OUTPUT),
+                        'output_limit': min(route.output_limit, output_limit),
                     }))
     if not input_fits(packet, *packet_wire_input(packet)):
         raise ValueError('The bounded Case diagnostic exceeds the approved input envelope')

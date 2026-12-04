@@ -16,7 +16,7 @@ from private_client_graph.research.evidence_stage import JUDGE_INPUT_LIMIT, JUDG
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.rsi.execution import Admission
 
-from .authority import Budget, ProviderLimits, StudyPlan, graph_budget, reserve_capacity, settle_capacity, study_ledger
+from .authority import Budget, StudyPlan, graph_budget, reserve_capacity, settle_capacity, study_ledger
 from .rsi_live_graphs import LiveGraphTransport, publish_live_arm
 
 
@@ -62,7 +62,7 @@ def evaluate_architecture(root: Path, owner: StudyPlan, snapshot: Snapshot, runt
     interpretation = owner.interpretation
     publication = publish_live_arm(root, owner, pair, snapshot, runtime, transport,
         round_id=round_id, seconds=policy.live.evaluation_seconds, protected=allowance + interpretation,
-        protected_providers=ProviderLimits(deepseek=allowance.usd, openrouter=interpretation.usd),
+        protected_providers=owner.provider_capacity(deepseek=allowance, reasoning=interpretation),
         check_dispatch=check_dispatch)
     operation = value_digest([owner.digest, 'fixed-semantic', runtime.candidate])[:32]
     donors = _settled_donors(directory) if pair is not None else ()
@@ -87,7 +87,7 @@ def evaluate_architecture(root: Path, owner: StudyPlan, snapshot: Snapshot, runt
             operational_differences=tuple(operational_changes(left, plan))))
     authority = reserve_capacity(root, operation, plan.digest,
         Budget(attempts=plan.run.max_calls, usd=plan.maximum_usd), kind='evaluation', protected=interpretation,
-        protected_providers=ProviderLimits(openrouter=interpretation.usd))
+        protected_providers=owner.provider_capacity(reasoning=interpretation))
     identity = submit_evaluation(root, plan, request_key=operation, comparison=comparison, authority=authority)
     record = {'run_id': identity, 'operation': operation, 'plan_digest': plan.digest,
               'usd_ceiling': str(request.max_usd), 'publication': publication, 'pair': pair_digest,

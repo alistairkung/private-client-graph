@@ -180,8 +180,9 @@ class Study:
             coding = implementation_budget(policy.implementation_attempts)
             needed += coding
             balances = provider_available(self.root, self.plan)
-            if balances is None or not (balances.deepseek >= (execution + coding).usd
-                                        and balances.openrouter >= (case_budget + self.plan.interpretation).usd):
+            required = self.plan.provider_capacity(deepseek=execution + coding, openrouter=case_budget,
+                                                   reasoning=self.plan.interpretation)
+            if balances is None or not required.fits(balances):
                 raise CapacityError('The provider ceilings cannot protect implementation, paired Evaluation and interpretation')
             _verify_committed_promotions(self.root, self.directory, self.plan)
             lineage = round_lineage(self.root, self.directory, self.plan, round_plan)
@@ -221,17 +222,13 @@ class Study:
 
         case_plan = self._case_plan(action, round_plan)
         key = self._operation_key(action.round_id, f'case-{action.slot}')
-        needed = self._paired_budget(round_plan) + self.plan.interpretation
-        needed += self._protected_controls(round_plan, eligibility, cohort.name)
-        bound = _case_budget(case_plan.request.limits)
         downstream = self._paired_budget(round_plan)
-        protected_providers = ProviderLimits(openrouter=(self.plan.interpretation +
-            self._protected_controls(round_plan, eligibility, cohort.name)).usd, deepseek=downstream.usd)
-        if round_plan.intervention is not None:
-            coding = self._pending_coding(round_plan)
-            needed += coding
-            protected_providers = ProviderLimits(openrouter=protected_providers.openrouter,
-                                                 deepseek=protected_providers.deepseek + coding.usd)
+        cases = self._protected_controls(round_plan, eligibility, cohort.name)
+        coding = self._pending_coding(round_plan) if round_plan.intervention is not None else Budget()
+        needed = downstream + self.plan.interpretation + cases + coding
+        bound = _case_budget(case_plan.request.limits)
+        protected_providers = self.plan.provider_capacity(openrouter=cases, deepseek=downstream + coding,
+                                                          reasoning=self.plan.interpretation)
         authority = reserve_capacity(self.root, key, case_plan.digest, bound, protected=needed, kind='case',
                                      protected_providers=protected_providers)
         identity = submit_case(self.root, case_plan, request_key=key, authority=authority)
@@ -531,7 +528,8 @@ class Study:
         coding = Budget() if exclude_implementation else self._pending_coding(plan)
         return case + evaluation + coding
 
-    def protected_providers(self, *, exclude_implementation: bool = False) -> ProviderLimits | None:
+    def protected_providers(self, *, exclude_implementation: bool = False, interpretation: bool = True,
+                            reasoning_extra: Budget = Budget()) -> ProviderLimits | None:
         policy = self.plan.spec.rsi_study
         if policy is None:
             return None
@@ -546,7 +544,9 @@ class Study:
             case, evaluation = self._round_capacity(directory, plan)
             if not exclude_implementation:
                 coding = self._pending_coding(plan)
-        return ProviderLimits(openrouter=(case + self.plan.interpretation).usd, deepseek=(evaluation + coding).usd)
+        reasoning = self.plan.interpretation if interpretation else Budget()
+        return self.plan.provider_capacity(openrouter=case, deepseek=evaluation + coding,
+                                           reasoning=reasoning + reasoning_extra)
 
     def _round_capacity(self, directory: Path, plan: RoundPlan) -> tuple[Budget, Budget]:
         policy = self.plan.spec.rsi_study

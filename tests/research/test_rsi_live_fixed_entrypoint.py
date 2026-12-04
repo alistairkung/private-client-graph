@@ -1,6 +1,7 @@
 """Exercise the production CLI with all chargeable transports substituted."""
 
 from argparse import Namespace
+from decimal import Decimal
 import json
 from types import SimpleNamespace
 
@@ -16,6 +17,8 @@ from private_client_graph.research.benchmark_v5.snapshot import SnapshotSelectio
 from private_client_graph.research.coordinator import (
     __main__ as cli, rsi_contracts, rsi_live_fixed, rsi_live_graphs,
 )
+from private_client_graph.research.coordinator.authority import ProviderLimits
+from private_client_graph.research.coordinator.deepseek_reasoning import DIRECT_PROFILE
 from private_client_graph.research.coordinator.rsi_contracts import LiveFixedPolicy, RsiStudyPolicy, StandingRequirements
 from private_client_graph.research.coordinator.study import study_directory, verify_study
 from private_client_graph.research.retained_inputs import value_digest
@@ -29,8 +32,9 @@ from test_rsi_improvement_study import _authorization, intervention_plan
 
 
 @pytest.mark.parametrize('scenario', ['normal', 'cancel', 'tamper', 'native_resume'])
+@pytest.mark.parametrize('profile', ['gpt-5.5', DIRECT_PROFILE])
 def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted_comparator(
-        tmp_path, monkeypatch, v4_archive, scenario):
+        tmp_path, monkeypatch, v4_archive, scenario, profile):
     root = tmp_path / 'study'
     custody, _, _ = v4_archive
     scope = publish_snapshot(root, SnapshotSelection(v4_development=('v4_a0',),
@@ -48,7 +52,9 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
                             baseline=baseline, baseline_tree=template.parent_tree, image=template.image,
                             regression_tests=3, implementation_attempts=2, live=live,
                             standing=StandingRequirements(graph_f1=0, evidence_adjusted_f1=0, maximum_unavailable=0))
-    plan = _authorization(root, policy)
+    direct = profile == DIRECT_PROFILE
+    plan = _authorization(root, policy, reasoning_profile=profile,
+                          provider_limits=ProviderLimits(deepseek=35, openrouter=0 if direct else 16))
     assert plan.spec.case_policy is None and plan.case_policy_digest is None
     assert plan.case_path.attempts == 0
     assert 'development_commission' not in plan.operations
@@ -59,53 +65,94 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
     monkeypatch.delenv('OPENROUTER_API_KEY', raising=False)
     monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
     env_file = tmp_path / 'trusted.env'
-    env_file.write_text('OPENROUTER_SECRET_KEY=substituted-router\nDEEPSEEK_API_KEY=substituted-deepseek\n')
+    env_file.write_text(('' if direct else 'OPENROUTER_SECRET_KEY=substituted-router\n')
+                        + 'DEEPSEEK_API_KEY=substituted-deepseek\n')
     env_file.chmod(0o600)
     timeline: list[str] = []
     graphs: list[str] = []
     judgments = []
     responses = iter(_actions(baseline))
 
-    def openrouter(url, *, headers, **kwargs):
-        body = kwargs['json']
-        assert url == 'https://openrouter.ai/api/v1/chat/completions'
-        assert headers['Authorization'] == 'Bearer substituted-router'
-        assert body['model'] == 'openai/gpt-5.5'
-        assert body['provider']['only'] == ['openai']
-        payload = json.loads(body['messages'][1]['content'])['documentary_input']
+    reason_messages = {}
+    if direct:
+        responses = iter([call('commit_round', bogus='schema failure'), *_actions(baseline)])
+
+    def reason_reply(body):
+        user_message = body['messages'][-1]
+        payload = json.loads(user_message['content'])['documentary_input']
         stage = 'coordinate' if 'study_status' in payload else 'diagnose_development'
         packet = SimpleNamespace(stage=stage, payload=payload, tools=body.get('tools', ()))
         timeline.append(packet.stage)
         assert 'approved_history' not in packet.payload.get('brief', {})
         assert not packet.payload.get('permitted_designs')
         assert 'commission' not in {tool['function']['name'] for tool in packet.tools}
+        assert 'PRIVATE-PREVIOUS-REASONING' not in user_message['content']
+        assert 'substituted-deepseek' not in str(body)
+        assert str(env_file) not in str(body)
+        if direct:
+            assert body['model'] == 'deepseek-v4-pro'
+            assert body['thinking'] == {'type': 'enabled'}
+            assert body['reasoning_effort'] == 'high'
+            if packet.tools:
+                assert body['tool_choice'] == 'auto'
+                assert all('strict' not in tool['function'] for tool in packet.tools)
+            if len(body['messages']) > 2:
+                previous_assistant, previous_tool = body['messages'][-3:-1]
+                call_id = previous_tool['tool_call_id']
+                assert previous_assistant['reasoning_content'] == reason_messages[call_id]
+                assert previous_assistant['tool_calls'][0]['id'] == call_id
         if packet.stage == 'diagnose_development':
             assert packet.payload['case_id'] == 'v4_a0'
-            assert body['reasoning']['effort'] == 'low'
+            if direct:
+                assert len(body['messages']) == 2
+                assert body['response_format'] == {'type': 'json_object'}
+                assert 'required_json_schema' in json.loads(user_message['content'])
+            else:
+                assert body['reasoning']['effort'] == 'low'
             answer = ProviderResponse(output={'hypotheses': [], 'limitation': 'Fixture evidence only.'})
         else:
             assert packet.payload['study_status']['rsi']['fixed_baseline']['state'] == 'complete'
             assert packet.payload['approved_case_limits'] is None
             answer = next(responses)
-            if scenario == 'tamper' and answer.tool_calls[0]['function']['name'] == 'promote_candidate':
+            name = answer.tool_calls[0]['function']['name']
+            if direct and len(reason_messages) == 1:
+                assert len(body['messages']) == 2
+                assert packet.payload['last_tool_result']['status'] == 'rejected'
+            if scenario == 'tamper' and name == 'promote_candidate':
                 path = study_directory(root) / 'rounds' / 'first' / 'result.json'
                 retained = json.loads(path.read_text())
                 assert retained['promotion_eligibility'] == 'eligible'
                 path.write_text(json.dumps({**retained, 'hypothesis_disposition': 'refuted'}))
-        assert 'substituted-deepseek' not in str(body)
-        assert str(env_file) not in str(body)
-        message = ({'tool_calls': answer.tool_calls} if answer.tool_calls
+        identity = f'transport-fixture-{len(timeline)}'
+        message = ({'tool_calls': [dict(item, id=identity) for item in answer.tool_calls]} if answer.tool_calls
                    else {'content': json.dumps(answer.output)})
-        return httpx2.Response(200, request=httpx2.Request('POST', url), json={
-            'id': f'transport-fixture-{len(timeline)}', 'model': body['model'], 'provider': 'OpenAI',
-            'choices': [{'finish_reason': 'tool_calls' if answer.tool_calls else 'stop', 'message': message}],
-            'usage': {'prompt_tokens': 100, 'completion_tokens': 20, 'cost': '0.001'},
-        })
+        usage = {'prompt_tokens': 100, 'completion_tokens': 20, 'cost': '0.001'}
+        if direct:
+            usage = {'prompt_tokens': 100, 'completion_tokens': 20, 'prompt_cache_hit_tokens': 60,
+                     'prompt_cache_miss_tokens': 40, 'completion_tokens_details': {'reasoning_tokens': 16}}
+            if answer.tool_calls:
+                reason_messages[identity] = message['reasoning_content'] = f'PRIVATE-PREVIOUS-REASONING {identity}'
+        return {'id': identity, 'model': body['model'], 'provider': 'OpenAI',
+                'choices': [{'finish_reason': 'tool_calls' if answer.tool_calls else 'stop', 'message': message}],
+                'usage': usage}
+
+    def openrouter(url, *, headers, **kwargs):
+        assert not direct
+        assert url == 'https://openrouter.ai/api/v1/chat/completions'
+        assert headers['Authorization'] == 'Bearer substituted-router'
+        body = kwargs['json']
+        assert body['model'] == 'openai/gpt-5.5'
+        assert body['provider']['only'] == ['openai']
+        return httpx2.Response(200, request=httpx2.Request('POST', url), json=reason_reply(body))
 
     def deepseek(request):
         data = json.loads(request.content)
         assert request.url.host == 'api.deepseek.com'
         assert request.headers['Authorization'] == 'Bearer substituted-deepseek'
+        if data.get('reasoning_effort') == 'high' and not data.get('stream'):
+            assert direct
+            return httpx.Response(200, json=reason_reply(data))
+        assert 'PRIVATE-PREVIOUS-REASONING' not in str(data)
         packet = {'model': data['model'], 'choices': [],
                   'usage': {'prompt_tokens': 100, 'completion_tokens': 20}}
         if data.get('response_format') == {'type': 'json_object'}:
@@ -190,6 +237,21 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
     assert second['baseline'] == first['treatment']
     assert second['lineage']['parent'] == baseline
     assert status['rsi']['incumbent'] == first['candidate']
+    if direct:
+        ledger = study_directory(root)
+        requests = sorted((ledger / 'turns').glob('*/request.json'))
+        assert any(json.loads(path.read_text()).get('native_history') for path in requests)
+        assert not json.loads(requests[0].read_text()).get('native_history')
+        assert status['rsi']['remaining_by_provider']['openrouter'] == '0'
+        bound = Decimal('0.2162688')
+        reason_keys = sorted((ledger / 'capacity').glob('reason-*.json'))
+        assert reason_keys
+        for hold in reason_keys:
+            record = json.loads(hold.read_text())
+            assert record['provider'] == 'deepseek'
+            assert Decimal(record['bound']['usd']) <= bound
+            settlement = json.loads((ledger / 'settled' / hold.name).read_text())
+            assert Decimal(settlement['usd']) == Decimal('0.00013464')
 
 
 def _actions(baseline):
