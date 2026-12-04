@@ -76,6 +76,7 @@ class DriveFile:
     id: str
     title: str
     version: str
+    sha256: str | None = None
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,7 @@ class MailPreview:
 
 
 FILE_FIELDS = "id,name,mimeType,parents,trashed,version"
+BINARY_FIELDS = "id,name,mimeType,parents,trashed,shared,headRevisionId,sha256Checksum"
 
 
 def item_id(value: object) -> str:
@@ -109,9 +111,10 @@ def item_id(value: object) -> str:
 
 class WorkspaceReader:
     def __init__(self, http: Client, scope: WorkspaceScope, *, message_ids: frozenset[str] | None = None,
-                 file_ids: frozenset[str] | None = None):
+                 file_ids: frozenset[str] | None = None, binary_revisions: bool = False):
         self.message_ids = message_ids
         self.file_ids = file_ids
+        self.binary_revisions = binary_revisions
         self.http = http
         self.scope = scope
         self.messages = f"https://gmail.googleapis.com/gmail/v1/users/{quote(scope.mailbox, safe='@')}/messages"
@@ -175,19 +178,36 @@ class WorkspaceReader:
             params["pageToken"] = token
         return self._json(self.files, params, action)
 
+    def folder_page(self, token: str, action: Action, page_size: int) -> dict:
+        params = {
+            "q": f"'{self.scope.folder}' in parents and trashed = false",
+            "fields": f"nextPageToken,incompleteSearch,files({BINARY_FIELDS})",
+            "pageSize": str(page_size),
+        }
+        if token:
+            params["pageToken"] = token
+        return self._json(self.files, params, action)
+
     def admitted_file(self, row: dict) -> DriveFile:
         if self.file_ids is not None and row.get("id") not in self.file_ids:
             raise OutsideScope()
         if (row.get("parents") != [self.scope.folder] or row.get("trashed") is not False
                 or row.get("mimeType") != "application/pdf"):
             raise OutsideScope()
+        if self.binary_revisions:
+            checksum = row.get("sha256Checksum")
+            if row.get("shared") is not False or not isinstance(checksum, str):
+                raise OutsideScope()
+            revision = item_id(row["headRevisionId"])
+            return DriveFile(item_id(row["id"]), row["name"], revision, checksum)
         return DriveFile(item_id(row["id"]), row["name"], row["version"])
 
     def preview_pdf(self, candidate: DriveFile, action: Action, *, refresh: bool = False) -> PdfPreview:
         url = f"{self.files}/{item_id(candidate.id)}"
 
         def current() -> DriveFile:
-            return self.admitted_file(self._json(url, {"fields": FILE_FIELDS}, action))
+            fields = BINARY_FIELDS if self.binary_revisions else FILE_FIELDS
+            return self.admitted_file(self._json(url, {"fields": fields}, action))
 
         before = current()
         if before.id != candidate.id or (not refresh and before != candidate):

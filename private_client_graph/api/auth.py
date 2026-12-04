@@ -136,6 +136,9 @@ def access(request: Request) -> JSONResponse:
         and session.get("sub") in allowed_subjects()
     )
     capabilities = {"can_write": can_write, "sign_in_available": config is not None}
+    pilot = getattr(request.app.state, 'dense_pilot', None)
+    if can_write and pilot is not None and pilot.eligible(session['sub']):
+        capabilities['dense_intake'] = True
     if can_write and request.app.state.workspace_discovery:
         capabilities["workspace_discovery"] = True
         if request.app.state.workspace_pilot:
