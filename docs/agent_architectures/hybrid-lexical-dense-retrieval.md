@@ -1,6 +1,6 @@
 # Lexical–dense retrieval for Hybrid Reconciliation
 
-**Design grill in progress.** Q1 is proposed. Q2 through Q4 remain open. Implementation and live execution require separate approval.
+**Design grill in progress.** Q1 is agreed. Q2 through Q4 remain open. Implementation and live execution require separate approval.
 
 ## Research question
 
@@ -16,11 +16,11 @@ The typed excerpt request keeps the full verified worker packet and registered E
 
 ## Q1 · Logical query alignment
 
-**Proposed.** Use the existing `QueryOrigin` as the identity of one admitted search within a Condition. An origin carries the query family, exact relationship key, worker, worker reference, finding kind, registered quotation references and attributed Source IDs. BM25 groups origins by sorted unique lexical terms and hashes those terms. Dense reconstructs the same origins' ordered endpoint names and verbatim quotations, groups them by exact rendered input, and hashes the encoding version and text. Dense uses the same initial admitted origin inventory. The two ID spaces and the standalone query and receipt digest framing remain as specified in the [BM25 design](https://github.com/alistairkung/private-client-graph/pull/265) and [dense design](dense-vector-hybrid-reconciliation.md#q2--query-encoding-and-overlength-handling). [Lexical planner and origin record](../../private_client_graph/research/reconciliation_queries.py#L17) · [Dense query projection](../../private_client_graph/research/dense_retrieval.py#L20)
+**Agreed.** Use the existing full `QueryOrigin` as the identity of one admitted search within a Condition. An origin carries the query family, exact relationship key, worker, worker reference, finding kind, registered quotation references and attributed Source IDs. BM25 groups origins by sorted unique lexical terms and hashes those terms. Dense reconstructs the same origins' ordered endpoint names and verbatim quotations, groups them by exact rendered input, and hashes the encoding version and text. Dense uses the same initial admitted origin inventory. Preserve both ID spaces, encodings and historical query and receipt digest framing under the [BM25 design](https://github.com/alistairkung/private-client-graph/pull/265) and [dense design](dense-vector-hybrid-reconciliation.md#q2--query-encoding-and-overlength-handling). [Lexical planner and origin record](../../private_client_graph/research/reconciliation_queries.py#L17) · [Dense query projection](../../private_client_graph/research/dense_retrieval.py#L20)
 
 1. Look up both existing backend query IDs by the full origin. Require each admitted origin to appear exactly once on each side. Reject missing, duplicated or inconsistent mappings.
 2. Group by the exact pair of backend query IDs. Preserve every aligned origin, including origins across distinct worker references, query families or relationships. Order pairs by lexical ID then dense ID and preserve canonical lexical origin order within each pair. Keep these rules in a separately versioned alignment contract.
-3. Rank each distinct backend query once per Condition. Reuse its ranking across the pairs that reference it. A pair contributes one ranking per backend, regardless of the number of origins. Distinct dense texts that share a lexical query retain separate pairs. When fusion produces one ranking per pair, the existing relationship step takes minimum ordinal rank across lists. Reusing the same lexical rank list across pairs adds zero extra votes to any pair and downstream combination uses best rank per relationship.
+3. Rank each distinct backend query once per Condition and reuse its ranking across pairs. Each aligned pair receives exactly one ranking per backend, regardless of the number of origins. Distinct dense inputs that share a lexical query retain separate pairs. Supply the combined order through `RankedQuery` immediately before `assemble_context`. The existing relationship step takes minimum ordinal rank across lists, so repeated origins add no votes. Source-diverse selection, the documentary budget and reconciliation continue through the existing paths.
 
 | Case | BM25 and dense alignment |
 | --- | --- |
