@@ -6,9 +6,9 @@ from typing import Literal, TypedDict, TypeVar
 from langgraph.graph import END, START, StateGraph
 from pydantic import BaseModel, ValidationError
 
-from .artifact_tools import AgentTurn, ArtifactTools, RejectedAction, Restore
+from .artifact_tools import AgentTurn, ArtifactTools, RejectedAction, Restore, ReviewerSelectionTurn
 from .contracts import ToolTaskLimits
-from .providers import Packet, ProviderResponse
+from .providers import Packet, ProviderResponse, input_fits, packet_wire_input
 from .remediation import (
     Diagnostic, OutputContractFailure, RemediationFailure, _design_validation_error, _scientific, _unwrap,
     portable_schema, validate_stage_output,
@@ -36,7 +36,7 @@ class AgentState(TypedDict, total=False):
 
 
 def execute_tool_task(journal: Journal, slot: str, packet: Packet, contract: type[T], *,
-                      validate: Callable[[T], None] | None = None) -> T:
+                      validate: Callable[[T], None] | None = None, citation_selection: bool = False) -> T:
     """Reconstruct drafts and decisions from the initial and subsequent immutable receipts."""
     policy = journal.limits.tool_execution
     assert policy is not None and packet.stage in policy.stages
@@ -89,7 +89,18 @@ def execute_tool_task(journal: Journal, slot: str, packet: Packet, contract: typ
         if _time_exhausted(journal, slot, attempt, limits.seconds):
             return {'terminal': 'Individual task elapsed time exhausted', 'classification': 'individual_budget'}
 
-        request = _action_packet(packet, state, turns, limits)
+        issue = state.get('issue')
+        select = citation_selection and issue is not None and issue.kind == 'quotation'
+        turn_contract = ReviewerSelectionTurn if select else AgentTurn
+        request = _action_packet(packet, state, turns, limits, turn_contract=turn_contract)
+        if select:
+            assert issue is not None
+            enriched = _with_citation_choices(request, tools, state['draft'], issue, journal)
+            if enriched is None:
+                turn_contract = AgentTurn
+                request = _action_packet(packet, state, turns, limits)
+            else:
+                request = enriched
         try:
             reply = journal.attempt(attempt, request)
         except (ProviderAuthorityFailure, RouteCommitmentFailure):
@@ -102,7 +113,7 @@ def execute_tool_task(journal: Journal, slot: str, packet: Packet, contract: typ
             return {'turn': turn, 'feedback': feedback}
         except AttemptFailure as error:
             return {'terminal': str(error), 'classification': 'provider_failure'}
-        return _apply_turn(journal, attempt, tools, state, turn, reply)
+        return _apply_turn(journal, attempt, tools, state, turn, reply, turn_contract)
 
     graph: StateGraph[AgentState, None, AgentState, AgentState] = StateGraph(AgentState)
     graph.add_node('initial', initial)
@@ -128,14 +139,15 @@ def _draft_state(draft: dict, issue: Diagnostic | None) -> AgentState:
 
 
 def _apply_turn(journal: Journal, attempt: str, tools: ArtifactTools[T], state: AgentState,
-                turn: int, reply: ProviderResponse) -> AgentState:
+                turn: int, reply: ProviderResponse, turn_contract: type[AgentTurn] | type[ReviewerSelectionTurn] = AgentTurn) -> AgentState:
     draft = state['draft']
     issue = state.get('issue')
-    proposal = None
+    proposal: AgentTurn | ReviewerSelectionTurn | None = None
     actions = state['actions']
     updates: AgentState = {}
     try:
-        proposal = validate_stage_output(reply, AgentTurn)
+        proposal = (validate_stage_output(reply, ReviewerSelectionTurn) if turn_contract is ReviewerSelectionTurn
+                    else validate_stage_output(reply, AgentTurn))
         actions += 1
         outcome = tools.apply(proposal.action, draft, issue)
         draft = outcome.draft
@@ -172,8 +184,9 @@ def _diagnostic(issue: Diagnostic | None) -> dict | None:
     return issue.model_dump(mode='json') if issue else None
 
 
-def _action_packet(packet: Packet, state: AgentState, turns: int, limits: ToolTaskLimits) -> Packet:
-    schema = AgentTurn.model_json_schema()
+def _action_packet(packet: Packet, state: AgentState, turns: int, limits: ToolTaskLimits,
+                   *, turn_contract: type[AgentTurn] | type[ReviewerSelectionTurn] = AgentTurn) -> Packet:
+    schema = turn_contract.model_json_schema()
     portable_schema(schema, explicit_fields=True)
     _strict_action_literals(schema)
     prompt = (packet.prompt + '\nContinue your own task by returning reflection and exactly one typed action. '
@@ -202,6 +215,22 @@ def _action_packet(packet: Packet, state: AgentState, turns: int, limits: ToolTa
                    'and diagnostic under latest_rejected_submission to continue the attempted repair.')
     return packet.model_copy(update={'prompt': prompt, 'payload': payload, 'output_schema': schema,
                                      'response_mode': 'json_schema'})
+
+
+def _with_citation_choices(packet: Packet, tools: ArtifactTools, draft: dict, issue: Diagnostic,
+                           journal: Journal) -> Packet | None:
+    prompt = (packet.prompt + ' Prefer select_quotations with citation and passage_id handles. Select only a '
+              'passage that supports your existing claim. A verbatim passage alone does not establish support. '
+              'Use a passage from the displayed choices or a same-Source read or literal search result. '
+              'For path-based edits use the citation-object path, without appending quote.')
+    for include_passages in (True, False):
+        choices = tools.citation_choices(draft, issue, include_passages=include_passages)
+        task = {**packet.payload['task'], 'citation_choices': choices}
+        proposal = packet.model_copy(update={'prompt': prompt, 'payload': {**packet.payload, 'task': task}})
+        bound = proposal.model_copy(update={'route': journal.maximum_input_route(proposal.route)})
+        if input_fits(bound, *packet_wire_input(bound)):
+            return proposal
+    return None
 
 
 def _strict_action_literals(node: object) -> None:

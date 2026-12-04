@@ -14,6 +14,7 @@ from private_client_graph.extraction.recovery_search import scan_recovery_source
 from private_client_graph.graph import ENDPOINT_TYPES, SYMMETRIC_TYPES
 from private_client_graph.models.evaluation_result import SemanticEdge
 from private_client_graph.models.source import Source
+from private_client_graph.research.artifacts import BudgetExceeded
 from private_client_graph.models.types import RelationshipType
 from private_client_graph.research.retained_inputs import value_digest
 
@@ -26,7 +27,8 @@ from .qualification import adjudication_input, exact, qualify, votes
 from .reviewer import ReviewerResponse, canonicalize_review
 from .remediation import (ArtifactIssue, Diagnostic, OutputContractFailure, RemediationFailure,
                           execute_task, portable_schema, validate_stage_output as validate_stage_output)
-from .storage import DefinitiveConnectionFailure, Journal, put_record, read_record, retry_slot
+from .vote_comparison import documentary_vote_reviews
+from .storage import DefinitiveConnectionFailure, Journal, JournalIntegrityError, put_record, read_record, retry_slot
 
 
 if TYPE_CHECKING:
@@ -211,6 +213,7 @@ class State(TypedDict, total=False):
     draft_revision: int
     draft_route: Literal['authors', 'reflect', 'freeze', 'stop']
     draft_feedback: dict
+    draft_findings: list[dict]
     construction_repairs: dict[str, str]
     retained_construction: bool
     retained_utility: dict
@@ -408,6 +411,40 @@ def require_path_capacity(request: CaseRequest, journal: Journal, *,
     journal.commit_qualification_path(len(routes))
 
 
+def _affected_sources(plan: MatterPlan, targets: set[str]) -> set[str]:
+    changed = targets.copy()
+    for brief in plan.sources:
+        if changed.intersection(brief.received):
+            changed.add(brief.id)
+    return changed
+
+
+def require_draft_repair_capacity(request: CaseRequest, journal: Journal, slot: str, update: State) -> str | None:
+    """Bind a rewrite path and the continuation turn before commissioning any author."""
+    affected = _affected_sources(MatterPlan.model_validate(update['matter']), set(update['construction_repairs']))
+    routes = [*_task_routes('author', request.qualification.author, journal) * len(affected),
+              request.qualification.designer, *_completion_routes(request, journal)]
+    sized = [journal.maximum_input_route(route) for route in routes]
+    amount = sum((route.reservation for route in sized), Decimal(0))
+    inputs = sum(route.input_limit for route in sized)
+    outputs = sum(route.output_limit for route in sized)
+    bound = {'attempts': len(sized), 'usd': str(amount), 'input_tokens': inputs, 'output_tokens': outputs}
+    name = f'{slot}.draft-repair-capacity.json'
+    path = journal.directory / 'attempts' / name
+    if path.exists():
+        refusal = read_record(path)['refusal']
+    else:
+        if journal.replay:
+            raise JournalIntegrityError('Missing retained draft repair capacity decision')
+        refusal = None
+        try:
+            journal.require_capacity(len(sized), amount, input_tokens=inputs, output_tokens=outputs)
+        except BudgetExceeded as error:
+            refusal = str(error)
+    journal.retain(name, {**bound, 'refusal': refusal})
+    return refusal
+
+
 def _authors(request: CaseRequest, journal: Journal, state: State) -> State:
     plan = MatterPlan.model_validate(state['matter'])
     outputs = dict(state['authored'])
@@ -416,11 +453,8 @@ def _authors(request: CaseRequest, journal: Journal, state: State) -> State:
     changes = set(repairs)
     if revision and (repair_source := state.get('repair_source')):
         changes.add(repair_source)
-    changed = changes.copy()
+    changed = _affected_sources(plan, changes)
     if changed:
-        for brief in plan.sources:
-            if changed.intersection(brief.received):
-                changed.add(brief.id)
         outputs = {key: document for key, document in outputs.items() if key not in changed}
 
     def author(brief):
@@ -502,7 +536,8 @@ def _review(request: CaseRequest, journal: Journal, state: State) -> State:
     def read(seat):
         try:
             response = _ask(journal, f'r{state["revision"]}-review-{seat.id}', 'review',
-                            documentary, seat.route, ReviewerResponse, validate=validate)
+                            documentary, seat.route, ReviewerResponse, validate=validate,
+                            citation_selection=request.qualification.citation_selection is not None)
         except RemediationFailure as error:
             if error.hard_stop:
                 raise
@@ -522,7 +557,10 @@ def _adjudicate(request: CaseRequest, journal: Journal, state: State) -> State:
     sources = tuple(Source.model_validate(row) for row in state['sources'])
     reviews = {key: Review.model_validate(row) for key, row in state['reviews'].items()}
     profile = request.qualification
-    inputs = {**_documentary_input(state), 'propositions': adjudication_input(reviews, sources, profile.threshold)}
+    families = {seat.id: seat.route.family for seat in profile.seats} if profile.vote_comparison else None
+    comparison = documentary_vote_reviews(reviews, sources) if families is not None else reviews
+    inputs = {**_documentary_input(state),
+              'propositions': adjudication_input(comparison, sources, profile.threshold, families=families)}
     prefix = f'r{state["revision"]}'
     if profile.search_followup:
         terms = _ask(journal, f'{prefix}-search', 'search_plan', inputs, profile.adjudicator, SearchTerms)
@@ -534,7 +572,8 @@ def _adjudicate(request: CaseRequest, journal: Journal, state: State) -> State:
     derive_single_source = bool(request.limits.construction_handoff and not state.get('retained_construction'))
 
     def validated_reference(ruling: Adjudication) -> Reference:
-        return qualify(sources, cutoff, reviews, profile.threshold, ruling, derive_single_source=derive_single_source)
+        return qualify(sources, cutoff, reviews, profile.threshold, ruling, derive_single_source=derive_single_source,
+                       families=families)
 
     def validate(ruling: Adjudication) -> None:
         validated_reference(ruling)
@@ -548,12 +587,16 @@ def _adjudicate(request: CaseRequest, journal: Journal, state: State) -> State:
             'original_adjudication': value_digest(ruling.model_dump(mode='json')),
             'adjudication': reference.adjudication.model_dump(mode='json'),
         })
+    if request.terminal_diagnostics:
+        journal.retain(f'{prefix}-adjudication.qualification.json',
+                       {'majority_propositions': len(inputs['propositions'])})
     return {'reference': reference.model_dump(mode='json')}
 
 
 def _triage(request: CaseRequest, journal: Journal, state: State, *, allow_escalation: bool = True) -> State:
     reference = Reference.model_validate(state['reference'])
-    issues = _disputes(reference, request.qualification.threshold)
+    issues = _disputes(reference, request.qualification.threshold,
+                       documentary_casing=request.qualification.vote_comparison is not None)
     if not issues:
         return {'repair_source': None, 'diagnostic': False}
     inputs = {**_documentary_input(state), 'issues': [issue.model_dump(mode='json') for issue in issues]}
@@ -588,8 +631,11 @@ def _triage(request: CaseRequest, journal: Journal, state: State, *, allow_escal
     return {'repair_source': None, 'diagnostic': diagnostic}
 
 
-def _disputes(reference: Reference, threshold: int) -> tuple[Dispute, ...]:
-    rows = {row.edge: row for row in reference.votes}
+def _disputes(reference: Reference, threshold: int, *, documentary_casing: bool = False) -> tuple[Dispute, ...]:
+    reviews = (documentary_vote_reviews(reference.reviews, reference.sources)
+               if documentary_casing else reference.reviews)
+    majority_edges = ({ruling.edge for ruling in reference.adjudication.rulings} if documentary_casing
+                      else {row.edge for row in reference.votes if row.counts['support'] >= threshold})
     sources = {source.id: source.text for source in reference.sources}
     issues: dict[str, Dispute] = {}
 
@@ -599,9 +645,9 @@ def _disputes(reference: Reference, threshold: int) -> tuple[Dispute, ...]:
         identity = value_digest([kind, edge, position, reason, route_identity])[:24]
         issues[identity] = Dispute(id=identity, kind=kind, edge=edge, position=position, reason=reason, routes=routes)
 
-    for review in reference.reviews.values():
+    for review in reviews.values():
         for opinion in review.relationships:
-            majority = rows[opinion.edge].counts['support'] >= threshold
+            majority = opinion.edge in majority_edges
             if majority == (opinion.position == 'support'):
                 continue
             routes = tuple(tuple(route.members) for route in opinion.routes
@@ -632,7 +678,8 @@ def stage_packet(stage: Stage, payload: dict, route: ModelRoute, contract: type[
 
 def _ask(journal: Journal, slot: str, stage: Stage, payload: dict, route: ModelRoute, contract: type[T],
          *, validate: Callable[[T], None] | None = None, native_evidence=False,
-         prompt_suffix: str | None = None, allow_evidence_escalation: bool = True) -> T:
+         prompt_suffix: str | None = None, allow_evidence_escalation: bool = True,
+         citation_selection: bool = False) -> T:
     packet = stage_packet(stage, payload, route, contract)
     if prompt_suffix:
         packet = packet.model_copy(update={'prompt': f'{packet.prompt}\n{prompt_suffix}'})
@@ -647,7 +694,8 @@ def _ask(journal: Journal, slot: str, stage: Stage, payload: dict, route: ModelR
         return validate_stage_output(journal.attempt(slot, packet), contract)
     tool_policy = journal.limits.tool_execution
     if tool_policy and stage in tool_policy.stages:
-        return execute_tool_task(journal, slot, packet, contract, validate=validate)
+        return execute_tool_task(journal, slot, packet, contract, validate=validate,
+                                 citation_selection=citation_selection)
     policy = journal.limits.remediation
     if policy and stage in policy.stages:
         return execute_task(journal, slot, packet, contract, validate=validate)

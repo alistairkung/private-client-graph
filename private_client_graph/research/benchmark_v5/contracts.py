@@ -85,6 +85,8 @@ class ReviewerSeat(Contract):
 
 class Qualification(Contract):
     version: Literal['pcg-v5-qualification-v2'] = 'pcg-v5-qualification-v2'
+    citation_selection: Literal['pcg-v5-citation-selection-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
+    vote_comparison: Literal['pcg-v5-documentary-casing-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     reviewer_contract: ReviewerContractVersion | None = Field(default=None, exclude_if=lambda value: value is None)
     seats: tuple[ReviewerSeat, ...] = Field(
         default_factory=lambda: tuple(ReviewerSeat(id=f'r{i}') for i in range(1, 6)), min_length=1)
@@ -221,6 +223,7 @@ class ReflectionExecution(Contract):
 
 class ConstructionReflection(Contract):
     version: Literal['pcg-v5-construction-reflection-v1'] = 'pcg-v5-construction-reflection-v1'
+    findings: Literal['pcg-v5-reflection-findings-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     draft_turns: int = Field(default=6, ge=1, le=8)
     draft_repairs: int = Field(default=2, ge=0, le=2)
     execution: ReflectionExecution | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -235,6 +238,7 @@ class CoordinationPolicy(Contract):
 
 
 class CaseRequest(Contract):
+    terminal_diagnostics: Literal['pcg-v5-terminal-diagnostics-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     objective: Literal['relationship_coverage', 'negative_control'] = Field(
         default='relationship_coverage',
         description='Commissioned purpose. Select negative_control explicitly for an absence-of-support contrast.',
@@ -444,8 +448,19 @@ class ObjectiveOutcome(Contract):
     reserved_output_tokens: int = Field(ge=0)
 
 
+class QualificationDiagnostic(Contract):
+    category: Literal['documentary_defect', 'reviewer_execution', 'insufficient_quorum',
+                      'adjudication_unavailable', 'scientific_disagreement', 'utility_limitation']
+    detail: Text
+    revision: int | None = None
+    seat: Key | None = None
+    source_id: Key | None = None
+    receipt: str | None = None
+
+
 class CaseResult(Contract):
     case_id: Key
+    diagnostics: tuple[QualificationDiagnostic, ...] = Field(default=(), exclude_if=lambda value: not value)
     disposition: Disposition
     reason: str
     admission: Admission | None = None
