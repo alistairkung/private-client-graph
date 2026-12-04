@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from private_client_graph.research.benchmark_v5.storage import read_record
+from private_client_graph.research.progress import Progress, ProgressEvent
 from private_client_graph.research.retained_inputs import value_digest
 
 from .context import bounded
@@ -77,36 +78,39 @@ class Notebook:
     def __init__(self, directory: Path):
         self.reads: dict[str, dict] = {}
         self.entries: dict[int, dict] = {}
-        self.stalled = 0
         self.rejections: list[dict] = []
         self.fixed_progress = FixedProgress()
-        advances = set()
+        self.progress = Progress()
         for path in sorted((directory / 'turns').glob('*/outcome.json')):
             turn = int(path.parent.name)
             outcome = read_record(path)
-            self.stalled += 1
-            if outcome.get('status') == 'rejected':
+            status = outcome.get('status')
+            if status == 'rejected':
                 self.rejections.append({'turn': turn, 'reason': outcome['reason'][:300]})
-            if outcome.get('status') != 'accepted':
+            if status != 'accepted':
+                rejected = status in {'rejected', 'provider_attempt_unavailable'}
+                self.progress = self.progress.apply(ProgressEvent(rejected=rejected))
                 self.fixed_progress.record(outcome, advanced=False)
                 continue
             tool, result = outcome['tool'], outcome['result']
             arguments = outcome.get('arguments', {})
+            observations: tuple[str, ...] = ()
             if tool in READ_TOOLS:
                 key = self.read_key(tool, arguments)
+                observations = (key,)
                 entry = {'turn': turn, 'tool': tool, 'arguments': arguments, 'observation': result}
                 self.reads.setdefault(key, entry)
                 self.entries[turn] = entry
             if tool == 'record_research':
                 self.entries[turn] = {'turn': turn, 'tool': tool, 'research_note': result}
-            advanced = False
-            if tool in _ADVANCES:
-                identity = value_digest([tool, arguments, result])
-                if identity not in advances:
-                    advances.add(identity)
-                    self.stalled = 0
-                    advanced = _fixed_advance(tool, result)
-            self.fixed_progress.record(outcome, advanced=advanced)
+            advances = (value_digest([tool, arguments, result]),) if tool in _ADVANCES else ()
+            self.progress = self.progress.apply(ProgressEvent(advance_ids=advances, observation_ids=observations))
+            advanced = self.progress.stalled == 0
+            self.fixed_progress.record(outcome, advanced=advanced and _fixed_advance(tool, result))
+
+    @property
+    def stalled(self) -> int:
+        return self.progress.stalled
 
     @staticmethod
     def read_key(tool: str, arguments: dict) -> str:

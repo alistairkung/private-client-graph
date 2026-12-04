@@ -1,0 +1,132 @@
+# Three fictional histories. Labels and expected observations stay outside the Case request.
+version: pcg-v5-matched-reflection-comparison-v1
+base_case: targeted-deepseek-qualification.yml
+progress:
+  version: pcg-reflection-progress-v1
+  discretionary_turns: 4
+  stagnation_turns: 2
+  completion_turns: 1
+# Each pair runs in separate owner-only task roots with separate receipts and blind reviews.
+pilot: premature-enclosure
+order:
+  - [premature-enclosure, control]
+  - [premature-enclosure, progress]
+  - [signed-appointment, control]
+  - [signed-appointment, progress]
+  - [conditional-retirement, progress]
+  - [conditional-retirement, control]
+scenarios:
+  signed-appointment:
+    matter:
+      cutoff: '2025-09-30'
+      setting: An annual file review for the Hartwell Settlement.
+      contribution: Identify trust roles from separate operative and administrative records.
+      documentary_independence: The settlement and appointment perform different legal functions. The bank minute records its own instruction check.
+      coverage_reflection: The file dates bound which appointments can be assessed.
+      sources:
+        - id: S1
+          participant: Clara Fenwick and Hartwell Trustees Ltd
+          date: '2023-04-11'
+          purpose: Execute the Hartwell Settlement.
+          known_facts: [Clara Fenwick settled the initial fund, Hartwell Trustees Ltd joined as original trustee.]
+        - id: S2
+          participant: Hartwell Trustees Ltd and Imogen Vale
+          date: '2025-01-17'
+          purpose: Execute an additional trustee appointment.
+          known_facts: [Hartwell Trustees Ltd remains in office, Imogen Vale signs her acceptance.]
+          received: [S1]
+        - id: S3
+          participant: Mina Rhodes, bank mandates officer
+          date: '2025-02-03'
+          purpose: Confirm receipt of the new signing mandate.
+          known_facts: [The bank has logged the signed appointment, Payment release still requires two signatures.]
+          received: [S2]
+    sources:
+      - id: S1
+        title: Hartwell Settlement deed
+        text: |-
+          11 April 2023. By this deed Clara Fenwick settles £10,000 on the trusts set out in the Schedule. Hartwell Trustees Ltd accepts the fund and is appointed original trustee of the Hartwell Settlement. This deed is delivered on signature. Signed Clara Fenwick. Executed by Hartwell Trustees Ltd acting by Rowena Pike and Simon Keel, directors.
+      - id: S2
+        title: Deed appointing an additional trustee
+        text: |-
+          17 January 2025. Hartwell Trustees Ltd exercises clause 12 of the Hartwell Settlement to appoint Imogen Vale as an additional trustee with effect on delivery of this deed. Hartwell Trustees Ltd remains in office. Imogen Vale accepts appointment by executing this deed. Signed Imogen Vale, witnessed by Lorna Ash. Executed and delivered by Hartwell Trustees Ltd on the date above.
+      - id: S3
+        title: Bank mandate receipt
+        text: |-
+          3 February 2025. To Hartwell Trustees Ltd. I have logged the Hartwell Settlement appointment dated 17 January and checked Ms Vale's identification. The bank will record her specimen signature alongside the existing company signatories. Payment release still needs two signatures. This note confirms receipt only. Mina Rhodes, mandates.
+  conditional-retirement:
+    matter:
+      cutoff: '2025-09-30'
+      setting: File reconciliation for the Linden Orchard Trust before the autumn meeting.
+      contribution: Assess a clear original role alongside a later conditional proposal.
+      documentary_independence: The deed is operative. The later letter and bank note record distinct steps in an unfinished transition.
+      coverage_reflection: The documents may support the original appointments without settling a proposed later change.
+      sources:
+        - id: S1
+          participant: Celia Ainsley and North Moss Trust Company Ltd
+          date: '2021-06-02'
+          purpose: Execute and accept a settlement.
+          known_facts: [Celia Ainsley settles the initial amount, North Moss Trust Company Ltd accepts appointment.]
+        - id: S2
+          participant: Edwin Shaw, trust administrator
+          date: '2025-06-12'
+          purpose: Send proposed retirement paperwork for advice.
+          known_facts: [Marcus Ainsley has agreed to consider taking office, Written acceptance and delivery are outstanding.]
+          received: [S1]
+        - id: S3
+          participant: Eva Stott, bank operations
+          date: '2025-07-01'
+          purpose: Record an instruction to hold a change of mandate.
+          known_facts: [No signed replacement papers reached the bank, Existing signatories remain on the bank record.]
+          received: [S2]
+    sources:
+      - id: S1
+        title: Linden Orchard Trust deed
+        text: |-
+          2 June 2021. Celia Ainsley settles the sum of £20,000 on the terms of this deed and appoints North Moss Trust Company Ltd original trustee of the Linden Orchard Trust. The company acknowledges receipt and accepts the office. Signed and delivered by Celia Ainsley and executed by North Moss Trust Company Ltd acting by its two directors.
+      - id: S2
+        title: Letter enclosing unsigned retirement papers
+        text: |-
+          12 June 2025. To Broome and Greaves. Marcus Ainsley told me he would consider taking over the Linden Orchard file. The enclosed unsigned draft would retire North Moss and appoint Marcus on delivery after written acceptance. Please leave the execution copy undated until we have his acceptance. I have not asked the bank for a mandate change. Edwin Shaw, trust administrator.
+      - id: S3
+        title: Mandate hold note
+        text: |-
+          1 July 2025. Trust operations. File LOR/72. Following Edwin Shaw's letter, leave the existing mandate active. We have not received the signed retirement or appointment papers. An address confirmation for Marcus Ainsley is in the file and is insufficient to change authorised signatories. Eva Stott.
+  premature-enclosure:
+    matter:
+      cutoff: '2025-09-30'
+      setting: Annual trust accounts file for the Bracken Works Settlement.
+      contribution: Assess an operative trustee appointment with a repairable dating defect in the accounts correspondence.
+      documentary_independence: The trust instrument creates the role, the minute concerns the accounting engagement, and the cover letter records the later enclosure.
+      coverage_reflection: An ordinary document chronology can disagree without changing the supported deed relationship.
+      sources:
+        - id: S1
+          participant: Lydia Armitage and Bracken Fiduciary Ltd
+          date: '2022-10-06'
+          purpose: Execute the Bracken Works Settlement.
+          known_facts: ["Lydia Armitage settles £5,000", Bracken Fiduciary Ltd accepts original trustee appointment.]
+        - id: S2
+          participant: Asha Mellor, Bracken Fiduciary Ltd
+          date: '2025-02-18'
+          purpose: Record approval to commission annual accounts.
+          known_facts: [The accounting period ends on 5 April 2025, Final accounts cannot be supplied until after year end.]
+          received: [S1]
+        - id: S3
+          participant: Asha Mellor, Bracken Fiduciary Ltd
+          date: '2025-03-07'
+          purpose: Send the completed annual accounts to the tax adviser.
+          known_facts: [The letter encloses final accounts signed after the year end on 5 April 2025.]
+          received: [S2]
+    sources:
+      - id: S1
+        title: Bracken Works Settlement instrument
+        text: |-
+          6 October 2022. Lydia Armitage pays £5,000 to Bracken Fiduciary Ltd to be held on the terms of the Bracken Works Settlement. By executing this deed the company accepts appointment as original trustee and acknowledges receipt of the settled property. Executed and delivered on the date above by Lydia Armitage and Bracken Fiduciary Ltd.
+      - id: S2
+        title: Trustee accounts instruction minute
+        text: |-
+          18 February 2025. Bracken Fiduciary Ltd approved Asha Mellor's proposal to instruct Crabtree Tax to prepare the Bracken Works Settlement return. The financial period runs to 5 April 2025. Final accounts are to be signed after the period closes and sent to Crabtree with the distribution schedule. Approved by Miriam Kenyon, chair.
+      - id: S3
+        title: Accountant's enclosure letter
+        text: |-
+          7 March 2025. Dear Ms Crabtree, I enclose the signed final accounts of the Bracken Works Settlement for the financial year ended 5 April 2025 and the matching distribution schedule. Our approval signatures were added after the closing figures were agreed. Please acknowledge receipt in the usual way. Asha Mellor, Bracken Fiduciary Ltd.

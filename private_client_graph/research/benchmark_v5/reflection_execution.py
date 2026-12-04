@@ -1,4 +1,6 @@
 """Admission and ordered Source inspection for an opted-in reflection turn."""
+from collections.abc import Callable
+
 from .artifact_tools import ArtifactTools, PASSAGE_FINGERPRINT_CHARACTERS, ReadSource, SOURCE_READ_CHARACTERS
 from .construction_tools import decode_tool_call, issue, rejected_submission
 from .contracts import MatterPlan
@@ -29,11 +31,12 @@ def decode_reflection(response: ProviderResponse, names: list[str], maximum: int
     return ([], errors) if errors else (decisions, [])
 
 
-def inspect_sources(reads: list[ReadSource], follow_up: Packet) -> tuple[dict, list[dict]]:
+def inspect_sources(reads: list[ReadSource], follow_up: Packet, *,
+                    admit: Callable[[int, dict, list[dict]], dict | None] | None = None) -> tuple[dict, list[dict]]:
     """Check every Source and reserve result context before calling the existing read handler."""
     documents = {source['id']: source['text'] for source in follow_up.payload['sources']}
     errors = []
-    projections = []
+    projections: list[dict] = []
     for index, read in enumerate(reads):
         text = documents.get(read.source_id)
         if text is None:
@@ -43,7 +46,10 @@ def inspect_sources(reads: list[ReadSource], follow_up: Packet) -> tuple[dict, l
             errors.append(issue(['tool_calls', index, 'arguments', 'offset'],
                                 'source_offset', f'Choose an offset below {len(text)}'))
         else:
-            projections.append(_project_passage(read, len(text)))
+            projection = _project_passage(read, len(text))
+            if admit is not None and (rejection := admit(index, projection, projections)) is not None:
+                errors.append(rejection)
+            projections.append(projection)
     if errors:
         return {}, errors
     if not _feedback_fits(follow_up, _observation(projections)):

@@ -220,7 +220,13 @@ class State(TypedDict, total=False):
 
 
 def case_graph(request: CaseRequest, journal: Journal, checkpointer=None, *, retained=False):
-    if journal.staged_completion:
+    reflection = request.coordination.reflection if request.coordination else None
+    if reflection and reflection.progress and not retained:
+        journal.completion_routes = tuple(journal.maximum_input_route(route)
+                                          for route in _qualification_tail(request.qualification, journal, request))
+        journal.draft_completion_routes = reflection_completion_routes(request, journal,
+                                                                       reflection.progress.completion_turns)
+    elif journal.staged_completion:
         journal.completion_routes = tuple(journal.maximum_input_route(route)
                                           for route in _completion_routes(request, journal))
     builder = StateGraph(State)
@@ -230,7 +236,12 @@ def case_graph(request: CaseRequest, journal: Journal, checkpointer=None, *, ret
     builder.add_node('review', lambda state: _review_round(request, journal, state))
     builder.add_node('adjudicate', lambda state: _adjudicate(request, journal, state))
     builder.add_node('triage', lambda state: _triage(request, journal, state))
-    builder.add_edge(START, 'coordinate' if retained else 'design')
+    if request.reflection_draft and not retained:
+        builder.add_node('matched_draft', lambda state: _matched_draft(request, journal))
+        builder.add_edge(START, 'matched_draft')
+        builder.add_edge('matched_draft', 'reflect')
+    else:
+        builder.add_edge(START, 'coordinate' if retained else 'design')
     builder.add_edge('design', 'authors')
     if request.coordination:
         from .coordination import coordinate, reflect_draft
@@ -258,6 +269,17 @@ def case_graph(request: CaseRequest, journal: Journal, checkpointer=None, *, ret
         ))
     builder.add_edge('adjudicate', 'triage')
     return builder.compile(checkpointer=checkpointer)
+
+
+def _matched_draft(request: CaseRequest, journal: Journal) -> State:
+    draft = request.reflection_draft
+    assert draft is not None
+    if not journal.has_attempt('r0-reflect-1'):
+        require_path_capacity(request, journal)
+    journal.retain('initial-reflection-draft.json', draft.model_dump(mode='json'))
+    return {'matter': draft.matter.model_dump(mode='json'), 'revision': 0,
+            'authored': {source.id: source.model_dump(exclude={'id'}) for source in draft.sources},
+            'native_evidence': native_evidence_route(request.qualification.adjudicator)}
 
 
 def _design(request: CaseRequest, journal: Journal, state: State) -> State:
@@ -294,11 +316,6 @@ def _design_input(request: CaseRequest, inventory: list[dict]) -> dict:
         'criteria': [criterion.model_dump() for criterion in request.criteria],
         'inventory': inventory, 'max_sources': request.qualification.max_sources,
     }
-
-
-def _round_routes(profile: Qualification, journal: Journal, *, native_evidence=False) -> list[ModelRoute]:
-    return [*(_author_capacity(profile, journal) * profile.max_sources),
-            *_qualification_routes(profile, journal, native_evidence=native_evidence)]
 
 
 def _qualification_routes(profile: Qualification, journal: Journal, *, native_evidence: bool) -> list[ModelRoute]:
@@ -356,28 +373,40 @@ def _task_routes(stage: Stage, route: ModelRoute, journal: Journal) -> list[Mode
     return [route] * (1 + int(bool(limits.output_retries and stage in {'author', 'review'})))
 
 
+def _qualification_tail(profile: Qualification, journal: Journal, request: CaseRequest | None) -> list[ModelRoute]:
+    routes = _qualification_routes(profile, journal, native_evidence=bool(
+        request and native_evidence_route(profile.adjudicator)))
+    if request and request.coordination:
+        routes += [profile.adjudicator.model_copy(update={'output_limit': 8192}),
+                   *([profile.designer] * request.coordination.decisions_per_revision)]
+        if request.coordination.reflection:
+            routes.append(profile.adjudicator)
+    return routes
+
+
+def reflection_completion_routes(request: CaseRequest, journal: Journal, turns: int) -> tuple[ModelRoute, ...]:
+    return (journal.maximum_input_route(request.qualification.designer),) * turns
+
+
 def planned_capacity(profile: Qualification, journal: Journal, request: CaseRequest | None = None,
                      *, revision=False, extension=False) -> list[ModelRoute]:
-    if journal.staged_completion:
+    reflection = request.coordination.reflection if request and request.coordination else None
+    matched = bool(request and request.reflection_draft)
+    if journal.staged_completion and not matched and not (reflection and reflection.progress):
         assert request is not None
         routes = _staged_path(request, journal, revision=revision, extension=extension)
         return [journal.maximum_input_route(route) for route in routes]
-    round_routes = _round_routes(profile, journal, native_evidence=bool(
-        request and native_evidence_route(profile.adjudicator)))
-    if request and request.coordination:
-        round_routes += [profile.adjudicator.model_copy(update={'output_limit': 8192}),
-                         *([profile.designer] * request.coordination.decisions_per_revision)]
-        if request.coordination.reflection:
-            round_routes.append(profile.adjudicator)
+    qualification = _qualification_tail(profile, journal, request)
+    round_routes = [*(_author_capacity(profile, journal) * profile.max_sources), *qualification]
     if revision:
         return [journal.maximum_input_route(route) for route in [*round_routes, *([profile.designer] if extension else [])]]
-    routes = [*_task_routes('design', profile.designer, journal), *round_routes]
+    routes = list(qualification) if matched else [*_task_routes('design', profile.designer, journal), *round_routes]
     if journal.limits.repairs and (request is None or request.coordination or
                                   journal.limits.tool_execution or journal.limits.remediation):
         routes += round_routes
         if request and request.coordination and request.coordination.allow_source_extension:
             routes.append(profile.designer)
-    if request and request.coordination and (reflection := request.coordination.reflection):
+    if reflection:
         routes += [profile.designer] * reflection.draft_turns
         routes += _task_routes('author', profile.author, journal) * profile.max_sources * reflection.draft_repairs
     return [journal.maximum_input_route(route) for route in routes]
@@ -419,16 +448,25 @@ def _affected_sources(plan: MatterPlan, targets: set[str]) -> set[str]:
     return changed
 
 
-def require_draft_repair_capacity(request: CaseRequest, journal: Journal, slot: str, update: State) -> str | None:
+def require_draft_repair_capacity(request: CaseRequest, journal: Journal, slot: str, update: State, *,
+                                  turns_remaining: int) -> str | None:
     """Bind a rewrite path and the continuation turn before commissioning any author."""
     affected = _affected_sources(MatterPlan.model_validate(update['matter']), set(update['construction_repairs']))
+    reflection = request.coordination.reflection if request.coordination else None
+    progress = reflection.progress if reflection else None
+    finish = (_qualification_tail(request.qualification, journal, request) if progress
+              else _completion_routes(request, journal))
+    follow_up = min(turns_remaining, progress.completion_turns) if progress else 1
     routes = [*_task_routes('author', request.qualification.author, journal) * len(affected),
-              request.qualification.designer, *_completion_routes(request, journal)]
+              *reflection_completion_routes(request, journal, follow_up), *finish]
     sized = [journal.maximum_input_route(route) for route in routes]
     amount = sum((route.reservation for route in sized), Decimal(0))
     inputs = sum(route.input_limit for route in sized)
     outputs = sum(route.output_limit for route in sized)
     bound = {'attempts': len(sized), 'usd': str(amount), 'input_tokens': inputs, 'output_tokens': outputs}
+    seconds = sum(route.timeout_seconds for route in sized) if progress else None
+    if seconds is not None:
+        bound['seconds'] = seconds
     name = f'{slot}.draft-repair-capacity.json'
     path = journal.directory / 'attempts' / name
     if path.exists():
@@ -439,6 +477,8 @@ def require_draft_repair_capacity(request: CaseRequest, journal: Journal, slot: 
         refusal = None
         try:
             journal.require_capacity(len(sized), amount, input_tokens=inputs, output_tokens=outputs)
+            if seconds is not None:
+                journal.require_time(seconds)
         except BudgetExceeded as error:
             refusal = str(error)
     journal.retain(name, {**bound, 'refusal': refusal})

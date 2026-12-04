@@ -723,3 +723,29 @@ def test_five_case_round_uses_canonical_paired_allowances(tmp_path):
     result = verify_study(root)['rounds']['first']
     assert result['comparison']['classification'] == 'controlled_intervention'
     assert len(result['cases']) == 5
+
+
+def test_committed_round_restores_exploration_without_changing_replay(tmp_path):
+    root = tmp_path / 'study'
+    approval(root, max_usd='80')
+    offered = []
+
+    def reason(packet):
+        names = {item['function']['name'] for item in packet.tools}
+        stalled = packet.payload['progress']['turns_without_experimental_progress']
+        offered.append((names, stalled))
+        if packet.payload['study_status']['rounds']:
+            assert stalled == 0 and 'inspect_document' in names
+            return call('finish', reason='no_useful_action', interpretation='The comparison has been committed.')
+        if 'inspect_document' in names:
+            return call('inspect_document', path='docs/agent_architectures/parallel-discovery.md', line=1)
+        assert 'commit_round' in names and stalled == 8
+        return call('commit_round', **round_plan())
+
+    def no_dispatch(_):
+        pytest.fail('Only the substituted Coordinator reasoning transport is used.')
+
+    status = run_study(root, reason=reason, case_provider=no_dispatch, candidate=no_dispatch)
+    assert status['rounds'] == ['first']
+    assert [stalled for _, stalled in offered] == [*range(9), 0]
+    assert verify_study(root)['status'] == status

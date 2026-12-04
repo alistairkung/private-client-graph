@@ -22,6 +22,7 @@ from private_client_graph.research.execution import Provider
 from private_client_graph.research.live_accounting import (
     authorize_external_invocation, finish_external_attempt, reserve_external_attempt,
 )
+from private_client_graph.research.progress import ProgressLimits, actions_for
 from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.research.semantic_evidence.assessment import Judge
@@ -272,7 +273,8 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     limit = _EXPLORATION_TURNS + _RECOVERY_TURNS
     turns = progress.turns if fixed else notebook.stalled
     limit = progress.maximum_turns if fixed else limit
-    recovery_exhausted = turns >= limit + study.plan.spec.interpretation_turns
+    interpretation = study.plan.spec.interpretation_turns
+    recovery_exhausted = turns >= limit + interpretation
     if recovery_exhausted and not (directory / 'request.json').exists():
         if state['active_children']:
             cancel_study(study.root, owner=False)
@@ -280,9 +282,16 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
         finished = _terminal(study, 'progress_limit' if fixed else 'no_useful_action',
                              'The bounded exploration and decision turns ended without an experimental advance.')
         return {'status': 'progress_stopped', 'result': finished}
-    closing = not can_continue or turns >= limit
     working = Budget(attempts=_ACTION_TURNS, usd=_ACTION_TURNS * route.reservation)
-    decide = focus or not (working + protected).fits(remaining)
+    needs_decision = not (working + protected).fits(remaining)
+    if policy is None:
+        limits = ProgressLimits(ceiling=limit + interpretation, discretionary=limit,
+                                stagnation=_EXPLORATION_TURNS, completion=interpretation)
+        mode = limits.mode(notebook.progress, used=turns, needs_decision=needs_decision,
+                           completion_only=not can_continue)
+        closing, decide = mode == 'close', mode == 'decide'
+    else:
+        closing, decide = not can_continue or turns >= limit, focus or needs_decision
     names, feedback = _turn_policy(state, closing=closing, decide=decide)
     unavailable = {'inspect_continuation', 'select_retained_intervention'}
     if study.plan.spec.rsi_recorded is None:
@@ -454,7 +463,7 @@ def _turn_policy(state: dict, *, closing: bool, decide: bool) -> tuple[tuple[str
             closing_tools += ('promote_candidate',)
         return closing_tools, 'Give a supported closing interpretation and identify any unresolved contrast.'
     if decide:
-        decision_tools = tuple(name for name in _TOOLS if name not in INVESTIGATION_TOOLS)
+        decision_tools = actions_for('decide', _TOOLS, {'decide': _TOOLS.keys() - INVESTIGATION_TOOLS})
         return (decision_tools,
                 'Use the notebook to commit or advance the best feasible contrast. Explain a genuine blocker or finish.')
     return tuple(_TOOLS), 'Investigate a decision-relevant gap or advance the experiment.'

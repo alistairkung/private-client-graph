@@ -66,6 +66,9 @@ def preflight_case(request: CaseRequest) -> CasePlan:
     files = [Path(__file__).with_name(name) for name in case_files]
     files.extend(ROOT / name for name in shared_files)
     files.extend(sorted((ROOT / 'private_client_graph/models').rglob('*.py')))
+    reflection = request.coordination.reflection if request.coordination else None
+    if reflection and reflection.progress:
+        files.extend((Path(__file__).with_name('reflection_progress.py'), Path(__file__).parents[1] / 'progress.py'))
     protocol = {path.relative_to(ROOT).as_posix(): checksum(path.read_bytes()) for path in files}
     profile = resolve_qualification(request.qualification).model_copy(update={'reviewer_contract': REVIEWER_CONTRACT})
     request = request.model_copy(update={'qualification': profile})
@@ -79,6 +82,11 @@ def _check_coordination(request: CaseRequest) -> None:
             not request.coordination or not request.coordination.reflection or
             not committed_construction_route(request.qualification.designer)):
         raise ValueError('Native construction requires reflective coordination and the committed frontier route')
+    if request.reflection_draft:
+        if not request.limits.native_construction or request.visibility != 'development':
+            raise ValueError('Matched drafts require synthetic development Cases with native reflection')
+        if len(request.reflection_draft.sources) > request.qualification.max_sources:
+            raise ValueError('Matched draft Source count exceeds the qualification configuration')
     if not request.coordination:
         return
     reflection = request.coordination.reflection

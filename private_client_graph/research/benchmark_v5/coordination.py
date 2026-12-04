@@ -16,9 +16,11 @@ from .providers import Packet, ProviderResponse
 from .reflection_execution import decode_reflection, inspect_sources, reflection_rejection
 from .remediation import OutputContractFailure, validate_stage_output
 from .reflection_findings import PendingFinding, RepairAttempt, disposition_findings, record_findings, record_repair
+from .reflection_progress import ReflectionProgress, reflection_menu
 from .storage import Cancelled, Journal, JournalIntegrityError, locked, read_record
 from .workflow import (EvidenceSearch, PhraseHint, State, _ask, _authored_documentary, _design_input,
-                       _documentary_input, require_draft_repair_capacity, require_path_capacity, scan_case_sources, stage_packet)
+                       _documentary_input, reflection_completion_routes, require_draft_repair_capacity,
+                       require_path_capacity, scan_case_sources, stage_packet)
 
 
 class AssessmentRead(Contract):
@@ -72,7 +74,13 @@ def reflect_draft(request: CaseRequest, journal: Journal, state: State) -> State
     turn = state.get('draft_turn', 0) + 1
     if turn > policy.draft_turns:
         reason = 'Construction reflection reached its pre-freeze decision limit without accepting the draft'
-        journal.retain('draft-reflection-stop.json', {'reason': reason})
+        terminal: dict = {'reason': reason}
+        if policy.progress:
+            reason = 'Progress-aware reflection ended without a valid final disposition'
+            terminal = {'reason': reason, 'status': 'progress_limit',
+                        'outstanding_findings': [row['id'] for row in state.get('draft_findings', ())
+                                                 if row['disposition'] is None]}
+        journal.retain('draft-reflection-stop.json', terminal)
         return {'draft_route': 'stop', 'draft_feedback': {'reason': reason}}
     slot = f'r0-reflect-{turn}'
     documentary: State = {**state, 'sources': _authored_documentary(state)}
@@ -82,7 +90,9 @@ def reflect_draft(request: CaseRequest, journal: Journal, state: State) -> State
     if policy.findings:
         context['outstanding_findings'] = [row for row in state.get('draft_findings', ()) if row['disposition'] is None]
     if policy.execution:
-        update, feedback = _reflect_with_execution(request, journal, slot, documentary, context, policy.execution)
+        progress = ReflectionProgress(journal, policy, turn, context) if policy.progress else None
+        update, feedback = _reflect_with_execution(request, journal, slot, documentary, context, policy.execution,
+                                                   progress=progress)
         return {'draft_turn': turn, 'draft_feedback': feedback, **update}
     tools = _draft_tools(context)
     decision, rejection, raw = _decision(request, journal, slot, 'reflect', context, tools)
@@ -124,11 +134,22 @@ def _apply_draft_action(documentary: State, context: dict, decision: Constructio
 
 
 def _reflect_with_execution(request: CaseRequest, journal: Journal, slot: str, documentary: State,
-                            context: dict, policy: ReflectionExecution) -> tuple[State, dict]:
+                            context: dict, policy: ReflectionExecution, *,
+                            progress: ReflectionProgress | None = None) -> tuple[State, dict]:
     context = {**context, 'reflection_execution': policy.model_dump(mode='json')}
     names = _draft_tools(context)
-    packet = _native_packet(request, 'reflect', context, names, max_inspections=policy.max_inspections)
-    response = journal.attempt(slot, packet)
+    maximum = policy.max_inspections
+    if progress is not None:
+        context['progress'] = progress.context()
+        names = reflection_menu(names, progress.mode, verifying_repair=bool(progress.verifications))
+        if progress.mode != 'explore':
+            maximum = 1
+    packet = _native_packet(request, 'reflect', context, names, max_inspections=maximum)
+    if progress is None:
+        response = journal.attempt(slot, packet)
+    else:
+        protected = reflection_completion_routes(request, journal, progress.future_completion_turns)
+        response = journal.attempt_preserving(slot, packet, protected)
     following = {**context, 'turns_remaining': max(0, context['turns_remaining'] - 1), 'feedback': {}}
     follow_up = _native_packet(request, 'reflect', following, _draft_tools(following),
                                max_inspections=policy.max_inspections)
@@ -137,14 +158,16 @@ def _reflect_with_execution(request: CaseRequest, journal: Journal, slot: str, d
     # Case cancellation shares this lock. The decision receipt orders local work against that cancellation.
     with locked(journal.directory / '.dispatch.lock'):
         record: dict = {'draft_digest': value_digest(documentary['sources']), 'proposed_actions': []}
+        if progress is not None:
+            record['progress'] = {'mode': progress.mode, 'tools': names}
         _check_reflection_cancellation(journal, slot, record)
-        decoded, errors = decode_reflection(response, names, policy.max_inspections)
+        decoded, errors = decode_reflection(response, names, maximum)
         update: State = {'draft_route': 'reflect'}
         feedback: dict = {}
         record['proposed_actions'] = decoded
         if decoded and decoded[0]['action'] == 'inspect':
             reads = [ReadSource.model_validate(decision['read']) for decision in decoded]
-            feedback, errors = inspect_sources(reads, follow_up)
+            feedback, errors = inspect_sources(reads, follow_up, admit=progress.admit_passage if progress else None)
         elif decoded:
             decision = ConstructionDecision.model_validate(decoded[0])
             if 'outstanding_findings' in context:
@@ -177,13 +200,19 @@ def _apply_tracked_action(request: CaseRequest, journal: Journal, slot: str, doc
     if decision.action == 'record_finding':
         update, feedback = {'draft_route': 'reflect'}, {'status': 'recorded'}
     elif decision.action == 'disposition_findings':
-        update = {'draft_route': 'freeze' if decision.accept else 'reflect'}
-        feedback = {'status': 'accepted' if decision.accept else 'recorded'}
+        if context.get('progress', {}).get('mode') == 'close' and not decision.accept:
+            if any(row.disposition is None for row in records):
+                return {'draft_route': 'reflect'}, _rejected('Disposition every outstanding finding or explicitly stop')
+            update, feedback = {'draft_route': 'stop'}, {'status': 'stopped', 'reason': decision.rationale}
+        else:
+            update = {'draft_route': 'freeze' if decision.accept else 'reflect'}
+            feedback = {'status': 'accepted' if decision.accept else 'recorded'}
     else:
         update, feedback = _apply_draft_action(documentary, context, decision)
     if decision.action == 'repair':
         if feedback['status'] == 'authorized':
-            refusal = require_draft_repair_capacity(request, journal, slot, update)
+            refusal = require_draft_repair_capacity(request, journal, slot, update,
+                                                    turns_remaining=context['turns_remaining'])
             if refusal:
                 update, feedback = {'draft_route': 'reflect'}, _rejected(refusal)
         records = record_repair(records, RepairAttempt(
@@ -243,6 +272,15 @@ def _native_packet(request: CaseRequest, stage: Literal['reflect', 'coordinate']
                    'Omit unchanged briefs. After a rewrite, inspect the changed documentary record. Resolve with '
                    'current exact Source basis, refute with exact Source basis, or defer with a concrete reason. '
                    'Use disposition_findings to accept and close pending findings in the same action.')
+    if stage == 'reflect' and (progress := context.get('progress')):
+        prompt += (' The progress view lists retained passages and unverified inspection aims. '
+                   'Use the current Source bodies and earlier evidence before requesting new evidence. '
+                   'A repair observation identifies changed text by Source. Cite exact current text to resolve a finding.')
+        if progress['mode'] == 'decide':
+            prompt += ' Advance or disposition a documentary concern, or inspect one missing targeted passage.'
+        if progress['mode'] == 'close':
+            prompt += (' Give an explicit disposition now. If findings remain, disposition them all or stop. '
+                       'Set accept to false to close unsuccessfully with the dispositions and reason.')
     return Packet(stage=stage, route=request.qualification.designer, payload=context, output_schema={},
                   tools=tool_definitions(tools), prompt=prompt)
 
