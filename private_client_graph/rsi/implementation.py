@@ -52,6 +52,9 @@ def implement(repository: Path, root: Path, image: str, request: ImplementationR
         disposition = 'timed_out'
     elif not coding.succeeded or any(not row['permitted'] for row in coding.requests):
         disposition = 'harness_failed'
+    elif request.coding_profile is not None and not changes:
+        limitations.append('OpenCode finished without implementing a candidate change')
+        disposition = 'harness_failed'
     else:
         try:
             with isolated(repository, commit, image) as sandbox:

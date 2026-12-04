@@ -20,6 +20,16 @@ class Resources(Contract):
     max_usd: Literal[0] = 0
 
 
+# The opt-in profile reuses the context and compaction settings verified by the live pilot.
+CodingProfile = Literal['compacting-v1']
+CODING_CONTEXT = 24_576
+CODING_CONTEXT_INPUT = 14_336
+CODING_COMPACTION_RESERVE = 3_072
+CODING_RELAY_INPUT = 96_000
+CODING_OUTPUT = 8_192
+CODING_CALLS = 24
+
+
 class ImplementationRequest(Contract):
     parent: Commit
     intervention: Text
@@ -30,6 +40,7 @@ class ImplementationRequest(Contract):
     model: str = Field(default='fixture/deepseek-v4-pro', pattern=r'^(fixture/[a-z0-9.-]{1,60}|rsi/deepseek-v4-pro)$')
     resources: Resources
     continuation: Text | None = None
+    coding_profile: CodingProfile | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def one_edit_scope(self):

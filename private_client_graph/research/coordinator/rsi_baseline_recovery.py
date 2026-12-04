@@ -19,7 +19,10 @@ from private_client_graph.research.semantic_evidence.assessment import Plan, Rec
 
 from .authority import StudyPlan, available, open_grant, provider_available, study_ledger, verify_capacity
 from .deepseek_reasoning import sealed_reason_completion, verify_reason_request
-from .rsi_rounds import baseline_runtime
+from .contracts import RoundPlan
+from .rsi_contracts import UntestedRound
+from .rsi_implementation import verify_implementation
+from .rsi_rounds import baseline_runtime, job_key, verify_intervention_grant
 
 
 def recovery_source(root: Path, owner: StudyPlan, snapshot: Snapshot, recovery: BaselineRecovery) -> GraphPublication:
@@ -35,7 +38,9 @@ def recovery_source(root: Path, owner: StudyPlan, snapshot: Snapshot, recovery: 
         if not ledger.is_relative_to(source) or ledger.resolve() != ledger:
             raise JournalIntegrityError('Source accounting is outside the original study custody')
         _verify_source_study(source, ledger / 'coordinator', original, owner, recovery)
-        return _verify_source_evaluation(source, snapshot, recovery)
+        policy = owner.spec.rsi_study
+        assert policy is not None and policy.live is not None
+        return _verify_source_evaluation(source, snapshot, recovery, policy.live.retry_untested_round)
     except (OSError, ValueError, KeyError) as error:
         raise JournalIntegrityError(f'Baseline recovery source could not be verified: {error}') from error
 
@@ -46,22 +51,32 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
     policy, current = before.rsi_study, after.rsi_study
     if (original.digest != recovery.source_grant or policy is None or policy.live is None
             or current is None or current.live is None
-            or current.live.baseline_recovery != recovery or owner.route != original.route
-            or owner.rsi_runtime != original.rsi_runtime):
+            or current.live.baseline_recovery != recovery or owner.route != original.route):
         raise JournalIntegrityError('Baseline recovery differs from the original and replacement grants')
+    retry = current.live.retry_untested_round
+    policy_changes = {'repository': policy.repository, 'live': policy.live}
+    live_changes: dict[str, object] = {'acceptance_file': policy.live.acceptance_file,
+                                       'baseline_recovery': policy.live.baseline_recovery}
+    if retry is not None:
+        if current.coding_profile != 'compacting-v1' or policy.live.retry_untested_round:
+            raise JournalIntegrityError('Implementation recovery requires the compacting coding profile and an original failed attempt')
+        policy_changes.update(coding_profile=policy.coding_profile, implementation_attempts=policy.implementation_attempts,
+                              implementation_seconds=policy.implementation_seconds)
+        live_changes.update(max_rounds=policy.live.max_rounds, retry_untested_round=None)
+        retained_recovery_round(source, retry)
+    elif owner.rsi_runtime != original.rsi_runtime:
+        raise JournalIntegrityError('Baseline-only recovery requires the original RSI runtime')
     unchanged = {
         'rsi_study': policy, 'attempts': before.attempts, 'max_usd': before.max_usd,
         'provider_limits': before.provider_limits, 'dispatch_window_seconds': before.dispatch_window_seconds,
     }
     if (after.model_copy(update=unchanged) != before or after.dispatch_window_seconds is None
             or before.dispatch_window_seconds is None or after.dispatch_window_seconds > before.dispatch_window_seconds
-            or current.model_copy(update={'repository': policy.repository, 'live': policy.live}) != policy
-            or current.live.model_copy(update={
-                'acceptance_file': policy.live.acceptance_file, 'baseline_recovery': policy.live.baseline_recovery,
-            }) != policy.live):
+            or current.model_copy(update=policy_changes) != policy
+            or current.live.model_copy(update=live_changes) != policy.live):
         raise JournalIntegrityError('Replacement changed original study commitments')
     _verify_source_termination(source, directory, policy.live.baseline_recovery, recovery,
-                               before.dispatch_window_seconds, after.dispatch_window_seconds)
+                               before.dispatch_window_seconds, after.dispatch_window_seconds, retry=retry)
     verify_capacity(source, original, terminal=True)
     providers = provider_available(source, original)
     if (providers is None or after.provider_limits is None or not after.provider_limits.fits(providers)
@@ -76,19 +91,25 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
 
 
 def _verify_source_termination(source: Path, directory: Path, prior: BaselineRecovery | None, recovery: BaselineRecovery,
-                               original_seconds: int, replacement_seconds: int) -> None:
+                               original_seconds: int, replacement_seconds: int, *, retry: UntestedRound | None) -> None:
     terminal = directory / 'terminal.json'
     outcome = read_record(terminal)
-    if (checksum(terminal.read_bytes()) != recovery.source_terminal or outcome['rounds'] or outcome['partial_rounds']
-            or (directory / 'cancel.json').exists() or any((directory / 'rounds').glob('*/plan.json'))):
+    if (checksum(terminal.read_bytes()) != recovery.source_terminal or outcome['partial_rounds']
+            or (directory / 'cancel.json').exists()):
+        raise JournalIntegrityError('Recovery requires a sealed source termination without partial rounds')
+    rounds = {path.parent.name for path in (directory / 'rounds').glob('*/plan.json')}
+    if retry is None and (outcome['rounds'] or rounds):
         raise JournalIntegrityError('Baseline recovery requires a sealed termination without an experimental round')
+    if retry is not None and (retry.round_id not in rounds or rounds != set(outcome['rounds'])
+                              or any((directory / 'promotions').glob('*.json'))):
+        raise JournalIntegrityError('Coding recovery requires a closed round in an unpromoted source study')
     if not recovery.settled:
         if (prior is not None or recovery.carried_judgments or recovery.source_clock is not None
                 or outcome['reason'] not in ('limits_reached', 'baseline_evaluation_failed')
                 or any((directory / 'turns').glob('*/request.json'))):
             raise JournalIntegrityError('Baseline recovery requires a sealed pre-research termination')
         return
-    if prior is None or prior.settled or outcome['reason'] != 'no_useful_action':
+    if prior is None or prior.settled != (retry is not None) or outcome['reason'] != 'no_useful_action':
         raise JournalIntegrityError('Settled baseline handoff requires the closed recovery study')
     minimum_elapsed, completion_digest = settled_source_clock(source)
     clock = recovery.source_clock
@@ -96,9 +117,11 @@ def _verify_source_termination(source: Path, directory: Path, prior: BaselineRec
         raise JournalIntegrityError('Settled baseline handoff requires the approved used-time debit and sealed closing receipt')
     if replacement_seconds > original_seconds - clock.elapsed_seconds:
         raise JournalIntegrityError('Settled baseline handoff exceeds the remaining dispatch window')
-    if any(read_record(path)['kind'] not in ('evaluation', 'reasoning')
-           for path in (directory / 'capacity').glob('*.json')):
-        raise JournalIntegrityError('Settled baseline handoff requires an investigation-only study')
+    kinds = {'evaluation', 'reasoning'}
+    if retry is not None:
+        kinds.add('rsi_implementation')
+    if any(read_record(path)['kind'] not in kinds for path in (directory / 'capacity').glob('*.json')):
+        raise JournalIntegrityError('The source dispatched work outside the approved recovery path')
 
 
 def settled_source_clock(source: Path) -> tuple[int, str]:
@@ -123,7 +146,36 @@ def settled_source_clock(source: Path) -> tuple[int, str]:
     return ceil(elapsed), digest
 
 
-def _verify_source_evaluation(source: Path, snapshot: Snapshot, recovery: BaselineRecovery) -> GraphPublication:
+def retained_recovery_round(source: Path, retry: UntestedRound) -> tuple[RoundPlan, dict, dict]:
+    """Bind one closed, unevaluated implementation failure to its original scientific plan."""
+    owner, _ = open_grant(source)
+    policy = owner.spec.rsi_study
+    if policy is None or policy.live is None:
+        raise JournalIntegrityError('An implementation retry requires a fixed live source study')
+    directory = study_ledger(source) / 'coordinator'
+    path = directory / 'rounds' / retry.round_id
+    record = read_record(path / 'plan.json')
+    lineage = read_record(path / 'lineage.json')
+    plan = RoundPlan.model_validate(record['plan'])
+    if (plan.round_id != retry.round_id or plan.intervention is None or record['digest'] != retry.precommitment
+            or value_digest(record['plan']) != retry.precommitment or record['lineage'] != value_digest(lineage)
+            or lineage != {'incumbent': policy.baseline, 'parent': policy.baseline, 'comparator': policy.baseline,
+                           'additional_ancestry': []}
+            or any((path / name).exists() for name in ('result.json', 'treatment-run.json', 'treatment-result.json'))
+            or read_record(path / 'closed.json')['verdict'] != 'inconclusive'):
+        raise JournalIntegrityError('The recovered round must be closed, unchanged and untested against the sealed baseline')
+    key = job_key(plan.round_id)
+    verify_intervention_grant(directory / key / 'grant.json', policy, plan, lineage)
+    implementation = verify_implementation(source, directory, owner, key=key).implementation
+    if (implementation is None or implementation.commitment != retry.failed_implementation
+            or implementation.disposition != 'harness_failed' or implementation.tree != policy.baseline_tree
+            or implementation.trusted_tests is not None):
+        raise JournalIntegrityError('The original candidate must have failed implementation before any admitted change')
+    return plan, record, lineage
+
+
+def _verify_source_evaluation(source: Path, snapshot: Snapshot, recovery: BaselineRecovery,
+                              retry: UntestedRound | None) -> GraphPublication:
     path = source / recovery.source_run
     evidence = assessment_directory(source, recovery.source_run)
     if (path.resolve() != path or evidence.resolve() != evidence or not path.is_dir() or not evidence.is_dir()
@@ -131,7 +183,7 @@ def _verify_source_evaluation(source: Path, snapshot: Snapshot, recovery: Baseli
         raise JournalIntegrityError('Baseline recovery requires native receipts inside the source custody')
     publication = read_rsi_publication(source, recovery.source_publication)
     prior = publication.baseline_recovery
-    if ((prior is not None) != recovery.settled or (prior is not None and prior.settled)
+    if ((prior is not None) != recovery.settled or (prior is not None and prior.settled != (retry is not None))
             or publication.live is None or publication.live.grant != recovery.source_grant):
         raise JournalIntegrityError('Baseline recovery requires the original graph publication and grant')
     bundle = Bundle.open(path)
@@ -227,7 +279,7 @@ def verify_recovered_graphs(root: Path, publication: GraphPublication, snapshot:
             or policy.live.baseline_recovery != recovery or binding.runtime != baseline_runtime(policy)
             or publication.admission != runtime_digest(binding.runtime)):
         raise JournalIntegrityError('The recovered graph is outside the authorized independent baseline')
-    _check_job(_GraphJob(root, owner, binding), snapshot)
+    _check_job(_GraphJob(root, owner, binding), snapshot, require_current_runtime=False)
     claim = _replacement_claim_path(recovery)
     if not claim.is_file() or read_record(claim) != {'replacement_grant': owner.digest}:
         raise JournalIntegrityError('Recovered baseline has no matching source authority transfer')

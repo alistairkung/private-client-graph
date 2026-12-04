@@ -148,7 +148,41 @@ class Study:
             _verify_committed_promotions(self.root, self.directory, self.plan)
         return verified_architecture_reference(self.root, self.directory, self.plan, reference)
 
+    def initial_recovery_round(self) -> None:
+        policy = self.plan.spec.rsi_study
+        live = policy.live if policy else None
+        if live is None or live.retry_untested_round is None or (self.directory / 'terminal.json').exists():
+            return
+        from .rsi_baseline_recovery import retained_recovery_round
+
+        assert live.baseline_recovery is not None
+        plan, record, lineage = retained_recovery_round(live.baseline_recovery.source_root, live.retry_untested_round)
+        self._commit_round(plan)
+        path = self._round_dir(plan)
+        if read_record(path / 'plan.json') != record or _retained_lineage(path) != lineage:
+            raise JournalIntegrityError('Recovery altered the original scientific commitment or Git lineage')
+
+    def pending_recovery_operation(self) -> str | None:
+        policy = self.plan.spec.rsi_study
+        retry = policy.live.retry_untested_round if policy and policy.live else None
+        if retry is None:
+            return None
+        directory = self._round_dir(RoundRef(round_id=retry.round_id))
+        if (directory / 'result.json').exists() or (directory / 'closed.json').exists():
+            return None
+        result = self.directory / job_key(retry.round_id) / 'result.json'
+        if not result.exists():
+            return 'implement_rsi'
+        admission = read_record(result)['implementation']
+        return 'evaluate' if admission and admission['disposition'] == 'passed' else 'close_round'
+
     def commit_round(self, round_plan: RoundPlan) -> dict:
+        policy = self.plan.spec.rsi_study
+        if policy and policy.live and policy.live.retry_untested_round:
+            raise ValueError('This recovery grant permits only the retained untested intervention')
+        return self._commit_round(round_plan)
+
+    def _commit_round(self, round_plan: RoundPlan) -> dict:
         directory = self._round_dir(round_plan)
         path = directory / 'plan.json'
         proposed = round_plan.model_dump(mode='json')
@@ -186,7 +220,7 @@ class Study:
                 if (len(round_plan.cohorts) != 1 or _allocation(round_plan) != len(snapshot.roster)
                         or round_plan.cohorts[0].minimum != len(snapshot.roster)):
                     raise ValueError('Fixed mode uses every Case in the owner-pinned development roster')
-            coding = implementation_budget(policy.implementation_attempts)
+            coding = implementation_budget(policy.implementation_attempts, policy.coding_profile)
             needed += coding
             balances = provider_available(self.root, self.plan)
             required = self.plan.provider_capacity(deepseek=execution + coding, openrouter=case_budget,
@@ -454,6 +488,13 @@ class Study:
         if (directory / 'result.json').exists() or _round_active_children(directory):
             raise ValueError('Retain evaluated results and reconcile any active native work first')
         closure = {'verdict': 'inconclusive', 'reason': action.rationale, 'commissioning': _commissioning(directory)}
+        if policy and policy.live and policy.live.retry_untested_round:
+            if self.pending_recovery_operation() != 'close_round':
+                raise ValueError('Complete the authorized implementation and any eligible paired Evaluation before closing')
+            admission = verify_implementation(self.root, self.directory, self.plan, key=job_key(action.round_id)).implementation
+            closure['hypothesis_disposition'] = 'untested'
+            closure['implementation_status'] = ('admission_failed' if admission and admission.trusted_tests
+                                                else 'execution_failed')
         put_record(directory / 'closed.json', closure)
         return closure
 
@@ -557,7 +598,7 @@ class Study:
         rounds = _open_rounds(self.directory)
         case, evaluation, coding = self._planned_case_budget(), Budget(), Budget()
         if not rounds and policy.live is not None:
-            coding = implementation_budget(policy.implementation_attempts)
+            coding = implementation_budget(policy.implementation_attempts, policy.coding_profile)
             evaluation = architecture_budget(self.plan)
         if rounds:
             directory = rounds[0]
@@ -595,7 +636,7 @@ class Study:
         policy = self.plan.spec.rsi_study
         if policy is None or (self.directory / 'capacity' / f'{job_key(plan.round_id)}.json').exists():
             return Budget()
-        return implementation_budget(policy.implementation_attempts)
+        return implementation_budget(policy.implementation_attempts, policy.coding_profile)
 
     def _next_round_case_capacity(self, directory: Path, plan: RoundPlan) -> Budget:
         decisions = _records(directory / 'eligibility')
@@ -624,7 +665,7 @@ class Study:
         policy = self.plan.spec.rsi_study
         if policy is not None:
             if policy.live is not None:
-                return architecture_budget(self.plan) + implementation_budget(policy.implementation_attempts)
+                return architecture_budget(self.plan) + implementation_budget(policy.implementation_attempts, policy.coding_profile)
             return self._planned_case_budget()
         available_designs = {(row['design']['id'], row['design']['version'])
                              for row in discover_designs() if row['supported_on_v5']}
@@ -1053,6 +1094,19 @@ def _baseline_regression(baseline: dict, candidate: dict) -> str:
 def verify_study(root: Path) -> dict:
     directory = study_directory(root)
     grant, _ = open_grant(root)
+    policy = grant.spec.rsi_study
+    live = policy.live if policy else None
+    if live and live.retry_untested_round:
+        from .rsi_baseline_recovery import retained_recovery_round
+
+        assert live.baseline_recovery is not None
+        _, source_record, source_lineage = retained_recovery_round(
+            live.baseline_recovery.source_root, live.retry_untested_round)
+        paths = list((directory / 'rounds').glob('*/plan.json'))
+        expected = directory / 'rounds' / live.retry_untested_round.round_id / 'plan.json'
+        if paths and (paths != [expected] or read_record(expected) != source_record
+                      or _retained_lineage(expected.parent) != source_lineage):
+            raise JournalIntegrityError('Replayed recovery differs from the original scientific commitment')
     rounds = {}
     for path in sorted((directory / 'rounds').glob('*')):
         if not (path / 'plan.json').exists():

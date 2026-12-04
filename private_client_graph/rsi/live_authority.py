@@ -17,7 +17,7 @@ from private_client_graph.research.live_accounting import (
 from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.retained_inputs import value_digest
 
-from .contracts import Commit, Contract, Digest
+from .contracts import CODING_CALLS, CODING_OUTPUT, CODING_RELAY_INPUT, CodingProfile, Commit, Contract, Digest
 from .implementation import private_root
 
 Phase = Literal['coding', 'parent', 'candidate']
@@ -38,6 +38,7 @@ def runtime_commitments() -> tuple[str, str]:
 class Allowance(Contract):
     model: str
     calls: int
+    input_limit: int = INPUT_LIMIT
     output_limit: int
     input_rate: Decimal
     output_rate: Decimal
@@ -51,12 +52,14 @@ class Allowance(Contract):
 
     @property
     def reserve_usd(self) -> Decimal:
-        return self.usd(TokenUsage(input_tokens=INPUT_LIMIT, output_tokens=self.output_limit))
+        return self.usd(TokenUsage(input_tokens=self.input_limit, output_tokens=self.output_limit))
 
 
-def allowance(phase: Phase) -> Allowance:
+def allowance(phase: Phase, coding_profile: CodingProfile | None = None) -> Allowance:
     if phase == 'coding':
-        return Allowance(model='deepseek-v4-pro', calls=12, output_limit=4096, input_rate=Decimal('1.32'),
+        return Allowance(model='deepseek-v4-pro', calls=CODING_CALLS if coding_profile else 12,
+                         input_limit=CODING_RELAY_INPUT if coding_profile else INPUT_LIMIT,
+                         output_limit=CODING_OUTPUT if coding_profile else 4096, input_rate=Decimal('1.32'),
                          output_rate=Decimal('3.96'), cached_rate=Decimal('0.044'))
     return Allowance(model='deepseek-flash', calls=CASE_COUNT if phase == 'parent' else 2 * CASE_COUNT,
                      output_limit=2048, input_rate=Decimal('0.30'), output_rate=Decimal('1.20'),
@@ -100,6 +103,8 @@ class Approval(Contract):
 
 
 class LiveLedger:
+    coding_profile = None
+
     def __init__(self, root: Path, plan: LivePlan):
         self.root = private_root(root)
         recorded = LivePlan.model_validate_json((self.root / 'plan.json').read_bytes())
