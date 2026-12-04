@@ -41,7 +41,6 @@ def job_key(round_id: str) -> str:
     return f'{RSI_IMPLEMENTATION}-{round_id}'
 
 
-
 def architecture_references(directory: Path, policy: RsiStudyPolicy) -> dict[str, str]:
     """Publish stable names from this study's admission records and incumbent history."""
     references = {'incumbent': incumbent(directory, policy), 'baseline': policy.baseline}
@@ -57,6 +56,22 @@ def architecture_references(directory: Path, policy: RsiStudyPolicy) -> dict[str
         if admission.disposition == 'passed' and admission.trusted_tests is not None:
             references[f'candidate:{TypeAdapter(Key).validate_python(round_id)}'] = admission.candidate
     return references
+
+
+def verified_architecture_reference(root: Path, directory: Path, owner: StudyPlan, reference: str) -> str | None:
+    policy = owner.spec.rsi_study
+    assert policy is not None
+    if reference == 'incumbent':
+        return incumbent(directory, policy)
+    if reference == 'baseline':
+        return policy.baseline
+    round_id = TypeAdapter(Key).validate_python(reference.removeprefix('candidate:'))
+    key = job_key(round_id)
+    if not (directory / key / 'result.json').is_file() or not (directory / 'rounds' / round_id / 'plan.json').is_file():
+        return None
+    seal = verify_implementation(root, directory, owner, key=key).implementation
+    return seal.candidate if seal and seal.disposition == 'passed' and seal.trusted_tests is not None else None
+
 
 def baseline_runtime(policy: RsiStudyPolicy) -> Admission:
     runtime = Admission(candidate=policy.baseline, parent=None, tree=policy.baseline_tree, image=policy.image)

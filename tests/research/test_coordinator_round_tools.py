@@ -96,6 +96,16 @@ def test_parent_reference_never_guesses_or_accepts_an_unadmitted_candidate(selec
     assert selector not in str(feedback)
 
 
+@pytest.mark.parametrize('selector', ['incumbent', 'candidate:prior'])
+def test_architecture_selector_cannot_rebind_the_retained_catalogue(selector):
+    arguments = intervention_plan()
+    arguments['intervention']['parent'] = selector
+    with pytest.raises(ToolValidationError) as error:
+        _decode(call('commit_round', **arguments), ('commit_round',), rsi=True, references=REFERENCES,
+                verify_reference=lambda _: 'd' * 40)
+    assert error.value.rejection()['validation_feedback']['issues'][0]['code'] == 'stale_architecture'
+
+
 def test_distinct_architecture_aliases_cannot_claim_the_same_commit_twice():
     arguments = intervention_plan()
     arguments['intervention']['additional_ancestry'] = ['candidate:prior']

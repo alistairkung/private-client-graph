@@ -1,10 +1,13 @@
 """Translate RSI tool selectors into canonical, immutable research inputs."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from .contracts import InspectDocument, RoundPlan, RsiInspectDocument, RsiRoundArguments
 from .tool_feedback import ToolValidationError
+
+
+VerifyReference = Callable[[str], str | None]
 
 
 @dataclass(frozen=True)
@@ -50,12 +53,13 @@ def describe_architectures(name: str, schema: dict, references: Mapping[str, str
 
 
 def resolve_round(action: RsiRoundArguments, references: Mapping[str, str],
-                  fixed_terms: FixedRoundTerms | None = None) -> RoundPlan:
+                  fixed_terms: FixedRoundTerms | None = None,
+                  verify: VerifyReference | None = None) -> RoundPlan:
     if fixed_terms is not None:
         fixed_terms.validate(action)
     intervention = action.intervention
-    parent = _resolve(intervention.parent, references, tool='commit_round', field='intervention.parent')
-    ancestry = [_resolve(reference, references, tool='commit_round', field=f'intervention.additional_ancestry.{index}')
+    parent = _resolve(intervention.parent, references, verify, tool='commit_round', field='intervention.parent')
+    ancestry = [_resolve(reference, references, verify, tool='commit_round', field=f'intervention.additional_ancestry.{index}')
                 for index, reference in enumerate(intervention.additional_ancestry)]
     if parent in ancestry or len(set(ancestry)) != len(ancestry):
         raise ToolValidationError('commit_round', field='intervention.additional_ancestry', code='duplicate_architecture',
@@ -65,14 +69,19 @@ def resolve_round(action: RsiRoundArguments, references: Mapping[str, str],
                          'parent': parent, 'additional_ancestry': ancestry}})
 
 
-def resolve_document(action: RsiInspectDocument, references: Mapping[str, str]) -> InspectDocument:
-    candidate = _resolve(action.candidate, references, tool='inspect_document', field='candidate')
+def resolve_document(action: RsiInspectDocument, references: Mapping[str, str],
+                     verify: VerifyReference | None = None) -> InspectDocument:
+    candidate = _resolve(action.candidate, references, verify, tool='inspect_document', field='candidate')
     return InspectDocument(path=action.path, line=action.line, candidate=candidate)
 
 
-def _resolve(reference: str, references: Mapping[str, str], *, tool: str, field: str) -> str:
+def _resolve(reference: str, references: Mapping[str, str], verify: VerifyReference | None,
+             *, tool: str, field: str) -> str:
     candidate = references.get(reference)
     if candidate is None:
         raise ToolValidationError(tool, field=field, code='unavailable_architecture',
                                   message='Use incumbent, baseline, or a candidate identifier in architecture_references.')
+    if verify is not None and verify(reference) != candidate:
+        raise ToolValidationError(tool, field=field, code='stale_architecture',
+                                  message='This identifier no longer names the advertised admission. Use the current catalogue.')
     return candidate

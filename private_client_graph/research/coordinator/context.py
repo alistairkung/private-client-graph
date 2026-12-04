@@ -158,7 +158,7 @@ def inspect_round(study: Study, action: InspectRound) -> dict:
 def rsi_round_references(study: Study, status: dict) -> dict:
     """Expose the round/arm, slot and Case-index handles used by RSI tools."""
     references = {}
-    # Existing status lists every round. Keep detailed handles for open and recent rounds.
+    # Existing status lists every round. An open round always gets its handles.
     rounds = dict.fromkeys([*status['open_rounds'], *status['rounds'][-8:]])
     for round_id in rounds:
         directory = study.directory / 'rounds' / round_id
@@ -167,9 +167,12 @@ def rsi_round_references(study: Study, status: dict) -> dict:
             path = directory / f'{arm}-run.json'
             if path.is_file():
                 arms[arm] = read_record(path)['run_id']
-        slots = {path.stem: read_record(path)['case_id'] for path in sorted((directory / 'cases').glob('*.json'))}
+        slots = sorted((directory / 'cases').glob('*.json'))
+        ordered = sorted(slots, key=lambda path: ((directory / 'completed-cases' / path.name).is_file(), path.name))
         result = directory / 'result.json'
-        references[round_id] = {'runs_by_arm': arms, 'cases_by_slot': slots,
+        references[round_id] = {'runs_by_arm': arms, 'cases_by_slot': {path.stem: read_record(path)['case_id']
+                                                                     for path in ordered[:32]},
+                                'commissioned_slot_count': len(slots),
                                 'completed_case_ids': [row['case_id'] for row in read_record(result)['cases']]
                                 if result.is_file() else []}
     return references

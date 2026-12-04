@@ -1,6 +1,7 @@
 """Exercise the production CLI with all chargeable transports substituted."""
 
 from argparse import Namespace
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 import json
 from types import SimpleNamespace
@@ -19,9 +20,10 @@ from private_client_graph.research.coordinator import (
     __main__ as cli, rsi_contracts, rsi_live_fixed, rsi_live_graphs,
 )
 from private_client_graph.research.coordinator.authority import ProviderLimits
+from private_client_graph.research.coordinator.contracts import CloseRound
 from private_client_graph.research.coordinator.deepseek_reasoning import DIRECT_PROFILE
 from private_client_graph.research.coordinator.rsi_contracts import LiveFixedPolicy, RsiStudyPolicy, StandingRequirements
-from private_client_graph.research.coordinator.study import study_directory, verify_study
+from private_client_graph.research.coordinator.study import Study, study_directory, verify_study
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.rsi.execution import Exchange, Observation
 
@@ -36,7 +38,8 @@ from test_rsi_improvement_study import _authorization, intervention_plan
     (profile, scenario)
     for profile in ('gpt-5.5', DIRECT_PROFILE)
     for scenario in ('normal', 'cancel', 'tamper', 'native_resume')
-] + [(DIRECT_PROFILE, scenario) for scenario in ('reason_resume', 'stream_disconnect', 'stream_no_usage', 'stream_cancel', 'wrong_stream_model')])
+] + [(DIRECT_PROFILE, scenario) for scenario in ('reason_resume', 'stream_disconnect', 'stream_no_usage', 'stream_cancel', 'wrong_stream_model',
+    'active_evaluation_resume')])
 def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted_comparator(
         tmp_path, monkeypatch, v4_archive, scenario, profile):
     root = tmp_path / 'study'
@@ -262,6 +265,27 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
             run_authorized_evaluation(root, run_id, 'substituted-deepseek')
         assert len(judgments) == before
         return
+
+    if scenario == 'active_evaluation_resume':
+        native_continue = rsi_live_fixed.continue_evaluation
+        interrupted_pair = []
+
+        def interrupt_pair_once(run_root, run_id, **kwargs):
+            binding = json.loads((run_root / run_id / 'v5-binding.json').read_text())
+            if binding['request'].get('rsi_pair') and not interrupted_pair:
+                interrupted_pair.append(run_id)
+                raise KeyboardInterrupt
+            return native_continue(run_root, run_id, **kwargs)
+
+        monkeypatch.setattr(rsi_live_fixed, 'continue_evaluation', interrupt_pair_once)
+        with pytest.raises(KeyboardInterrupt):
+            cli._dispatch(command)
+        assert len(interrupted_pair) == 1
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            study = Study(root, executor=executor, case_provider=lambda _: None, candidate=lambda _: None)
+            with pytest.raises(ValueError, match='Resume the active fixed Evaluation'):
+                study.close_round(CloseRound(round_id='first', rationale='Try to close an unsettled round.'))
+        assert not (study_directory(root) / 'rounds' / 'first' / 'closed.json').exists()
 
     if scenario == 'reason_resume':
         with pytest.raises(KeyboardInterrupt):

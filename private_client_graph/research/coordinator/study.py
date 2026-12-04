@@ -50,6 +50,7 @@ from .rsi_operations import active_rsi_jobs, admit_recorded_rsi, cancel_rsi_jobs
 from .rsi_rounds import (
     GraphTransport, admitted_runtime, baseline_runtime, evaluate_arm, incumbent, job_key, prepare_implementation,
     promotion_disposition, promotion_event, round_lineage, verify_intervention_grant,
+    verified_architecture_reference,
 )
 
 
@@ -138,6 +139,11 @@ class Study:
             protected=self.plan.interpretation + protected, check_dispatch=self.check_dispatch, key=key,
             protected_providers=self.protected_providers(exclude_implementation=True))
         return outcome.model_dump(mode='json')
+
+    def verify_architecture_reference(self, reference: str) -> str | None:
+        if reference == 'incumbent':
+            _verify_committed_promotions(self.root, self.directory, self.plan)
+        return verified_architecture_reference(self.root, self.directory, self.plan, reference)
 
     def commit_round(self, round_plan: RoundPlan) -> dict:
         directory = self._round_dir(round_plan)
@@ -430,6 +436,9 @@ class Study:
 
     def close_round(self, action: CloseRound) -> dict:
         directory, _ = self._round(action)
+        policy = self.plan.spec.rsi_study
+        if policy is not None and policy.live is not None and _fixed_evaluation_pending(self.directory):
+            raise ValueError('Resume the active fixed Evaluation with evaluate using its open round_id before closing')
         if (directory / 'result.json').exists() or _round_active_children(directory):
             raise ValueError('Retain evaluated results and reconcile any active native work first')
         closure = {'verdict': 'inconclusive', 'reason': action.rationale, 'commissioning': _commissioning(directory)}
@@ -846,11 +855,15 @@ def implementation_jobs(directory: Path) -> tuple[str, ...]:
     return tuple(sorted(path.name for path in directory.glob(f'{RSI_IMPLEMENTATION}*') if path.is_dir()))
 
 
+def _fixed_evaluation_pending(directory: Path) -> list[Path]:
+    return [path for path in (directory / 'fixed-evaluations').glob('*/run.json')
+            if not (path.parent / 'result.json').exists()]
+
+
 def _active_children(directory: Path) -> list[dict]:
     native = [child for round_dir in _open_rounds(directory) for child in _round_active_children(round_dir)]
     native.extend({'kind': 'evaluation', 'id': read_record(path)['run_id']}
-                  for path in (directory / 'fixed-evaluations').glob('*/run.json')
-                  if not (path.parent / 'result.json').exists())
+                  for path in _fixed_evaluation_pending(directory))
     native.extend({'kind': 'rsi_implementation', 'id': key}
                   for key in implementation_jobs(directory) if implementation_active(directory, key))
     return native + active_rsi_jobs(directory)
