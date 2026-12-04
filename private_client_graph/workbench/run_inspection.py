@@ -21,6 +21,7 @@ from .family_context import RunFamilyContext
 from .contracts import RelationshipOutcome
 from .evidence import relationship_outcomes
 from .execution_contracts import FrozenPlan
+from .partial_pipeline_cost import PartialPipelineCost
 from .run_evaluation import evaluate_run, retained_attempts
 from .parallel_discovery_inspection import ParallelDiscoveryInspection
 from .reconciliation_inspection import ReconciliationInspection
@@ -97,6 +98,8 @@ class RunDetail(BaseModel):
     pipeline_usage: BenchmarkV4Operations | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     reference_cost: ReferenceCostEstimate | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    partial_pipeline_cost: PartialPipelineCost | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
     observations: list[RunObservation]
     provenance: dict[str, Any]

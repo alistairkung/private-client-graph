@@ -515,3 +515,35 @@ it("keeps active unified Runs out of the plot and marks their score cells as loa
   expect(await graphPlot.findByRole("button", { name: /Run 2, Combined Graph F1.*80\.00%/ })).toBeVisible();
   expect(table.getByRole("row", { name: /Run 2/ })).toHaveTextContent("77.00%");
 });
+
+it("reports partial cost coverage separately from complete cost points", async () => {
+  const complete = qualityRun("complete", quality, { live: true });
+  const bounded = qualityRun("bounded", quality, { live: true, unpriced: 2 });
+  bounded.partial_pipeline_cost = {
+    known_subtotal: 0.027, currency: "USD", unpriced_attempts: 2, unknown_usage_attempts: 1,
+    upper_bound: 0.35001, basis: "frozen_rates",
+  };
+  const open = qualityRun("open", quality, { live: true, unpriced: 1 });
+  open.partial_pipeline_cost = {
+    known_subtotal: 0.019, currency: "USD", unpriced_attempts: 1, unknown_usage_attempts: 1,
+    upper_bound: null, basis: "reference_rate",
+  };
+  readSummary.mockImplementation(async (id) => scoreSummary(id, 0.62, "complete"));
+  const runs = [complete, bounded, open];
+  render(<RunChart workspace={{ name: "Synthetic comparison", run_ids: runs.map(({ id }) => id) } as WorkspaceDetail}
+    runs={runs} selected={complete.id} select={vi.fn()} />);
+  expect(screen.queryByRole("table", { name: "Incomplete pipeline cost estimates" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("tab", { name: "Vs Cost" }));
+  const graph = within(screen.getByRole("figure", { name: /Combined Graph F1/ }));
+  expect(graph.getAllByRole("button")).toHaveLength(1);
+  expect(graph.getByRole("button", { name: /^Run 1,/ })).toBeVisible();
+  const evidence = within(screen.getByRole("figure", { name: "Evidence-Adjusted F1" }));
+  expect(await evidence.findByRole("button", { name: /^Run 1,/ })).toBeVisible();
+  expect(evidence.getAllByRole("button")).toHaveLength(1);
+  const table = within(screen.getByRole("table", { name: "Incomplete pipeline cost estimates" }));
+  const cells = (name: string) => within(table.getByRole("row", { name: new RegExp(name) }))
+    .getAllByRole("cell").map(cell => cell.textContent);
+  expect(cells("Run 2")).toEqual(["USD 0.0270 · Frozen rates", "2", "1", "USD 0.3501"]);
+  expect(cells("Run 3")).toEqual(["USD 0.0190 · Reference rates", "1", "1", "Unavailable"]);
+  expect(table.queryByRole("row", { name: /Run 1/ })).not.toBeInTheDocument();
+});

@@ -1097,6 +1097,15 @@ export type ParallelWorkerInspection = {
   raw_response?: Record<string, unknown> | null;
 };
 
+export type PartialPipelineCost = {
+  known_subtotal: number | null;
+  currency: string | null;
+  unpriced_attempts: number;
+  unknown_usage_attempts: number;
+  upper_bound: number | null;
+  basis: "frozen_rates" | "reference_rate";
+};
+
 export type Preview = {
   proposal: Proposal;
   agent_design?: AgentDesignLabel | null;
@@ -1697,6 +1706,7 @@ export type RunDetail = {
   quality?: EvidenceQuality | null;
   pipeline_usage?: BenchmarkV4Operations | null;
   reference_cost?: ReferenceCostEstimate | null;
+  partial_pipeline_cost?: PartialPipelineCost | null;
   observations: Array<RunObservation>;
   provenance: Record<string, unknown>;
   artifact_digest: string;

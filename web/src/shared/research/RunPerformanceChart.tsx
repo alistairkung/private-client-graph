@@ -3,6 +3,7 @@ import { LayoutGroup, motion, useReducedMotion } from "motion/react";
 import { metric, researchText, type ResearchText } from "./presentation";
 import { RunPerformancePlot, type PlotPoint, type PlotTick } from "./RunPerformancePlot";
 import { PerformanceRunTable, type PerformanceTableRun } from "./PerformanceRunTable";
+import { IncompleteRunCosts, type IncompleteCost } from "./IncompleteRunCosts";
 import "./run-performance-chart.css";
 
 export { metric } from "./presentation";
@@ -47,6 +48,7 @@ export type PerformanceRun = {
   cost: { total: number | null; currency: string | null };
   costBasis?: "verified_provider_estimate" | "reference_rate_estimate";
   fullPipelineCost?: boolean;
+  incompleteCost?: IncompleteCost;
   scopeIdentity: string | null;
   eligibility: {
     f1_by_run: boolean;
@@ -292,6 +294,7 @@ function ComparisonResults({ series, showSharedQualifier, showCost, plotProps, r
         })}
       </div>
       {costNote}
+      {showCost && <IncompleteRunCosts rows={rows} />}
       {compactScores ? <details className="exact-run-scores"><summary>Exact run scores</summary>{table}</details> : table}
     </>
   );

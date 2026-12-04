@@ -166,6 +166,7 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
     const evaluationAllowsCost = !unified || summary?.state === "complete" ||
       (versioned && (summary?.state === "complete_with_failures" || summary?.state === "pending"));
     const costReady = published && complete && evaluationAllowsCost;
+    const partial = costReady && !cost ? run.partial_pipeline_cost : undefined;
     return {
       id: run.id,
       lifecycle: runStatusLabel(run, summary?.state),
@@ -190,6 +191,14 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
       cost: (published ? cost : null) ?? { total: null, currency: null },
       costBasis: reference ? "reference_rate_estimate" : frozenCost ? "verified_provider_estimate" : undefined,
       fullPipelineCost: true,
+      incompleteCost: partial ? {
+        knownSubtotal: partial.known_subtotal,
+        currency: partial.currency,
+        unpricedAttempts: partial.unpriced_attempts,
+        unknownUsageAttempts: partial.unknown_usage_attempts,
+        upperBound: partial.upper_bound,
+        basis: partial.basis,
+      } : undefined,
       scopeIdentity: `${mixed.scope_sha256}:${mixed.scoring_sha256}:${mixed.observation_origin}`,
       eligibility: {
         f1_by_run: published && (quality ? state !== "unmeasured" : complete),
