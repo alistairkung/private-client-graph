@@ -2,7 +2,7 @@
 
 Design draft. The owner resolves one consequential question at a time. Each
 agreed decision, rationale, constraint and implication is recorded here and
-pushed before the next question. Q1 through Q4 are agreed. Q5 is open.
+pushed before the next question. Q1 through Q5 are agreed. Q6 is open.
 
 ## Research objective
 
@@ -310,6 +310,77 @@ controlled intervention from a precommitted comparison of complete
 architectures. Reuse those comparisons and retain the distinct dispositions
 and verified incumbent transition in the study record. The protected RSI
 feasibility comparison currently covers direct parents and exact scoring.
-Q5 will establish how Case exposure and custody support the different claims.
+Q5 establishes how Case exposure and custody support the different claims.
 [Benchmark v5 comparison](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/private_client_graph/research/benchmark_v5/comparison.py#L33-L120) ·
 [RSI feasibility comparison](https://github.com/alistairkung/private-client-graph/blob/cda54e8be44a612dcc737b4cd6b0a15c2c2b0592/private_client_graph/rsi/evaluation_v5.py#L140-L155)
+
+## Q5 — How does RSI reuse Cases while protecting independent evidence?
+
+**Agreed decision**. Use the same Benchmark v5 Case Generation, qualification,
+snapshot, Evaluation and custody mechanisms for three scientific purposes.
+Distinguish reusable development and regression Cases, fresh confirmation
+Cases for formal findings and study promotion, and untouched final Cases for
+independent generalization.
+
+### Development and regression
+
+Allow detailed development diagnostics to inform hypotheses, implementation
+and debugging within the RSI information boundary. Let the reusable regression
+portfolio grow as the study discovers weaknesses and application requirements.
+Completed confirmation cohorts can join it after their experimental disposition
+is settled and their release is recorded. The Coordinator may select a
+justified regression subset when it supplies sufficient evidence against
+the standing application requirements in Q4.
+
+### Fresh confirmation
+
+When earlier observations shaped a hypothesis or intervention, independently
+devise documentary histories for confirmation. Several independent histories
+can deliberately exercise the same mechanism. Superficial variations of an
+existing history share its dependence for this purpose.
+
+Track exposure across the Coordinator, coding agent, candidate implementation
+process and delegated tools. Determine independence and untouched status from
+documentary lineage and exposure evidence, with Case identifiers, Source
+fingerprints and admission labels as supporting checks.
+
+Freeze the candidate, cohort eligibility, comparison commitments and
+inclusion and exclusion rules before relevant treatment results are visible.
+Retain transparent commissioning, qualification, inclusion and exclusion
+records. Apply the committed rules regardless of candidate performance and
+keep any additional commissioning within the precommitted design and stopping
+rules. A narrower population identified from results requires a new
+experimental commitment.
+
+### Untouched final evaluation
+
+Keep final evaluation under independent owner-side custody. Precommit an
+application-relevant evaluation plan and seal the final candidate and
+comparators before their execution environments receive final material. Compare
+against the original Hackathon Baseline. Include human-developed architectures
+only where separately agreed.
+
+Provide the isolated execution runtime with the documentary inputs needed for
+each Case. Isolate execution state between Cases. Keep final material out of
+the research notebook, coding environment, persistent candidate state and
+subsequent improvement decisions. Keep references, detailed results, traces
+and other revealing artifacts in trusted custody until authorized release.
+Treat released material as exposed. Further development requires a new
+independent final cohort for the next untouched generalization claim.
+
+### Rationale and implications
+
+Benchmark v5 already verifies frozen snapshots and records owner-authorized
+release for development. Its duplicate check fingerprints frozen Source
+titles and text, and its original admission visibility persists after
+release. Extend exposure and eligibility tracking to verify the intended
+scientific use. Reuse the existing qualification framework.
+[Snapshot custody and release](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/private_client_graph/research/benchmark_v5/snapshot.py#L77-L157) ·
+[Portfolio independence](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/docs/workflows/benchmark-v5.md#L40-L43) ·
+[Benchmark v5 publication and exposure design](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/docs/design/benchmark-v5.md#L85-L93)
+
+Reserve sufficient resources for fresh confirmation and independent final
+Evaluation. The Coordinator justifies the amount and breadth of confirmation
+and regression coverage for each claim and promotion decision. If independent
+evidence falls short within the grant, preserve the narrower findings and
+apply the original promotion and generalization requirements.
