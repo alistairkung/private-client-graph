@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { percentMetric } from "../../src/shared/research/presentation";
-import type { ArchitectureBaselineRow, ArchitectureComparison, ArchitectureReferenceRateStage, DenseRunInspection, SemanticScoreBound, SemanticScoreBounds } from "../shared/contracts";
+import type { ArchitectureBaselineRow, ArchitectureComparison, ArchitectureReferenceRateStage, DenseRunInspection, LexicalDenseRunInspection, SemanticScoreBound, SemanticScoreBounds } from "../shared/contracts";
 import { ReadState } from "../shared/presentation";
 import { useRead } from "../shared/useRead";
 import { getArchitectureBaseline, getHybridStudy } from "./api";
@@ -35,6 +35,11 @@ export function ArchitectureBaseline() {
       {[...data.dense_characterization.failed_gates, ...data.dense_characterization.inconclusive_gates].map(gate =>
         <p key={gate}>{gate.replaceAll("_", " ")}</p>)}
     </section>}
+    {data.lexical_dense_characterization && <section aria-label="Lexical–dense characterization">
+      <p role="status">Lexical–dense characterization · Q8 progression {data.lexical_dense_characterization.progression}</p>
+      {[...data.lexical_dense_characterization.failed_gates, ...data.lexical_dense_characterization.inconclusive_gates].map(gate =>
+        <p key={gate}>{gate.replaceAll("_", " ")}</p>)}
+    </section>}
     <p className="architecture-baseline-campaign">
       Supplementary semantic campaign: {data.campaign.reserved_attempts}/{data.campaign.maximum_attempts} attempts reserved · conservative incurred-cost bound {usd.format(Number(data.campaign.bound_usd))} · authorized ceiling {usd.format(Number(data.campaign.authorized_usd))}
     </p>
@@ -65,7 +70,8 @@ export function ArchitectureBaseline() {
       </div>
       <PairedComparisons comparisons={data.comparisons} rows={data.rows} />
       {data.rows.map((row) => <ArchitectureDetails key={`${row.architecture}:${row.arm}:${row.run_id}:details`} row={row}
-        inspection={data.dense_characterization?.runs.find(run => run.run_id === row.run_id)} />)}
+        inspection={data.lexical_dense_characterization?.runs.find(run => run.run_id === row.run_id)
+          ?? data.dense_characterization?.runs.find(run => run.run_id === row.run_id)} />)}
     </>}
     <CIBenchmarkCost />
     <HybridReflectionResults />
@@ -187,7 +193,9 @@ function U8Summary({ row }: { row: ArchitectureBaselineRow }) {
   </>;
 }
 
-function ArchitectureDetails({ row, inspection }: { row: ArchitectureBaselineRow; inspection?: DenseRunInspection }) {
+type RetrievalInspection = DenseRunInspection | LexicalDenseRunInspection;
+
+function ArchitectureDetails({ row, inspection }: { row: ArchitectureBaselineRow; inspection?: RetrievalInspection }) {
   const operations = row.operations.graph;
   const judge = row.operations.judge;
   return <details className="architecture-baseline-details">
@@ -245,7 +253,7 @@ function ArchitectureDetails({ row, inspection }: { row: ArchitectureBaselineRow
           <strong>{warning.condition} · {warning.status}</strong><p>{warning.message}</p>
         </li>)}</ul> : <p>No semantic assessment warnings.</p>}
       </section>
-      {inspection && <DenseRetrievalDetails inspection={inspection} />}
+      {inspection && <RetrievalDetails inspection={inspection} />}
     </div>
   </details>;
 }
@@ -255,7 +263,7 @@ const retrievalPhaseLabels = {
   execution_roster_replay: "Execution roster replay", pre_dispatch_verification: "Pre-dispatch verification",
 } as const;
 
-function DenseRetrievalDetails({ inspection }: { inspection: DenseRunInspection }) {
+function RetrievalDetails({ inspection }: { inspection: RetrievalInspection }) {
   const coverage = inspection.proof_coverage;
   return <section aria-label="Retrieval inspection">
     <h2>Retrieval inspection</h2>
@@ -278,7 +286,8 @@ function DenseRetrievalDetails({ inspection }: { inspection: DenseRunInspection 
     <dl className="architecture-baseline-usage">
       {inspection.local_retrieval.map(observation => <div key={observation.phase}>
         <dt>{retrievalPhaseLabels[observation.phase]}</dt>
-        <dd>{seconds(observation.wall_seconds)} · {observation.matrix_builds} matrix builds · {observation.matrix_reuses} reuses</dd>
+        <dd>{seconds(observation.wall_seconds)} · {observation.matrix_builds} matrix builds · {observation.matrix_reuses} reuses
+          {"peak_process_mib" in observation && ` · ${format.format(observation.peak_process_mib)} MiB peak process memory`}</dd>
       </div>)}
     </dl>
   </section>;

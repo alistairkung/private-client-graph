@@ -9,13 +9,15 @@ from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, Wor
 
 from .agent_designs import (
     EVIDENCE_COMPLETENESS, EVIDENCE_RECOVERY, HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT,
-    DENSE_HYBRID_RECONCILIATION, PARALLEL_DISCOVERY_REFLECTOR, RETRIEVED_RECONCILIATION_DESIGNS,
+    DENSE_HYBRID_RECONCILIATION, LEXICAL_DENSE_HYBRID_RECONCILIATION, PARALLEL_DISCOVERY_REFLECTOR,
+    RETRIEVED_RECONCILIATION_DESIGNS,
     AgentDesign, AgentDesignCommitment, get_agent_design, legacy_agent_design,
 )
 from .plan import FiniteExperimentPlan
 from .case_metadata import CaseMetadata
 from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, EvidenceStage, EvaluationMode, flash_peak_pricing
 from .dense_contracts import FrozenDenseRetrievalPlan
+from .lexical_dense_contracts import FrozenLexicalDenseRetrievalPlan
 from .retrieval_contracts import FrozenRetrievalPlan
 from .recovery_inputs import RetainedRecoveryLineage, ordered_source_digest
 from .retained_inputs import RetainedCompletenessLineage, RetainedDiscoveryLineage, RetainedInputLineage, input_digests
@@ -54,7 +56,8 @@ class RunPlan(FiniteExperimentPlan):
         default=None, exclude_if=lambda value: value is None)
     retained_completeness_lineage: RetainedCompletenessLineage | None = Field(
         default=None, exclude_if=lambda value: value is None)
-    retrieval: FrozenDenseRetrievalPlan | FrozenRetrievalPlan | None = Field(default=None, exclude_if=lambda value: value is None)
+    retrieval: FrozenLexicalDenseRetrievalPlan | FrozenDenseRetrievalPlan | FrozenRetrievalPlan | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     benchmark_v4_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
     extractor_version: ExtractorVersion = 'v1'
     agent_design: AgentDesignCommitment | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -115,13 +118,15 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('A retrieved reconciliation Run requires its frozen retrieval plan')
         if self.is_dense_reconciliation != isinstance(self.retrieval, FrozenDenseRetrievalPlan):
             raise ValueError('Dense reconciliation requires its registered dense retrieval binding')
-        if self.is_dense_reconciliation:
+        if self.is_lexical_dense_reconciliation != isinstance(self.retrieval, FrozenLexicalDenseRetrievalPlan):
+            raise ValueError('Lexical–dense reconciliation requires its registered combined retrieval binding')
+        if self.is_dense_reconciliation or self.is_lexical_dense_reconciliation:
             from .semantic_evidence.judging import BENCHMARK_COMPARISON_PROMPT_SHA256
 
             if (self.evaluation_mode != 'semantic' or self.evidence_stage is None
                     or self.evidence_stage.derivation_version is None
                     or self.evidence_stage.prompt_sha256 != BENCHMARK_COMPARISON_PROMPT_SHA256):
-                raise ValueError('Dense reconciliation requires the unified sealed comparison judge')
+                raise ValueError('Local embedding retrieval requires the unified sealed comparison judge')
 
         if bool(self.retained_recovery_lineage) != self.is_evidence_recovery:
             raise ValueError('Evidence Recovery requires retained Exact-Edge lineage')
@@ -296,6 +301,10 @@ class RunPlan(FiniteExperimentPlan):
     @property
     def is_dense_reconciliation(self) -> bool:
         return self.agent_design is not None and self.agent_design.id == DENSE_HYBRID_RECONCILIATION
+
+    @property
+    def is_lexical_dense_reconciliation(self) -> bool:
+        return self.agent_design is not None and self.agent_design.id == LEXICAL_DENSE_HYBRID_RECONCILIATION
 
     @property
     def graph_output_tokens(self) -> int:
