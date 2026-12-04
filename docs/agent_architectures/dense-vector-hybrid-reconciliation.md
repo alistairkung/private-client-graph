@@ -116,6 +116,16 @@ Preserve all 35 Conditions per arm, the Source order and digests, verified Disco
 
 Use the canonical qualified cohort of 34 Conditions, 71 formal Evidence targets and 30 Multi-Source targets. Report Qualified Graph F1, Evidence-Adjusted F1, Evidence Support, Proof Completion and Multi-Source Coverage with canonical unresolved bounds. Report U8 graph, publication and exact reference-citation overlap separately. Show same-arm differences against both sealed comparators and the equal-weight mean of the two arms. Add the context and cost measurements from Q5. Evaluator-only diagnostics compare selected excerpt, worker Evidence and union coverage of proof members and complete alternative routes. Inspect aliases, contradictions, cross-Source proof members and complementary context when supported by evaluator annotations. Retrieval sees the verified worker packet and Sources only.
 
+The sealed semantic follow-up still reports the same equal-arm scores and Multi-Source Coverage bounds. It adds one Arm B BM25 judge reservation without changing a score bound.
+
+| Qualified metric | Full-context Hybrid | BM25 Hybrid |
+| --- | ---: | ---: |
+| Graph F1 | 86.26% | 85.64% |
+| Evidence-Adjusted F1 | 84.18% | 83.45% |
+| Evidence Support | 81.69% | 81.69% |
+| Proof Completion | 70.42% | 69.72% |
+| Multi-Source Coverage | 62.89–63.22% | 60.11–60.78% |
+
 Apply [original BM25 Q8](https://github.com/alistairkung/private-client-graph/pull/265) unchanged against full-context Hybrid. The direct BM25 comparison characterizes the retrieval difference. Its original failed Q8 verdict remains in the report with the provider connection failure as the cause of the availability breach.
 
 | Q8 gate | Existing requirement |
