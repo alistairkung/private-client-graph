@@ -20,7 +20,8 @@ Key = Annotated[str, Field(pattern=r'^[a-zA-Z0-9_-]{1,80}$')]
 Disposition = Literal['admitted', 'diagnostic_only', 'rejected', 'failed', 'limits_reached', 'cancelled']
 MultiSource = Literal['qualified', 'single_source_alternative', 'check_incomplete']
 Stage = Literal['design', 'author', 'review', 'adjudicate', 'search_plan', 'triage',
-                'utility', 'coordinate', 'extension', 'reflect', 'verify_construction', 'audit_construction']
+                'utility', 'coordinate', 'diagnose_development', 'extension', 'reflect',
+                'verify_construction', 'audit_construction']
 
 
 class Contract(BaseModel):

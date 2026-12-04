@@ -18,9 +18,12 @@ from private_client_graph.research.benchmark_v5.evaluation import (
     EvaluationPlan, EvaluationRequest, EvaluationResult, cancel_evaluation, continue_evaluation, discover_designs, evaluation_status,
     preflight_evaluation, submit_evaluation, verify_evaluation,
 )
+from private_client_graph.research.benchmark_v5.protected_rsi import (
+    ProtectedPair, protected_pair, read_protected_pair, read_rsi_publication, runtime_digest,
+)
 from private_client_graph.research.benchmark_v5.providers import CaseProvider, OpenRouter, Packet, ProviderResponse
 from private_client_graph.research.benchmark_v5.snapshot import (
-    SnapshotSelection, inspect_snapshot, publish_snapshot, verify_snapshot,
+    SnapshotSelection, inspect_snapshot, load_cases, publish_snapshot, verify_snapshot,
 )
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, put_record, read_record
 from private_client_graph.research.evidence_stage import (
@@ -31,10 +34,23 @@ from private_client_graph.research.execution import Provider
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.research.semantic_evidence.assessment import Judge
 
-from .authority import (Budget, CapacityError, Design, available, dispatch_deadline, open_grant, reserve_capacity,
-                        settle_capacity, study_ledger, verify_capacity)
+from .authority import (
+    RSI_IMPLEMENTATION, Budget, CapacityError, Design, ProviderLimits, StudyPlan, available, dispatch_deadline, implementation_budget,
+    open_grant, provider_available, reserve_capacity, settle_capacity, settle_case_capacity, study_ledger, verify_capacity,
+)
 from .contracts import CloseRound, Commission, Eligibility, RoundPlan, RoundRef, RunRef, Slot
 from .outcomes import round_result, round_summary
+from .rsi_contracts import PromoteCandidate, RsiAdmissionRequest, RsiImplementationDispatch
+from .rsi_implementation import (
+    ImplementationTransport, dispatch_implementation, implementation_active, reconcile_implementation, verify_implementation,
+)
+from .rsi_live_graphs import LiveGraphTransport, reconcile_live_graphs
+from .rsi_live_fixed import architecture_budget, architecture_directory, evaluate_architecture, settle_architecture
+from .rsi_operations import active_rsi_jobs, admit_recorded_rsi, cancel_rsi_jobs, verify_rsi_jobs
+from .rsi_rounds import (
+    GraphTransport, admitted_runtime, baseline_runtime, evaluate_arm, incumbent, job_key, prepare_implementation,
+    promotion_disposition, promotion_event, round_lineage, verify_intervention_grant,
+)
 
 
 _GRAPH_DOLLARS = _maximum(AGENT_PEAK_PRICING, AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT)
@@ -61,7 +77,9 @@ class _CaseBoundary(OpenRouter):
 
 class Study:
     def __init__(self, root: Path, *, executor: Executor, case_provider: CaseProvider, candidate: Provider,
-                 judge: Judge | None = None, api_key: str = ''):
+                 judge: Judge | None = None, api_key: str = '',
+                 rsi_transport: ImplementationTransport | None = None,
+                 rsi_graphs: GraphTransport | LiveGraphTransport | None = None):
         self.root = root.resolve()
         self.directory = study_directory(self.root)
         self.plan, _ = open_grant(self.root)
@@ -71,6 +89,8 @@ class Study:
         self.candidate = candidate
         self.judge = judge
         self.api_key = api_key
+        self.rsi_transport = rsi_transport
+        self.rsi_graphs = rsi_graphs
         self.pending: dict[str, Future[CaseResult]] = {}
 
     def check_dispatch(self) -> None:
@@ -88,32 +108,100 @@ class Study:
             return True
         return False
 
+    def admit_rsi(self, action: RsiAdmissionRequest) -> dict:
+        if any(child['kind'] != 'recorded_rsi' for child in _active_children(self.directory)):
+            raise ValueError('Reconcile active native work before an RSI admission')
+        result = admit_recorded_rsi(self.root, self.directory, self.plan, action,
+                                    protected=self.plan.interpretation + self.protected_capacity(),
+                                    check_dispatch=self.check_dispatch)
+        return result.model_dump(mode='json')
+
+    def implement_rsi(self, action: RsiImplementationDispatch) -> dict:
+        if self.rsi_transport is None:
+            raise ValueError('The trusted RSI implementation transport is unavailable')
+        policy = self.plan.spec.rsi_study
+        key = RSI_IMPLEMENTATION
+        if policy is not None:
+            if action.round_id is None:
+                raise ValueError('Select the precommitted intervention round')
+            directory, plan = self._round(RoundRef(round_id=action.round_id))
+            if plan.intervention is None or any((directory / name).exists() for name in ('result.json', 'closed.json')):
+                raise ValueError('Implement only an open, precommitted RSI intervention')
+            key = job_key(plan.round_id)
+        if any(child['kind'] != 'rsi_implementation' or child['id'] != key
+               for child in _active_children(self.directory)):
+            raise ValueError('Reconcile active native work before RSI implementation')
+        if policy is not None:
+            key = prepare_implementation(self.directory, policy, plan, self.rsi_transport)
+        protected = self.protected_capacity(exclude_implementation=True)
+        outcome = dispatch_implementation(self.root, self.directory, self.plan, self.rsi_transport,
+            protected=self.plan.interpretation + protected, check_dispatch=self.check_dispatch, key=key,
+            protected_providers=self.protected_providers(exclude_implementation=True))
+        return outcome.model_dump(mode='json')
+
     def commit_round(self, round_plan: RoundPlan) -> dict:
         directory = self._round_dir(round_plan)
         path = directory / 'plan.json'
         proposed = round_plan.model_dump(mode='json')
         digest = value_digest(proposed)
-        commitment = {'plan': proposed, 'digest': digest}
         if path.exists():
-            put_record(path, commitment)
+            retained = read_record(path)
+            if retained['plan'] != proposed or retained['digest'] != digest:
+                raise ValueError('The precommitted round cannot be replaced')
             return {'round_id': round_plan.round_id, 'digest': digest}
         if _open_rounds(self.directory):
             raise ValueError('Close the current round before committing a follow-up')
         if _allocation(round_plan) > self.plan.spec.desired_cases:
             raise ValueError('The round allocation exceeds the desired benchmark size')
-        needs_judge = round_plan.outcome.metric != 'graph_f1' or round_plan.guardrails.evidence is not None
-        if not round_plan.exploratory and needs_judge and round_plan.judge_calls == 0:
-            raise ValueError('Precommit a semantic judge allowance for a controlled Evidence outcome')
-        self._check_designs(round_plan)
-        needed = self._paired_budget(round_plan) + self.plan.interpretation
-        needed += _case_budget(self.plan.spec.case_policy.limits)
+        policy = self.plan.spec.rsi_study
+        if (policy is None) != (round_plan.intervention is None):
+            raise ValueError('Use the experiment contract authorized by the study grant')
+        if policy is not None and policy.live is not None:
+            live = policy.live
+            if len(list((self.directory / 'rounds').glob('*/plan.json'))) >= live.max_rounds:
+                raise CapacityError('The fixed development comparison ceiling has been reached')
+            if round_plan.judge_calls != live.judge_calls_per_architecture or round_plan.run_seconds != live.evaluation_seconds:
+                raise ValueError('Use the frozen fixed-benchmark judge and Evaluation time envelopes')
+        needs_judge = (policy is not None or round_plan.outcome.metric != 'graph_f1'
+                       or round_plan.guardrails.evidence is not None)
+        if (policy is not None or not round_plan.exploratory) and needs_judge and round_plan.judge_calls == 0:
+            raise ValueError('Precommit a semantic judge allowance for controlled Evaluation')
+        case_budget = self._planned_case_budget()
+        execution = self._paired_budget(round_plan)
+        needed = execution + self.plan.interpretation + case_budget
+        if policy is None:
+            self._check_designs(round_plan)
+        else:
+            if policy.mode == 'fixed':
+                snapshot = self.fixed_snapshot()
+                if (len(round_plan.cohorts) != 1 or _allocation(round_plan) != len(snapshot.roster)
+                        or round_plan.cohorts[0].minimum != len(snapshot.roster)):
+                    raise ValueError('Fixed mode uses every Case in the owner-pinned development roster')
+            coding = implementation_budget(policy.implementation_attempts)
+            needed += coding
+            balances = provider_available(self.root, self.plan)
+            if balances is None or not (balances.deepseek >= (execution + coding).usd
+                                        and balances.openrouter >= (case_budget + self.plan.interpretation).usd):
+                raise CapacityError('The provider ceilings cannot protect implementation, paired Evaluation and interpretation')
+            _verify_committed_promotions(self.root, self.directory, self.plan)
+            lineage = round_lineage(self.root, self.directory, self.plan, round_plan)
+            if policy.live is not None:
+                comparator = admitted_runtime(self.root, self.directory, self.plan, lineage['comparator'])
+                if not (architecture_directory(self.root, comparator) / 'result.json').exists():
+                    raise ValueError('Select the incumbent or an admitted parent with a settled fixed Evaluation')
         if not needed.fits(available(self.root, self.plan)):
-            raise CapacityError('The study cannot protect commissioning, both evaluation arms and interpretation')
+            raise CapacityError('The study cannot protect the required work and interpretation')
+        commitment = {'plan': proposed, 'digest': digest}
+        if policy is not None:
+            commitment['lineage'] = value_digest(lineage)
+            put_record(directory / 'lineage.json', lineage)
         put_record(path, commitment)
         return {'round_id': round_plan.round_id, 'digest': digest,
-                'protected_evaluation': self._paired_budget(round_plan).model_dump(mode='json')}
+                'protected_evaluation': execution.model_dump(mode='json')}
 
     def commission(self, action: Commission) -> dict:
+        if self.plan.spec.rsi_study is not None and self.plan.spec.rsi_study.mode == 'fixed':
+            raise ValueError('Fixed mode uses the pinned development Cases and cannot commission Cases')
         directory, round_plan = self._round(action)
         path = directory / 'cases' / f'{action.slot}.json'
         if path.exists():
@@ -136,7 +224,16 @@ class Study:
         needed = self._paired_budget(round_plan) + self.plan.interpretation
         needed += self._protected_controls(round_plan, eligibility, cohort.name)
         bound = _case_budget(case_plan.request.limits)
-        authority = reserve_capacity(self.root, key, case_plan.digest, bound, protected=needed, kind='case')
+        downstream = self._paired_budget(round_plan)
+        protected_providers = ProviderLimits(openrouter=(self.plan.interpretation +
+            self._protected_controls(round_plan, eligibility, cohort.name)).usd, deepseek=downstream.usd)
+        if round_plan.intervention is not None:
+            coding = self._pending_coding(round_plan)
+            needed += coding
+            protected_providers = ProviderLimits(openrouter=protected_providers.openrouter,
+                                                 deepseek=protected_providers.deepseek + coding.usd)
+        authority = reserve_capacity(self.root, key, case_plan.digest, bound, protected=needed, kind='case',
+                                     protected_providers=protected_providers)
         identity = submit_case(self.root, case_plan, request_key=key, authority=authority)
         put_record(path, {'case_id': identity, 'request': action.model_dump(mode='json'), 'operation': key})
         self.pending[identity] = dispatch_case(self.root, identity, self.case_provider, executor=self.executor)
@@ -186,9 +283,13 @@ class Study:
             return round_summary(read_record(directory / 'result.json'))
         if (directory / 'closed.json').exists():
             raise ValueError('The round already closed without evaluation')
+        if active_rsi_jobs(self.directory):
+            raise ValueError('Reconcile active RSI admission before starting another evaluation')
         outstanding = _round_active_children(directory)
         if any(child['kind'] == 'case' for child in outstanding):
             raise ValueError('Reconcile outstanding Cases before evaluation')
+        if plan.intervention is not None:
+            return self._evaluate_rsi(directory, plan)
         snapshot = self._freeze_snapshot(directory, plan)
         baseline = self._run_arm(directory, plan, snapshot, 'baseline')
         if baseline is None:
@@ -204,6 +305,116 @@ class Study:
         result['commissioning'] = _commissioning(directory)
         put_record(directory / 'result.json', result)
         return round_summary(result)
+
+    def initial_fixed_baseline(self) -> None:
+        policy = self.plan.spec.rsi_study
+        if policy is None or policy.live is None:
+            return
+        if not isinstance(self.rsi_graphs, LiveGraphTransport):
+            raise ValueError('The trusted live graph transport is unavailable')
+        if (self.directory / 'terminal.json').exists():
+            return
+        baseline = baseline_runtime(policy)
+        directory = self.directory / 'fixed-baseline'
+        if not (directory / 'baseline-result.json').exists():
+            cache = architecture_directory(self.root, baseline)
+            if not (cache / 'run.json').exists():
+                self._require_time_for_run(policy.live.evaluation_seconds)
+            record = evaluate_architecture(self.root, self.plan, self.fixed_snapshot(), baseline,
+                self.rsi_graphs, check_dispatch=self.check_dispatch,
+                should_stop_dispatch=self.should_stop_dispatch)
+            put_record(directory / 'baseline-run.json', record)
+            put_record(directory / 'baseline-result.json', read_record(cache / 'result.json'))
+        report = _verified_fixed_baseline(self.root, self.directory, self.plan)
+        if report['state'] != 'complete' or not any(case['outcome'] == 'scored' for case in report['cases']):
+            raise CapacityError('The independent baseline did not deliver a usable fixed Evaluation')
+
+    def _evaluate_rsi(self, directory: Path, plan: RoundPlan) -> dict:
+        policy = self.plan.spec.rsi_study
+        assert policy is not None
+        if policy.live is None and (not isinstance(self.rsi_graphs, GraphTransport) or self.judge is None):
+            raise ValueError('RSI requires protected graph execution and a semantic judge')
+        lineage = _retained_lineage(directory)
+        seal = _round_implementation(self.root, self.directory, self.plan, plan, lineage)
+        if seal is None or seal.disposition != 'passed':
+            raise ValueError('Independently admit a sealed implementation before paired Evaluation')
+        baseline = admitted_runtime(self.root, self.directory, self.plan, lineage['comparator'])
+        treatment = admitted_runtime(self.root, self.directory, self.plan, seal.candidate)
+        digest = self._freeze_snapshot(directory, plan)
+        snapshot = verify_snapshot(self.root, digest)
+        pair = ProtectedPair(snapshot=digest, baseline=baseline, treatment=treatment,
+                             commitment=read_record(directory / 'plan.json')['digest'])
+        if policy.live is not None:
+            return self._settle_live_round(directory, plan, snapshot, pair, lineage)
+        assert isinstance(self.rsi_graphs, GraphTransport)
+        results = {}
+        for label in ('baseline', 'treatment'):
+            retained = directory / f'{label}-result.json'
+            if retained.exists():
+                results[label] = read_record(retained)
+                continue
+            self._require_time_for_run(plan.run_seconds)
+            result = evaluate_arm(self.root, directory, pair, snapshot, self.plan, plan, label,
+                self._operation_key(plan.round_id, label), required=self.plan.interpretation,
+                judge_bound=_evaluation_budget(0, plan.judge_calls), transport=self.rsi_graphs,
+                judge=self._invoke_judge, check_dispatch=self.check_dispatch)
+            if result.evidence_state == 'pending' and not result.execution_stop:
+                return self.run_progress(RunRef(round_id=plan.round_id, arm=label))
+            results[label] = self._retain_completed_run(directory, label, self._operation_key(plan.round_id, label), result)
+            if label == 'baseline' and result.state != 'complete':
+                raise ValueError('The protected baseline Evaluation is incomplete')
+        comparison = _rsi_result(self.root, directory, self.plan, plan, digest,
+                                 results['baseline']['run_id'], results['treatment']['run_id'], lineage)
+        put_record(directory / 'result.json', comparison)
+        return round_summary(comparison)
+
+    def _settle_live_round(self, directory: Path, plan: RoundPlan, snapshot, pair: ProtectedPair,
+                           lineage: dict) -> dict:
+        if not isinstance(self.rsi_graphs, LiveGraphTransport):
+            raise ValueError('The trusted live graph transport is unavailable')
+        comparator_dir = architecture_directory(self.root, pair.baseline)
+        comparator = read_record(comparator_dir / 'run.json')
+        if not (comparator_dir / 'result.json').exists():
+            raise ValueError('Settle the frozen comparator before testing a candidate')
+        candidate_dir = architecture_directory(self.root, pair.treatment)
+        if not (candidate_dir / 'run.json').exists():
+            self._require_time_for_run(plan.run_seconds)
+        treatment = evaluate_architecture(self.root, self.plan, snapshot, pair.treatment, self.rsi_graphs,
+            pair=pair, round_id=plan.round_id, comparator=comparator, treatment=plan.hypothesis.contrast,
+            check_dispatch=self.check_dispatch, should_stop_dispatch=self.should_stop_dispatch)
+        put_record(directory / 'baseline-run.json', comparator | {'pair': pair.digest})
+        put_record(directory / 'treatment-run.json', treatment)
+        put_record(directory / 'baseline-result.json', read_record(comparator_dir / 'result.json'))
+        put_record(directory / 'treatment-result.json', read_record(candidate_dir / 'result.json'))
+        comparison = _rsi_result(self.root, directory, self.plan, plan, snapshot.digest,
+                                 comparator['run_id'], treatment['run_id'], lineage)
+        put_record(directory / 'result.json', comparison)
+        return round_summary(comparison)
+
+    def promote_candidate(self, action: PromoteCandidate) -> dict:
+        policy = self.plan.spec.rsi_study
+        if policy is None:
+            raise ValueError('The study grant has no architecture promotion authority')
+        if _open_rounds(self.directory):
+            raise ValueError('Settle the active round before changing the incumbent')
+        directory, plan = self._round(RoundRef(round_id=action.round_id))
+        _verify_committed_promotions(self.root, self.directory, self.plan)
+        result = _verified_rsi_round(self.root, directory, self.plan, plan)
+        lineage = result['lineage']
+        seal = _round_implementation(self.root, self.directory, self.plan, plan, lineage)
+        if seal is None or result['promotion_eligibility'] != 'eligible':
+            raise ValueError('Promotion requires eligible paired incumbent evidence')
+        event = promotion_event(plan.round_id, result, lineage, seal, action.rationale)
+        events = sorted((self.directory / 'promotions').glob('*.json'))
+        for path in events:
+            retained = read_record(path)
+            if retained['round_id'] == plan.round_id:
+                put_record(path, event)
+                return event
+        if incumbent(self.directory, policy) != lineage['incumbent']:
+            raise ValueError('The paired comparator is no longer the current incumbent')
+        put_record(self.directory / 'promotions' / f'{len(events):06d}.json', event)
+        return event
 
     def run_progress(self, action: RunRef) -> dict:
         directory, _ = self._round(action)
@@ -234,6 +445,7 @@ class Study:
         if result_path.exists():
             return read_record(result_path)
         design = plan.baseline if label == 'baseline' else plan.treatment
+        assert design is not None and plan.baseline is not None and plan.treatment is not None
         case_count = len(inspect_snapshot(self.root, snapshot).roster)
         judgments, donors = _assessment_policy(directory, plan.judge_calls, parent)
         arm_budget = _arm_budget(design, case_count, judgments)
@@ -303,28 +515,66 @@ class Study:
 
     def _retain_completed_case(self, action: Slot, record: dict, result: CaseResult) -> dict:
         directory = self._round_dir(action)
-        settle_capacity(self.root, record['operation'], Budget(attempts=result.attempts, usd=result.reserved_usd))
+        settle_case_capacity(self.root, record['operation'])
         value = {'case_id': result.case_id, 'state': 'terminal', 'disposition': result.disposition,
                  'reason': result.reason, 'criteria': [item.model_dump(mode='json') for item in result.criteria]}
         put_record(directory / 'completed-cases' / f'{action.slot}.json', value)
         return value
 
-    def protected_capacity(self) -> Budget:
+    def protected_capacity(self, *, exclude_implementation: bool = False) -> Budget:
         open_rounds = _open_rounds(self.directory)
         if not open_rounds:
             return self._prospective_capacity()
         directory = open_rounds[0]
         plan = read_round_plan(directory)
+        case, evaluation = self._round_capacity(directory, plan)
+        coding = Budget() if exclude_implementation else self._pending_coding(plan)
+        return case + evaluation + coding
+
+    def protected_providers(self, *, exclude_implementation: bool = False) -> ProviderLimits | None:
+        policy = self.plan.spec.rsi_study
+        if policy is None:
+            return None
+        rounds = _open_rounds(self.directory)
+        case, evaluation, coding = self._planned_case_budget(), Budget(), Budget()
+        if not rounds and policy.live is not None:
+            coding = implementation_budget(policy.implementation_attempts)
+            evaluation = architecture_budget(self.plan)
+        if rounds:
+            directory = rounds[0]
+            plan = read_round_plan(directory)
+            case, evaluation = self._round_capacity(directory, plan)
+            if not exclude_implementation:
+                coding = self._pending_coding(plan)
+        return ProviderLimits(openrouter=(case + self.plan.interpretation).usd, deepseek=(evaluation + coding).usd)
+
+    def _round_capacity(self, directory: Path, plan: RoundPlan) -> tuple[Budget, Budget]:
+        policy = self.plan.spec.rsi_study
+        if policy is not None and policy.live is not None:
+            return Budget(), architecture_budget(self.plan)
         selected = directory / 'snapshot.json'
         case_count = len(read_record(selected)['cases']) if selected.exists() else _allocation(plan)
-        amount = Budget()
+        evaluation = Budget()
         for label, design in (('baseline', plan.baseline), ('treatment', plan.treatment)):
             key = self._operation_key(plan.round_id, label)
             if not (self.directory / 'capacity' / f'{key}.json').exists():
-                amount += _arm_budget(design, case_count, plan.judge_calls)
-        if not selected.exists():
-            amount += self._next_round_case_capacity(directory, plan)
-        return amount
+                evaluation += _evaluation_budget(0, plan.judge_calls) if design is None else _arm_budget(
+                    design, case_count, plan.judge_calls)
+        if selected.exists() or (self.plan.spec.rsi_study is not None and self.plan.spec.rsi_study.mode == 'fixed'):
+            return Budget(), evaluation
+        return self._next_round_case_capacity(directory, plan), evaluation
+
+    def _planned_case_budget(self) -> Budget:
+        policy = self.plan.spec.rsi_study
+        if policy is not None and policy.mode == 'fixed':
+            return Budget()
+        return _case_budget(self.plan.spec.commissioning_policy().limits)
+
+    def _pending_coding(self, plan: RoundPlan) -> Budget:
+        policy = self.plan.spec.rsi_study
+        if policy is None or (self.directory / 'capacity' / f'{job_key(plan.round_id)}.json').exists():
+            return Budget()
+        return implementation_budget(policy.implementation_attempts)
 
     def _next_round_case_capacity(self, directory: Path, plan: RoundPlan) -> Budget:
         decisions = _records(directory / 'eligibility')
@@ -346,10 +596,15 @@ class Study:
 
         if any(sum(row['eligible'] and row['cohort'] == cohort.name for row in decisions) < cohort.minimum
                for cohort in plan.cohorts):
-            return _case_budget(self.plan.spec.case_policy.limits)
+            return _case_budget(self.plan.spec.commissioning_policy().limits)
         return Budget()
 
     def _prospective_capacity(self) -> Budget:
+        policy = self.plan.spec.rsi_study
+        if policy is not None:
+            if policy.live is not None:
+                return architecture_budget(self.plan) + implementation_budget(policy.implementation_attempts)
+            return self._planned_case_budget()
         available_designs = {(row['design']['id'], row['design']['version'])
                              for row in discover_designs() if row['supported_on_v5']}
         workers = sorted((get_agent_design(design.id, version=design.version).workers_per_extraction
@@ -357,7 +612,7 @@ class Study:
                           if (design.id, design.version) in available_designs), reverse=True)
         histories = self.plan.spec.desired_cases
         judges = 2 * histories if self.plan.spec.require_preservation else 0
-        return _case_budget(self.plan.spec.case_policy.limits) + _evaluation_budget(sum(workers[:2]) * histories, judges)
+        return _case_budget(self.plan.spec.commissioning_policy().limits) + _evaluation_budget(sum(workers[:2]) * histories, judges)
 
     def await_active_case(self) -> dict | None:
         for directory in _open_rounds(self.directory):
@@ -367,6 +622,15 @@ class Study:
         return None
 
     def reconcile_terminal(self) -> None:
+        policy = self.plan.spec.rsi_study
+        if policy is not None and policy.live is not None:
+            reconcile_live_graphs(self.root)
+            for record_path in (self.directory / 'fixed-evaluations').glob('*/run.json'):
+                if not (record_path.parent / 'result.json').exists():
+                    record = read_record(record_path)
+                    cancel_evaluation(self.root, record['run_id'])
+                    assessment = verify_evaluation(self.root, record['run_id'])
+                    settle_architecture(self.root, record_path.parent, record, assessment)
         for directory in _open_rounds(self.directory):
             for slot in _round_pending_cases(directory):
                 action = Slot(round_id=directory.name, slot=slot)
@@ -384,18 +648,33 @@ class Study:
         hypothesis = CaseHypothesis(question=plan.hypothesis.contrast, capability=plan.hypothesis.mechanism,
                                     expected_observation=plan.hypothesis.prediction,
                                     disconfirming_observation=plan.hypothesis.disconfirmation)
-        limits = self.plan.spec.case_policy.limits
+        policy = self.plan.spec.commissioning_policy()
+        limits = policy.limits
         if action.extended_resources:
             if self.plan.spec.extended_case_limits is None:
                 raise ValueError('The owner grant has no extended Case envelope')
             limits = self.plan.spec.extended_case_limits
-        return preflight_case(self.plan.spec.case_policy.model_copy(update={
+        return preflight_case(policy.model_copy(update={
             'hypothesis': hypothesis, 'documentary_brief': action.brief, 'objective': action.objective,
             'limits': limits,
         }))
 
+    def fixed_snapshot(self):
+        policy = self.plan.spec.rsi_study
+        assert policy is not None and policy.fixed_snapshot is not None
+        snapshot = verify_snapshot(self.root, policy.fixed_snapshot)
+        if (snapshot.selection.purpose == 'untouched' or not snapshot.weight.numerator
+                or any(case.visibility != 'development' for case in load_cases(self.root, snapshot))):
+            raise ValueError('Fixed RSI requires qualified development Cases')
+        return snapshot
+
     def _freeze_snapshot(self, directory: Path, plan: RoundPlan) -> str:
         path = directory / 'snapshot.json'
+        if self.plan.spec.rsi_study is not None and self.plan.spec.rsi_study.mode == 'fixed':
+            snapshot = self.fixed_snapshot()
+            put_record(path, {'digest': snapshot.digest, 'cases': [key for key, _ in snapshot.roster],
+                              'precommitment': value_digest(plan.model_dump(mode='json'))})
+            return snapshot.digest
         rows = _records(directory / 'eligibility')
         selected = []
         for cohort in plan.cohorts:
@@ -433,6 +712,7 @@ class Study:
         return value_digest([self.plan.digest, round_id, operation])[:32]
 
     def _check_designs(self, plan: RoundPlan) -> None:
+        assert plan.baseline is not None and plan.treatment is not None
         if any(design not in self.plan.spec.permitted_designs for design in (plan.baseline, plan.treatment)):
             raise ValueError('Choose designs permitted by the owner grant')
         if _design_row(plan.baseline)['upstream']:
@@ -452,6 +732,12 @@ class Study:
                 raise ValueError('This grant requires preservation of supported edges, Evidence and graph delivery')
 
     def _paired_budget(self, plan: RoundPlan) -> Budget:
+        if plan.intervention is not None:
+            policy = self.plan.spec.rsi_study
+            if policy is not None and policy.live is not None:
+                return architecture_budget(self.plan)
+            return _evaluation_budget(0, 2 * plan.judge_calls)
+        assert plan.baseline is not None and plan.treatment is not None
         return _arm_budget(plan.baseline, _allocation(plan), plan.judge_calls) + _arm_budget(
             plan.treatment, _allocation(plan), plan.judge_calls)
 
@@ -462,7 +748,7 @@ class Study:
         outstanding = any(sum(row['eligible'] and row['cohort'] == group.name for row in decisions) < group.minimum
                           for group in controls)
         # Work is serial. Protect the next control path and recalculate after its settled Case.
-        return _case_budget(self.plan.spec.case_policy.limits) if outstanding else Budget()
+        return _case_budget(self.plan.spec.commissioning_policy().limits) if outstanding else Budget()
 
     @staticmethod
     def _require_unsealed(directory: Path) -> None:
@@ -508,6 +794,7 @@ def _arm_budget(design: Design, cases: int, judges: int) -> Budget:
 
 
 def _comparison_kind(plan: RoundPlan) -> str:
+    assert plan.baseline is not None and plan.treatment is not None
     stages = [get_agent_design(item.id, version=item.version).stages for item in (plan.baseline, plan.treatment)]
     return 'controlled_intervention' if _design_row(plan.treatment)['upstream'] or stages[0] == stages[1] else 'complete_architectures'
 
@@ -555,8 +842,18 @@ def _round_active_children(directory: Path) -> list[dict]:
     return cases + runs
 
 
+def implementation_jobs(directory: Path) -> tuple[str, ...]:
+    return tuple(sorted(path.name for path in directory.glob(f'{RSI_IMPLEMENTATION}*') if path.is_dir()))
+
+
 def _active_children(directory: Path) -> list[dict]:
-    return [child for round_dir in _open_rounds(directory) for child in _round_active_children(round_dir)]
+    native = [child for round_dir in _open_rounds(directory) for child in _round_active_children(round_dir)]
+    native.extend({'kind': 'evaluation', 'id': read_record(path)['run_id']}
+                  for path in (directory / 'fixed-evaluations').glob('*/run.json')
+                  if not (path.parent / 'result.json').exists())
+    native.extend({'kind': 'rsi_implementation', 'id': key}
+                  for key in implementation_jobs(directory) if implementation_active(directory, key))
+    return native + active_rsi_jobs(directory)
 
 
 def _commissioning(directory: Path) -> dict:
@@ -568,7 +865,7 @@ def study_status(root: Path) -> dict[str, Any]:
     directory = study_directory(root)
     remaining = available(root, plan)
     terminal = directory / 'terminal.json'
-    return {'study': plan.digest, 'terminal': read_record(terminal) if terminal.exists() else None,
+    status: dict[str, Any] = {'study': plan.digest, 'terminal': read_record(terminal) if terminal.exists() else None,
             'budget': {'attempts_used': plan.spec.attempts - remaining.attempts,
                        'usd_used': str(plan.spec.max_usd - remaining.usd),
                        'attempts_remaining': remaining.attempts, 'usd_remaining': str(remaining.usd)},
@@ -579,19 +876,154 @@ def study_status(root: Path) -> dict[str, Any]:
                                                       if (path / 'result.json').exists() else None)}
                                for path in (directory / 'rounds').glob('*') if (path / 'plan.json').exists()},
             'open_rounds': [path.name for path in _open_rounds(directory)], 'active_children': _active_children(directory)}
+    policy = plan.spec.rsi_study
+    if policy is not None:
+        candidates = []
+        for key in implementation_jobs(directory):
+            path = directory / key / 'result.json'
+            if path.exists():
+                seal = read_record(path)['implementation']
+                if seal:
+                    candidates.append({key: seal[key] for key in ('candidate', 'parent', 'disposition')})
+        providers = provider_available(root, plan)
+        status['rsi'] = {'mode': policy.mode, 'baseline': policy.baseline, 'incumbent': incumbent(directory, policy),
+                         'candidates': candidates, 'fixed_snapshot': policy.fixed_snapshot,
+                         'remaining_by_provider': providers.model_dump(mode='json') if providers else None}
+        if policy.live is not None:
+            status['rsi']['incumbent_scope'] = 'provisional_development'
+            baseline = directory / 'fixed-baseline' / 'baseline-result.json'
+            if baseline.exists():
+                report = read_record(baseline)
+                status['rsi']['fixed_baseline'] = {key: report[key] for key in (
+                    'graph_f1', 'evidence_adjusted_f1', 'state', 'evidence_state')}
+    return status
 
 
-def cancel_study(root: Path, *, owner: bool = True) -> None:
+def cancel_study(root: Path, *, owner: bool = True, settle_implementation: bool = True) -> None:
     directory = study_directory(root)
     if owner:
         put_record(directory / 'cancel.json', {'reason': 'owner_cancelled'})
+    if active_rsi_jobs(directory):
+        cancel_rsi_jobs(root, directory)
+    if settle_implementation:
+        plan, _ = open_grant(root)
+        for key in implementation_jobs(directory):
+            reconcile_implementation(root, directory, plan, key=key)
     for child in _active_children(directory):
+        if child['kind'] == 'rsi_implementation':
+            continue
         cancel = cancel_case if child['kind'] == 'case' else cancel_evaluation
         cancel(root, child['id'])
 
 
+def _retained_lineage(directory: Path) -> dict:
+    lineage = read_record(directory / 'lineage.json')
+    if read_record(directory / 'plan.json').get('lineage') != value_digest(lineage):
+        raise JournalIntegrityError('The round lineage differs from its precommitment')
+    return lineage
+
+
+def _round_implementation(root: Path, directory: Path, owner, plan: RoundPlan, lineage: dict):
+    policy = owner.spec.rsi_study
+    assert policy is not None
+    key = job_key(plan.round_id)
+    path = directory / key / 'grant.json'
+    if path.exists():
+        verify_intervention_grant(path, policy, plan, lineage)
+    if not (directory / key / 'result.json').exists():
+        return None
+    return verify_implementation(root, directory, owner, key=key).implementation
+
+
+def _rsi_result(root: Path, path: Path, owner, plan: RoundPlan, snapshot: str,
+                baseline: str, treatment: str, lineage: dict) -> dict:
+    policy = owner.spec.rsi_study
+    assert policy is not None
+    result = round_result(root, plan, snapshot, baseline, treatment)
+    seal = _round_implementation(root, path.parent.parent, owner, plan, lineage)
+    baseline_run = read_record(path / 'baseline-run.json')
+    treatment_run = read_record(path / 'treatment-run.json')
+    pair = (read_protected_pair(root, treatment_run['pair']) if policy.live is not None
+            else protected_pair(root, read_rsi_publication(root, baseline_run['publication'])))
+    if (pair is None or seal is None or seal.disposition != 'passed'
+            or pair.baseline.candidate != lineage['comparator'] or pair.treatment.candidate != seal.candidate
+            or pair.snapshot != snapshot or pair.commitment != read_record(path / 'plan.json')['digest']
+            or pair.digest != treatment_run['pair'] or pair.digest != baseline_run['pair']
+            or baseline != baseline_run['run_id'] or treatment != treatment_run['run_id']):
+        raise JournalIntegrityError('Paired Evaluation differs from the precommitted round and admitted Candidate')
+    result['precommitment'] = pair.commitment
+    result['cohorts'] = ({plan.cohorts[0].name: [key for key, _ in verify_snapshot(root, snapshot).roster]}
+                         if policy.mode == 'fixed' else _cohort_membership(path))
+    result['commissioning'] = _commissioning(path)
+    result['lineage'] = lineage
+    result['candidate'] = seal.candidate
+    result['evidence_scope'] = 'fixed_development' if policy.mode == 'fixed' else 'fresh_commissioned'
+    result['promotion_eligibility'] = promotion_disposition(policy, result, lineage)
+    if policy.live is not None:
+        result['incumbent_scope'] = 'provisional_development'
+        result['scientific_promotion'] = 'fresh_confirmation_required'
+        sealed_baseline = _verified_fixed_baseline(root, path.parent.parent, owner)
+        standing = _baseline_regression(sealed_baseline, result['comparison']['right'])
+        result['standing_baseline_regression'] = standing
+        if standing != 'pass' and result['promotion_eligibility'] == 'eligible':
+            result['promotion_eligibility'] = 'ineligible' if standing == 'fail' else 'inconclusive'
+    return result
+
+
+def _verified_fixed_baseline(root: Path, directory: Path, owner: StudyPlan) -> dict:
+    policy = owner.spec.rsi_study
+    assert policy is not None and policy.live is not None
+    baseline = directory / 'fixed-baseline'
+    record = read_record(baseline / 'baseline-run.json')
+    runtime = baseline_runtime(policy)
+    report = verify_evaluation(root, record['run_id']).model_dump(mode='json')
+    publication = read_rsi_publication(root, record['publication'])
+    binding = EvaluationPlan.model_validate(read_record(root / record['run_id'] / 'v5-binding.json'))
+    if (publication.admission != runtime_digest(runtime) or publication.snapshot != policy.fixed_snapshot
+            or binding.request.protected_rsi_graph != record['publication'] or binding.request.rsi_pair):
+        raise JournalIntegrityError('The independent baseline differs from the sealed architecture or roster')
+    if read_record(baseline / 'baseline-result.json') != report:
+        raise JournalIntegrityError('The independent baseline differs from canonical replay')
+    return report
+
+
+def _verified_rsi_round(root: Path, directory: Path, owner: StudyPlan, plan: RoundPlan) -> dict:
+    retained = read_record(directory / 'result.json')
+    report = _rsi_result(root, directory, owner, plan, retained['snapshot'],
+                         retained['baseline'], retained['treatment'], _retained_lineage(directory))
+    if retained != report:
+        raise JournalIntegrityError('Retained RSI result differs from canonical replay')
+    return report
+
+
+def _verify_committed_promotions(root: Path, directory: Path, owner: StudyPlan) -> None:
+    policy = owner.spec.rsi_study
+    assert policy is not None
+    rounds = {}
+    for event in _records(directory / 'promotions'):
+        round_id = RoundRef(round_id=event['round_id']).round_id
+        round_dir = directory / 'rounds' / round_id
+        rounds[round_id] = _verified_rsi_round(root, round_dir, owner, read_round_plan(round_dir))
+    _verify_promotions(directory, rounds, policy.baseline)
+
+
+def _baseline_regression(baseline: dict, candidate: dict) -> str:
+    """Apply standing non-regression on the whole frozen development roster."""
+    if any(report['state'] != 'complete' for report in (baseline, candidate)):
+        return 'inconclusive'
+    missing = [sum(case['outcome'] != 'scored' for case in report['cases'])
+               for report in (baseline, candidate)]
+    if candidate['graph_f1'] < baseline['graph_f1'] or missing[1] > missing[0]:
+        return 'fail'
+    before, after = baseline['evidence_adjusted_f1'], candidate['evidence_adjusted_f1']
+    if before is None or after is None:
+        return 'inconclusive'
+    return 'pass' if after >= before else 'fail'
+
+
 def verify_study(root: Path) -> dict:
     directory = study_directory(root)
+    grant, _ = open_grant(root)
     rounds = {}
     for path in sorted((directory / 'rounds').glob('*')):
         if not (path / 'plan.json').exists():
@@ -603,6 +1035,10 @@ def verify_study(root: Path) -> dict:
             case = cases[row['case_id']]
             decision = {key: row[key] for key in Eligibility.model_fields}
             _verify_eligibility(Eligibility.model_validate(decision), case)
+        lineage = None
+        if plan.intervention is not None:
+            lineage = _retained_lineage(path)
+            _round_implementation(root, directory, grant, plan, lineage)
         for label in ('baseline', 'treatment'):
             arm_run = path / f'{label}-run.json'
             arm_result = path / f'{label}-result.json'
@@ -615,19 +1051,64 @@ def verify_study(root: Path) -> dict:
         if result_path.exists():
             retained = read_record(result_path)
             snapshot = verify_snapshot(root, retained['snapshot'])
-            if {key for key, _ in snapshot.roster} != {row['case_id'] for row in _records(path / 'eligibility') if row['eligible']}:
+            policy = grant.spec.rsi_study
+            if policy is not None and policy.mode == 'fixed':
+                if snapshot.digest != policy.fixed_snapshot or snapshot.selection.purpose == 'untouched':
+                    raise JournalIntegrityError('The fixed development roster changed')
+            elif {key for key, _ in snapshot.roster} != {row['case_id'] for row in _records(path / 'eligibility') if row['eligible']}:
                 raise ValueError('Snapshot membership differs from documented experimental eligibility')
-            result = round_result(root, plan, snapshot.digest, retained['baseline'], retained['treatment'])
-            result['precommitment'] = value_digest(plan.model_dump(mode='json'))
-            result['cohorts'] = _cohort_membership(path)
-            result['commissioning'] = _commissioning(path)
+            if lineage is None:
+                result = round_result(root, plan, snapshot.digest, retained['baseline'], retained['treatment'])
+                result['precommitment'] = value_digest(plan.model_dump(mode='json'))
+                result['cohorts'] = _cohort_membership(path)
+                result['commissioning'] = _commissioning(path)
+            else:
+                result = _rsi_result(root, path, grant, plan, snapshot.digest,
+                                     retained['baseline'], retained['treatment'], lineage)
             if retained != result:
                 raise ValueError('Retained research verdict differs from canonical replay')
             rounds[path.name] = result
         elif (path / 'closed.json').exists():
             rounds[path.name] = read_record(path / 'closed.json')
+    recorded = verify_rsi_jobs(root, directory, grant) if grant.spec.rsi_recorded is not None else None
     status = study_status(root)
-    grant, _ = open_grant(root)
-    verify_capacity(root, grant, terminal=status['terminal'] is not None and status['terminal']['reason'] != 'integrity_stop')
+    settled = status['terminal'] is not None and status['terminal']['reason'] != 'integrity_stop'
+    verify_capacity(root, grant, terminal=settled)
     notes = [read_record(path) for path in sorted((directory / 'turns').glob('*/research-note.json'))]
-    return {'status': status, 'rounds': rounds, 'research_notes': notes}
+    result = {'status': status, 'rounds': rounds, 'research_notes': notes}
+    if recorded is not None:
+        result['rsi_admissions'] = recorded
+    for key in implementation_jobs(directory):
+        if (directory / key / 'result.json').exists():
+            implementation = verify_implementation(root, directory, grant, key=key).model_dump(mode='json')
+            if key == RSI_IMPLEMENTATION:
+                result['rsi_implementation'] = implementation
+            else:
+                result.setdefault('rsi_implementations', {})[key] = implementation
+        elif settled and implementation_active(directory, key):
+            raise JournalIntegrityError('Terminal study is missing its RSI implementation outcome')
+    if grant.spec.rsi_study:
+        result['promotions'] = _verify_promotions(directory, rounds, grant.spec.rsi_study.baseline)
+        if grant.spec.rsi_study.live is not None:
+            for run in (directory / 'fixed-evaluations').glob('*/run.json'):
+                report = verify_evaluation(root, read_record(run)['run_id']).model_dump(mode='json')
+                retained_path = run.parent / 'result.json'
+                if retained_path.exists() and read_record(retained_path) != report:
+                    raise JournalIntegrityError('Fixed Evaluation differs from canonical replay')
+            baseline = directory / 'fixed-baseline' / 'baseline-run.json'
+            if baseline.exists():
+                result['fixed_baseline'] = _verified_fixed_baseline(root, directory, grant)
+    return result
+
+
+def _verify_promotions(directory: Path, rounds: dict, baseline: str) -> list[dict]:
+    events = _records(directory / 'promotions')
+    current = baseline
+    for event in events:
+        round_result = rounds.get(event['round_id'], {})
+        if (round_result.get('promotion_eligibility') != 'eligible' or event['from'] != current
+                or event['from'] != round_result['lineage']['incumbent']
+                or event['to'] != round_result['candidate'] or event['evidence'] != value_digest(round_result)):
+            raise JournalIntegrityError('Incumbent promotion differs from the verified experiment')
+        current = event['to']
+    return events

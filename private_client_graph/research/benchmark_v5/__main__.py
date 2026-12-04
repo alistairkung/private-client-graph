@@ -74,6 +74,7 @@ def main(argv=None):
     command = subs.add_parser('publish')
     command.add_argument('selection', type=Path)
     command.add_argument('--owner-reference')
+    command.add_argument('--v4-custody', type=Path)
     for action in ('evaluation-preflight', 'evaluation-submit'):
         command = subs.add_parser(action)
         command.add_argument('request', type=Path)
@@ -127,7 +128,7 @@ def _dispatch(args):
         return {'digest': portfolio.digest, **portfolio.model_dump(mode='json')}
     if args.action == 'publish':
         snapshot = publish_snapshot(root, SnapshotSelection.model_validate(_yaml(args.selection)),
-                                    owner_reference=args.owner_reference)
+                                    owner_reference=args.owner_reference, v4_custody=getattr(args, 'v4_custody', None))
         return {'digest': snapshot.digest, **snapshot.model_dump(mode='json')}
     if args.action in ('evaluation-preflight', 'evaluation-submit', 'evaluation-continue'):
         return _evaluation(args)
@@ -173,9 +174,11 @@ def _dispatch(args):
 
 def _evaluation(args):
     if args.action == 'evaluation-continue':
+        _, plan, _ = _open_verified(args.root, args.identity, owner_reference=args.owner_reference)
+        if plan.run.protected_rsi_graph is not None:
+            raise ValueError('Protected RSI Evaluation requires the trusted substituted judge entry point')
         if args.recorded:
             from private_client_graph.research.provider import ModelResponse
-            _, plan, _ = _open_verified(args.root, args.identity, owner_reference=args.owner_reference)
             if plan.request.execution_mode != 'recorded':
                 raise ValueError('Recorded CLI transport requires a recorded evaluation Run')
             data = json.loads(args.recorded.read_text())

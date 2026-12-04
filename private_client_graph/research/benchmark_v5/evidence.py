@@ -20,10 +20,11 @@ from private_client_graph.research.semantic_evidence.inputs import (
 from private_client_graph.research.semantic_evidence.reporting import report, snapshot_exact_report
 
 from .contracts import Admission
+from .fixed_development import FixedDevelopmentCase
 from .snapshot import Snapshot
 
 
-def assessment_items(case: Admission, attachments: dict[SemanticEdge, set[EvidencePair]],
+def assessment_items(case: Admission | FixedDevelopmentCase, attachments: dict[SemanticEdge, set[EvidencePair]],
                      *, has_graph: bool) -> list[Item]:
     items = []
     for target in case.reference.proofs:
@@ -52,9 +53,10 @@ def assessment_inputs(bundle: Bundle, snapshot: Snapshot, cases: list[dict[str, 
     complete = sum(item.baseline.exact_outcome == 'complete' for item in items)
     joint_complete = sum(item.baseline.exact_outcome == 'complete' for item in joint)
     joint_coverage = sum(item.baseline.best_exact_pair_coverage for item in joint)
+    live_graph = bundle.plan.execution_mode == 'live' and bundle.plan.protected_rsi_graph is None
     quality = EvidenceQuality(state='complete', scope_sha256=snapshot.digest,
         scoring_sha256=value_digest(snapshot.scoring), qualified_reference_sha256=value_digest(snapshot.roster),
-        observation_origin='live' if bundle.plan.execution_mode == 'live' else 'offline_fixture',
+        observation_origin='live' if live_graph else 'offline_fixture',
         planned_inputs=len(cases), observed_inputs=len(cases) - outcomes['not_attempted'],
         qualified_inputs=len(cases), observed_qualified_inputs=len(cases) - outcomes['not_attempted'],
         expected_relationships=snapshot.weight.denominator, observed_proof_targets=len(items),

@@ -13,9 +13,21 @@ def round_result(root: Path, plan: RoundPlan, snapshot: str, baseline: str, trea
     bounds = _bounds(comparison, plan.outcome.metric)
     rows = _removal_diagnostics(comparison)
     guardrails = _check_guardrails(plan.guardrails, comparison, rows)
-    verdict = _verdict(plan, comparison, bounds, guardrails)
-    return {'verdict': verdict, 'primary_metric': plan.outcome.metric, 'bounds': bounds, 'guardrails': guardrails,
-            'comparison': comparison, 'snapshot': snapshot, 'baseline': baseline, 'treatment': treatment, 'cases': rows}
+    verdict = _verdict(plan, comparison, bounds, guardrails if plan.intervention is None else {})
+    result = {'verdict': verdict, 'primary_metric': plan.outcome.metric, 'bounds': bounds, 'guardrails': guardrails,
+              'comparison': comparison, 'snapshot': snapshot, 'baseline': baseline, 'treatment': treatment, 'cases': rows}
+    if plan.intervention is not None:
+        result['hypothesis_disposition'] = {'supports': 'supported', 'disconfirms': 'refuted'}.get(verdict, verdict)
+        result['intervention_success'] = _intervention_success(verdict, guardrails)
+    return result
+
+
+def _intervention_success(verdict: str, guardrails: dict) -> str:
+    if verdict == 'disconfirms' or 'fail' in guardrails.values():
+        return 'failed'
+    if verdict == 'supports' and all(value == 'pass' for value in guardrails.values()):
+        return 'passed'
+    return 'inconclusive'
 
 
 def _bounds(comparison: dict, metric: str) -> dict:
