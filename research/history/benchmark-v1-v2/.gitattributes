@@ -1,0 +1,4 @@
+# Preserve archived bytes and original line endings across checkouts.
+benchmark-v1-six-axis-baseline/** -text whitespace=cr-at-eol
+benchmark_v1/** -text whitespace=cr-at-eol
+benchmark_v2/** -text whitespace=cr-at-eol

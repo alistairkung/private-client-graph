@@ -14,3 +14,7 @@ these historical exports are sufficient for read-only inspection, not execution.
 The workbench bootstrap restores these verified archives into new directories only.
 It never replaces an existing bundle. Additional bundles placed below the artifact
 root appear after an explicit index rebuild. Never put real client data here.
+
+The [Benchmark v1 and v2 archive](benchmark-v1-v2/README.md) preserves the
+six-axis extraction report, the progressive temporal fixtures and the v2
+offline development freeze with their original provenance.
