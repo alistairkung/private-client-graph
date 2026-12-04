@@ -43,14 +43,18 @@ def tool_names(packet):
     return {row['function']['name'] for row in packet.tools}
 
 
-def test_retained_reads_shift_to_decision_and_leave_an_explicit_stop(tmp_path):
+@pytest.mark.parametrize(('scripted_stop', 'reason'), [
+    (True, 'Documentary readiness remains unresolved.'),
+    (False, 'Progress-aware reflection ended without a valid final disposition'),
+])
+def test_retained_reads_shift_to_decision_and_protect_final_disposition(tmp_path, scripted_stop, reason):
     _, identity = planned_case(tmp_path)
     archive = json.loads(RETAINED.read_text())
     packets = []
 
     def reflect(packet):
         packets.append(packet)
-        if len(packets) == 5:
+        if len(packets) == 5 and scripted_stop:
             return calls(function('stop', rationale='Documentary readiness remains unresolved.'))
         return ProviderResponse.model_validate(archive['responses'][len(packets) - 1])
 
@@ -61,11 +65,25 @@ def test_retained_reads_shift_to_decision_and_leave_an_explicit_stop(tmp_path):
     assert packets[3].payload['feedback']['errors'][0]['code'] == 'tool_call_count'
     assert packets[4].payload['feedback']['errors'][0]['code'] == 'already_observed'
     assert 'r0-reflect-2' in str(packets[4].payload['feedback']['errors'])
+    first_batch = [json.loads(call['function']['arguments']) for call in archive['responses'][0]['tool_calls']]
+    original_aims = [(action['source_id'], action['rationale']) for action in first_batch]
+    for packet in packets[1:]:
+        retained = [row for row in packet.payload['progress']['observations'] if row['slot'] == 'r0-reflect-1']
+        assert [(row['source_id'], row['unverified_aim']) for row in retained] == original_aims
+        assert packet.payload['outstanding_findings'] == []
     assert tool_names(packets[4]) == {'accept', 'stop'}
     assert result.disposition == 'failed'
-    assert result.reason == 'Documentary readiness remains unresolved.'
+    assert result.reason == reason
     assert result.attempts == 9
     assert result.admission is None and not result.panels
+    if not scripted_stop:
+        attempts = case_dir(tmp_path, identity) / 'attempts'
+        retained = read_record(attempts / 'r0-reflect-5.result.json')['response']
+        final = read_record(attempts / 'r0-reflect-5.decision.json')
+        error, = final['rejection']['errors']
+        assert retained['tool_calls'] == archive['responses'][-1]['tool_calls']
+        assert error['code'] == 'unavailable_tool' and error['path'] == ['tool_calls', 0, 'function', 'name']
+        assert final['proposed_actions'] == [] and final['feedback']['status'] == 'rejected'
     assert verify_case(tmp_path, identity) == result
 
 
@@ -236,6 +254,7 @@ def test_admitted_repair_resumes_once_or_honours_cancellation_before_author(tmp_
         pending, = packet.payload['outstanding_findings']
         repaired, = packet.payload['progress']['repair_observations']
         assert repaired['changed'] and repaired['source_id'] == 'S3'
+        assert packet.payload['progress']['observations'] == []
         assert packet.payload['progress']['mode'] == 'close'
         assert tool_names(packet) == {'disposition_findings', 'stop'}
         return calls(function('disposition_findings', rationale='The rewritten filing now gives its date.', accept=True,
@@ -369,4 +388,10 @@ def test_retained_sequence_without_opt_in_keeps_historical_reflection_outcome(tm
     assert result.disposition == 'failed'
     assert result.reason == 'Construction reflection reached its pre-freeze decision limit without accepting the draft'
     assert result.admission is None and not result.panels
+    attempts = case_dir(tmp_path, identity) / 'attempts'
+    final = read_record(attempts / 'r0-reflect-5.decision.json')
+    error, = final['rejection']['errors']
+    assert error['code'] == 'too_long' and error['path'] == ['tool_calls', 0, 'arguments', 'terms']
+    assert final['proposed_actions'] == [] and final['feedback']['status'] == 'rejected'
+    assert not (attempts / 'r0-reflect-6.start.json').exists()
     assert verify_case(tmp_path, identity) == result
