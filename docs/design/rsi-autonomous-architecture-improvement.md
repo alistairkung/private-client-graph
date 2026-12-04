@@ -2,7 +2,7 @@
 
 Design draft. The owner resolves one consequential question at a time. Each
 agreed decision, rationale, constraint and implication is recorded here and
-pushed before the next question. Q1 is agreed. Q2 is open.
+pushed before the next question. Q1 and Q2 are agreed. Q3 is open.
 
 ## Research objective
 
@@ -136,3 +136,60 @@ regression limits and measurement scope before treatment results are visible.
 Operational claims need an end-to-end measurement alongside the existing
 provider receipts. Detailed promotion policy, numerical owner-level tolerances
 and candidate evolution strategy remain open.
+
+## Q2 — How does RSI discover and select interventions?
+
+**Agreed decision**. Reuse the Research Coordinator's hypothesis discovery,
+qualitative prioritization and notebook. Within the RSI information boundary,
+the Coordinator chooses what to investigate using baseline or candidate code,
+application requirements, empirical diagnostics, permitted findings from
+earlier experiments and neutral engineering documentation. Its capability
+catalogue describes available engineering tools. Prior human-developed PCG
+solutions and findings stay outside its research context. The Coordinator
+chooses the investigation sequence and decides when a baseline survey or
+targeted diagnostic is worthwhile.
+
+### Exploratory investigation and formal experiments
+
+For exploratory investigation, record a short justification of what the
+action could teach and retain the resulting observations with their scope and
+limits. Exploratory actions can include targeted Case commissioning, baseline
+Evaluation and bounded engineering probes under the study grant. Use their
+findings to form or revise hypotheses. Confirmatory improvement claims and
+candidate promotion require evidence beyond exploratory findings.
+
+For a formal experiment, retain the proposed mechanism, supporting observations
+or code-based reasoning, credible rival explanations, a discriminating contrast,
+the primary outcome, success criteria and disconfirming observations before
+the relevant treatment results are visible. Apply the Q1 precommitment and
+enforcement requirements.
+
+### Selection, progress and adaptation
+
+Explain the next action qualitatively in terms of expected application impact,
+marginal information gain, feasibility and total experimental resource
+requirements. One compelling action with a clear rationale can suffice. The
+Coordinator uses engineering and scientific judgment in place of fixed
+numerical rankings or a prescribed shortlist size. When more speculation or
+repeated inspection is unlikely to change the decision, favour a useful
+empirical action.
+
+Reuse the progress protections from PR #279. Count substantive advances in
+Case commissioning, empirical diagnosis, implementation, provisioning,
+Evaluation and interpretation. Protect enough grant capacity to complete
+meaningful comparisons. After a failed implementation, a refutation or an
+unavailable capability, assess the next feasible research action within the
+grant and retain what the study learned.
+
+### Rationale and implications
+
+The existing Coordinator can retain mechanisms, observations, rival
+explanations and qualitative selection reasons. Its first live study made
+136 inspections across 21 distinct queries and commissioned zero Cases.
+PR #279 adds notebook recall and operational progress and capacity protections.
+RSI can reuse those mechanisms while defining substantive progress across its
+broader workflow. Detailed capacity allocation, stopping and recovery rules
+remain open for Q7.
+[Hypothesis design](https://github.com/alistairkung/private-client-graph/blob/b68dd2744b5f92dfd279e543fcb56c690b2c1a20/docs/design/benchmark-v5-research-coordinator.md#q3--hypothesis-generation-and-prioritization) ·
+[Coordinator research contracts](https://github.com/alistairkung/private-client-graph/blob/7371933a06363687afb28831bf1ec7326ee6b598/private_client_graph/research/coordinator/contracts.py#L16-L96) ·
+[Progress recovery](https://github.com/alistairkung/private-client-graph/blob/7c7335ed854ea39a658ac40ef00d15f96a990903/docs/workflows/benchmark-v5-research-coordinator.md#progress-recovery)
