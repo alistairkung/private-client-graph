@@ -15,7 +15,7 @@ import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
 import { CasePicker } from "./CasePicker";
 import { AgentDesignSelect } from "./AgentDesignSelect";
-import { benchmarkConfiguration, compatibleExtractionRuns, isDenseReconciliation, retainedOriginLabel, usesCompleteness, usesReflectorOrigin, usesRetainedWorkers } from "./run-configuration";
+import { benchmarkConfiguration, compatibleExtractionRuns, usesLocalEmbeddingRetrieval, retainedOriginLabel, usesCompleteness, usesReflectorOrigin, usesRetainedWorkers } from "./run-configuration";
 import { authorizeReviewedRun, freezeDraft, getRun, previewDraft, saveDraft } from "./api";
 import "../configuration/configuration.css";
 
@@ -61,7 +61,7 @@ export function DraftEditor({
   const origins = compatibleExtractionRuns(extractorRuns, design, capabilities.live_task?.task_id, benchmark);
   const designAvailable = designs.some(item => item.id === design?.id);
   const reconciliation = usesRetainedWorkers(design);
-  const dense = isDenseReconciliation(design);
+  const localEmbeddings = usesLocalEmbeddingRetrieval(design);
   const recovery = usesReflectorOrigin(design);
   const completeness = usesCompleteness(design);
   const originLabel = retainedOriginLabel(design);
@@ -69,7 +69,7 @@ export function DraftEditor({
     ? !origins.some(origin => origin.id === configuration.retained_run_id)
     : !configuration.retained_run_id;
   const needsOrigin = !!(isBenchmark && design?.reuse_extraction_from && originMissing);
-  const needsJudgeAllowance = isBenchmark && dense && configuration.judge_attempt_limit == null;
+  const needsJudgeAllowance = isBenchmark && localEmbeddings && configuration.judge_attempt_limit == null;
   const blockedByDesign = isBenchmark && (!designAvailable || needsOrigin || needsJudgeAllowance);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
@@ -179,7 +179,7 @@ export function DraftEditor({
     const settings = usesReconciliation || usesReflectorOrigin(selected) ? undefined : origin?.plan.preview.proposal;
     update({
       agent_design_id: selected.id,
-      ...(isDenseReconciliation(selected) ? {
+      ...(usesLocalEmbeddingRetrieval(selected) ? {
         evaluation_mode: "semantic",
         judge_prompt_sha256: undefined,
         ...(selected.id === configuration.agent_design_id ? {} : { judge_attempt_limit: undefined }),
@@ -275,12 +275,12 @@ export function DraftEditor({
         request_id: freezeId.current,
         expected_revision: revision.current,
       });
-      if (unified && !dense) {
+      if (unified && !localEmbeddings) {
         await authorizeReviewedRun(id, result, preview, freezeId.current);
       }
       freezeId.current = crypto.randomUUID();
       setReview(null);
-      frozen(result.id, unified && !dense);
+      frozen(result.id, unified && !localEmbeddings);
     } catch (error) {
       setFreezeError((error as Error).message);
     } finally {
@@ -300,11 +300,11 @@ export function DraftEditor({
     {freezeError && <p role="alert">Could not submit the Run. {freezeError}</p>}
     <ReviewSummary preview={preview} />
   </>;
-  const startOnFreeze = unified && !dense;
+  const startOnFreeze = unified && !localEmbeddings;
   const freezeButton = <button type="button" disabled={busy} onClick={() => void freeze()}>
     {working ? startOnFreeze ? "Starting…" : "Freezing…" : startOnFreeze ? "Authorize and Run" : "Freeze Run"}
   </button>;
-  const freezeNote = dense
+  const freezeNote = localEmbeddings
     ? "Freeze the Run first to review its exact plan and combined approval."
     : configuration.evaluation_mode === "exact_only"
     ? "One approval covers graph generation for this exact-only diagnostic."
@@ -336,7 +336,7 @@ export function DraftEditor({
           }} />
           <label>
             Benchmark evaluation
-            <select value={dense ? "semantic" : configuration.evaluation_mode ?? "semantic"} disabled={busy || dense}
+            <select value={localEmbeddings ? "semantic" : configuration.evaluation_mode ?? "semantic"} disabled={busy || localEmbeddings}
               onChange={event => {
                 const evaluation_mode = event.target.value === "exact_only" ? "exact_only" : "semantic";
                 update(evaluation_mode === "exact_only"
@@ -344,12 +344,12 @@ export function DraftEditor({
                   : { evaluation_mode });
               }}>
               <option value="semantic">Canonical semantic evaluation</option>
-              {!dense && <option value="exact_only">Exact-only diagnostic</option>}
+              {!localEmbeddings && <option value="exact_only">Exact-only diagnostic</option>}
             </select>
           </label>
           {configuration.evaluation_mode !== "exact_only" && <label>
             Maximum semantic judgment attempts
-            <input type="number" min={0} max={10000} disabled={busy} value={configuration.judge_attempt_limit ?? (dense ? "" : 192)}
+            <input type="number" min={0} max={10000} disabled={busy} value={configuration.judge_attempt_limit ?? (localEmbeddings ? "" : 192)}
               onChange={event => update({ judge_attempt_limit: event.target.value === "" ? undefined : Number(event.target.value) })} />
           </label>}
           {designAvailable && design?.reuse_extraction_from && (origins.length > 0 ? (

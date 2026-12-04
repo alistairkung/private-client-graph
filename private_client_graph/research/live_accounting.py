@@ -132,6 +132,13 @@ def read_run_authorization(bundle: 'Bundle', invocation: str) -> dict:
         if (not isinstance(plan.retrieval, FrozenDenseRetrievalPlan)
                 or record.get('replay_gate_digest') != replay_commitment(bundle, plan.retrieval)):
             raise ValueError('Dense authorization lacks the exact independent roster replay commitment')
+    if isinstance(plan, RunPlan) and plan.is_lexical_dense_reconciliation:
+        from .lexical_dense_contracts import FrozenLexicalDenseRetrievalPlan
+        from .lexical_dense_verification import replay_commitment as lexical_dense_replay_commitment
+
+        if (not isinstance(plan.retrieval, FrozenLexicalDenseRetrievalPlan)
+                or record.get('replay_gate_digest') != lexical_dense_replay_commitment(bundle, plan.retrieval)):
+            raise ValueError('Lexical–dense authorization lacks the exact independent roster replay commitment')
     grant = benchmark_stage_grant(plan)
     if any(record.get(key) != value for key, value in grant.items()):
         raise ValueError('Approved graph or semantic ceiling differs from the frozen Run')

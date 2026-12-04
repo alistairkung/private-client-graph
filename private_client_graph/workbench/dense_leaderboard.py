@@ -21,11 +21,15 @@ class DenseLeaderboardCapsule(DenseCharacterization):
 
 
 def append_dense_characterization(leaderboard: ArchitectureLeaderboard, directory: Path, *,
-                                  bm25_projection_sha256: str) -> ArchitectureLeaderboard:
+                                  bm25_projection_sha256: str,
+                                  expected_projection_sha256: str | None = None) -> ArchitectureLeaderboard:
     _require_private_directory(directory)
     raw = _private_file(directory, 'projection.json').read_bytes()
-    if json.loads(_private_file(directory, 'projection-sha256.json').read_bytes()) != checksum(raw):
+    digest = checksum(raw)
+    if json.loads(_private_file(directory, 'projection-sha256.json').read_bytes()) != digest:
         raise ValueError('Dense characterization projection seal does not match')
+    if expected_projection_sha256 is not None and digest != expected_projection_sha256:
+        raise ValueError('Dense characterization does not match the pinned dense projection')
     capsule = DenseLeaderboardCapsule.model_validate_json(raw)
     if capsule.bm25_projection_sha256 != bm25_projection_sha256:
         raise ValueError('Dense characterization requires its original sealed comparators')
