@@ -7,12 +7,13 @@ import pytest
 
 from private_client_graph.research.artifacts import BudgetExceeded
 from private_client_graph.rsi.deepseek_relay import DeepSeekRelay, constrained_request
-from private_client_graph.rsi.live_authority import Approval, LiveLedger, LivePlan, maximum_usd
+from private_client_graph.rsi.live_authority import Approval, LiveLedger, LivePlan, maximum_usd, runtime_commitments
 
 
 def _plan():
+    contract, runner = runtime_commitments()
     return LivePlan(snapshot='a' * 64, synthetic_cases=('a', 'b', 'c'), implementation_sha256='b' * 64,
-                    independent_contract_sha256='c' * 64, run_code_sha256='d' * 64)
+                    independent_contract_sha256=contract, run_code_sha256=runner)
 
 
 def _body(model='deepseek-v4-pro'):
@@ -114,3 +115,23 @@ def test_receipt_without_expected_usage_is_closed(tmp_path):
         with pytest.raises(BudgetExceeded, match='reconcile'):
             relay.send('parent', _body('deepseek-flash'), deadline=monotonic() + 5)
     assert ledger.summary()['attempts'] == 1 and not ledger.summary()['usage_reconciled']
+
+
+
+@pytest.mark.parametrize('changed', ['live_contract.py', 'live_pilot.py'])
+def test_runtime_change_after_approval_is_rejected_before_dispatch(tmp_path, monkeypatch, changed):
+    from private_client_graph.rsi import live_authority
+
+    package = tmp_path / 'runtime'
+    package.mkdir()
+    (package / 'live_contract.py').write_text('contract')
+    (package / 'live_pilot.py').write_text('runner')
+    monkeypatch.setattr(live_authority, '_PACKAGE', package)
+    plan = _plan()
+    ledger = LiveLedger.authorize(tmp_path / 'ledger', plan,
+                                  Approval(plan_sha256=plan.digest, owner_reference='mock'))
+    ledger.begin('coding')
+    (package / changed).write_text('modified')
+    with pytest.raises(ValueError, match='approved independent contract or runner code changed'):
+        ledger.reserve('coding', _body())
+    assert ledger.summary()['attempts'] == 0

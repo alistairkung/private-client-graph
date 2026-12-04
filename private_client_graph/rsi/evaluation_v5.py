@@ -21,7 +21,7 @@ from .execution import Admission, Completion, EvaluationRequest, Observation, ex
 from .git_store import git
 from .implementation import private_root
 from .registry import read_admission
-from .live_authority import Phase
+from .live_authority import LiveLedger, Phase
 
 BENCHMARK_REVISION = '5231a699eadcb94acc02a68538e2f1949635646a'
 _ROOT = Path(__file__).resolve().parents[2]
@@ -113,12 +113,16 @@ def _execute_live(repository, admission, sources, request, live: LiveArm, deadli
     })
 
 def verify(repository: Path, registry: Path, custody: Path, artifacts: Path, run: str, *,
-           owner_reference: str | None = None) -> dict:
+           owner_reference: str | None = None, live_ledger: LiveLedger | None = None) -> dict:
     _verify_evaluator_revision()
     if len(run) != 32 or any(char not in '0123456789abcdef' for char in run):
         raise ValueError('Expected an evaluation identity')
     root = private_root(artifacts) / run
     manifest = json.loads((root / 'manifest.json').read_bytes())
+    if 'live_plan' in manifest:
+        if live_ledger is None or live_ledger.plan.digest != manifest['live_plan']:
+            raise ValueError('Replay requires the exact live authority bound to the manifest')
+        live_ledger.verify_runtime()
     request = EvaluationRequest.model_validate(manifest['request'])
     admission = read_admission(repository, registry, request.candidate)
     snapshot = verify_snapshot(custody, request.snapshot, owner_reference=owner_reference)

@@ -118,8 +118,9 @@ def _serve(stdin, messages: Pipe, model: str, fixtures: list[dict], limit: int,
                 assert stop is not None
                 try:
                     attempt, payload = live(body, messages.deadline)
-                except (BudgetExceeded, ValueError):
-                    requests.append({'body': body, 'permitted': False})
+                except (BudgetExceeded, ValueError) as error:
+                    reason = str(error) if isinstance(error, BudgetExceeded) else type(error).__name__
+                    requests.append({'body': body, 'permitted': False, 'denial': reason})
                     stop.set()
                     return
                 requests.append({'body': body, 'permitted': True, 'attempt': attempt})

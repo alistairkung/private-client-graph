@@ -25,6 +25,14 @@ BASELINE = '718b66243a584b9af931bc4846e289cab2a708ae'
 IMAGE = '69e6f2c9b64d50563daa9d10d72a90a759aaca5b4880ef2231745d575eed23c2'
 INPUT_LIMIT = 32_768
 CASE_COUNT = 3
+_PACKAGE = Path(__file__).resolve().parent
+
+
+def runtime_commitments() -> tuple[str, str]:
+    """Commit to the exact owner-side contract and runner code."""
+    contract = sha256((_PACKAGE / 'live_contract.py').read_bytes()).hexdigest()
+    code = value_digest({path.name: sha256(path.read_bytes()).hexdigest() for path in _PACKAGE.glob('*.py')})
+    return contract, code
 
 
 class Allowance(Contract):
@@ -119,10 +127,16 @@ class LiveLedger:
         write_json_once(root / 'phase-authorities.json', phases)
         return cls(root, plan)
 
+    def verify_runtime(self) -> None:
+        if runtime_commitments() != (self.plan.independent_contract_sha256, self.plan.run_code_sha256):
+            raise ValueError('The approved independent contract or runner code changed')
+
     def begin(self, phase: Phase) -> None:
+        self.verify_runtime()
         write_json_once(self.root / f'{phase}-launch.json', {'plan': self.plan.digest, 'phase': phase})
 
     def reserve(self, phase: Phase, request: dict) -> str:
+        self.verify_runtime()
         if not (self.root / f'{phase}-launch.json').is_file() or (self.root / 'stop.json').exists():
             raise BudgetExceeded('The approved phase is closed')
         attempt = uuid4().hex

@@ -1,6 +1,5 @@
 """Owner-only CLI for the first live implementation and exact evaluation pilot."""
 import argparse
-from hashlib import sha256
 from pathlib import Path
 import json
 
@@ -15,7 +14,7 @@ from .deepseek_relay import DeepSeekRelay, constrained_request
 from .execution import Admission, EvaluationRequest
 from .git_store import git
 from .implementation import implement, private_root
-from .live_authority import Approval, BASELINE, IMAGE, LiveLedger, LivePlan, Phase, maximum_usd
+from .live_authority import Approval, BASELINE, IMAGE, LiveLedger, LivePlan, Phase, maximum_usd, runtime_commitments
 from .live_contract import check_retry_contract
 from .registry import register_baseline, register_implementation
 from .sandbox import resolve_image
@@ -63,12 +62,10 @@ def prepare(repository: Path, custody: Path, snapshot: str, request: Implementat
             {'role': 'system', 'content': 'x' * 4096},
             {'role': 'user', 'content': json.dumps(corpus, ensure_ascii=False)},
         ]})
-    code = Path(__file__).parent
+    contract, runner = runtime_commitments()
     return LivePlan(snapshot=snapshot, synthetic_cases=(first, second, third),
                     implementation_sha256=value_digest(request.model_dump(mode='json')),
-                    independent_contract_sha256=sha256((code / 'live_contract.py').read_bytes()).hexdigest(),
-                    run_code_sha256=value_digest({path.name: sha256(path.read_bytes()).hexdigest()
-                                                  for path in code.glob('*.py')}))
+                    independent_contract_sha256=contract, run_code_sha256=runner)
 
 
 def run(repository: Path, custody: Path, root: Path, plan: LivePlan, request: ImplementationRequest,
@@ -85,6 +82,7 @@ def run(repository: Path, custody: Path, root: Path, plan: LivePlan, request: Im
     if not key.strip():
         raise ValueError('The owner credential file must supply DEEPSEEK_API_KEY')
     ledger = LiveLedger.authorize(root / 'authority', plan, approval)
+    ledger.verify_runtime()
     registry = root / 'registry'
     artifacts = root / 'evaluation'
     baseline = register_baseline(repository, registry, BASELINE, _TREE, f'sha256:{IMAGE}')
@@ -105,6 +103,7 @@ def run(repository: Path, custody: Path, root: Path, plan: LivePlan, request: Im
                     or not result.changed_files or not completed_tools):
                 raise ValueError(f'Implementation gate failed for {result.attempt}')
             candidate = register_implementation(repository, registry, receipts, result.attempt)
+            ledger.verify_runtime()
             contract = check_retry_contract(repository, candidate)
             write_json_once(root / 'independent-contract.json', contract)
             if not contract['passed']:
@@ -116,7 +115,7 @@ def run(repository: Path, custody: Path, root: Path, plan: LivePlan, request: Im
                                                resources=Resources(seconds=300, substituted_calls=0))
                 identity = evaluate(repository, registry, custody, artifacts, evaluation, None,
                                     live=LiveArm(relay, phase))
-                runs[phase] = verify(repository, registry, custody, artifacts, identity)
+                runs[phase] = verify(repository, registry, custody, artifacts, identity, live_ledger=ledger)
             coding_receipt = json.loads((receipts / result.attempt / 'coding.json').read_bytes())
             ledger.verify_deliveries({
                 'coding': [entry['attempt'] for entry in coding_receipt['requests'] if 'attempt' in entry],

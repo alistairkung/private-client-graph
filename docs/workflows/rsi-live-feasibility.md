@@ -76,17 +76,57 @@ feasibility result. Canonical semantic adjudication requires its own run
 authority and budget. The three-case exercise supplies evidence about the
 workflow.
 
+## Authorized pilot result
+
+The live session on 4 December 2026 used DeepSeek V4 Pro from the sealed
+Hackathon Baseline. Four provider exchanges completed and OpenCode executed
+native read tools. Its fifth request was denied before dispatch. The request
+body reached 36,843 bytes before the framing allowance, above the frozen
+32,768 input envelope. OpenCode stopped before editing. The retained candidate
+has the baseline tree and the authorized parent.
+
+The independent, provider-free post-stop diagnostic confirmed the original
+single-call behavior for nonempty and invalid responses. It failed both
+empty-response retry checks. Paired Evaluation stayed gated and used zero of
+the nine reserved attempts. Neither arm produced exact scores or a scoring
+replay. Provider receipt replay matched all four reservations to their
+retained response hashes and usage records.
+
+The returned usage totaled 24,440 input tokens, including 17,920 cached
+tokens, and 314 output tokens. The published peak tariffs yield US$0.01063832
+for those receipts. No failed or uncertain provider attempts were recorded.
+The account invoice remains independently unverified. [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/)
+
+For a separately authorized follow-up, size the selected tool schemas and
+retained transcript before dispatch, including long tool results. Preserve
+the fail-closed gate when a proposed request exceeds the approved envelope.
+The result verifies live tool transport and enforcement and leaves live
+implementation completion open.
+
 ## Native Research Coordinator tools
 
-1. Register the typed implementation request and immutable candidate result
-   through the Coordinator's existing tool admission and job lifecycle.
-2. Register the protected evaluation request by candidate, frozen snapshot,
-   scoring mode and owner authorization. Return status, receipt commitments
-   and permitted aggregate results. Keep case references and provider receipts
-   under evaluator custody.
-3. Reuse stop, resume, accounting and idempotency in the Coordinator's current
-   execution boundary. Add policy for which reports can be revealed to the
-   coding agent. Keep the standalone CLI and evaluate the same pinned candidate.
+The existing Coordinator in [PR #275](https://github.com/alistairkung/private-client-graph/pull/275)
+decodes typed actions in `coordinator/agent.py` and retains action receipts.
+Its authority layer reserves capacity against the owner's study grant and
+settles used capacity. Fit the RSI adapters to those boundaries.
 
-This work requires the two tool bindings and authorization adapters. It uses
-the existing Coordinator design and does not add an orchestration framework.
+| Tool | Protected request | Coordinator-visible result |
+| --- | --- | --- |
+| Implement candidate | Approved parent, `ImplementationRequest` digest, coding limits and owner-authorized scope | Sealed commit and tree, parent, testing disposition, runtime identity, receipt digest and settled use |
+| Evaluate candidate | Admitted commit, frozen snapshot, scoring mode, evaluator revision and authorized arm limits | Completion and per-arm availability, permitted aggregate scores, replay disposition, receipt digest and settled use |
+
+Use the Coordinator job key plus request digest for idempotency. Reserve both
+arm capacities before launching coding, carry that reservation into the
+evaluation adapter, and settle against the same study grant. Reuse the
+standalone implementation and protected runner beneath the adapters. Return
+partial dispositions and receipt commitments on failure. Reference
+adjudications, credential handling and raw provider receipts stay with the
+Evaluator. Binding these two adapters requires a change to the Coordinator
+tool catalogue and action dispatch, plus deterministic grant and replay tests.
+
+Exact scoring uses retained graph and quotation matches. Full canonical
+Evaluation additionally needs an admitted graph result in the native
+Benchmark v5 evidence workflow, a separately authorized semantic assessment,
+its provider or replayed judgment receipts, and a qualified semantic comparison.
+Preserve Evidence eligibility, lineage and scoring as defined by Benchmark v5.
+Use separate result fields for exact feasibility and semantic qualification.
