@@ -553,6 +553,9 @@ def execute_for_run(run: Bundle, directory: Path, *, api_key: str, should_stop: 
     if not plan.run_plan_sha256 or _bound_run(plan).path != run.path:
         raise ValueError('Expected the assessment bound to this Workbench Run')
     validate_authorization(run)
+    if (isinstance(run.plan, RunPlan) and run.plan.protected_rsi_graph is not None
+            and (api_key or (plan.payable and judge is None))):
+        raise ValueError('Protected RSI Evidence accepts only a substituted judge')
     if dependency_versions() != plan.dependencies or (plan.payable and judge is None and not api_key.strip()):
         raise ValueError('Judge credentials or transport environment are unavailable')
     with (run.execution_lock() if plan.derivation_version else nullcontext()), task_lock(directory):
@@ -648,11 +651,12 @@ def _run_request(plan: Plan, item_id: str) -> dict[str, str]:
 
 
 def verify_run_reservation(run: Bundle, record: dict[str, Any]) -> None:
-    directory = run.path.parent / 'semantic-evidence' / run.path.name
+    protected = isinstance(run.plan, RunPlan) and run.plan.protected_rsi_graph is not None
+    directory = run.path.parent / ('v5-evidence' if protected else 'semantic-evidence') / run.path.name
     plan, _, _ = open_plan(directory)
     attempt = record['attempt_id']
     pair = attempt.removeprefix('evidence-')
-    if (not plan.derivation_version or _bound_run(plan).path != run.path or attempt != f'evidence-{pair}'
+    if ((not plan.derivation_version and not protected) or _bound_run(plan).path != run.path or attempt != f'evidence-{pair}'
             or not any(item.id == pair for item in plan.payable)
             or record['request'] != _run_request(plan, pair)):
         raise ValueError('Semantic reservation differs from its independently committed assessment')

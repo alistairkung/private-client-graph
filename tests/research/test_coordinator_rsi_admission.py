@@ -5,9 +5,11 @@ import pytest
 
 from private_client_graph.models import SourcedExtractionResult
 from private_client_graph.research.benchmark_v5.case import continue_case, preflight_case, submit_case
-from private_client_graph.research.benchmark_v5.evaluation import verify_evaluation
+from private_client_graph.research.benchmark_v5.evaluation import (
+    EvaluationRequest, preflight_evaluation, submit_evaluation, verify_evaluation,
+)
 from private_client_graph.research.benchmark_v5.snapshot import SnapshotSelection, load_cases, publish_snapshot
-from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, put_record, read_record
+from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, LiveAuthority, put_record, read_record
 from private_client_graph.research.coordinator.agent import run_study
 from private_client_graph.research.coordinator.authority import Budget, available
 from private_client_graph.research.coordinator.rsi_contracts import GraphPublication, RsiRecordedGrant
@@ -132,6 +134,13 @@ def test_recorded_rsi_reuses_native_dispatch_capacity_and_evaluation(tmp_path, m
     assert report.graph_f1 == report.proof_completion == 1.0
     assert report.operations['evidence'] == {}
     assert jobs['graph']['result'] == value_digest(report.model_dump(mode='json'))
+    canonical = preflight_evaluation(root, EvaluationRequest(snapshot=snapshot.digest, execution_mode='live',
+        protected_rsi_graph=jobs['graph']['publication'], judge_calls=1, max_usd=1, task_cap=1))
+    assert canonical.run.maximum_attempts == 0
+    assert canonical.run.max_calls == 1
+    with pytest.raises(ValueError, match='cannot spend Coordinator capacity'):
+        submit_evaluation(root, canonical, request_key='uncommitted-study-judge', authority=LiveAuthority(
+            plan_digest=canonical.digest, task_cap=1, approval_reference='unsafe standalone judge approval'))
     assert len(tuple((root / jobs['graph']['run_id'] / 'sessions').glob('*.json'))) == 1
     for phase in ('implementation', 'provisioning', 'graph'):
         key = f'rsi-recorded-{phase}.json'

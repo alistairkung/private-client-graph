@@ -75,6 +75,8 @@ def validate_execution(
     plan = bundle.plan
     if isinstance(plan, RetainedGraphPlan):
         raise ValueError('Retained-graph plans require the recorded retained-graph entry point')
+    if isinstance(plan, RunPlan) and plan.protected_rsi_graph is not None:
+        raise ValueError('Protected RSI graphs require the native v5 Evaluation entry point')
     if live != (plan.kind != 'demonstration'):
         raise ValueError('Live execution must be explicit and match the manifest kind')
     if plan.kind == 'live_experiment':
