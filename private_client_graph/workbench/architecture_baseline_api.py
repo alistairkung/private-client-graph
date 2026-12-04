@@ -28,6 +28,7 @@ from private_client_graph.workbench.semantic_evidence_api import SemanticScoreBo
 
 BASELINE_ENV = 'PCG_BENCHMARK_V4_ARCHITECTURE_BASELINE'
 CHARACTERIZATION_ENV = 'PCG_BENCHMARK_V4_BM25_CHARACTERIZATION'
+DENSE_CHARACTERIZATION_ENV = 'PCG_BENCHMARK_V4_DENSE_CHARACTERIZATION'
 BASELINE_PATH = '/api/research/v2/benchmark-v4/architecture-baseline'
 APPROVED_PROMPT_SHA256 = BENCHMARK_COMPARISON_PROMPT_SHA256
 # The sealed comparison predates later selectable designs and design versions.
@@ -254,8 +255,58 @@ class BM25Characterization(BaseModel):
     progression: Literal['failed']
 
 
+class RetrievalAvailabilityTransition(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    comparator: Literal['Full-context Hybrid', 'BM25']
+    newly_unavailable: list[str]
+    newly_available: list[str]
+
+
+class RetrievalTimingObservation(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    phase: Literal['freeze', 'independent_roster_replay', 'execution_roster_replay', 'pre_dispatch_verification']
+    wall_seconds: float = Field(ge=0, allow_inf_nan=False)
+    matrix_builds: int = Field(ge=0)
+    matrix_reuses: int = Field(ge=0)
+
+
+class RetrievedProofCoverage(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    proof_targets: int = Field(ge=0)
+    excerpts_complete: int = Field(ge=0)
+    worker_quotations_complete: int = Field(ge=0)
+    combined_complete: int = Field(ge=0)
+    u8_retrieved_reference_quotes: int = Field(ge=0)
+
+    @model_validator(mode='after')
+    def complete_routes_are_bounded(self) -> 'RetrievedProofCoverage':
+        if not max(self.excerpts_complete, self.worker_quotations_complete) <= self.combined_complete <= self.proof_targets:
+            raise ValueError('Complete proof routes do not reconcile to their target population')
+        return self
+
+
+class DenseRunInspection(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    run_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+    experiment_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+    availability: tuple[RetrievalAvailabilityTransition, RetrievalAvailabilityTransition]
+    local_retrieval: list[RetrievalTimingObservation]
+    proof_coverage: RetrievedProofCoverage
+
+
+class DenseCharacterization(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    paired_report_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+    progression: Literal['passed', 'failed', 'inconclusive']
+    failed_gates: list[str]
+    inconclusive_gates: list[str]
+    runs: tuple[DenseRunInspection, DenseRunInspection]
+
+
 class ArchitectureLeaderboard(ArchitectureBaseline):
     characterization: BM25Characterization | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    dense_characterization: DenseCharacterization | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
 
 
@@ -303,9 +354,12 @@ def _read_sealed_baseline(directory: Path) -> tuple[ArchitectureBaseline, str]:
 
 
 def read_architecture_leaderboard(baseline_directory: Path,
-                                  characterization_directory: Path | None) -> ArchitectureLeaderboard:
+                                  characterization_directory: Path | None,
+                                  dense_directory: Path | None = None) -> ArchitectureLeaderboard:
     baseline, digest = _read_sealed_baseline(baseline_directory)
     if characterization_directory is None:
+        if dense_directory is not None:
+            raise ValueError('Dense characterization requires the sealed BM25 comparison')
         return ArchitectureLeaderboard.model_validate(baseline.model_dump())
     _require_private_directory(characterization_directory)
     raw = _private_file(characterization_directory, 'projection.json').read_bytes()
@@ -315,7 +369,12 @@ def read_architecture_leaderboard(baseline_directory: Path,
     capsule = _CharacterizationCapsule.model_validate_json(raw)
     if capsule.baseline_sha256 != digest:
         raise ValueError('BM25 characterization does not reference the verified architecture baseline')
-    return _extend_leaderboard(baseline, capsule)
+    leaderboard = _extend_leaderboard(baseline, capsule)
+    if dense_directory is not None:
+        from .dense_leaderboard import append_dense_characterization
+
+        return append_dense_characterization(leaderboard, dense_directory, bm25_projection_sha256=seal)
+    return leaderboard
 
 
 def _extend_leaderboard(baseline: ArchitectureBaseline, capsule: _CharacterizationCapsule) -> ArchitectureLeaderboard:
@@ -390,7 +449,9 @@ def mount_architecture_baseline(app: FastAPI) -> None:
             raise HTTPException(404, 'Architecture baseline is not configured.')
         try:
             characterization = os.getenv(CHARACTERIZATION_ENV)
-            return read_architecture_leaderboard(Path(directory), Path(characterization) if characterization else None)
+            dense = os.getenv(DENSE_CHARACTERIZATION_ENV)
+            return read_architecture_leaderboard(Path(directory), Path(characterization) if characterization else None,
+                                                 Path(dense) if dense else None)
         except (OSError, ValueError):
             raise HTTPException(409, 'Architecture baseline failed commitment verification.') from None
 

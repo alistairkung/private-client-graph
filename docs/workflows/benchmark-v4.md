@@ -230,3 +230,5 @@ Compare pooled counts, construction outcomes, both reference slices, formal
 proofs, U8 citation overlap and observed provider usage. Keep the v3 baseline
 as historical context and establish the v4 baseline from newly measured
 results.
+
+For the CPU dense baseline, see [Dense Hybrid Reconciliation in the Research Workbench](dense-benchmark-v4.md).

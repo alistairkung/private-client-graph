@@ -237,6 +237,9 @@ export function RunExecution({
         >
           <p className="frozen-notice">Configuration frozen · Run {number}</p>
           <ReviewSummary preview={plan.preview} frozen />
+          {plan.preview.agent_design?.id === "dense-hybrid-reconciliation" && (
+            <dl className="review-summary"><dt>Frozen plan SHA-256</dt><dd><code>{plan.digest}</code></dd></dl>
+          )}
           {continuing && (
             <p>
               Existing results are retained. Uncertain attempts remain counted
