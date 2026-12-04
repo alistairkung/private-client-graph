@@ -22,8 +22,13 @@ from pathlib import Path
 import sys
 sys.path.insert(0, str(Path.cwd()))
 from private_client_graph.research.artifacts import Bundle
-from private_client_graph.research.retrieval_execution import verify_registered_binding
 from private_client_graph.workbench.artifacts import artifact_digest
+try:
+    from private_client_graph.research.retrieval_execution import verify_registered_binding
+except ModuleNotFoundError as error:
+    if error.name != 'private_client_graph.research.retrieval_execution':
+        raise
+    from private_client_graph.research.retrieval_run import verify_retrieval_binding as verify_registered_binding
 
 view, root, run_id, experiment, conditions = sys.argv[1:]
 root = Path(root)
