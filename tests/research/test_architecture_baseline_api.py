@@ -412,6 +412,17 @@ def test_dense_projection_preserves_both_same_arm_controls_and_the_sealed_verdic
     assert [row.left_run_id for row in verified.comparisons[-4:]] == [row['left_run_id'] for row in comparisons]
     assert verified.dense_characterization.failed_gates == ['B availability']
 
+    pinned_digest = hashlib.sha256((projection / 'projection.json').read_bytes()).hexdigest()
+    evidence_bound = comparisons[0]['paired_bounds']['evidence_adjusted_f1']
+    evidence_bound['lower'] = -0.2
+    seal()
+    append_dense_characterization(board, projection, bm25_projection_sha256='b' * 64)
+    with pytest.raises(ValueError, match='pinned dense projection'):
+        append_dense_characterization(board, projection, bm25_projection_sha256='b' * 64,
+                                      expected_projection_sha256=pinned_digest)
+    evidence_bound['lower'] = -0.1
+    seal()
+
     with pytest.raises(ValueError, match='original sealed comparators'):
         append_dense_characterization(board, projection, bm25_projection_sha256='c' * 64)
     payload['failed_gates'] = []

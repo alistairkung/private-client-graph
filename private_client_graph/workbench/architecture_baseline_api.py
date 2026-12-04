@@ -381,8 +381,9 @@ def _read_sealed_baseline(directory: Path) -> tuple[ArchitectureBaseline, str]:
 def read_architecture_leaderboard(baseline_directory: Path,
                                   characterization_directory: Path | None,
                                   dense_directory: Path | None = None,
-                                  lexical_dense_directory: Path | None = None) -> ArchitectureLeaderboard:
-    if lexical_dense_directory is not None and dense_directory is None:
+                                  lexical_dense_directory: Path | None = None, *,
+                                  expected_dense_projection_sha256: str | None = None) -> ArchitectureLeaderboard:
+    if (lexical_dense_directory is not None or expected_dense_projection_sha256 is not None) and dense_directory is None:
         raise ValueError('Lexical–dense characterization requires the sealed dense comparison')
     baseline, digest = _read_sealed_baseline(baseline_directory)
     if characterization_directory is None:
@@ -401,13 +402,15 @@ def read_architecture_leaderboard(baseline_directory: Path,
     if dense_directory is not None:
         from .dense_leaderboard import append_dense_characterization
 
-        leaderboard = append_dense_characterization(leaderboard, dense_directory, bm25_projection_sha256=seal)
         if lexical_dense_directory is not None:
-            from .lexical_dense_leaderboard import append_lexical_dense_characterization
+            from .lexical_dense_leaderboard import DENSE_PROJECTION_SHA256, append_lexical_dense_characterization
 
-            dense_digest = checksum(_private_file(dense_directory, 'projection.json').read_bytes())
+            leaderboard = append_dense_characterization(leaderboard, dense_directory, bm25_projection_sha256=seal,
+                                                        expected_projection_sha256=DENSE_PROJECTION_SHA256)
             return append_lexical_dense_characterization(leaderboard, lexical_dense_directory,
-                                                        dense_projection_sha256=dense_digest)
+                                                        dense_projection_sha256=DENSE_PROJECTION_SHA256)
+        return append_dense_characterization(leaderboard, dense_directory, bm25_projection_sha256=seal,
+                                             expected_projection_sha256=expected_dense_projection_sha256)
     return leaderboard
 
 

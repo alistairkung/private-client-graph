@@ -8,7 +8,7 @@ from .architecture_baseline_api import read_architecture_leaderboard
 from .dense_closeout import project_retrieval_row
 from .dense_experiment import ARMS
 from .lexical_dense_leaderboard import (
-    LexicalDenseLeaderboardCapsule, append_lexical_dense_characterization, read_paired_report,
+    DENSE_PROJECTION_SHA256, LexicalDenseLeaderboardCapsule, append_lexical_dense_characterization, read_paired_report,
 )
 
 
@@ -18,13 +18,13 @@ def publish_lexical_dense_closeout(baseline: Path, bm25: Path, dense: Path, repo
     report = read_paired_report(raw)
     if tuple(bundle.path.name for bundle in bundles) != tuple(report['run_ids']):
         raise ValueError('Lexical–dense closeout requires the original Arm A and Arm B Run directories')
-    board = read_architecture_leaderboard(baseline, bm25, dense)
+    board = read_architecture_leaderboard(baseline, bm25, dense, expected_dense_projection_sha256=DENSE_PROJECTION_SHA256)
     controls = {row.run_id: row for row in board.rows}
     rows = tuple(project_retrieval_row(bundle, arm, controls[arm.hybrid],
         report['arms'][arm.name]['comparison']['cache_aware_reconciliation_usd']['lexical_dense'])
         for bundle, arm in zip(bundles, ARMS, strict=True))
     capsule = LexicalDenseLeaderboardCapsule.model_validate({
-        'dense_projection_sha256': checksum((dense / 'projection.json').read_bytes()),
+        'dense_projection_sha256': DENSE_PROJECTION_SHA256,
         'paired_report_sha256': checksum(raw), 'rows': rows,
     })
     with publish_directory(destination) as staging:
