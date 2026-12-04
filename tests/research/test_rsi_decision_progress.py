@@ -48,3 +48,18 @@ def test_document_credit_uses_delivered_text_and_ignores_empty_or_repeated_excer
     history = [page(1, 'old page'), page(6, 'old page'), page(60, 'new page'), page(9000, '')]
     assert decision_window([], history, 8).progress.observations == 2
     assert decision_window([], history, 8).progress.drift == 1
+
+
+def test_checkpoint_packet_distinguishes_inherited_and_current_evidence_and_retains_open_questions():
+    from types import SimpleNamespace
+
+    acquired = {'turn': 0, 'tool': 'inspect_continuation', 'arguments': {'reference': 'v4_a0'},
+                'observation': {'case': 'v4_a0'}}
+    note = {'remaining_gaps': ['Check whether lost graph edges cluster by documentary family.']}
+    notebook = SimpleNamespace(reads={'case': acquired}, entries={0: acquired, 1: {'research_note': note}})
+    inherited = [{'turn': 10, 'observation': {'case': 'v4_c0'}}]
+    context = decision_window([], [], 8).context(inherited, notebook)
+    assert context['acquired_evidence'] == inherited
+    assert context['checkpoint_evidence'] == [acquired]
+    assert context['open_questions'] == note['remaining_gaps']
+    assert context['protected_completion_attempts'] == 3
