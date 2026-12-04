@@ -1,10 +1,11 @@
 """Re-read an explicitly ordered collection before releasing finalized Sources for analysis."""
+from collections.abc import Callable
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from hashlib import sha256
 from secrets import token_urlsafe
 from threading import Lock
-from typing import Iterator, Literal
+from typing import Iterator, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict
 
@@ -14,6 +15,7 @@ from ..pdf_acquisition import MAX_SOURCE_CHARACTERS, PdfAcquisitionError
 from ..proposal_contracts import ProposalSourceMetadata
 from ..proposal_errors import ProposalFailure
 from ..proposal_sources import MAX_TOTAL_PDF_BYTES
+from .dense_folder import DenseFolder
 from .google import MailPreview
 from .limits import Action, LimitReached
 from .session import DiscoverySession
@@ -56,11 +58,13 @@ class _Draft:
 
 
 REVIEW_BATCH_SIZE = 5
+T = TypeVar("T")
 
 
 class CollectionReview:
-    def __init__(self, discovery: DiscoverySession):
+    def __init__(self, discovery: DiscoverySession, dense_folder: DenseFolder | None = None):
         self.discovery = discovery
+        self.dense_folder = dense_folder
         self._review: tuple[str, list[_Snapshot]] | None = None
         self._pending: tuple[str, _Draft] | None = None
         self._lock = Lock()
@@ -75,6 +79,11 @@ class CollectionReview:
             self._pending = self._review = None
             if not candidates or len(set(candidates)) != len(candidates):
                 raise ProposalFailure("invalid_selection", "Select distinct Workspace results.")
+            if self.dense_folder and tuple((item.kind, item.id) for item in candidates) != tuple(
+                ("pdf", file_id) for file_id in self.dense_folder.drive_ids
+            ):
+                raise ProposalFailure("workspace_collection_mismatch", "Select all approved PDFs in folder order.",
+                                      status_code=409)
             available = self.discovery.collection_candidates()
             for index, candidate in enumerate(candidates, 1):
                 if (candidate.kind, candidate.id) not in available:
@@ -110,10 +119,15 @@ class CollectionReview:
         return ReviewPreview(token, [item.source.model_copy() for item in draft.snapshots])
 
     def approve(self, token: str) -> list[Source]:
+        return self.approve_with(token, lambda sources: sources)
+
+    def approve_with(self, token: str, handoff: Callable[[list[Source]], T]) -> T:
+        """Serialize the one-use re-read and its authorized handoff."""
         with self._lock:
             if self._review is None or self._review[0] != token:
                 raise _preview_required()
             _, reviewed = self._review
+            # Any rejected acquisition requires a fresh preview.
             self._review = None
             for start in range(0, len(reviewed), REVIEW_BATCH_SIZE):
                 action = self.discovery.review_action()
@@ -123,26 +137,29 @@ class CollectionReview:
                     if current != item:
                         raise ProposalFailure("source_changed", "A Source changed after preview.",
                                               status_code=409, source_number=index)
-            return [item.source for item in reviewed]
+            return handoff([item.source for item in reviewed])
 
     def _read(self, candidate: Candidate, index: int, action: Action) -> _Snapshot:
+        source_id = f"source_{index:03}"
         if candidate.kind == "pdf":
             pdf = self.discovery.read_pdf(candidate.id, action, refresh=True)
+            if self.dense_folder:
+                source_id = self.dense_folder.verify_pdf(index, pdf)
             title, text = pdf.file.title, pdf.text
             digest, version, size = pdf.sha256, pdf.file.version, pdf.size
         else:
             email = self.discovery.read_message(candidate.id, action)
             title, text = email.title, email.text
             digest, version, size = sha256(text.encode()).hexdigest(), None, 0
-        return _Snapshot(candidate, _source(index, title, text), digest, version, size)
+        return _Snapshot(candidate, _source(source_id, title, text), digest, version, size)
 
 
 def _preview_required() -> ProposalFailure:
     return ProposalFailure("preview_required", "Preview the selected Sources again.", status_code=409)
 
 
-def _source(index: int, title: str, text: str) -> Source:
-    metadata = ProposalSourceMetadata(id=f"source_{index:03}", title=title)
+def _source(source_id: str, title: str, text: str) -> Source:
+    metadata = ProposalSourceMetadata(id=source_id, title=title)
     if not text.strip():
         raise ValueError("Empty Source")
     return Source(id=metadata.id, title=metadata.title, text=text)

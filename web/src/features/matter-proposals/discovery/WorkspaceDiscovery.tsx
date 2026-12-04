@@ -17,6 +17,7 @@ import {
   type Preview,
   type Candidate,
 } from "./api";
+import type { Job } from "../DenseJob";
 import { SearchSetup } from "./SearchSetup";
 import { PublicationReview } from "./PublicationReview";
 import { SearchSummary } from "./DiscoveryResults";
@@ -30,6 +31,7 @@ export function WorkspaceDiscovery({
   scope,
   onGrantLoss,
   onStaleSearch,
+  trackDense,
 }: {
   active?: boolean;
   scope?: {
@@ -41,6 +43,7 @@ export function WorkspaceDiscovery({
   onStaleSearch?: () => void;
   onGrantLoss?: () => void;
   onBusy: (busy: boolean) => void;
+  trackDense?: (job: Job) => void;
 }) {
   const { t } = useLocale();
   const [session, setSession] = useState("");
@@ -174,7 +177,7 @@ export function WorkspaceDiscovery({
   async function read() {
     let result = await action<Preview | PreviewProgress>("preview", {
       session,
-      candidates: selected.map(({ kind, id }) => ({ kind, id })),
+      candidates: (trackDense ? options : selected).map(({ kind, id }) => ({ kind, id })),
     });
     while (mounted.current && "continuation" in result) {
       setProgress(result);
@@ -189,14 +192,16 @@ export function WorkspaceDiscovery({
   }
   async function publish(external_reference: string, matter_title: string) {
     if (!preview) return;
+    const approval = { session, preview: preview.token, publish_synthetic: true,
+      metadata: { external_reference, matter_title } };
+    if (trackDense) {
+      const job = await action<Job>("dense-import", approval);
+      if (mounted.current) trackDense(job);
+      return;
+    }
     let proposal: { id: string };
     try {
-      proposal = await action<{ id: string }>("import", {
-        session,
-        preview: preview.token,
-        publish_synthetic: true,
-        metadata: { external_reference, matter_title },
-      });
+      proposal = await action<{ id: string }>("import", approval);
       if (typeof proposal?.id !== "string" || !proposal.id) {
         throw new Error("Invalid proposal response");
       }
@@ -209,6 +214,7 @@ export function WorkspaceDiscovery({
   }
 
   function publishFailed(failure: unknown) {
+    if (trackDense && failure instanceof RequestFailure && failure.status === 0) return;
     if (!(failure instanceof RequestFailure) || failure.detail?.outcome_unknown ||
         failure.detail?.code === "provider_outcome_unknown") {
       setPublicationUncertain(true);
@@ -294,8 +300,9 @@ export function WorkspaceDiscovery({
           <SearchSetup
             folder={folder}
             label={label}
+            fixedCollection={Boolean(trackDense)}
             start={(terms, first, last) =>
-              run("Searching emails and PDFs…", () => start(terms, first, last))
+              run(trackDense ? "Finding approved PDFs…" : "Searching emails and PDFs…", () => start(terms, first, last))
             }
           />
         ) : preview ? (
@@ -310,15 +317,17 @@ export function WorkspaceDiscovery({
               restoreSelectionFocus.current = true;
               setPreview(undefined);
             }}
+            dense={Boolean(trackDense)}
             uncertain={publicationUncertain}
             publish={() =>
-              run("Creating proposal…", () => publish(reference, title), publishFailed)
+              run(trackDense ? "Verifying approved Sources…" : "Creating proposal…", () => publish(reference, title), publishFailed)
             }
           />
         ) : (
           <>
-            <SearchSummary view={view} folder={folder} label={label} headingRef={resultsHeading} {...original} />
+            <SearchSummary fixedCollection={Boolean(trackDense)} view={view} folder={folder} label={label} headingRef={resultsHeading} {...original} />
             <SourceSelection
+              fixedCollection={Boolean(trackDense)}
               headingRef={selectionHeading}
               options={options}
               selected={selected}

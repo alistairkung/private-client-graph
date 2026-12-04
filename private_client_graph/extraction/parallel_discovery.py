@@ -10,6 +10,7 @@ from .semantic import ExtractorVersion, sourced_extraction_messages, sourced_ext
 
 WorkerRole = Literal['graph_worker', 'evidence_worker']
 WORKER_ROLES: tuple[WorkerRole, WorkerRole] = ('graph_worker', 'evidence_worker')
+WorkerPromptVersion = Literal['research-v1', 'live-dense-v1']
 
 
 class FindingQuotation(BaseModel):
@@ -75,11 +76,25 @@ entity types, graph references, confidence scores or temporal fields.
 """
 
 
-def worker_prompt(role: WorkerRole) -> str:
+_LIVE_DENSE_QUOTATIONS_V1 = """SOURCE ATTRIBUTION
+
+Copy each supporting_text as one contiguous span from a single Source's text.
+For each quotation, copy source_id from the id of that same Source object.
+Use separate entries for separated passages. Before returning, check that each
+quotation occurs exactly in the Source named by its source_id. Omit quotations
+you cannot verify and omit a finding if it has no verified quotation.
+"""
+
+
+def worker_prompt(role: WorkerRole, *, version: WorkerPromptVersion = 'research-v1') -> str:
     instructions = sourced_extraction_prompt(_WORKER_VERSION[role]).split('OUTPUT CONTRACT\n', 1)[0]
-    return f'{_WORKER_TASK[role]}\n{instructions}{_OUTPUT}'
+    prompt = f'{_WORKER_TASK[role]}\n{instructions}{_OUTPUT}'
+    if version == 'live-dense-v1':
+        return f'{prompt}\n{_LIVE_DENSE_QUOTATIONS_V1}'
+    return prompt
 
 
-def worker_messages(role: WorkerRole, sources: list[Source]) -> list[tuple[str, str]]:
+def worker_messages(role: WorkerRole, sources: list[Source], *,
+                    version: WorkerPromptVersion = 'research-v1') -> list[tuple[str, str]]:
     _, source_message = sourced_extraction_messages(sources)
-    return [('system', worker_prompt(role)), source_message]
+    return [('system', worker_prompt(role, version=version)), source_message]

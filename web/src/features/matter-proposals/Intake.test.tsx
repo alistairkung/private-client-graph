@@ -81,3 +81,48 @@ it("clears mounted draft fields and removes the unload warning when the session 
     expect(screen.queryByText("fictional.pdf")).not.toBeInTheDocument(),
   );
 });
+
+it("opts in with a PDF bundle and recovers the review link after remount", async () => {
+  const jobId = "1e316991-0f94-4e9a-bf3a-e86e0f6b031f";
+  const jobUrl = "/api/matter-proposals/dense-jobs";
+  const access = { can_write: true, sign_in_available: true, dense_intake: true };
+  const uploads: RequestInit[] = [];
+  let completed = false;
+  vi.mocked(fetch).mockImplementation(async (url, init) => {
+    if (url === "/api/access") return Response.json(access);
+    if (url === jobUrl && init) {
+      uploads.push(init);
+      return Response.json({ id: jobId, status: "queued" }, { status: 202 });
+    }
+    if (url === jobUrl + "/" + jobId) {
+      return Response.json({
+        id: jobId,
+        status: completed ? "succeeded" : "queued",
+        proposal_id: completed ? "fictional-proposal" : null,
+      });
+    }
+    throw new Error("Unexpected request " + url);
+  });
+  const view = await renderIntake();
+  await userEvent.type(screen.getByLabelText("External Matter reference"), "FICTIONAL/DENSE");
+  await userEvent.type(screen.getByLabelText("Matter title"), "Fictional Dense Matter");
+  await userEvent.upload(screen.getByLabelText("PDF sources"),
+    new File(["synthetic"], "fixture.pdf", { type: "application/pdf" }));
+  await userEvent.click(screen.getByLabelText(/I confirm that this material is synthetic/));
+  await userEvent.click(screen.getByRole("checkbox", { name: "Use experimental analysis" }));
+  await userEvent.click(screen.getByRole("button", { name: "Upload and analyse" }));
+  await screen.findByText("Analysis queued");
+  expect(createProposal).not.toHaveBeenCalled();
+  expect(uploads).toHaveLength(1);
+  const bundle = uploads[0].body as FormData;
+  expect(bundle.has("pdfs")).toBe(true);
+  expect(bundle.has("pdf")).toBe(false);
+
+  view.unmount();
+  completed = true;
+  const restored = render(<AccessProvider><Intake /></AccessProvider>);
+  expect(await screen.findByRole("link", { name: "Review proposal" }))
+    .toHaveAttribute("href", "/app/matter-proposals/fictional-proposal");
+  act(clearSessionState);
+  restored.unmount();
+});

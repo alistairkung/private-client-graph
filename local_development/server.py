@@ -1,5 +1,6 @@
 """Run the real protected application with only external providers substituted."""
 
+import os
 from urllib.parse import urlencode
 
 from fastapi import FastAPI, Request
@@ -23,7 +24,14 @@ def create_local_app(origin: str = DEFAULT_ORIGIN) -> FastAPI:
     # Substitute the complete external-dispatch boundary, never grant live authority.
     matter_proposals._extract_proposal = _local_extraction
     matter_proposals._extract_proposal_sources = _local_source_extraction
-    application = create_app(discovery_router=discovery_router(fixture_client()))
+    workspace = discovery_router(fixture_client())
+    if os.getenv("PCG_LOCAL_DENSE") == "1":
+        from local_development.dense import dense_worker_lifespan, local_pilot
+
+        application = create_app(discovery_router=workspace, dense_pilot=local_pilot())
+        application.router.lifespan_context = dense_worker_lifespan
+    else:
+        application = create_app(discovery_router=workspace)
     if application.state.auth_config is None:
         raise RuntimeError("Local authentication configuration is missing or invalid")
     if application.state.auth_config.origin != origin:
@@ -64,7 +72,8 @@ def _local_source_extraction(
 
 
 def serve() -> None:
-    serve_https(create_local_app(), host="0.0.0.0", port=8443)
+    host = "127.0.0.1" if os.getenv("PCG_LOCAL_DENSE") == "1" else "0.0.0.0"
+    serve_https(create_local_app(), host=host, port=8443)
 
 
 if __name__ == "__main__":

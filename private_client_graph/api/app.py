@@ -1,6 +1,7 @@
 """Thin HTTP boundary for the fixed synthetic professional-review workspace."""
 
 from pathlib import Path
+from typing import TYPE_CHECKING
 from uuid import UUID
 
 from dotenv import load_dotenv
@@ -26,6 +27,10 @@ from fastapi.staticfiles import StaticFiles
 
 from private_client_graph.application.showcase_cases import ShowcaseCase, ShowcaseCaseSummary, get_showcase_case, list_showcase_cases
 from private_client_graph.application.proposal_config import ProposalAnalysisConfig
+
+if TYPE_CHECKING:
+    from private_client_graph.application.dense_intake import DensePilot
+    from private_client_graph.application.discovery.dense_folder import DenseFolder
 
 ROOT = Path(__file__).resolve().parents[2]
 WEB_DIST = ROOT / "web" / "dist"
@@ -109,7 +114,9 @@ async def invalid_request(
     return JSONResponse(status_code=422, content={"error": {"message": "Invalid request."}})
 
 
-def create_app(web_dist: Path = WEB_DIST, *, discovery_router: APIRouter | None = None) -> FastAPI:
+def create_app(web_dist: Path = WEB_DIST, *, discovery_router: APIRouter | None = None,
+               dense_pilot: "DensePilot | None" = None,
+               dense_workspace: "DenseFolder | None" = None) -> FastAPI:
     load_dotenv(ROOT / ".env")
     application = FastAPI(title="Private Client Graph")
     configure_auth(application)
@@ -120,15 +127,33 @@ def create_app(web_dist: Path = WEB_DIST, *, discovery_router: APIRouter | None 
     except ValueError:
         application.state.proposal_analysis = None
     application.state.workspace_pilot = None
+    application.state.workspace_dense = dense_workspace is not None
     if discovery_router is None and (pilot_config := PilotConfig.load(application.state.auth_config)):
         pilot = Pilot(pilot_config, application.state.auth_config.origin)
         application.add_middleware(WorkspaceLogBoundary)
         application.state.workspace_pilot = pilot
         application.include_router(pilot.router())
-        discovery_router = make_discovery_router(pilot=pilot)
+        workspace_dense = None
+        if dense_workspace is not None:
+            from dataclasses import replace
+
+            from .discovery_dense import DenseWorkspace
+
+            if dense_pilot is None:
+                raise ValueError("Configure a provider-free Dense pilot for the synthetic Workspace folder")
+            workspace_dense = DenseWorkspace(pilot, dense_workspace)
+            dense_pilot = replace(dense_pilot, workspace_authority=workspace_dense.authorize)
+        discovery_router = make_discovery_router(pilot=pilot, workspace_dense=workspace_dense)
+    elif dense_workspace is not None:
+        raise ValueError("Configure the private Workspace pilot for the synthetic Dense folder")
     application.state.workspace_discovery = discovery_router is not None
     if discovery_router is not None:
         application.include_router(discovery_router)
+    application.state.dense_pilot = dense_pilot
+    if dense_pilot is not None:
+        from .dense_jobs import dense_job_router
+
+        application.include_router(dense_job_router(dense_pilot))
     application.include_router(proposal_router)
     application.include_router(public_research_router)
     application.add_exception_handler(ProposalFailure, proposal_failure)

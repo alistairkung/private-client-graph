@@ -11,6 +11,7 @@ export function PublicationReview({
   setTitle,
   publish,
   uncertain,
+  dense = false,
 }: {
   preview: Preview;
   edit: () => void;
@@ -20,6 +21,7 @@ export function PublicationReview({
   setTitle: (value: string) => void;
   publish: () => void;
   uncertain: boolean;
+  dense?: boolean;
 }) {
   const { t } = useLocale();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -63,7 +65,9 @@ export function PublicationReview({
         </label>
         <div className="discovery-public-disclosure">
           <p id="discovery-public-disclosure">
-            {t("Saving immediately makes the Matter title and reference, full Source titles and texts, and proposed relationships public, before Matter confirmation.")}
+            {t(dense
+              ? "A successful analysis makes these synthetic Sources and the proposed graph visible to everyone who can access this app."
+              : "Saving immediately makes the Matter title and reference, full Source titles and texts, and proposed relationships public, before Matter confirmation.")}
             {" "}{t("Discarding the proposal cannot retract copies already read or downloaded.")}
           </p>
           <label className="discovery-consent">
@@ -84,7 +88,7 @@ export function PublicationReview({
           disabled={uncertain || !approved || !title.trim() || !reference.trim()}
           onClick={publish}
         >
-          {t("Create public proposal")}
+          {t(dense ? "Start experimental analysis" : "Create public proposal")}
         </button>
       </section>
     </div>

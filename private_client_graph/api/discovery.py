@@ -5,7 +5,7 @@ from datetime import date
 from secrets import token_urlsafe
 from threading import Lock
 from time import time
-from typing import Iterator, Literal
+from typing import TYPE_CHECKING, Iterator, Literal
 
 from fastapi import APIRouter, Request, Response
 from httpx2 import Client
@@ -14,12 +14,17 @@ from pydantic import BaseModel, ConfigDict, Field
 from private_client_graph.application.discovery import DiscoverySession, WorkspaceScope
 from private_client_graph.application.discovery.collection import Candidate, CollectionReview, PreviewProgress, ReviewPreview
 from private_client_graph.application.discovery.google import MailPreview
+from private_client_graph.application.discovery.limits import LimitReached, Limits
 from private_client_graph.application.discovery.session import DiscoveryView
 from private_client_graph.application.matter_proposals import analyse_finalized_sources
 from private_client_graph.application.proposal_contracts import MatterIntakeMetadata, MatterProposalDetail
 from private_client_graph.application.proposal_errors import ProposalFailure
 from .auth import allowed_subjects, available_auth_config
 from .workspace_pilot import Pilot, reconnect
+
+
+if TYPE_CHECKING:
+    from .discovery_dense import DenseWorkspace
 
 
 class Start(BaseModel):
@@ -91,7 +96,8 @@ class _Sessions:
             return flow.review
 
 
-def discovery_router(http: Client | None = None, *, pilot: Pilot | None = None) -> APIRouter:
+def discovery_router(http: Client | None = None, *, pilot: Pilot | None = None,
+                     workspace_dense: "DenseWorkspace | None" = None) -> APIRouter:
     router = APIRouter(prefix="/api/matter-proposals/discovery", include_in_schema=False)
     sessions = _Sessions()
     base_scope = pilot.config.scope if pilot else WorkspaceScope("synthetic@example.test", "alder-label", "folder-1")
@@ -128,18 +134,26 @@ def discovery_router(http: Client | None = None, *, pilot: Pilot | None = None) 
             scope = replace(base_scope, first_day=body.first_day, last_day=body.last_day)
             discovery = DiscoverySession(
                 client, scope,
+                Limits(original_items=len(workspace_dense.folder.documents)) if workspace_dense else Limits(),
                 message_ids=pilot.config.message_ids if pilot else None,
                 file_ids=pilot.config.file_ids if pilot else None,
+                binary_revisions=workspace_dense is not None,
             )
-            view = discovery.start(body.terms)
-        except ValueError:
+            if workspace_dense:
+                view = discovery.start_dense_folder(workspace_dense.folder)
+            else:
+                view = discovery.start(body.terms)
+        except (KeyError, TypeError, ValueError, LimitReached):
+            if workspace_dense:
+                raise ProposalFailure("workspace_collection_mismatch",
+                                      "The approved synthetic folder is missing or has changed.", status_code=409) from None
             raise ProposalFailure("invalid_discovery", "Check your discovery inputs.") from None
         except RuntimeError:
             # A client closed by a simultaneous disconnect cannot issue another read.
             if pilot and pilot.connected(request) is not connection:
                 raise reconnect() from None
             raise
-        collection = CollectionReview(discovery)
+        collection = CollectionReview(discovery, workspace_dense.folder if workspace_dense else None)
         if connection and pilot:
             with pilot.lock:
                 if pilot.connected(request) is not connection:
@@ -180,8 +194,21 @@ def discovery_router(http: Client | None = None, *, pilot: Pilot | None = None) 
         with active_review(request, body) as collection:
             return collection.continue_preview(body.continuation)
 
+    if workspace_dense is not None:
+        from private_client_graph.application.dense_intake_contracts import DenseJobStatus
+
+        @router.post("/dense-import", status_code=202, response_model=DenseJobStatus)
+        def enqueue_workspace(request: Request, body: Import, response: Response):
+            job = workspace_dense.approve(request, body.preview, body.metadata,
+                                          request.app.state.dense_pilot, lambda: review(request, body))
+            response.headers["Location"] = f"/api/matter-proposals/dense-jobs/{job.id}"
+            return job
+
     @router.post("/import", status_code=201)
     def publish(request: Request, body: Import, response: Response) -> MatterProposalDetail:
+        if workspace_dense is not None:
+            raise ProposalFailure("workspace_dense_required", "Use the synthetic Dense qualification workflow.",
+                                  status_code=409)
         with active_review(request, body) as collection:
             sources = collection.approve(body.preview)
             if pilot:

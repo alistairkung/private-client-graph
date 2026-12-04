@@ -5,6 +5,7 @@ import type { Candidate, FollowUp, View } from "./api";
 
 export function SearchSummary({
   view,
+  fixedCollection = false,
   folder,
   label,
   headingRef,
@@ -13,6 +14,7 @@ export function SearchSummary({
   retry,
 }: {
   view: View;
+  fixedCollection?: boolean;
   folder: string;
   label: string;
   headingRef?: Ref<HTMLHeadingElement>;
@@ -21,6 +23,16 @@ export function SearchSummary({
   retry: () => void;
 }) {
   const { t } = useLocale();
+  if (fixedCollection) return (
+    <header className="discovery-summary">
+      <div className="discovery-summary-top">
+        <h2 className="intake-section-title" ref={headingRef} tabIndex={-1}>{folder}</h2>
+        <dl className="discovery-counts">
+          <div><dt>{t("PDFs listed")}</dt><dd>{view.files.length}</dd></div>
+        </dl>
+      </div>
+    </header>
+  );
   const { first_day, last_day } = view.scope;
   const mailDates = first_day || last_day
     ? [first_day ?? t("Any start"), last_day ?? t("Any end")].join(" – ")

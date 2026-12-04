@@ -5,6 +5,7 @@ from threading import RLock
 
 from httpx2 import Client
 
+from .dense_folder import DenseFolder
 from .google import DriveFile, MailPreview, OutsideScope, PdfPreview, ReadFailure, WorkspaceReader, WorkspaceScope, item_id, literal
 from .leads import Suggestion, ranked_suggestions
 from .limits import Action, LimitReached, Limits, SessionLimitReached, Usage
@@ -110,8 +111,10 @@ class Approval:
 
 class DiscoverySession:
     def __init__(self, http: Client, scope: WorkspaceScope, limits: Limits = Limits(), *,
-                 message_ids: frozenset[str] | None = None, file_ids: frozenset[str] | None = None):
-        self._reader = WorkspaceReader(http, scope, message_ids=message_ids, file_ids=file_ids)
+                 message_ids: frozenset[str] | None = None, file_ids: frozenset[str] | None = None,
+                 binary_revisions: bool = False):
+        self._reader = WorkspaceReader(http, scope, message_ids=message_ids, file_ids=file_ids,
+                                       binary_revisions=binary_revisions)
         self._limits = limits
         self._usage = Usage()
         self._review_usage = Usage()
@@ -141,6 +144,14 @@ class DiscoverySession:
             if self._original is not None:
                 raise ValueError("Discovery already started")
             self._original = _Search(literal(terms))
+            return self.inspect_more()
+
+    def start_dense_folder(self, folder: DenseFolder) -> DiscoveryView:
+        with self._lock:
+            if self._original is not None:
+                raise ValueError("Discovery already started")
+            files = folder.list_files(self._reader, self.new_action())
+            self._original = _Search("", files={file.id: file for file in files}, mail_page=None, drive_page=None)
             return self.inspect_more()
 
     def inspect_more(self, revision: int | None = None) -> DiscoveryView:
