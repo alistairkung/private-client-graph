@@ -20,7 +20,10 @@ COPY benchmark_v1/ ./benchmark_v1/
 COPY benchmark_v3/*.py benchmark_v3/coverage.json ./benchmark_v3/
 COPY benchmark_v3/batch/*.py ./benchmark_v3/batch/
 COPY benchmark_v3/admissions/2026-11-24.json ./benchmark_v3/admissions/
+COPY research/dense-runtime-requirements.txt ./research/
 RUN uv sync --locked --no-dev
+ARG PCG_DENSE_RUNTIME=0
+RUN if [ "$PCG_DENSE_RUNTIME" = 1 ]; then uv pip install --require-hashes --no-deps -r research/dense-runtime-requirements.txt; fi
 COPY --from=frontend /build/web/research-dist/ ./web/research-dist/
 EXPOSE 8000
 CMD ["sh", "-c", "alembic upgrade head && python -m private_client_graph.workbench.bootstrap && exec uvicorn ${PCG_RESEARCH_APP:-private_client_graph.workbench.execution_api:app} --host 0.0.0.0 --port 8000"]

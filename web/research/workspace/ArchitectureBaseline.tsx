@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { percentMetric } from "../../src/shared/research/presentation";
-import type { ArchitectureBaselineRow, ArchitectureComparison, ArchitectureReferenceRateStage, SemanticScoreBound, SemanticScoreBounds } from "../shared/contracts";
+import type { ArchitectureBaselineRow, ArchitectureComparison, ArchitectureReferenceRateStage, DenseRunInspection, SemanticScoreBound, SemanticScoreBounds } from "../shared/contracts";
 import { ReadState } from "../shared/presentation";
 import { useRead } from "../shared/useRead";
 import { getArchitectureBaseline, getHybridStudy } from "./api";
@@ -29,6 +29,12 @@ export function ArchitectureBaseline() {
     {data.characterization && <p role="status">
       BM25 characterization {data.characterization.state.replaceAll("_", " ")} · Q8 progression {data.characterization.progression}
     </p>}
+    {data.dense_characterization && <section aria-label="Dense characterization">
+      <p role="status">Dense characterization · Q8 progression {data.dense_characterization.progression}</p>
+      {data.dense_characterization.progression === "failed" && <p>Full-context Hybrid Reconciliation remains the recommended quality incumbent.</p>}
+      {[...data.dense_characterization.failed_gates, ...data.dense_characterization.inconclusive_gates].map(gate =>
+        <p key={gate}>{gate.replaceAll("_", " ")}</p>)}
+    </section>}
     <p className="architecture-baseline-campaign">
       Supplementary semantic campaign: {data.campaign.reserved_attempts}/{data.campaign.maximum_attempts} attempts reserved · conservative incurred-cost bound {usd.format(Number(data.campaign.bound_usd))} · authorized ceiling {usd.format(Number(data.campaign.authorized_usd))}
     </p>
@@ -57,8 +63,9 @@ export function ArchitectureBaseline() {
           <tbody>{data.rows.map((row) => <ArchitectureRow key={`${row.architecture}:${row.arm}:${row.run_id}`} row={row} />)}</tbody>
         </table>
       </div>
-      <PairedComparisons comparisons={data.comparisons} />
-      {data.rows.map((row) => <ArchitectureDetails key={`${row.architecture}:${row.arm}:${row.run_id}:details`} row={row} />)}
+      <PairedComparisons comparisons={data.comparisons} rows={data.rows} />
+      {data.rows.map((row) => <ArchitectureDetails key={`${row.architecture}:${row.arm}:${row.run_id}:details`} row={row}
+        inspection={data.dense_characterization?.runs.find(run => run.run_id === row.run_id)} />)}
     </>}
     <CIBenchmarkCost />
     <HybridReflectionResults />
@@ -180,11 +187,12 @@ function U8Summary({ row }: { row: ArchitectureBaselineRow }) {
   </>;
 }
 
-function ArchitectureDetails({ row }: { row: ArchitectureBaselineRow }) {
+function ArchitectureDetails({ row, inspection }: { row: ArchitectureBaselineRow; inspection?: DenseRunInspection }) {
   const operations = row.operations.graph;
   const judge = row.operations.judge;
   return <details className="architecture-baseline-details">
     <summary>{row.label} v{row.version} · Run {row.run_id} · assessment {row.semantic.state}</summary>
+    {inspection && <p><a href={`#workspace=${inspection.experiment_id}&run=${row.run_id}`}>Inspect Arm {row.arm} Run</a></p>}
     <div className="architecture-baseline-detail-grid">
       <section aria-label={`${row.label} per-Matter graph results`}>
         <h2>Per-Matter graph results</h2>
@@ -199,17 +207,21 @@ function ArchitectureDetails({ row }: { row: ArchitectureBaselineRow }) {
         </div> : <p>Per-Matter breakdown is unavailable in this baseline response.</p>}
       </section>
       <section>
-        <h2>Graph execution</h2>
+        <h2>{inspection ? "Pipeline accounting" : "Graph execution"}</h2>
         <dl className="architecture-baseline-usage">
           <div><dt>Incremental provider cost</dt><dd>{cost(operations.incremental.estimated_cost)}</dd></div>
-          <div><dt>Incremental reference-rate cost</dt><dd>{referenceCost(row.operations.reference_rate_cost.incremental)}</dd></div>
+          <div><dt>{inspection ? "Reconciliation at the reference rate" : "Incremental reference-rate cost"}</dt>
+            <dd>{referenceCost(row.operations.reference_rate_cost.incremental)}</dd></div>
+          {inspection && operations.reconciliation && <div><dt>Reconciliation tokens</dt>
+            <dd>{count(operations.reconciliation.tokens.input_tokens)} input · {count(operations.reconciliation.tokens.output_tokens)} output · {count(operations.reconciliation.tokens.cached_tokens)} cached</dd>
+          </div>}
           <div><dt>Full pipeline provider cost</dt><dd>{cost(operations.full_pipeline.estimated_cost)}</dd></div>
           <div><dt>Attempts</dt><dd>{operations.full_pipeline.attempts} · {operations.full_pipeline.unpriced_attempts} unpriced</dd></div>
           <div><dt>Input tokens</dt><dd>{count(operations.full_pipeline.tokens.input_tokens)}</dd></div>
           <div><dt>Output tokens</dt><dd>{count(operations.full_pipeline.tokens.output_tokens)}</dd></div>
           <div><dt>Cached tokens</dt><dd>{count(operations.full_pipeline.tokens.cached_tokens)}</dd></div>
           <div><dt>Provider time</dt><dd>{seconds(operations.full_pipeline.provider_seconds)}</dd></div>
-          <div><dt>End-to-end latency</dt><dd>{seconds(operations.full_pipeline_seconds)}</dd></div>
+          <div><dt>{inspection ? "Pipeline latency excluding local retrieval" : "End-to-end latency"}</dt><dd>{seconds(operations.full_pipeline_seconds)}</dd></div>
           <div><dt>Inherited extraction cost</dt><dd>{cost(operations.inherited_extraction?.estimated_cost)}</dd></div>
           <div><dt>Inherited reference-rate cost</dt><dd>{referenceCost(row.operations.reference_rate_cost.inherited)}</dd></div>
           <div><dt>Origin Run</dt><dd>{operations.origin_run_id ?? "Fresh extraction"}</dd></div>
@@ -233,11 +245,51 @@ function ArchitectureDetails({ row }: { row: ArchitectureBaselineRow }) {
           <strong>{warning.condition} · {warning.status}</strong><p>{warning.message}</p>
         </li>)}</ul> : <p>No semantic assessment warnings.</p>}
       </section>
+      {inspection && <DenseRetrievalDetails inspection={inspection} />}
     </div>
   </details>;
 }
 
-function PairedComparisons({ comparisons }: { comparisons: ArchitectureComparison[] }) {
+const retrievalPhaseLabels = {
+  freeze: "Freeze", independent_roster_replay: "Independent roster replay",
+  execution_roster_replay: "Execution roster replay", pre_dispatch_verification: "Pre-dispatch verification",
+} as const;
+
+function DenseRetrievalDetails({ inspection }: { inspection: DenseRunInspection }) {
+  const coverage = inspection.proof_coverage;
+  return <section aria-label="Retrieval inspection">
+    <h2>Retrieval inspection</h2>
+    <h3>Availability transitions</h3>
+    <dl className="architecture-baseline-usage">
+      {inspection.availability.map(transition => <div key={transition.comparator}>
+        <dt>{transition.comparator}</dt>
+        <dd>Newly unavailable · {transition.newly_unavailable.map(conditionLabel).join(", ") || "None"}</dd>
+        <dd>Newly available · {transition.newly_available.map(conditionLabel).join(", ") || "None"}</dd>
+      </div>)}
+    </dl>
+    <h3>Evaluated proof coverage</h3>
+    <dl className="architecture-baseline-usage">
+      <div><dt>Retrieved excerpts</dt><dd>{coverage.excerpts_complete}/{coverage.proof_targets} targets with a complete route</dd></div>
+      <div><dt>Registered worker quotations</dt><dd>{coverage.worker_quotations_complete}/{coverage.proof_targets} targets with a complete route</dd></div>
+      <div><dt>Combined material</dt><dd>{coverage.combined_complete}/{coverage.proof_targets} targets with a complete route</dd></div>
+      <div><dt>U8 reference quotations in excerpts</dt><dd>{coverage.u8_retrieved_reference_quotes}</dd></div>
+    </dl>
+    <h3>Local retrieval overhead</h3>
+    <dl className="architecture-baseline-usage">
+      {inspection.local_retrieval.map(observation => <div key={observation.phase}>
+        <dt>{retrievalPhaseLabels[observation.phase]}</dt>
+        <dd>{seconds(observation.wall_seconds)} · {observation.matrix_builds} matrix builds · {observation.matrix_reuses} reuses</dd>
+      </div>)}
+    </dl>
+  </section>;
+}
+
+function conditionLabel(condition: string) {
+  return condition.replace(/^v4_/, "").toUpperCase();
+}
+
+function PairedComparisons({ comparisons, rows }: { comparisons: ArchitectureComparison[]; rows: ArchitectureBaselineRow[] }) {
+  const labels = new Map(rows.map(row => [row.run_id, row.label]));
   return <section className="architecture-baseline-paired" aria-labelledby="architecture-paired-heading">
     <h2 id="architecture-paired-heading">Paired semantic changes</h2>
     <p>Bounds compare each architecture with its compatible control within the same arm. Unavailable comparisons remain explicit.</p>
@@ -245,8 +297,8 @@ function PairedComparisons({ comparisons }: { comparisons: ArchitectureCompariso
       <table><caption>Paired conservative score-change bounds</caption><thead><tr>
         <th scope="col">Architecture</th><th scope="col">Arm</th><th scope="col">Shared upstream</th><th scope="col">Evidence-Adjusted F1</th>
         <th scope="col">Evidence Support</th><th scope="col">Proof Completion</th><th scope="col">Multi-Source Coverage</th>
-      </tr></thead><tbody>{comparisons.map((comparison) => <tr key={`${comparison.arm}:${comparison.architecture}`}>
-        <th scope="row">{comparison.architecture}<small>{comparison.left_run_id} → {comparison.right_run_id}</small></th>
+      </tr></thead><tbody>{comparisons.map((comparison) => <tr key={`${comparison.arm}:${comparison.left_run_id}:${comparison.right_run_id}`}>
+        <th scope="row">{comparison.architecture}<small>{labels.get(comparison.left_run_id) ?? comparison.left_run_id} → {labels.get(comparison.right_run_id) ?? comparison.right_run_id}</small></th>
         <td>{comparison.arm}</td><td>{comparison.shared_upstream ? "Yes" : "No"}</td>
         <td>{pairedBound(comparison.comparable ? comparison.paired_bounds?.evidence_adjusted_f1 : undefined)}</td>
         <td>{pairedBound(comparison.comparable ? comparison.paired_bounds?.evidence_support : undefined)}</td>
