@@ -93,3 +93,44 @@ question.
 [V4 inspection workflow](../workflows/benchmark-v4.md) ·
 [V5 workflow](https://github.com/alistairkung/private-client-graph/blob/505e878752c01751f2a376f4d9ea246c114a930a/docs/workflows/benchmark-v5.md) ·
 [V5 evaluation status](https://github.com/alistairkung/private-client-graph/blob/505e878752c01751f2a376f4d9ea246c114a930a/private_client_graph/research/benchmark_v5/evaluation.py#L310-L321)
+
+## Q3 · Hypothesis generation and prioritization
+
+One capable frontier reasoning model generates, critically challenges and
+qualitatively prioritizes hypotheses. It derives adversarial axes from the
+research objective, the available evidence and its reasoning about Agent
+Design mechanisms.
+
+### Hypothesis record
+
+Each viable hypothesis records:
+
+- The architectural mechanism and its supporting observations.
+- The predicted outcome and primary metric.
+- Plausible rival explanations and the experimental contrast that could
+  distinguish them.
+- The observations that would disconfirm the hypothesis.
+
+Check feasibility against registered Agent Design eligibility, Case Generation,
+Evaluation and the available resource envelope. Retain the shortlist and the
+reasons for selecting, deferring or rejecting proposals. An empty shortlist is
+valid when no scientifically meaningful experiment is currently feasible.
+
+### Prioritization
+
+Rank proposals by expected decision value and marginal information gain. Judge
+what the plausible outcomes would resolve, including what a refutation would
+teach, and what each test adds to the other proposals. Explain the ranking
+qualitatively from the evidence and trade-offs for this study.
+
+### Rationale
+
+The v3 Research Architect ranked proposals by marginal scientific value and
+looked for shortcuts. In Family B, a first-contact heuristic reproduced the
+expected graph change. An explicit rival explanation helps the Coordinator
+choose a contrast that can distinguish documentary reasoning from such a
+shortcut. Case Generation already accepts a compact hypothesis for
+commissioning. The study record retains the additional reasoning and ranking.
+[V3 Research Architect prompt](../../benchmark_v3/instructions/research-architect-v1.md) ·
+[Family B findings](../../benchmark_v3/planning/INITIAL-DEVELOPMENT-FINDINGS.md) ·
+[V5 hypothesis contract](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/private_client_graph/research/benchmark_v5/contracts.py#L30-L34)
