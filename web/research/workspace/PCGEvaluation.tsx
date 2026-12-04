@@ -359,15 +359,19 @@ export function PCGEvaluationComparison({ left, right, scope, benchmark }: {
   const { data, error, retry } = useRead(load);
   if (!data) return <ReadState error={error} retry={retry} />;
   const rows = all ? data.transitions : data.transitions.filter(changed);
+  const sealed = data.sealed_projection;
+  const comparisonLeft = sealed ? { ...data.left, state: sealed.left_state, score_bounds: sealed.left_bounds } : data.left;
+  const comparisonRight = sealed ? { ...data.right, state: sealed.right_state, score_bounds: sealed.right_bounds } : data.right;
   return (
     <>
-      <EvaluationComparisonTable left={data.left} right={data.right} comparable={data.comparable}
-        pairedBounds={data.paired_bounds} scope={scope} benchmark={benchmark} />
-      {[data.left, data.right].map((side, index) => (
+      {sealed && <p role="status">This comparison uses the verified sealed canonical scores. Individual quotation diagnostics retain their original assessment contracts.</p>}
+      <EvaluationComparisonTable left={comparisonLeft} right={comparisonRight} comparable={data.comparable || !!sealed}
+        pairedBounds={sealed?.paired_bounds ?? data.paired_bounds} scope={scope} benchmark={benchmark} />
+      {[comparisonLeft, comparisonRight].map((side, index) => (
         <p key={side.run_id}>{index ? "Selected Run" : "Comparison Run"} · {stateLabels[side.state]}
           {side.evaluation_hold && ` · ${side.evaluation_hold.reason}`}</p>
       ))}
-      {!data.comparable && <p>{data.evaluator === null
+      {!data.comparable && !sealed && <p>{data.evaluator === null
         ? "These Runs have different evidence-judge commitments. Their evidence scores are descriptive and evidence metric changes are unavailable."
         : "Published evidence scores are descriptive while either assessment has warnings. Evidence metric changes require compatible, complete assessments."}</p>}
       <button className="secondary" onClick={retry}>Refresh comparison</button>

@@ -334,6 +334,7 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   let failEvaluationRefresh = false;
   let selectedState: SemanticEvidenceReport["state"] = "exact_only";
   let matchingJudge = true;
+  let useSealedComparison = false;
   function selectedReport(): SemanticEvidenceReport {
     if (selectedState === "complete") return {
       ...assessment,
@@ -380,6 +381,7 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   });
   await page.route("**/semantic-evidence/comparison?*", (route) => {
     const comparable = matchingJudge && selectedState === "complete";
+    const bounds = (lower: number, upper = lower) => ({ lower, upper, determinate: lower === upper });
     const semantic: SemanticComparison = {
       methodology: assessment.methodology, scope_note: assessment.scope_note, comparable,
       evaluator: matchingJudge ? assessment.evaluator : null, formal_targets: 71, paired_valid_targets: 1,
@@ -393,6 +395,15 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
         changed_members: [{ member_id: "M2", source_id: "deed", quotation: "The appointment took effect on 1 June.",
           left: "unmatched", right: "semantic" }],
       }] : [],
+    };
+    if (useSealedComparison) semantic.sealed_projection = {
+      left_state: "complete_with_failures", right_state: "complete_with_failures", paired_report_sha256: "a".repeat(64),
+      left_bounds: { evidence_adjusted_f1: bounds(0.80), evidence_support: bounds(0.60),
+        proof_completion: bounds(0.45), multi_source_coverage: bounds(0.4) },
+      right_bounds: { evidence_adjusted_f1: bounds(0.81, 0.82), evidence_support: bounds(0.61),
+        proof_completion: bounds(0.46, 0.47), multi_source_coverage: bounds(0.42) },
+      paired_bounds: { evidence_adjusted_f1: bounds(0.01, 0.02), evidence_support: bounds(0.01),
+        proof_completion: bounds(0.01, 0.02), multi_source_coverage: bounds(0.02) },
     };
     return route.fulfill({ json: semantic });
   });
@@ -684,6 +695,11 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   await expect(page.getByText(/These Runs have different evidence-judge commitments/)).toBeVisible();
   await expect(supportRow.getByRole("cell").nth(2)).toHaveText("Unavailable");
   await expect(graphRow.getByRole("cell").last()).toHaveText("0.00 pp");
+  useSealedComparison = true;
+  await page.getByRole("button", { name: "Refresh comparison" }).click();
+  await expect(page.getByText(/verified sealed canonical scores/)).toBeVisible();
+  await expect(table.getByRole("row", { name: /^Proof Completion/ })).toContainText("46.00%–47.00%");
+  useSealedComparison = false;
   matchingJudge = true;
 
   const firstRunPoint = graphPlot.getByRole("button", { name: /^Run 1 · Extractor v1, Qualified Graph F1/ });
