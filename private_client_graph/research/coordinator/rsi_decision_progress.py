@@ -82,8 +82,10 @@ def _event(outcome: dict) -> ProgressEvent:
         return ProgressEvent(rejected=status in ('rejected', 'provider_attempt_unavailable'))
     arguments = outcome.get('arguments', {})
     if tool == 'inspect_document':
-        # Consecutive pages in one file remain useful but cannot repeatedly reset drift.
-        key = value_digest([tool, arguments.get('candidate'), arguments.get('path')])
+        excerpt = outcome.get('result', {}).get('excerpt', '').strip()
+        if not excerpt:
+            return ProgressEvent()
+        key = value_digest([tool, arguments.get('candidate'), arguments.get('path'), excerpt])
     elif tool in READ_TOOLS:
         key = Notebook.read_key(tool, arguments)
     else:

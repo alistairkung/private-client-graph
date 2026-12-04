@@ -36,3 +36,15 @@ def test_full_study_reservation_can_force_earlier_close():
     window = decision_window([], [], 8, completion_only=True)
     assert window.mode == 'close'
     assert set(window.tools) == {'commit_round', 'select_retained_intervention', 'finish'}
+
+
+
+def test_document_credit_uses_delivered_text_and_ignores_empty_or_repeated_excerpts():
+    def page(line, excerpt):
+        return {'status': 'accepted', 'tool': 'inspect_document',
+                'arguments': {'candidate': 'baseline', 'path': 'app.py', 'line': line},
+                'result': {'excerpt': excerpt}}
+
+    history = [page(1, 'old page'), page(6, 'old page'), page(60, 'new page'), page(9000, '')]
+    assert decision_window([], history, 8).progress.observations == 2
+    assert decision_window([], history, 8).progress.drift == 1
