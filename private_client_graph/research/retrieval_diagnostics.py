@@ -12,7 +12,9 @@ from private_client_graph.models.source import Source
 from .artifacts import Bundle
 from .benchmark_v4 import BenchmarkWorkload, configured_custody, load_workload
 from .evidence_quality import ProofMatch, match_proof_routes
-from .retrieval_run import inspect_retrieval
+from .dense_contracts import DenseRetrievalReceipt
+from .retrieval_execution import inspect_registered_retrieval
+from .retrieved_context_strategy import RetrievedContext
 from .source_passages import SourceInterval
 
 
@@ -36,7 +38,7 @@ def covered_members(sources: Sequence[Source], intervals: Sequence[SourceInterva
 
 
 def diagnose_condition(bundle: Bundle, workload: BenchmarkWorkload, condition_id: str) -> dict:
-    derived = inspect_retrieval(bundle, workload, condition_id)
+    derived = inspect_registered_retrieval(bundle, workload, condition_id)
     receipt = derived.receipt
     trace, prepared = derived.trace, derived.prepared
     report: dict[str, Any] = {'receipt': receipt.model_dump(mode='json'), 'receipt_sha256': receipt.digest}
@@ -69,6 +71,9 @@ def diagnose_condition(bundle: Bundle, workload: BenchmarkWorkload, condition_id
             for occurrence in quotation_locations(by_id[source_id], quote) for span in selected)
             for source_id, quote in worker_quotes),
         retrieval_timings=_recorded_timing(bundle, condition_id))
+    if isinstance(receipt, DenseRetrievalReceipt):
+        report.pop('relationships_with_selected_hits')
+        report.update(_dense_selection_diagnostics(trace, len(query_keys)))
     qualified_by_sample = dict(zip((item.sample_id for item in workload.roster.inputs[:-1]), workload.qualified, strict=True))
     if condition_id in qualified_by_sample:
         proofs = match_proof_routes(qualified_by_sample[condition_id].frozen.saved, None)
@@ -78,6 +83,22 @@ def diagnose_condition(bundle: Bundle, workload: BenchmarkWorkload, condition_id
                        for route in relationship.routes if route.approved for member in route.members}
         report['u8_reference_quotes_in_selected_passages'] = len(covered_members(sources, selected, adjudicated))
     return report
+
+
+def _dense_selection_diagnostics(trace: RetrievedContext, relationship_count: int) -> dict:
+    best_by_relationship: dict[tuple, dict[SourceInterval, int]] = {}
+    for ranking in trace.rankings:
+        for relationship in {origin.relationship for origin in ranking.query.origins}:
+            best = best_by_relationship.setdefault(relationship, {})
+            for ordinal, hit in enumerate(ranking.passages, 1):
+                best[hit.interval] = min(best.get(hit.interval, ordinal), ordinal)
+    admissions = [decision for decision in trace.assembly.decisions if decision.outcome == 'selected']
+    return {'relationships_with_admitted_passages': len({decision.relationship for decision in admissions}),
+            'relationships_with_queries': relationship_count,
+            'selected_best_query_ranks': [best_by_relationship[decision.relationship][decision.interval]
+                                          for decision in admissions],
+            'documentary_budget_occupancy': (trace.documentary_bytes / trace.documentary_limit
+                                             if trace.documentary_limit else None)}
 
 
 def _proof_coverage(proofs: Sequence[ProofMatch], sources: Sequence[Source], selected: Sequence[SourceInterval],

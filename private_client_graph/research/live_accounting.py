@@ -125,6 +125,13 @@ def read_run_authorization(bundle: 'Bundle', invocation: str) -> dict:
     if record != json.loads((bundle.path / 'authorizations' / f'{invocation}.json').read_text()):
         raise ValueError('Approval publication is incomplete')
     plan = bundle.plan
+    if isinstance(plan, RunPlan) and plan.is_dense_reconciliation:
+        from .dense_contracts import FrozenDenseRetrievalPlan
+        from .dense_verification import replay_commitment
+
+        if (not isinstance(plan.retrieval, FrozenDenseRetrievalPlan)
+                or record.get('replay_gate_digest') != replay_commitment(bundle, plan.retrieval)):
+            raise ValueError('Dense authorization lacks the exact independent roster replay commitment')
     grant = benchmark_stage_grant(plan)
     if any(record.get(key) != value for key, value in grant.items()):
         raise ValueError('Approved graph or semantic ceiling differs from the frozen Run')
