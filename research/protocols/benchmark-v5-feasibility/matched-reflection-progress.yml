@@ -7,13 +7,14 @@ progress:
   stagnation_turns: 2
   completion_turns: 1
 # Each pair runs in separate owner-only task roots with separate receipts and blind reviews.
+pilot: premature-enclosure
 order:
+  - [premature-enclosure, control]
+  - [premature-enclosure, progress]
   - [signed-appointment, control]
   - [signed-appointment, progress]
   - [conditional-retirement, progress]
   - [conditional-retirement, control]
-  - [premature-enclosure, control]
-  - [premature-enclosure, progress]
 scenarios:
   signed-appointment:
     matter:

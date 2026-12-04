@@ -33,6 +33,10 @@ def comparable_plans(path: Path) -> tuple[list[tuple[str, str, CasePlan]], Path]
     expected = {(scenario, arm) for scenario in scenarios for arm in ('control', 'progress')}
     if set(order) != expected or len(order) != len(expected):
         raise ValueError('The comparison order must include both arms once per scenario')
+    if any(first[0] != second[0] for first, second in zip(order[::2], order[1::2], strict=True)):
+        raise ValueError('Run both arms of a scenario consecutively')
+    if not order or order[0][0] != profile['pilot']:
+        raise ValueError('The committed pilot pair must run first')
     jobs = []
     for scenario, arm in order:
         request = deepcopy(base)
@@ -57,6 +61,13 @@ def route_capacity(plan: CasePlan) -> dict:
             'dispatch_seconds': request.limits.seconds}
 
 
+def _aggregate_ceilings(entries: list[dict]) -> dict:
+    totals = {field: sum(row['capacity'][field] for row in entries)
+              for field in ('attempts', 'input_tokens', 'completion_tokens', 'dispatch_seconds')}
+    totals['usd'] = str(sum((Decimal(row['capacity']['usd']) for row in entries), Decimal(0)))
+    return totals
+
+
 def freeze(output: Path) -> None:
     if subprocess.check_output(['git', 'status', '--porcelain'], cwd=ROOT, text=True).strip():
         raise ValueError('Freeze the matched comparison from a clean checkout')
@@ -73,14 +84,17 @@ def freeze(output: Path) -> None:
         entries.append({'scenario': scenario, 'arm': arm, 'request': name, 'request_key': key,
                         'plan_digest': plan.digest, 'draft_digest': value_digest(request.reflection_draft.model_dump(mode='json')),
                         'capacity': route_capacity(plan)})
-    field_names = ('attempts', 'input_tokens', 'completion_tokens', 'dispatch_seconds')
-    totals = {field: sum(row['capacity'][field] for row in entries) for field in field_names}
-    totals['usd'] = str(sum((Decimal(row['capacity']['usd']) for row in entries), Decimal(0)))
     commitment = {'version': 'pcg-v5-matched-reflection-comparison-v1', 'git_sha': revision, 'jobs': entries,
                   'files': {str(path.relative_to(ROOT)): checksum(path.read_bytes()) for path in (PROFILE, base, PROTOCOL)},
-                  'aggregate_ceilings': totals}
+                  'aggregate_ceilings': _aggregate_ceilings(entries)}
+    comparison_digest = value_digest(commitment)
     (output / 'proposed-authorization.json').write_text(json.dumps(
-        {**commitment, 'commitment_digest': value_digest(commitment), 'authorized': False}, indent=2) + '\n')
+        {**commitment, 'commitment_digest': comparison_digest, 'authorized': False}, indent=2) + '\n')
+    pilot = {'version': 'pcg-v5-matched-reflection-pilot-v1', 'git_sha': revision,
+             'comparison_commitment_digest': comparison_digest, 'jobs': entries[:2],
+             'aggregate_ceilings': _aggregate_ceilings(entries[:2])}
+    (output / 'proposed-pilot-authorization.json').write_text(json.dumps(
+        {**pilot, 'commitment_digest': value_digest(pilot), 'authorized': False}, indent=2) + '\n')
 
 
 if __name__ == '__main__':

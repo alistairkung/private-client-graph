@@ -10,6 +10,8 @@ from private_client_graph.research.benchmark_v5.contracts import preferred_quali
 from private_client_graph.research.benchmark_v5.providers import ProviderResponse, construction_route
 from private_client_graph.research.benchmark_v5.storage import Journal, LiveAuthority, case_dir, read_record
 from private_client_graph.research.live_accounting import initialize_task, task_state
+from private_client_graph.research.retained_inputs import value_digest
+from tools import freeze_reflection_comparison as freezer
 from tools.freeze_reflection_comparison import PROFILE, comparable_plans, route_capacity
 
 from test_benchmark_v5_case import DocumentaryProvider, request
@@ -341,9 +343,9 @@ def test_authority_can_refuse_before_dispatch_when_completion_cannot_fit(tmp_pat
 def test_comparison_binds_identical_drafts_and_changes_only_progress_policy():
     jobs, _ = comparable_plans(PROFILE)
     assert [(scenario, arm) for scenario, arm, _ in jobs] == [
+        ('premature-enclosure', 'control'), ('premature-enclosure', 'progress'),
         ('signed-appointment', 'control'), ('signed-appointment', 'progress'),
         ('conditional-retirement', 'progress'), ('conditional-retirement', 'control'),
-        ('premature-enclosure', 'control'), ('premature-enclosure', 'progress'),
     ]
     for index in range(0, len(jobs), 2):
         first, second = (row[2] for row in jobs[index:index + 2])
@@ -361,6 +363,64 @@ def test_comparison_binds_identical_drafts_and_changes_only_progress_policy():
             assert limits.total_input_tokens == capacity['input_tokens'] == 1_474_560
             assert limits.total_output_tokens == capacity['completion_tokens'] == 552_960
             assert len(plan.request.reflection_draft.sources) == 3
+
+
+def test_pilot_freeze_binds_only_first_pair_and_precommits_full_comparison(tmp_path, monkeypatch):
+    revision = 'a' * 40
+    git = SimpleNamespace(check_output=lambda args, **_: '' if args[1] == 'status' else revision)
+    monkeypatch.setattr(freezer, 'subprocess', git)
+    destination = tmp_path / 'freeze'
+    freezer.freeze(destination)
+    full = read_record(destination / 'proposed-authorization.json')
+    pilot = read_record(destination / 'proposed-pilot-authorization.json')
+    assert full['git_sha'] == pilot['git_sha'] == revision
+    assert len(full['jobs']) == 6 and pilot['jobs'] == full['jobs'][:2]
+    assert all(arm['scenario'] == 'premature-enclosure' for arm in pilot['jobs'])
+    assert pilot['comparison_commitment_digest'] == full['commitment_digest']
+    assert pilot['aggregate_ceilings'] == {'attempts': 90, 'usd': '12.718080', 'input_tokens': 2_949_120,
+                                          'completion_tokens': 1_105_920, 'dispatch_seconds': 18_000}
+    for proposal in (full, pilot):
+        assert proposal.pop('authorized') is False
+        digest = proposal.pop('commitment_digest')
+        assert digest == value_digest(proposal)
+
+
+@pytest.mark.parametrize('arm', ['control', 'progress'])
+def test_pilot_chronology_supports_scoped_repair_and_follow_up(tmp_path, arm):
+    jobs, _ = comparable_plans(PROFILE)
+    plan = next(plan for scenario, name, plan in jobs if scenario == 'premature-enclosure' and name == arm)
+    draft = plan.request.reflection_draft
+    initial = [source.model_dump(mode='json') for source in draft.sources]
+    revised_brief = {**draft.matter.sources[2].model_dump(mode='json'), 'date': '2025-04-18'}
+    revised_letter = {**initial[2], 'text': initial[2]['text'].replace('7 March 2025', '18 April 2025', 1)}
+    seen = []
+
+    def provider(packet):
+        seen.append(packet.stage)
+        if packet.stage == 'author':
+            assert packet.payload['date'] == '2025-04-18'
+            assert packet.payload['prior_version']['text'] == initial[2]['text']
+            return ProviderResponse(output={key: revised_letter[key] for key in ('title', 'text')})
+        if len(seen) == 1:
+            assert packet.payload['sources'] == initial
+            defect = finding(packet, 'S3', 'The letter predates the stated 5 April year end.')
+            return calls(function('repair_draft', rationale='Correct the enclosure chronology only.',
+                                  findings=[defect], briefs=[revised_brief]))
+        if len(seen) == 3:
+            assert packet.payload['sources'] == [*initial[:2], revised_letter]
+            pending, = packet.payload['outstanding_findings']
+            return calls(function('disposition_findings', rationale='The enclosure now follows the year end.',
+                                  accept=False, dispositions=[{'finding_id': pending['id'], 'status': 'resolved',
+                                                               'reason': 'The letter is now dated 18 April.',
+                                                               'basis': [{'source_id': 'S3', 'quote': '18 April 2025.'}]}]))
+        assert packet.payload['outstanding_findings'] == []
+        return calls(function('stop', rationale='End the scripted check after observing the scoped rewrite.'))
+
+    identity = submit_case(tmp_path, plan, request_key=arm)
+    result = continue_case(tmp_path, identity, provider)
+    assert seen == ['reflect', 'author', 'reflect', 'reflect']
+    assert result.reason == 'End the scripted check after observing the scoped rewrite.'
+    assert verify_case(tmp_path, identity) == result
 
 
 def test_final_turn_can_report_unsuccessful_model_response_at_a_configured_ceiling(tmp_path):
