@@ -31,6 +31,7 @@ from .authority import (
 from .context import (HistoryQuery, InspectCase, InspectRound, brief, inspect_case, inspect_document,
                       inspect_history, inspect_round, bounded)
 from .contracts import CloseRound, Commission, Eligibility, Finish, InspectDocument, ResearchNote, RoundPlan, RoundRef, RunRef, Slot
+from .rsi_contracts import RsiAdmissionRequest
 from .study import Study, cancel_study, read_round_plan, study_directory, study_status
 
 
@@ -85,6 +86,7 @@ _TOOLS: dict[str, tuple[type[Contract], str]] = {
     'cancel_run': (RunRef, 'Cancel and reconcile the named native Run.'),
     'inspect_round': (InspectRound, 'Read one per-Case diagnostic from a completed paired evaluation.'),
     'close_round': (CloseRound, 'Close an infeasible round while preserving the reason and commissioning shortfall.'),
+    'admit_recorded_rsi': (RsiAdmissionRequest, 'Verify the next owner-approved recorded RSI admission and retain its native receipt.'),
     'finish': (Finish, 'Finish the study with a scientific interpretation and terminal rationale.'),
 }
 
@@ -146,7 +148,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     if closing:
         names = ('finish', 'close_round', 'cancel_run') if state['open_rounds'] else ('finish',)
     else:
-        names = tuple(_TOOLS)
+        names = tuple(name for name in _TOOLS if name != 'admit_recorded_rsi' or study.plan.spec.rsi_recorded is not None)
     packet = Packet(stage='coordinate', prompt=_PROMPT, route=route, output_schema={},
                     payload={'research_objective': study.plan.spec.objective,
                              'desired_independent_cases': study.plan.spec.desired_cases,
@@ -295,6 +297,7 @@ def _apply(study: Study, directory: Path, name: str, action: Contract) -> dict:
         'await_case': study.await_case, 'cancel_case': study.cancel_commission, 'assess_case': study.assess_case,
         'evaluate': study.evaluate, 'run_status': study.run_progress, 'cancel_run': study.cancel_run,
         'close_round': study.close_round,
+        'admit_recorded_rsi': study.admit_rsi,
         'inspect_document': lambda request: inspect_document(study, request),
         'inspect_case': lambda request: inspect_case(study, request),
         'inspect_round': lambda request: inspect_round(study, request),

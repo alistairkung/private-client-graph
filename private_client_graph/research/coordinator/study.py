@@ -35,6 +35,8 @@ from .authority import (Budget, CapacityError, Design, available, dispatch_deadl
                         settle_capacity, study_ledger, verify_capacity)
 from .contracts import CloseRound, Commission, Eligibility, RoundPlan, RoundRef, RunRef, Slot
 from .outcomes import round_result, round_summary
+from .rsi_contracts import RsiAdmissionRequest
+from .rsi_operations import active_rsi_jobs, admit_recorded_rsi, cancel_rsi_jobs, verify_rsi_jobs
 
 
 _GRAPH_DOLLARS = _maximum(AGENT_PEAK_PRICING, AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT)
@@ -80,6 +82,14 @@ class Study:
             raise CapacityError('The owner cancelled the study')
         if datetime.now(timezone.utc) >= self.deadline:
             raise CapacityError('The study deadline has passed')
+
+    def admit_rsi(self, action: RsiAdmissionRequest) -> dict:
+        if any(child['kind'] != 'recorded_rsi' for child in _active_children(self.directory)):
+            raise ValueError('Reconcile active native work before an RSI admission')
+        result = admit_recorded_rsi(self.root, self.directory, self.plan, action,
+                                    protected=self.plan.interpretation + self.protected_capacity(),
+                                    check_dispatch=self.check_dispatch)
+        return result.model_dump(mode='json')
 
     def commit_round(self, round_plan: RoundPlan) -> dict:
         directory = self._round_dir(round_plan)
@@ -178,6 +188,8 @@ class Study:
             return round_summary(read_record(directory / 'result.json'))
         if (directory / 'closed.json').exists():
             raise ValueError('The round already closed without evaluation')
+        if active_rsi_jobs(self.directory):
+            raise ValueError('Reconcile active RSI admission before starting another evaluation')
         outstanding = _round_active_children(directory)
         if any(child['kind'] == 'case' for child in outstanding):
             raise ValueError('Reconcile outstanding Cases before evaluation')
@@ -523,7 +535,8 @@ def _round_active_children(directory: Path) -> list[dict]:
 
 
 def _active_children(directory: Path) -> list[dict]:
-    return [child for round_dir in _open_rounds(directory) for child in _round_active_children(round_dir)]
+    native = [child for round_dir in _open_rounds(directory) for child in _round_active_children(round_dir)]
+    return native + active_rsi_jobs(directory)
 
 
 def _commissioning(directory: Path) -> dict:
@@ -552,6 +565,8 @@ def cancel_study(root: Path, *, owner: bool = True) -> None:
     directory = study_directory(root)
     if owner:
         put_record(directory / 'cancel.json', {'reason': 'owner_cancelled'})
+    if active_rsi_jobs(directory):
+        cancel_rsi_jobs(root, directory)
     for child in _active_children(directory):
         cancel = cancel_case if child['kind'] == 'case' else cancel_evaluation
         cancel(root, child['id'])
@@ -589,4 +604,7 @@ def verify_study(root: Path) -> dict:
     grant, _ = open_grant(root)
     verify_capacity(root, grant, terminal=status['terminal'] is not None and status['terminal']['reason'] != 'integrity_stop')
     notes = [read_record(path) for path in sorted((directory / 'turns').glob('*/research-note.json'))]
-    return {'status': status, 'rounds': rounds, 'research_notes': notes}
+    result = {'status': status, 'rounds': rounds, 'research_notes': notes}
+    if grant.spec.rsi_recorded is not None:
+        result['rsi_admissions'] = verify_rsi_jobs(root, directory, grant)
+    return result

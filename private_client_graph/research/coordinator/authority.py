@@ -21,6 +21,7 @@ from private_client_graph.research.live_accounting import initialize_task, read_
 from private_client_graph.research.retained_inputs import value_digest
 
 from .history import inspect_retained_history
+from .rsi_contracts import RsiRecordedGrant
 
 
 REPOSITORY = Path(__file__).resolve().parents[3]
@@ -66,6 +67,7 @@ class StudySpec(Contract):
     max_active_children: int = Field(default=1, ge=1, le=1)
     interpretation_turns: int = Field(default=2, ge=1)
     require_preservation: bool = False
+    rsi_recorded: RsiRecordedGrant | None = Field(default=None, exclude_if=lambda value: value is None)
     permitted_designs: tuple[Design, ...] = (
         Design(id='parallel-discovery', version=1), Design(id='parallel-discovery-reflector', version=2),
         Design(id='hybrid-reconciliation', version=1),
@@ -135,6 +137,8 @@ def preview_study(spec: StudySpec) -> StudyPlan:
                      extended_case_policy_digest=extended.digest if extended else None,
                      extended_case_path=_case_path_capacity(extended) if extended else None,
                      route=construction_route().model_copy(update={'input_limit': 65536}))
+    if spec.rsi_recorded:
+        plan = plan.model_copy(update={'operations': (*plan.operations, 'recorded_rsi_admission')})
     if not plan.interpretation.fits(spec.budget) or spec.attempts <= spec.interpretation_turns:
         raise ValueError('The grant must cover interpretation and at least one research action')
     return plan
@@ -248,9 +252,11 @@ def available(root: Path, plan: StudyPlan) -> Budget:
 
 
 def reserve_capacity(root: Path, key: str, digest: str, bound: Budget, *,
-                     kind: Literal['case', 'evaluation', 'reasoning'],
+                     kind: Literal['case', 'evaluation', 'reasoning', 'recorded_rsi'],
                      protected: Budget = Budget()) -> LiveAuthority:
     plan, approval = open_grant(root)
+    if kind == 'recorded_rsi' and (plan.spec.rsi_recorded is None or bound != Budget()):
+        raise CapacityError('Recorded RSI admission requires an owner commitment and zero paid capacity')
     ledger = study_ledger(root)
     with task_lock(ledger):
         if datetime.now(timezone.utc) >= dispatch_deadline(root, plan):
@@ -338,6 +344,9 @@ def release_unused_capacity(root: Path) -> None:
             if entry['kind'] == 'reasoning':
                 reserved = any(row['attempt_id'] == path.stem for row in task_records)
                 put_record(target, entry['bound'] if reserved else Budget().model_dump(mode='json'))
+                continue
+            if entry['kind'] == 'recorded_rsi':
+                put_record(target, Budget().model_dump(mode='json'))
                 continue
             prefix = 'pcg-v5-case' if entry['kind'] == 'case' else 'pcg-v5-run'
             identity = value_digest([prefix, path.stem])[:32]
