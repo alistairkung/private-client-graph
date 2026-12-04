@@ -1,6 +1,6 @@
 # Lexical–dense retrieval for Hybrid Reconciliation
 
-**Design grill in progress.** Q1 is agreed and Q2 is proposed. Q3 and Q4 remain open. Implementation and live execution require separate approval.
+**Design grill in progress.** Q1 and Q2 are agreed. Q3 and Q4 remain open. Implementation and live execution require separate approval.
 
 ## Research question
 
@@ -35,13 +35,13 @@ Joining by relationship alone would collapse endpoint and finding searches befor
 
 ## Q2 · Reciprocal Rank Fusion
 
-**Proposed.** Use one versioned, equal-weight RRF policy with a fixed rank constant of 60. Fuse the two native ordered lists for each aligned query pair. For each eligible passage, add `1/(60 + rank)` for each backend that returned it, with one-based ranks and zero for a missing match. Use one contribution per backend. Supply one ordered list per pair to the existing relationship best-rank step. Fusing after relationship aggregation would allow agreement between hits from different queries. Fusing native score values would require a separate calibration policy. [Original RRF paper](https://cormack.uwaterloo.ca/cormack/cormacksigir09-rrf.pdf) · [Relationship best-rank implementation](../../private_client_graph/research/reconciliation_context.py#L47)
+**Agreed.** Use one versioned, equal-weight RRF policy with a fixed rank constant of 60. Fuse the two native ordered lists for each aligned query pair. For each eligible passage, add `1/(60 + rank)` for each backend that returned it, with one-based ranks and zero for a missing match. Use one contribution per backend. Supply one ordered list per pair to the existing relationship best-rank step. Fusing after relationship aggregation would allow agreement between hits from different queries. Fusing native score values would require a separate calibration policy. [Original RRF paper](https://cormack.uwaterloo.ca/cormack/cormacksigir09-rrf.pdf) · [Relationship best-rank implementation](../../private_client_graph/research/reconciliation_context.py#L47)
 
-In any pair with at most 25 passages, even a doubly ranked passage at rank 25 in both lists scores at least `2/85 ≈ 0.02353`. The highest dense-only score is `1/61 ≈ 0.01639`. Thus every BM25 match in that pair precedes every dense-only passage. Later best-rank and budget decisions still apply across the lists. The retained U8 packets each have 72 passages. At that depth a dense rank-one result can outrank a shared result near both tails. A smaller constant such as 10 would give individual top ranks more leverage even at qualified depths. Keep 60 as the conventional baseline for agreement and assess dense-only selections, omissions and proof coverage in the evaluator. The proposal uses a single configuration for both arms. [Frozen chunker](../../private_client_graph/research/source_passages.py) · [Canonical dense scope](dense-vector-hybrid-reconciliation.md#q3--vector-ranking-and-candidate-eligibility)
+In any pair with at most 25 passages, even a doubly ranked passage at rank 25 in both lists scores at least `2/85 ≈ 0.02353`. The highest dense-only score is `1/61 ≈ 0.01639`. Thus every BM25 match in that pair precedes every dense-only passage. Later best-rank and budget decisions still apply across the lists. The retained U8 packets each have 72 passages. At that depth a dense rank-one result can outrank a shared result near both tails. A smaller constant such as 10 would give individual top ranks more leverage even at qualified depths. Use the same constant of 60 in both arms and assess dense-only selections, omissions and proof coverage in the evaluator. [Frozen chunker](../../private_client_graph/research/source_passages.py) · [Canonical dense scope](dense-vector-hybrid-reconciliation.md#q3--vector-ranking-and-candidate-eligibility)
 
 The provider-free roster probe used frozen Sources and existing BM25 rankings. BM25 returned every passage in 547 of 826 qualified aligned pairs and 22 of 48 U8 pairs. No admitted pair had an empty lexical ranking in these retained inputs. Full candidate overlap establishes shared eligibility. Differences in rank, selected context and proof coverage require separate measurements.
 
-| Input or outcome | Proposed treatment |
+| Input or outcome | Treatment |
 | --- | --- |
 | Passage in both lists | Add the two reciprocal ranks. |
 | Dense-only passage | Use its dense rank. Keep it eligible for the shared budget. |
