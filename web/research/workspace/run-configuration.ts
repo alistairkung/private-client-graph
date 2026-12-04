@@ -12,8 +12,8 @@ export function usesReflectorOrigin(design?: AgentDesignLabel | null) {
   return usesRecoveryOrigin(design) || usesCompleteness(design);
 }
 
-export function isDenseReconciliation(design?: AgentDesignLabel | null) {
-  return design?.id === "dense-hybrid-reconciliation";
+export function usesLocalEmbeddingRetrieval(design?: AgentDesignLabel | null) {
+  return design?.id === "dense-hybrid-reconciliation" || design?.id === "lexical-dense-hybrid-reconciliation";
 }
 
 export function usesRetainedWorkers(design?: AgentDesignLabel | null) {

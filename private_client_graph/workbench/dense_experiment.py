@@ -137,10 +137,11 @@ def _controls(leaderboard: ArchitectureLeaderboard, arm: Arm, plan: RunPlan
     return rows[(arm.name, arm.hybrid)], rows[(arm.name, arm.bm25)]
 
 
-def _comparator_bundles(root: Path, arm: Arm, plan: RunPlan) -> dict[str, Bundle]:
+def _comparator_bundles(root: Path, arm: Arm, plan: RunPlan, *,
+                        extra: tuple[tuple[str, str, str], ...] = ()) -> dict[str, Bundle]:
     comparators = {}
     for name, identity, design in (('hybrid', arm.hybrid, HYBRID_RECONCILIATION),
-                                   ('bm25', arm.bm25, RETRIEVED_HYBRID_RECONCILIATION)):
+                                   ('bm25', arm.bm25, RETRIEVED_HYBRID_RECONCILIATION), *extra):
         bundle = Bundle.open(root / identity)
         original = bundle.plan
         if (not isinstance(original, RunPlan) or original.run_id != identity or original.agent_design is None
@@ -301,12 +302,13 @@ def _matched_compression(control: dict[str, dict], frozen: FrozenDenseRetrievalP
 
 
 def _cost_bounds(attempts: dict[str, dict], pricing: Pricing,
-                 historical: ArchitectureReferenceRateStage | None = None) -> Bounds:
+                 historical: ArchitectureReferenceRateStage | None = None, *,
+                 output_tokens: int = AGENT_OUTPUT_LIMIT) -> Bounds:
     amounts = {attempt['attempt_id']: estimate_cost(_usage(attempt), pricing) for attempt in attempts.values()}
     unknown = {attempt_id for attempt_id, value in amounts.items() if value is None}
     known = sum((Decimal(str(value)) for value in amounts.values() if value is not None), Decimal(0))
     if historical is None:
-        maximum = pricing.maximum_context_usd(AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, len(unknown))
+        maximum = pricing.maximum_context_usd(AGENT_INPUT_LIMIT, output_tokens, len(unknown))
     else:
         sealed_bound = historical.additional_unknown_usage_peak_bound_usd
         if unknown != {item.attempt_id for item in historical.usage_unknown} or (unknown and sealed_bound is None):
