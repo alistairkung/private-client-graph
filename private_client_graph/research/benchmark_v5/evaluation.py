@@ -50,7 +50,7 @@ from private_client_graph.research.semantic_evidence.reporting import report as 
 
 from .contracts import Admission, Contract, Key
 from .evidence import assessment_directory, assessment_inputs, assessment_items, assessment_report
-from .snapshot import Snapshot, inspect_snapshot, load_cases, verify_snapshot
+from .snapshot import Snapshot, inspect_snapshot, load_cases, require_unexposed_snapshot, verify_snapshot
 from .storage import LiveAuthority, locked, private_root, put_record, read_record
 from .upstream import load_upstream, seal_parallel_parent, verify_parallel_publication
 
@@ -247,12 +247,13 @@ def submit_evaluation(root: Path, plan: EvaluationPlan, *, request_key: str,
         from .comparison import verify_comparison_candidate
         verify_comparison_candidate(root, comparison, plan, owner_reference=owner_reference)
     identity = value_digest(['pcg-v5-run', TypeAdapter(Key).validate_python(request_key)])[:32]
-    with locked(root / '.v5-run.lock'):
+    with locked(root / '.v5-snapshot.lock'), locked(root / '.v5-run.lock'):
         directory = root / identity
         if directory.exists():
             if Bundle.open(directory).plan != plan.run:
                 raise ValueError('The request key already binds another Run plan')
         else:
+            require_unexposed_snapshot(root, inspect_snapshot(root, plan.request.snapshot, owner_reference=owner_reference))
             Bundle.create(directory, plan.run, task_ledger=Path(read_task(root)['ledger']) if live else None)
         put_record(directory / 'v5-binding.json', plan.model_dump(mode='json'))
         put_record(directory / 'v5-owner.json', {'reference': owner_reference})

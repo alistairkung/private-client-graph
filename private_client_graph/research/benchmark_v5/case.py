@@ -202,7 +202,23 @@ def _require_case_visibility(directory: Path, plan: CasePlan, owner_reference: s
 
 
 def _case_released(root: Path, identity: str) -> bool:
-    return any(identity in read_record(path)['cases'] for path in (root / 'v5-releases').glob('*.json'))
+    return any(identity in _snapshot_release(root, path.stem) for path in (root / 'v5-releases').glob('*.json'))
+
+
+def _snapshot_release(root: Path, digest: str) -> tuple[str, ...]:
+    from .snapshot import Snapshot
+
+    path = root / 'v5-releases' / f'{digest}.json'
+    if not path.is_file():
+        return ()
+    snapshot = Snapshot.model_validate(read_record(root / 'v5-snapshots' / f'{digest}.json'))
+    owner = read_record(root / 'v5-snapshot-owners' / f'{digest}.json')['owner_reference']
+    identities = tuple(identity for identity, _ in snapshot.roster)
+    expected = {'snapshot': digest, 'cases': list(identities), 'owner_reference': owner, 'scope': 'development'}
+    if (snapshot.digest != digest or snapshot.selection.purpose != 'untouched'
+            or not owner or read_record(path) != expected):
+        raise ValueError('Release differs from the retained untouched Snapshot commitment')
+    return identities
 
 
 def _runtime_origin() -> dict:

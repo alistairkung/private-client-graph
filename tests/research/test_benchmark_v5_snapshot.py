@@ -152,7 +152,7 @@ def test_precommitted_comparison_requires_matching_candidate_plan(tmp_path):
 def test_untouched_population_is_invisible_until_owner_release(tmp_path):
     from private_client_graph.research.benchmark_v5.case import admitted_cases, case_result
     from private_client_graph.research.benchmark_v5.providers import OpenRouter
-    from private_client_graph.research.benchmark_v5.snapshot import inspect_snapshot, release_snapshot
+    from private_client_graph.research.benchmark_v5.snapshot import inspect_snapshot, pin_portfolio, release_snapshot
     from private_client_graph.research.benchmark_v5.storage import LiveAuthority
     from private_client_graph.research.live_accounting import initialize_task
 
@@ -184,9 +184,23 @@ def test_untouched_population_is_invisible_until_owner_release(tmp_path):
         inspect_snapshot(tmp_path, snapshot.digest, owner_reference='incorrect')
     with pytest.raises(ValueError, match='owner authorization'):
         release_snapshot(tmp_path, snapshot.digest, owner_reference='incorrect')
+    release = tmp_path / 'v5-releases' / f'{snapshot.digest}.json'
+    release.parent.mkdir()
+    release.write_text('{"cases": ["' + case_id + '"]}')
+    with pytest.raises(ValueError, match='retained untouched Snapshot'):
+        inspect_snapshot(tmp_path, snapshot.digest)
+    with pytest.raises(ValueError, match='retained untouched Snapshot'):
+        admitted_cases(tmp_path)
+    release.unlink()
+
     release_snapshot(tmp_path, snapshot.digest, owner_reference=owner)
     assert [row.case_id for row in admitted_cases(tmp_path)] == [case_id]
     assert verify_snapshot(tmp_path, snapshot.digest) == snapshot
+    assert not pin_portfolio(tmp_path, owner_reference=owner).admissions
+    for reference in (owner, 'incorrect'):
+        with pytest.raises(ValueError, match='Previously released Cases'):
+            publish_snapshot(tmp_path, SnapshotSelection(case_ids=[case_id], rationale='New claim',
+                                                        purpose='untouched'), owner_reference=reference)
 
 
 def test_native_run_authorization_does_not_grant_untouched_result_access(tmp_path, monkeypatch):
@@ -227,6 +241,8 @@ def test_native_run_authorization_does_not_grant_untouched_result_access(tmp_pat
         continue_evaluation(tmp_path, run, lambda _: ModelResponse(payload={'relationships': []}),
                             owner_reference=owner)
     release_snapshot(tmp_path, snapshot.digest, owner_reference=owner)
+    with pytest.raises(ValueError, match='Previously released Cases'):
+        submit_evaluation(tmp_path, run_plan, request_key='post-release', authority=authority, owner_reference=owner)
     open_bundle = Bundle.open
 
     def open_authorized_bundle(path):
