@@ -248,7 +248,7 @@ def verify_decision(root: Path, directory: Path, owner: StudyPlan) -> dict | Non
         tool, observation = decoded(index)
         observed = read_record(directory / 'turns' / f'{index:06d}' / 'outcome.json')
         if (tool != 'inspect_continuation' or not isinstance(observation, ContinuationRead)
-                or observed['result'] != inspect_retained_context(history, observation)):
+                or value_digest(observed['result']) != value_digest(inspect_retained_context(history, observation))):
             raise JournalIntegrityError('The decision cited an unverified comparison observation')
     proposal = record['proposal']
     if proposal['kind'] == 'new_intervention_proposal':
