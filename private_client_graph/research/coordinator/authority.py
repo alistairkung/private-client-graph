@@ -319,6 +319,7 @@ def authorize_study(root: Path, spec: StudySpec, *, approved_digest: str, approv
         raise ValueError('Owner approval must bind the exact Coordinator plan')
     root = private_root(root)
     policy = plan.spec.rsi_study
+    recovery = policy.live.baseline_recovery if policy is not None and policy.live is not None else None
     if policy is not None and policy.live is not None:
         from private_client_graph.research.benchmark_v5.snapshot import verify_snapshot
 
@@ -327,10 +328,10 @@ def authorize_study(root: Path, spec: StudySpec, *, approved_digest: str, approv
         if (not snapshot.selection.v4_development or len(snapshot.roster) != plan.spec.desired_cases
                 or not snapshot.weight.numerator):
             raise ValueError('Live fixed mode requires the exact qualified Benchmark v4 development roster')
-        if policy.live.baseline_recovery is not None:
+        if recovery is not None:
             from .rsi_baseline_recovery import recovery_source
 
-            recovery_source(root, plan, snapshot, policy.live.baseline_recovery)
+            recovery_source(root, plan, snapshot, recovery)
     if not (root / 'live-task.json').exists():
         initialize_task(root, 'Benchmark v5 Research Coordinator')
     ledger = study_ledger(root)
@@ -347,6 +348,10 @@ def authorize_study(root: Path, spec: StudySpec, *, approved_digest: str, approv
         deadline = _resolved_deadline(spec, authorized_at)
         if deadline <= authorized_at:
             raise ValueError('The study deadline has passed')
+        if recovery is not None:
+            from .rsi_baseline_recovery import claim_replacement
+
+            claim_replacement(plan, recovery)
         put_record(grant, {'plan': plan.model_dump(mode='json'), 'digest': plan.digest,
                            'approval_reference': approval_reference, 'authorized_at': authorized_at.isoformat(),
                            'dispatch_deadline': deadline.isoformat()})

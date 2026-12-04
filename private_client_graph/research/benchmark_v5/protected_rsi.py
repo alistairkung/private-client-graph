@@ -40,6 +40,7 @@ class BaselineRecovery(Contract):
     source_run: Key
     source_publication: Digest
     source_assessment: Digest
+    source_receipts: Digest
     source_result: Digest
     source_terminal: Digest
     reused_judgments: int = Field(gt=0)

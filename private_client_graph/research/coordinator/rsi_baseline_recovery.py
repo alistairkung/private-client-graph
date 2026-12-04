@@ -9,9 +9,10 @@ from private_client_graph.research.benchmark_v5.protected_rsi import (
     BaselineRecovery, GraphPublication, LiveGraphBinding, publish_rsi_graph, read_rsi_publication, runtime_digest,
 )
 from private_client_graph.research.benchmark_v5.snapshot import Snapshot
-from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, read_record
+from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, locked, put_record, read_record
 from private_client_graph.research.live_accounting import read_run_authorization
-from private_client_graph.research.semantic_evidence.assessment import open_plan, read_receipt, reservation_snapshot
+from private_client_graph.research.retained_inputs import value_digest
+from private_client_graph.research.semantic_evidence.assessment import Plan, Receipt, open_plan, read_receipt, reservation_snapshot
 
 from .authority import StudyPlan, available, open_grant, provider_available, study_ledger, verify_capacity
 from .rsi_rounds import baseline_runtime
@@ -21,7 +22,8 @@ def recovery_source(root: Path, owner: StudyPlan, snapshot: Snapshot, recovery: 
     """Check the original baseline, remaining authority and exact donor assessment."""
     source = recovery.source_root
     if (recovery.destination_root != root or not source.is_absolute() or source.resolve() != source or source in (root, *root.parents)
-            or root in source.parents or not source.is_dir() or source.stat().st_mode & 0o077):
+            or root in source.parents or not source.is_dir() or source.stat().st_mode & 0o077
+            or source.parent.stat().st_mode & 0o077):
         raise JournalIntegrityError('Baseline recovery requires a separate owner-only source study')
     try:
         original, _ = open_grant(source)
@@ -96,18 +98,57 @@ def _verify_source_evaluation(source: Path, snapshot: Snapshot, recovery: Baseli
             or report.run_id != recovery.source_run or report.state != 'partial' or report.graph_state != 'complete'
             or report.evidence_state != 'pending' or stopped['reason'] != report.execution_stop):
         raise JournalIntegrityError('Baseline recovery requires the stopped native baseline on the exact development snapshot')
-    assessment, digest, task = open_plan(evidence)
+    assessment, digest, receipts = _source_receipts(evidence)
     if (digest != recovery.source_assessment or assessment.inputs.extractor_run != recovery.source_run
             or len(assessment.payable) != recovery.reused_judgments + recovery.payable_judgments
             or assessment.reused or assessment.carried_failures):
         raise JournalIntegrityError('Donor Evidence assessment differs from the frozen recovery source')
-    reservations = reservation_snapshot(assessment, digest, task)
-    receipts = [read_receipt(evidence, assessment, item, reservations) for item in assessment.payable]
-    errors = [receipt for receipt in receipts if receipt is not None and receipt.provider_error is not None]
+    if _receipt_digest(receipts) != recovery.source_receipts:
+        raise JournalIntegrityError('Original Evidence receipts differ from the approved recovery inventory')
+    errors = [receipt for receipt in receipts.values() if receipt.provider_error is not None]
     if (len(errors) != 1 or errors[0].provider_error != 'LengthFinishReasonError'
             or errors[0].response is not None or errors[0].provider_status_code is not None):
         raise JournalIntegrityError('Baseline recovery requires exactly one recorded unmetered SDK output-limit failure')
     return publication
+
+
+def _source_receipts(evidence: Path) -> tuple[Plan, str, dict[str, Receipt]]:
+    plan, digest, task = open_plan(evidence)
+    reservations = reservation_snapshot(plan, digest, task)
+    receipts = {item.id: receipt for item in plan.payable
+                if (receipt := read_receipt(evidence, plan, item, reservations)) is not None}
+    return plan, digest, receipts
+
+
+def _receipt_digest(receipts: dict[str, Receipt]) -> str:
+    return value_digest({identity: receipt.model_dump(mode='json') for identity, receipt in receipts.items()})
+
+
+def source_receipt_digest(evidence: Path) -> str:
+    """Bind the exact original verified provider outcomes in the owner preflight."""
+    _, _, receipts = _source_receipts(evidence)
+    return _receipt_digest(receipts)
+
+
+def _replacement_claim_path(recovery: BaselineRecovery) -> Path:
+    # Keep the transfer alongside the original study, outside its immutable journal.
+    path = recovery.source_root.parent / f'.rsi-baseline-replacement-{recovery.source_grant}.json'
+    if path.is_symlink():
+        raise JournalIntegrityError('Baseline replacement claim is outside trusted custody')
+    return path
+
+
+def claim_replacement(owner: StudyPlan, recovery: BaselineRecovery) -> None:
+    """Consume the source's replacement entitlement once, permitting identical crash recovery."""
+    path = _replacement_claim_path(recovery)
+    lock = path.with_suffix('.lock')
+    if lock.is_symlink():
+        raise JournalIntegrityError('Baseline replacement lock is outside trusted custody')
+    with locked(lock):
+        record = {'replacement_grant': owner.digest}
+        if path.exists() and read_record(path) != record:
+            raise JournalIntegrityError('The original study remaining authority already belongs to another replacement')
+        put_record(path, record)
 
 
 def publish_recovered_graphs(root: Path, owner: StudyPlan, binding: LiveGraphBinding, snapshot: Snapshot,
@@ -131,6 +172,9 @@ def verify_recovered_graphs(root: Path, publication: GraphPublication, snapshot:
             or publication.admission != runtime_digest(binding.runtime)):
         raise JournalIntegrityError('The recovered graph is outside the authorized independent baseline')
     _check_job(_GraphJob(root, owner, binding), snapshot)
+    claim = _replacement_claim_path(recovery)
+    if not claim.is_file() or read_record(claim) != {'replacement_grant': owner.digest}:
+        raise JournalIntegrityError('Recovered baseline has no matching source authority transfer')
     source = recovery_source(root, owner, snapshot, recovery)
     if source.live is None or source.live.runtime != binding.runtime or source.observations != publication.observations:
         raise JournalIntegrityError('Recovered graph observations differ from the original graph receipts')

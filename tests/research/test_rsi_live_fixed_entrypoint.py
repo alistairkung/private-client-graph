@@ -25,6 +25,7 @@ from private_client_graph.research.coordinator.authority import (
 )
 from private_client_graph.research.coordinator.contracts import CloseRound
 from private_client_graph.research.coordinator.deepseek_reasoning import DIRECT_PROFILE
+from private_client_graph.research.coordinator.rsi_baseline_recovery import source_receipt_digest
 from private_client_graph.research.coordinator.rsi_contracts import LiveFixedPolicy, RsiStudyPolicy, StandingRequirements
 from private_client_graph.research.coordinator.study import Study, study_directory, study_status, verify_study
 from private_client_graph.research.provider import _truncated_json_response
@@ -574,7 +575,8 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
     graph_path = original_directory / 'fixed-baseline' / 'baseline-run.json'
     recovery = BaselineRecovery(source_root=old_root, destination_root=new_root,
         source_grant=original.digest, source_run=run, source_publication=json.loads(graph_path.read_text())['publication'],
-        source_assessment=digest, source_result=checksum((old_root / run / 'v5-report.json').read_bytes()),
+        source_assessment=digest, source_receipts=source_receipt_digest(old_root / 'v5-evidence' / run),
+        source_result=checksum((old_root / run / 'v5-report.json').read_bytes()),
         source_terminal=checksum(terminal.read_bytes()), reused_judgments=1, payable_judgments=len(assessment.payable) - 1)
     original_balance = available(old_root, original)
     replacement_policy = policy.model_copy(update={'live': live.model_copy(update={'baseline_recovery': recovery})})
@@ -587,7 +589,26 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
     bad = spec.model_copy(update={'max_usd': original_balance.usd + Decimal('0.01')})
     with pytest.raises(JournalIntegrityError, match='unused original study authority'):
         authorize_study(new_root, bad, approved_digest=preview_study(bad).digest, approval_reference='fixture')
-    authorize_study(new_root, spec, approved_digest=preview_study(spec).digest, approval_reference='fixture')
+    wrong_inventory = recovery.model_copy(update={'source_receipts': '0' * 64})
+    wrong_live = live.model_copy(update={'baseline_recovery': wrong_inventory})
+    wrong_spec = spec.model_copy(update={'rsi_study': policy.model_copy(update={'live': wrong_live})})
+    with pytest.raises(JournalIntegrityError, match='approved recovery inventory'):
+        authorize_study(new_root, wrong_spec, approved_digest=preview_study(wrong_spec).digest,
+                        approval_reference='fixture')
+    replacement = preview_study(spec)
+    assert authorize_study(new_root, spec, approved_digest=replacement.digest,
+                           approval_reference='fixture') == replacement
+    assert authorize_study(new_root, spec, approved_digest=replacement.digest,
+                           approval_reference='fixture') == replacement
+    duplicate_root = tmp_path / 'second-replacement'
+    publish_snapshot(duplicate_root, selection, v4_custody=custody)
+    duplicate_live = replacement_policy.live.model_copy(update={
+        'baseline_recovery': recovery.model_copy(update={'destination_root': duplicate_root}),
+    })
+    duplicate = spec.model_copy(update={'rsi_study': policy.model_copy(update={'live': duplicate_live})})
+    with pytest.raises(JournalIntegrityError, match='already belongs to another replacement'):
+        authorize_study(duplicate_root, duplicate, approved_digest=preview_study(duplicate).digest,
+                        approval_reference='fixture')
     with pytest.raises(ValueError, match='cancelled or closed'):
         run_authorized_evaluation(old_root, run, 'substituted-deepseek')
     old_stage = False
