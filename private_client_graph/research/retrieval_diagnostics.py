@@ -11,8 +11,9 @@ from private_client_graph.models.source import Source
 
 from .artifacts import Bundle
 from .benchmark_v4 import BenchmarkWorkload, configured_custody, load_workload
+from .benchmark_v4_discovery_origin import DiscoveryOrigin
 from .evidence_quality import ProofMatch, match_proof_routes
-from .dense_contracts import DenseRetrievalReceipt
+from .dense_contracts import DenseRetrievalReceipt, FrozenDenseRetrievalPlan
 from .retrieval_execution import inspect_registered_retrieval
 from .retrieved_context_strategy import RetrievedContext
 from .source_passages import SourceInterval
@@ -79,10 +80,41 @@ def diagnose_condition(bundle: Bundle, workload: BenchmarkWorkload, condition_id
         proofs = match_proof_routes(qualified_by_sample[condition_id].frozen.saved, None)
         report['proof_retrieval'] = _proof_coverage(proofs, sources, selected, worker_quotes)
     else:
-        adjudicated = {(member.source_id, member.quote) for relationship in workload.consensus.relationships
-                       for route in relationship.routes if route.approved for member in route.members}
-        report['u8_reference_quotes_in_selected_passages'] = len(covered_members(sources, selected, adjudicated))
+        report['u8_reference_quotes_in_selected_passages'] = _consensus_coverage(workload, sources, selected)
     return report
+
+
+def summarize_replayed_proofs(workload: BenchmarkWorkload, origin: DiscoveryOrigin,
+                              retrieval: FrozenDenseRetrievalPlan) -> dict[str, int]:
+    """Aggregate evaluator-only proof routes for the already replayed, admitted Conditions."""
+    totals = dict(proof_targets=0, excerpts_complete=0, worker_quotations_complete=0, combined_complete=0,
+                  u8_retrieved_reference_quotes=0)
+    for item, condition in zip(workload.roster.inputs[:-1], workload.qualified, strict=True):
+        receipt = retrieval.conditions[item.sample_id].receipt
+        if not receipt.admits_attempt:
+            continue
+        packet = origin.packets[f'{item.sample_id}_fresh_01']
+        spans = tuple(SourceInterval(span.source_id, span.start, span.end) for span in receipt.intervals)
+        proofs = match_proof_routes(condition.frozen.saved, None)
+        quotes = {(quote.source_id, quote.supporting_text) for quote in packet.evidence}
+        coverage = _proof_coverage(proofs, packet.sources, spans, quotes)['coverage']
+        totals['proof_targets'] += len(proofs)
+        totals['excerpts_complete'] += coverage['excerpt']['complete_targets']
+        totals['worker_quotations_complete'] += coverage['worker']['complete_targets']
+        totals['combined_complete'] += coverage['union']['complete_targets']
+    consensus = workload.roster.inputs[-1].sample_id
+    receipt = retrieval.conditions[consensus].receipt
+    if receipt.admits_attempt:
+        packet = origin.packets[f'{consensus}_fresh_01']
+        spans = tuple(SourceInterval(span.source_id, span.start, span.end) for span in receipt.intervals)
+        totals['u8_retrieved_reference_quotes'] = _consensus_coverage(workload, packet.sources, spans)
+    return totals
+
+
+def _consensus_coverage(workload: BenchmarkWorkload, sources: Sequence[Source], spans: Sequence[SourceInterval]) -> int:
+    adjudicated = {(member.source_id, member.quote) for relationship in workload.consensus.relationships
+                   for route in relationship.routes if route.approved for member in route.members}
+    return len(covered_members(sources, spans, adjudicated))
 
 
 def _dense_selection_diagnostics(trace: RetrievedContext, relationship_count: int) -> dict:

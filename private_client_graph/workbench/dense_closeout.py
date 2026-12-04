@@ -1,13 +1,15 @@
 """Project settled dense Benchmark v4 evidence into an owner-only leaderboard capsule."""
 import argparse
-from collections import defaultdict
-from collections.abc import Sequence
-from pathlib import Path
 import json
+from collections import defaultdict
+from pathlib import Path
 
 from private_client_graph.research.artifacts import Bundle, checksum, write_json_once
+from private_client_graph.research.benchmark_v4 import BenchmarkWorkload, configured_custody, load_workload
+from private_client_graph.research.benchmark_v4_discovery_origin import DiscoveryOrigin, verify_discovery_origin
 from private_client_graph.research.benchmark_v4_operations import BenchmarkStageUsage
-from private_client_graph.research.evidence_stage import JUDGE_CONTEXT_LIMIT
+from private_client_graph.research.dense_contracts import FrozenDenseRetrievalPlan
+from private_client_graph.research.retrieval_diagnostics import summarize_replayed_proofs
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.semantic_evidence.assessment import open_plan, publish_directory
 from private_client_graph.research.semantic_evidence.reporting import report_run
@@ -19,7 +21,11 @@ from .run_inspection import read_run
 
 
 def publish_dense_closeout(baseline: Path, bm25: Path, report_path: Path, destination: Path,
-                           bundles: Sequence[Bundle], diagnostics: Sequence[Path]) -> Path:
+                           bundles: tuple[Bundle, Bundle]) -> Path:
+    custody = configured_custody()
+    if custody is None:
+        raise ValueError('Dense closeout requires verified private Benchmark v4 custody')
+    workload = load_workload(custody)
     board = read_architecture_leaderboard(baseline, bm25)
     a, b = bundles
     raw = report_path.read_bytes()
@@ -30,8 +36,8 @@ def publish_dense_closeout(baseline: Path, bm25: Path, report_path: Path, destin
     controls = {row.run_id: row for row in board.rows}
     rows = [_dense_row(bundle, arm, controls[arm.hybrid], arm_report)
             for bundle, arm, arm_report in zip(bundles, ARMS, replay['arms'], strict=True)]
-    inspections = [_inspection(bundle, arm, arm_report, trace)
-                   for bundle, arm, arm_report, trace in zip(bundles, ARMS, replay['arms'], diagnostics, strict=True)]
+    inspections = [_inspection(bundle, workload, arm_report)
+                   for bundle, arm_report in zip(bundles, replay['arms'], strict=True)]
     comparisons = [_comparison(arm, row.run_id, left, deltas)
                    for arm, row, report in zip(ARMS, rows, replay['arms'], strict=True)
                    for left, deltas in ((arm.hybrid, report['versus_hybrid']), (arm.bm25, report['versus_bm25']))]
@@ -102,16 +108,15 @@ def _judge_operations(bundle: Bundle, assessment: dict, usage: BenchmarkStageUsa
                               for target in assessment['targets'] for outcome in target.get('assessments', ())),
         'unknown_usage': 0, 'tokens': tokens, 'provider_seconds': usage.provider_seconds,
         'estimated_peak_usd': str(usage.estimated_cost), 'known_uncached_peak_usd': str(uncached),
-        'bound_usd': str(plan.pricing.maximum_context_usd(JUDGE_CONTEXT_LIMIT, plan.max_output_tokens, plan.max_calls))}
+        'bound_usd': str(uncached)}
 
 
-def _inspection(bundle: Bundle, arm: Arm, report: dict, diagnostics: Path) -> dict:
-    assert isinstance(bundle.plan, RunPlan)
-    trace = json.loads(diagnostics.read_bytes())
-    dense = trace['dense']
-    if dense['run'] != bundle.path.name or trace['bm25']['run'] != arm.bm25 or dense['condition_count'] != 35:
-        raise ValueError('Retrieval diagnostics differ from the settled Runs')
-    coverage = dense['qualified_coverage']
+def _inspection(bundle: Bundle, workload: BenchmarkWorkload, report: dict) -> dict:
+    assert isinstance(bundle.plan, RunPlan) and isinstance(bundle.plan.retrieval, FrozenDenseRetrievalPlan)
+    origin = verify_discovery_origin(bundle, workload)
+    if not isinstance(origin, DiscoveryOrigin):
+        raise ValueError('Dense closeout requires the same replayed Discovery origin')
+    coverage = summarize_replayed_proofs(workload, origin, bundle.plan.retrieval)
     timing: dict[str, dict[str, float | int]] = defaultdict(lambda: {'wall_seconds': 0, 'matrix_builds': 0, 'matrix_reuses': 0})
     for item in report['local_timing']:
         phase = timing[item['phase']]
@@ -122,9 +127,7 @@ def _inspection(bundle: Bundle, arm: Arm, report: dict, diagnostics: Path) -> di
                         for key in ('newly_unavailable', 'newly_available')}}
                         for label, control in (('Full-context Hybrid', 'hybrid'), ('BM25', 'bm25'))],
         'local_retrieval': [{'phase': phase, **values} for phase, values in sorted(timing.items())],
-        'proof_coverage': {'proof_targets': dense['qualified_targets'], 'excerpts_complete': coverage['excerpt']['complete_targets'],
-            'worker_quotations_complete': coverage['worker']['complete_targets'], 'combined_complete': coverage['union']['complete_targets'],
-            'u8_retrieved_reference_quotes': dense['u8_reference_quotes_in_selected_passages']}}
+        'proof_coverage': coverage}
 
 
 def _comparison(arm: Arm, run_id: str, control: str, deltas: dict) -> dict:
@@ -139,12 +142,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     for flag in ('baseline', 'bm25', 'report', 'destination'):
         parser.add_argument(f'--{flag}', required=True, type=Path)
-    parser.add_argument('--diagnostics', required=True, type=Path, nargs=2, metavar=('ARM_A', 'ARM_B'))
     parser.add_argument('runs', type=Path, nargs=2)
     args = parser.parse_args()
+    arm_a, arm_b = args.runs
     print(publish_dense_closeout(args.baseline.resolve(), args.bm25.resolve(), args.report.resolve(),
-                                 args.destination.resolve(), [Bundle.open(path.resolve()) for path in args.runs],
-                                 args.diagnostics))
+                                 args.destination.resolve(), (Bundle.open(arm_a.resolve()), Bundle.open(arm_b.resolve()))))
 
 
 if __name__ == '__main__':

@@ -419,6 +419,11 @@ def test_dense_projection_preserves_both_same_arm_controls_and_the_sealed_verdic
     with pytest.raises(ValueError, match='retained Q8 verdict'):
         append_dense_characterization(board, projection, bm25_projection_sha256='b' * 64)
     payload['failed_gates'] = ['B availability']
+    inspections[0]['proof_coverage']['combined_complete'] = 61
+    seal()
+    with pytest.raises(ValueError, match='target population'):
+        append_dense_characterization(board, projection, bm25_projection_sha256='b' * 64)
+    inspections[0]['proof_coverage']['combined_complete'] = 42
     comparisons[0]['left_run_id'] = comparisons[2]['left_run_id']
     seal()
     with pytest.raises(ValueError, match='comparisons per arm'):

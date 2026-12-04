@@ -278,6 +278,12 @@ class RetrievedProofCoverage(BaseModel):
     combined_complete: int = Field(ge=0)
     u8_retrieved_reference_quotes: int = Field(ge=0)
 
+    @model_validator(mode='after')
+    def complete_routes_are_bounded(self) -> 'RetrievedProofCoverage':
+        if not max(self.excerpts_complete, self.worker_quotations_complete) <= self.combined_complete <= self.proof_targets:
+            raise ValueError('Complete proof routes do not reconcile to their target population')
+        return self
+
 
 class DenseRunInspection(BaseModel):
     model_config = ConfigDict(extra='forbid')

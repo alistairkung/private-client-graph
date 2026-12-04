@@ -34,13 +34,12 @@ If novel semantic requests exceed the approved ceiling, the existing evaluator h
 
 After settlement, invoke the same module with `characterize`, passing the frozen Run directories in order A, B. The report uses the original same-arm comparators and Q8. It shows canonical metric bounds, availability transitions, context compression, receipt-based reconciliation and pipeline costs, and separate local timing observations.
 
-Use the bound local replay environment to export the settled results to the private architecture leaderboard. Pass both evaluator-only retrieval diagnostic reports in Arm A, Arm B order as well. The export checks the paired report against fresh canonical replay and seals a new projection bound to the original comparator capsules.
+Use the bound local replay environment to export the settled results to the private architecture leaderboard. The export checks the paired report against fresh canonical replay, recomputes evaluator-only proof coverage from the replayed Source spans and registered worker quotations, and seals a new projection bound to the original comparator capsules.
 
 ```sh
 uv run --no-sync python -m private_client_graph.workbench.dense_closeout \
   --baseline "$BASELINE_CAPSULE" --bm25 "$BM25_CAPSULE" \
   --report "$PAIRED_REPORT" --destination "$DENSE_CAPSULE" \
-  --diagnostics "$ARM_A_DIAGNOSTICS" "$ARM_B_DIAGNOSTICS" \
   -- "$ARM_A_RUN" "$ARM_B_RUN"
 ```
 

@@ -269,9 +269,9 @@ function DenseRetrievalDetails({ inspection }: { inspection: DenseRunInspection 
     </dl>
     <h3>Evaluated proof coverage</h3>
     <dl className="architecture-baseline-usage">
-      <div><dt>Retrieved excerpts</dt><dd>{coverage.excerpts_complete}/{coverage.proof_targets} complete routes</dd></div>
-      <div><dt>Registered worker quotations</dt><dd>{coverage.worker_quotations_complete}/{coverage.proof_targets} complete routes</dd></div>
-      <div><dt>Combined material</dt><dd>{coverage.combined_complete}/{coverage.proof_targets} complete routes</dd></div>
+      <div><dt>Retrieved excerpts</dt><dd>{coverage.excerpts_complete}/{coverage.proof_targets} targets with a complete route</dd></div>
+      <div><dt>Registered worker quotations</dt><dd>{coverage.worker_quotations_complete}/{coverage.proof_targets} targets with a complete route</dd></div>
+      <div><dt>Combined material</dt><dd>{coverage.combined_complete}/{coverage.proof_targets} targets with a complete route</dd></div>
       <div><dt>U8 reference quotations in excerpts</dt><dd>{coverage.u8_retrieved_reference_quotes}</dd></div>
     </dl>
     <h3>Local retrieval overhead</h3>
