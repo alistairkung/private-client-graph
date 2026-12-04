@@ -170,7 +170,7 @@ def development_failure_profile(study: 'Study') -> dict:
                 label = ('evidence_gap' if proof['coverage_bounds']['upper'] < 1 else 'evidence_uncertainty')
                 cases = groups.setdefault((label, proof['edge'][1]), {})
                 cases[case_id] = cases.get(case_id, 0) + 1
-    rows = []
+    rows: list[dict[str, Any]] = []
     for (symptom, category), counts in sorted(groups.items()):
         representatives: dict[str, str] = {}
         for case_id in counts:

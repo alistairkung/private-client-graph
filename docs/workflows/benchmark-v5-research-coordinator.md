@@ -145,14 +145,16 @@ recorded as `progress_limit`. A voluntary, justified finish can still record
 
 The Coordinator accepts one complete native tool call per turn. A complete
 rejected batch retains the original calls and sends an explicit rejection
-back for each call ID. No action from the batch is executed.
+back for each call ID after verifying the sealed provider completion. No action from the batch is executed.
 
 An owner may separately authorize a single-use handoff from the closed
 baseline-recovery study when it produced no experimental round and its
 canonical baseline is settled. The handoff carries exact graph observations,
 valid judgments and unresolved judgments under their original contracts. It
 uses only the source's remaining authority and dispatch time and starts with a
-fresh research notebook.
+fresh research notebook. The approved handoff records a conservative used-time
+debit bound to the final sealed reasoning receipt. Filesystem timestamps do
+not affect the accepted allowance.
 
 Before the first round, the worker protects a standard Case, conservative
 paired evaluation capacity and final interpretation. As the study advances,

@@ -4,6 +4,7 @@ from argparse import Namespace
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 import json
+import os
 from types import SimpleNamespace
 
 import httpx
@@ -13,7 +14,9 @@ import pytest
 from private_client_graph.models import SourcedExtractionResult
 from private_client_graph.research.artifacts import checksum
 from private_client_graph.research.benchmark_v5.evaluation import run_authorized_evaluation
-from private_client_graph.research.benchmark_v5.protected_rsi import BaselineRecovery, read_rsi_publication
+from private_client_graph.research.benchmark_v5.protected_rsi import (
+    BaselineRecovery, BaselineSourceClock, read_rsi_publication,
+)
 from private_client_graph.research.benchmark_v5.providers import ProviderResponse
 from private_client_graph.research.benchmark_v5.snapshot import SnapshotSelection, publish_snapshot
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError
@@ -25,7 +28,7 @@ from private_client_graph.research.coordinator.authority import (
 )
 from private_client_graph.research.coordinator.contracts import CloseRound
 from private_client_graph.research.coordinator.deepseek_reasoning import DIRECT_PROFILE
-from private_client_graph.research.coordinator.rsi_baseline_recovery import source_receipt_digest
+from private_client_graph.research.coordinator.rsi_baseline_recovery import settled_source_clock, source_receipt_digest
 from private_client_graph.research.coordinator.rsi_contracts import LiveFixedPolicy, RsiStudyPolicy, StandingRequirements
 from private_client_graph.research.coordinator.study import Study, study_directory, study_status, verify_study
 from private_client_graph.research.provider import _truncated_json_response
@@ -520,6 +523,7 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
     graph_calls, judge_requests, reasoning_calls = [], [], []
     old_stage = True
     final_stage = False
+    replayed_corrections = []
 
     def deepseek(request):
         body = json.loads(request.content)
@@ -548,6 +552,11 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
                         assert [msg['tool_call_id'] for msg in body['messages'][-3:-1]] == [
                             tool['id'] for tool in prior['tool_calls']]
                         assert all('None ran' in msg['content'] for msg in body['messages'][-3:-1])
+                        replayed_corrections.append('batch')
+                    if previous.get('validation_feedback', {}).get('issues', [{}])[0].get('code') == 'unknown_application_path':
+                        assert body['messages'][-2]['role'] == 'tool'
+                        assert 'application_paths' in body['messages'][-2]['content']
+                        replayed_corrections.append('path')
                     if name == 'commit_round':
                         assert payload['progress']['turns_since_experimental_advance'] == 14
                         assert payload['progress']['new_empirical_observations'] == 1
@@ -669,11 +678,14 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
         source_dir = study_directory(new_root)
         source_run = new_baseline['run_id']
         source_assessment = new_root / 'v5-evidence' / source_run
+        elapsed, closing_receipt = settled_source_clock(new_root)
+        clock = BaselineSourceClock(elapsed_seconds=max(elapsed, 2), final_reason_completion=closing_receipt)
+        source_terminal = source_dir / 'terminal.json'
         carried = BaselineRecovery(source_root=new_root, destination_root=final_root,
             source_grant=replacement.digest, source_run=source_run, source_publication=binding,
             source_assessment=open_plan(source_assessment)[1], source_receipts=source_receipt_digest(source_assessment),
             source_result=checksum((new_root / source_run / 'v5-report.json').read_bytes()),
-            source_terminal=checksum((source_dir / 'terminal.json').read_bytes()),
+            source_terminal=checksum(source_terminal.read_bytes()), source_clock=clock,
             reused_judgments=len(resumed.comparisons) - 1, payable_judgments=0, carried_judgments=1)
         remaining = available(new_root, replacement)
         final_policy = policy.model_copy(update={'live': live.model_copy(update={'baseline_recovery': carried})})
@@ -681,11 +693,16 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
             'attempts': remaining.attempts, 'max_usd': remaining.usd,
             'provider_limits': provider_available(new_root, replacement)})
         excess_time = next_spec.model_copy(update={'dispatch_window_seconds': spec.dispatch_window_seconds})
-        with pytest.raises(JournalIntegrityError, match='remaining dispatch window'):
-            authorize_study(final_root, excess_time, approved_digest=preview_study(excess_time).digest,
+        stamp = source_terminal.stat()
+        os.utime(source_terminal, (stamp.st_atime, stamp.st_mtime - 3600))
+        try:
+            with pytest.raises(JournalIntegrityError, match='remaining dispatch window'):
+                authorize_study(final_root, excess_time, approved_digest=preview_study(excess_time).digest,
+                                approval_reference='fixture')
+            authorize_study(final_root, next_spec, approved_digest=preview_study(next_spec).digest,
                             approval_reference='fixture')
-        authorize_study(final_root, next_spec, approved_digest=preview_study(next_spec).digest,
-                        approval_reference='fixture')
+        finally:
+            os.utime(source_terminal, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
         doc = call('inspect_document', path='private_client_graph/candidate.py', candidate='baseline')
         second_doc = call('inspect_document', path='private_client_graph/candidate.py', candidate='baseline', line=2)
         bad_path = call('inspect_document', path='private_client_graph/unavailable.py', candidate='baseline')
@@ -699,7 +716,8 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
         final_status = cli._dispatch(Namespace(action='run', root=final_root, env_file=env_file))
         final_result = cli._dispatch(Namespace(action='verify', root=final_root))
         assert final_status['terminal']['reason'] == 'no_useful_action'
-        assert final_result['rounds']['first']['rationale'] == 'The substituted checkpoint is verified.'
+        assert final_result['rounds']['first']['reason'] == 'The substituted checkpoint is verified.'
+        assert replayed_corrections.count('batch') == 6 and replayed_corrections.count('path') == 2
         final_baseline = final_result['fixed_baseline']
         assert final_baseline['evidence_state'] == new_baseline['evidence_state']
         assert final_baseline['evidence_adjusted_f1'] == new_baseline['evidence_adjusted_f1']

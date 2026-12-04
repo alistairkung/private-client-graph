@@ -1,6 +1,7 @@
 """Verify and adopt a stopped fixed RSI baseline without reopening its grant."""
 
 from datetime import datetime
+from math import ceil
 from pathlib import Path
 
 from private_client_graph.research.artifacts import Bundle, checksum
@@ -9,6 +10,7 @@ from private_client_graph.research.benchmark_v5.evidence import assessment_direc
 from private_client_graph.research.benchmark_v5.protected_rsi import (
     BaselineRecovery, GraphPublication, LiveGraphBinding, publish_rsi_graph, read_rsi_publication, runtime_digest,
 )
+from private_client_graph.research.benchmark_v5.providers import ProviderResponse
 from private_client_graph.research.benchmark_v5.snapshot import Snapshot
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, locked, put_record, read_record
 from private_client_graph.research.live_accounting import read_run_authorization
@@ -16,6 +18,7 @@ from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.research.semantic_evidence.assessment import Plan, Receipt, open_plan, read_receipt, reservation_snapshot
 
 from .authority import StudyPlan, available, open_grant, provider_available, study_ledger, verify_capacity
+from .deepseek_reasoning import sealed_reason_completion
 from .rsi_rounds import baseline_runtime
 
 
@@ -57,7 +60,7 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
                 'acceptance_file': policy.live.acceptance_file, 'baseline_recovery': policy.live.baseline_recovery,
             }) != policy.live):
         raise JournalIntegrityError('Replacement changed original study commitments')
-    _verify_source_termination(directory, policy.live.baseline_recovery, recovery,
+    _verify_source_termination(source, directory, policy.live.baseline_recovery, recovery,
                                before.dispatch_window_seconds, after.dispatch_window_seconds)
     verify_capacity(source, original, terminal=True)
     providers = provider_available(source, original)
@@ -72,7 +75,7 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
         raise JournalIntegrityError('Baseline recovery differs from the original independent Evaluation')
 
 
-def _verify_source_termination(directory: Path, prior: BaselineRecovery | None, recovery: BaselineRecovery,
+def _verify_source_termination(source: Path, directory: Path, prior: BaselineRecovery | None, recovery: BaselineRecovery,
                                original_seconds: int, replacement_seconds: int) -> None:
     terminal = directory / 'terminal.json'
     outcome = read_record(terminal)
@@ -80,20 +83,42 @@ def _verify_source_termination(directory: Path, prior: BaselineRecovery | None, 
             or (directory / 'cancel.json').exists() or any((directory / 'rounds').glob('*/plan.json'))):
         raise JournalIntegrityError('Baseline recovery requires a sealed termination without an experimental round')
     if not recovery.settled:
-        if (prior is not None or recovery.carried_judgments
+        if (prior is not None or recovery.carried_judgments or recovery.source_clock is not None
                 or outcome['reason'] not in ('limits_reached', 'baseline_evaluation_failed')
                 or any((directory / 'turns').glob('*/request.json'))):
             raise JournalIntegrityError('Baseline recovery requires a sealed pre-research termination')
         return
     if prior is None or prior.settled or outcome['reason'] != 'no_useful_action':
         raise JournalIntegrityError('Settled baseline handoff requires the closed recovery study')
-    started = datetime.fromisoformat(read_record(directory / 'grant.json')['authorized_at']).timestamp()
-    elapsed = terminal.stat().st_mtime - started
-    if elapsed < 0 or replacement_seconds > original_seconds - elapsed:
+    minimum_elapsed, completion_digest = settled_source_clock(source)
+    clock = recovery.source_clock
+    if clock is None or clock.final_reason_completion != completion_digest or clock.elapsed_seconds < minimum_elapsed:
+        raise JournalIntegrityError('Settled baseline handoff requires the approved used-time debit and sealed closing receipt')
+    if replacement_seconds > original_seconds - clock.elapsed_seconds:
         raise JournalIntegrityError('Settled baseline handoff exceeds the remaining dispatch window')
     if any(read_record(path)['kind'] not in ('evaluation', 'reasoning')
            for path in (directory / 'capacity').glob('*.json')):
         raise JournalIntegrityError('Settled baseline handoff requires an investigation-only study')
+
+
+def settled_source_clock(source: Path) -> tuple[int, str]:
+    """Verify the last native decision as a lower bound for the owner's sealed time debit."""
+    directory = study_ledger(source) / 'coordinator'
+    terminal = read_record(directory / 'terminal.json')
+    turns = sorted((directory / 'turns').glob('*/outcome.json'))
+    if not turns:
+        raise JournalIntegrityError('Settled handoff is missing the retained closing decision')
+    last = turns[-1]
+    outcome = read_record(last)
+    if outcome.get('tool') != 'finish' or outcome.get('status') != 'accepted' or outcome.get('result') != terminal:
+        raise JournalIntegrityError('Settled handoff does not bind the last native decision to its termination')
+    observed = ProviderResponse.model_validate(read_record(last.with_name('response.json')))
+    receipt, digest = sealed_reason_completion(source, last.parent, observed)
+    started = datetime.fromisoformat(read_record(directory / 'grant.json')['authorized_at'])
+    elapsed = (datetime.fromisoformat(receipt['finished_at']) - started).total_seconds()
+    if elapsed < 0:
+        raise JournalIntegrityError('Closing reasoning receipt predates the source dispatch window')
+    return ceil(elapsed), digest
 
 
 def _verify_source_evaluation(source: Path, snapshot: Snapshot, recovery: BaselineRecovery) -> GraphPublication:

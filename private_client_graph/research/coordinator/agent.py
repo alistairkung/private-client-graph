@@ -357,7 +357,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                     tools=tuple(_definition(name, rsi=rsi, references=references, fixed_terms=fixed_terms,
                                             explicit_fields=not rsi or route.provider != DIRECT_PROVIDER)
                                 for name in names))
-    packet = with_previous_tool(packet, directory, previous, replay_rejection=fixed)
+    packet = with_previous_tool(packet, directory, previous, rejection_root=study.root if fixed else None)
     if closing:
         # An interpretation turn may spend its own allowance and keep still-viable execution protected.
         required_accounts = study.protected_providers(interpretation=False, reasoning_extra=turn)
@@ -639,7 +639,8 @@ def _apply(study: Study, directory: Path, name: str, action: Contract, notebook:
         ):
             raise ValueError('An achieved research objective needs a completed controlled round')
         study.reconcile_terminal()
-        return _terminal(study, terminal_override or action.reason, action.interpretation)
+        reason = terminal_override if action.reason == 'no_useful_action' and terminal_override else action.reason
+        return _terminal(study, reason, action.interpretation)
     return tools[name](action)
 
 
