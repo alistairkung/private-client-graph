@@ -2,7 +2,9 @@
 
 Design draft. The owner resolves one consequential question at a time. Each
 agreed decision, rationale, constraint and implication is recorded here and
-pushed before the next question. Q1 through Q7 are agreed. Q8 is open.
+pushed before the next question. Q1 through Q8 are agreed and the design
+grill is closed. The numerical study grant is pending integration and
+receipt review.
 
 ## Research objective
 
@@ -526,7 +528,83 @@ the protection to prospective commissioning, paired Evaluation and
 interpretation. Local RSI dispatch at `d60bcc9f` reuses the ledger for a
 committed coding job and reconciles interrupted launches. Extend those
 mechanisms across RSI capabilities and preserve an audit trail for resource and
-scientific decisions. Q8 will define the first study's numerical grant,
-scientific stopping conditions and protected final Evaluation allowance.
+scientific decisions. Q8 records the first study design and the evidence
+required to size and authorize its grant and final Evaluation allowance.
 [Coordinator reservation and settlement](https://github.com/alistairkung/private-client-graph/blob/7c7335ed854ea39a658ac40ef00d15f96a990903/private_client_graph/research/coordinator/authority.py#L244-L347) ·
 [Progress and capacity protections](https://github.com/alistairkung/private-client-graph/blob/7c7335ed854ea39a658ac40ef00d15f96a990903/docs/workflows/benchmark-v5-research-coordinator.md#progress-recovery)
+
+## Q8 — What should the first autonomous improvement study demonstrate?
+
+**Agreed decision**. Start from the sealed Hackathon Baseline `718b6624`.
+Give RSI the Q1 application-oriented mandate, a baseline-only research
+context, neutral engineering capabilities and the authority agreed in Q1–Q7.
+The Coordinator discovers the initial weakness, selects the hypothesis and
+intervention, and chooses the primary outcome.
+
+Treat the first settled formal round as an autonomous research checkpoint.
+The Coordinator interprets the result and continues useful research within
+the study grant under the Q7 stopping rules. A successful intervention or
+promotion is a milestone. Routine progression requires no owner gate.
+
+### Success and final Evaluation
+
+Report these outcomes independently.
+
+1. **Autonomous research process completed.** A self-selected intervention
+   reaches trusted admission and a precommitted canonical comparison, with
+   verified settlement and interpretation. A scientifically valid refutation
+   can satisfy this outcome.
+2. **Within-study architectural improvement demonstrated.** The evidence
+   satisfies the precommitted promotion requirements and standing regression
+   protections.
+3. **Independent generalization demonstrated.** The sealed finalist meets the
+   precommitted requirements on untouched Cases paired against the original
+   Hackathon Baseline.
+
+The first study can meet its aims with one qualifying improvement and a
+baseline comparison. Keep final Evaluation authority separate from discretionary
+development expenditure. Precommit an application-relevant final cohort and
+evaluation policy under independent owner custody. Seal the finalist
+selected under that policy before final execution. If the study yields no
+eligible improved candidate, retain and report that outcome and preserve the
+original promotion criteria.
+
+### Resource evidence and authority
+
+The proposed aggregate USD 1,075 ceiling and its development and final
+allowances are planning proposals. Before recommending a grant, review the
+retained Case Generation, implementation and Evaluation receipts. Report
+observed expenditure by operation, qualification yield and attrition, actual
+usage or expenditure against reservation, standard and extended qualification
+paths, expected semantic Evaluation cost, opportunities for dynamic settlement
+and realistic elapsed time.
+
+Distinguish expected expenditure, conservative completion allowances and hard
+dispatch ceilings. Assess whether the envelope can fund multiple meaningful
+rounds after protecting the required downstream and final work. Use
+approximately four fresh confirmation histories and four independent final
+histories as initial sizing assumptions. Qualify the resulting coverage for
+the intended claim under Q4 and Q5. Preserve scientific qualification,
+reference independence, canonical Evaluation and hard authorization
+enforcement when revising the estimate.
+
+### Provider-free readiness gate
+
+Before requesting live authority, verify the integrated workflow using
+substituted model responses and provider-free tooling.
+
+- The Coordinator independently selects and commits an intervention,
+  commissions and qualifies Cases, dispatches OpenCode without an
+  owner-precommitted intervention, and requests provisioning when needed.
+- Trusted tests independently admit the sealed candidate in its committed
+  runtime. Canonical paired Evaluation executes with semantic judgments.
+  Hypothesis disposition, intervention success and promotion eligibility
+  remain distinct. The Coordinator promotes or rejects according to Q4.
+- The Coordinator continues, recovers or terminates under the common grant
+  and produces a verified research summary and complete accounting replay.
+- Both agents receive the baseline-only research context. Verify final
+  Evaluation custody for documentary inputs, per-Case and persistent
+  candidate state, references, traces and results.
+
+Recommend a numerical envelope after integrated verification and receipt
+review. Live spending requires separate owner authorization.
