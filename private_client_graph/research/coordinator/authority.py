@@ -209,10 +209,12 @@ def preview_study(spec: StudySpec) -> StudyPlan:
     if spec.rsi_study:
         operations = tuple(operation for operation in plan.operations
                            if not fixed or operation != 'development_commission')
-        plan = plan.model_copy(update={
-            'operations': (*operations, 'rsi_live_implementation'),
-            'rsi_runtime': runtime_commitments(),
-        })
+        live = spec.rsi_study.live
+        if live is not None and live.decision_continuation:
+            operations = ('coordinator_reasoning',)
+        else:
+            operations = (*operations, 'rsi_live_implementation')
+        plan = plan.model_copy(update={'operations': operations, 'rsi_runtime': runtime_commitments()})
         _verify_rsi_study_budget(plan)
     if spec.provider_limits and not plan.provider_capacity(reasoning=plan.interpretation).fits(spec.provider_limits):
         raise ValueError('The Coordinator provider capacity must cover the protected interpretation')
@@ -268,6 +270,9 @@ def _verify_rsi_study_budget(plan: StudyPlan) -> None:
         semantic = Budget(attempts=calls, usd=calls * _maximum(JUDGE_PRICING, JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT))
         arm = graph_budget(policy.graph_calls_per_case * plan.spec.desired_cases) + semantic
         required += (semantic if policy.live.baseline_recovery else arm) + arm
+        if policy.live.decision_continuation is not None:
+            reasoning = Budget(attempts=policy.live.decision_continuation.reasoning_calls,
+                               usd=policy.live.decision_continuation.reasoning_calls * plan.route.reservation)
     if (not (required + reasoning).fits(plan.spec.budget)
             or not plan.provider_capacity(deepseek=required, reasoning=reasoning).fits(provider_limits)):
         raise ValueError('RSI study capacity must cover baseline, implementation, Evaluation and protected interpretation')
@@ -333,6 +338,10 @@ def authorize_study(root: Path, spec: StudySpec, *, approved_digest: str, approv
             from .rsi_baseline_recovery import recovery_source
 
             recovery_source(root, plan, snapshot, recovery)
+            if policy.live.decision_continuation:
+                from .rsi_continuation import continuation_history
+
+                continuation_history(recovery.source_root, expected=policy.live.decision_continuation.history_sha256)
     if not (root / 'live-task.json').exists():
         initialize_task(root, 'Benchmark v5 Research Coordinator')
     ledger = study_ledger(root)
@@ -466,6 +475,12 @@ def reserve_capacity(root: Path, key: str, digest: str, bound: Budget, *,
         if kind == 'rsi_implementation' and plan.spec.rsi_study:
             _verify_rsi_round_authority(base, plan, key, digest)
         path = base / 'capacity' / f'{key}.json'
+        policy = plan.spec.rsi_study
+        decision = policy.live.decision_continuation if policy is not None and policy.live else None
+        if decision and kind == 'reasoning' and not path.exists():
+            previous = sum(read_record(record)['kind'] == 'reasoning' for record in (base / 'capacity').glob('*.json'))
+            if previous >= decision.reasoning_calls:
+                raise CapacityError('The continuation reached its authorized reasoning request limit')
         hold: dict[str, object] = {'grant': plan.digest, 'digest': digest, 'bound': bound.model_dump(mode='json'),
                                   'kind': kind}
         if plan.spec.provider_limits is not None:
@@ -495,6 +510,11 @@ def reserve_capacity(root: Path, key: str, digest: str, bound: Budget, *,
 def _check_operation(plan: StudyPlan, kind: OperationKind, key: str, bound: Budget) -> None:
     if kind not in OPERATION_PROVIDER:
         raise CapacityError('This study can reserve only approved development operations')
+    policy = plan.spec.rsi_study
+    if policy and policy.live and policy.live.decision_continuation:
+        baseline_key = value_digest([plan.digest, 'fixed-semantic', policy.baseline])[:32]
+        if kind != 'reasoning' and (kind != 'evaluation' or key != baseline_key):
+            raise CapacityError('The decision checkpoint authorizes reasoning and the zero-call recovered baseline only')
     if kind == 'recorded_rsi' and (plan.spec.rsi_recorded is None or bound != Budget()):
         raise CapacityError('Recorded RSI admission requires an owner commitment and zero paid capacity')
     if kind == 'rsi_implementation':
@@ -823,6 +843,10 @@ def _check_reserved_authority(ledger: Path, plan: StudyPlan) -> None:
         authority = _operation_authorization(ledger, path.stem, kind)
         if authority is not None:
             allowed.add(authority)
+    policy = plan.spec.rsi_study
+    decision = policy.live.decision_continuation if policy and policy.live else None
+    if decision and len(reason_keys) > decision.reasoning_calls:
+        raise JournalIntegrityError('Recursive decision receipts exceed the approved reasoning allowance')
     for path in (ledger / 'reservations').glob('*.json'):
         reservation = read_record(path)
         authority = reservation['authorization']

@@ -29,8 +29,9 @@ from private_client_graph.research.coordinator.authority import (
 from private_client_graph.research.coordinator.contracts import CloseRound
 from private_client_graph.research.coordinator.deepseek_reasoning import DIRECT_PROFILE
 from private_client_graph.research.coordinator.rsi_baseline_recovery import settled_source_clock, source_receipt_digest
+from private_client_graph.research.coordinator.rsi_continuation import continuation_history
 from private_client_graph.research.coordinator.rsi_contracts import (
-    LiveFixedPolicy, RsiStudyPolicy, StandingRequirements, UntestedRound,
+    DecisionContinuation, LiveFixedPolicy, RsiStudyPolicy, StandingRequirements, UntestedRound,
 )
 from private_client_graph.research.coordinator.study import Study, study_directory, study_status, verify_study
 from private_client_graph.research.provider import _truncated_json_response
@@ -531,6 +532,7 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
     replayed_corrections = []
     coding_dispatches = []
     retrying = False
+    decision_phase = False
 
     def deepseek(request):
         body = json.loads(request.content)
@@ -546,6 +548,13 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
                 assert state['fixed_baseline']['state'] == 'complete'
                 assert str(old_root) not in str(body) and recovery.source_assessment not in str(body)
                 assert isinstance(state['baseline_failure_profile']['groups'], list)
+                if decision_phase:
+                    offered = {tool['function']['name'] for tool in body['tools']}
+                    assert {'inspect_continuation', 'commit_round', 'select_retained_intervention'} <= offered
+                    assert not offered.intersection({'implement_rsi', 'commission', 'evaluate', 'inspect_history'})
+                    assert state['continuation']['completed_round'] == 'first'
+                    assert state['continuation']['completed_result']['treatment']['run_id'] == completed_run
+                    assert str(recovery_root) not in str(body) and str(final_root) not in str(body)
                 if retrying:
                     assert 'commit_round' not in {item['function']['name'] for item in body['tools']}
                     active = payload['active_round_plans']
@@ -581,6 +590,7 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
                 'choices': [{'finish_reason': 'tool_calls' if body.get('tools') else 'stop', 'message': message}],
                 'usage': {'prompt_tokens': 100, 'completion_tokens': 20}})
             return httpx.Response(200, content=b''.join(frames), headers={'content-type': 'text/event-stream'})
+        assert not decision_phase, 'The checkpoint dispatched outside reasoning'
         if body.get('stream'):
             coding_dispatches.append(body)
             packet = {'model': body['model'], 'choices': [],
@@ -826,3 +836,85 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
         settlement = study_directory(recovery_root) / 'settled' / 'rsi-live-implementation-first.json'
         assert json.loads(settlement.read_text()) == implementation_budget(1, 'compacting-v1').model_dump(mode='json')
         assert verify_study(final_root) == final_result
+        if retry_fails:
+            return
+
+        next_root = tmp_path / 'recursive-decision'
+        assert publish_snapshot(next_root, selection, v4_custody=custody) == snapshot
+        history = continuation_history(recovery_root)
+        assert len(history['cases']) == 1 and history['observations']
+        assert history['rounds']['first']['original_implementation']['disposition'] == 'harness_failed'
+        completed_run = history['rounds']['first']['completed_recovery']['treatment']['run_id']
+        decision = DecisionContinuation(history_sha256=value_digest(history), reasoning_calls=5)
+        comparison_baseline = verified['fixed_baseline']
+        baseline_run = comparison_baseline['run_id']
+        assessment = recovery_root / 'v5-evidence' / baseline_run
+        elapsed, final_receipt = settled_source_clock(recovery_root)
+        recovery_dir = study_directory(recovery_root)
+        continuation = BaselineRecovery(source_root=recovery_root, destination_root=next_root,
+            source_grant=completed['study'], source_run=baseline_run,
+            source_publication=comparison_baseline['operations']['protected_rsi_graph'],
+            source_assessment=open_plan(assessment)[1], source_receipts=source_receipt_digest(assessment),
+            source_result=checksum((recovery_root / baseline_run / 'v5-report.json').read_bytes()),
+            source_terminal=checksum((recovery_dir / 'terminal.json').read_bytes()),
+            source_clock=BaselineSourceClock(elapsed_seconds=elapsed, final_reason_completion=final_receipt),
+            reused_judgments=transfer.reused_judgments, carried_judgments=1, payable_judgments=0)
+        retry_owner = preview_study(retry_spec)
+        rest = available(recovery_root, retry_owner)
+        successor = retry_spec.model_copy(update={
+            'attempts': rest.attempts, 'max_usd': rest.usd, 'dispatch_window_seconds': 600,
+            'provider_limits': provider_available(recovery_root, retry_owner),
+            'rsi_study': retry_spec.rsi_study.model_copy(update={'live': live.model_copy(update={
+                'baseline_recovery': continuation, 'max_rounds': 1, 'decision_continuation': decision})}),
+        })
+        proposed = preview_study(successor)
+        authorize_study(next_root, successor, approved_digest=proposed.digest, approval_reference='fixture')
+        new_plan = experiment | {'round_id': 'next'}
+        actions = iter([call('inspect_continuation', section='case', reference='v4_a0'),
+                        call('commit_round', **new_plan)])
+        retrying = False
+        decision_phase = True
+        checkpoint = cli._dispatch(Namespace(action='run', root=next_root, env_file=env_file))
+        assert checkpoint['terminal']['reason'] == 'decision_recorded'
+        assert checkpoint['rounds'] == [] and checkpoint['budget']['attempts_used'] == 2
+        recorded = verify_study(next_root)['recursive_decision']
+        assert recorded['supporting_comparison_turns'] == [0]
+        assert recorded['proposal']['proposal']['plan']['round_id'] == 'next'
+        assert verify_study(recovery_root) == verified
+
+
+def test_recursive_selection_preserves_the_untested_commitment(tmp_path):
+    from private_client_graph.research.coordinator.rsi_continuation import (
+        SelectRetainedIntervention, record_next_decision,
+    )
+    from private_client_graph.research.coordinator.notebook import Notebook
+
+    turns = tmp_path / 'turns'
+    read = turns / '000000'
+    read.mkdir(parents=True)
+    (read / 'outcome.json').write_text(json.dumps({
+        'status': 'accepted', 'tool': 'inspect_continuation',
+        'arguments': {'section': 'case', 'reference': 'v4_a0'},
+        'result': {'section': 'case', 'reference': 'v4_a0', 'observation': {'treatment': 'fixture'}},
+    }))
+    digest = 'a' * 64
+    history = {'completed_round': 'tested', 'rounds': {
+        'tested': {'precommitment': 'b' * 64},
+        'untested': {'precommitment': digest, 'original_disposition': {'verdict': 'inconclusive'}},
+    }}
+    decision = DecisionContinuation(history_sha256=value_digest(history), reasoning_calls=3)
+    study = SimpleNamespace(
+        plan=SimpleNamespace(spec=SimpleNamespace(rsi_study=SimpleNamespace(
+            live=SimpleNamespace(decision_continuation=decision)))),
+        directory=tmp_path, inherited_research=history,
+    )
+    rationale = 'The prior contrast lost coverage. A different retained mechanism remains untested.'
+    notebook = Notebook(tmp_path)
+    with pytest.raises(ValueError, match='evaluated round cannot be recovered'):
+        record_next_decision(study, turns / '000001', notebook,
+                             SelectRetainedIntervention(round_id='tested', rationale=rationale))
+    selected = record_next_decision(study, turns / '000001', notebook,
+                                   SelectRetainedIntervention(round_id='untested', rationale=rationale))
+    assert selected['proposal']['precommitment'] == digest
+    assert selected['supporting_comparison_turns'] == [0]
+    assert not (tmp_path / 'rounds').exists()

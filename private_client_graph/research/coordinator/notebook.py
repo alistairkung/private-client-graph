@@ -9,7 +9,7 @@ from private_client_graph.research.retained_inputs import value_digest
 from .context import bounded
 
 
-INVESTIGATION_TOOLS = frozenset({'inspect_document', 'inspect_history', 'inspect_notebook'})
+INVESTIGATION_TOOLS = frozenset({'inspect_document', 'inspect_history', 'inspect_notebook', 'inspect_continuation'})
 READ_TOOLS = INVESTIGATION_TOOLS - {'inspect_notebook'} | {'inspect_case', 'inspect_fixed_case', 'inspect_round', 'diagnose_development', 'check_capability'}
 _ADVANCES = frozenset({'commit_round', 'commission', 'await_case', 'assess_case', 'evaluate',
                        'implement_rsi', 'promote_candidate'})
@@ -66,6 +66,8 @@ def _empirical_key(outcome: dict) -> tuple[str, str, str] | None:
     result = outcome['result']
     if outcome['tool'] == 'diagnose_development' and result.get('status') == 'analyzed':
         return ('baseline_failure', result['run_id'], result['case_id'])
+    if outcome['tool'] == 'inspect_continuation' and result.get('section') == 'case':
+        return ('retained_pair', result['reference'], 'paired')
     if outcome['tool'] == 'inspect_round' and 'parent_failures' in result and 'treatment_failures' in result:
         request = outcome['arguments']
         return ('paired_case', request['round_id'], str(request['index']))

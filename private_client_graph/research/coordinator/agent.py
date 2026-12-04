@@ -40,6 +40,9 @@ from .contracts import (
 )
 from .deepseek_reasoning import DIRECT_PROVIDER, direct_input_fits, with_previous_tool
 from .notebook import INVESTIGATION_TOOLS, READ_TOOLS, Notebook
+from .rsi_continuation import (
+    ContinuationRead, SelectRetainedIntervention, history_index, inspect_retained_context, record_next_decision,
+)
 from .rsi_contracts import (
     CapabilityQuery, FixedCase, PromoteCandidate, RsiAdmissionRequest, RsiImplementationDispatch,
     RsiRoundImplementationDispatch,
@@ -138,6 +141,8 @@ _ACTION_TURNS = 4
 _TOOLS: dict[str, tuple[type[Contract], str]] = {
     'inspect_document': (InspectDocument, 'Read a bounded excerpt from the approved repository revision.'),
     'inspect_history': (HistoryQuery, 'Inspect an owner-approved historical development Run and one Condition.'),
+    'inspect_continuation': (ContinuationRead, 'Read a retained round, paired Case diagnostic or original notebook observation.'),
+    'select_retained_intervention': (SelectRetainedIntervention, 'Select one original untested intervention for a later authorized retry.'),
     'inspect_notebook': (NotebookRef, 'Recall an earlier observation or research note by retained turn number.'),
     'record_research': (ResearchNote, 'Retain a ranked shortlist, tool limitation and alternatives, exploration or checkpoint decision.'),
     'commit_round': (RegisteredDesignRoundArguments,
@@ -235,6 +240,9 @@ def _work(study: Study, reason: CaseProvider) -> None:
         else:
             previous = _execute_turn(study, directory, reason, previous)
             put_record(receipt, previous)
+        if previous.get('status') == 'accepted' and (previous.get('result') or {}).get('research_decision'):
+            if (state / 'recursive-decision.json').exists():
+                _terminal(study, 'decision_recorded', 'The Coordinator selected one next intervention using the completed comparison.')
         index += 1
 
 
@@ -285,7 +293,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     else:
         closing, decide = not can_continue or turns >= limit, focus or needs_decision
     names, feedback = _turn_policy(state, closing=closing, decide=decide)
-    unavailable = set()
+    unavailable = {'inspect_continuation', 'select_retained_intervention'}
     if study.plan.spec.rsi_recorded is None:
         unavailable.add('admit_recorded_rsi')
     if fixed and not closing and decide:
@@ -331,6 +339,20 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                     'runtime': 'Pinned offline Python, standard library and baseline application dependencies.'}
                 if remaining_rounds == 0 and not state['open_rounds']:
                     unavailable.update(('commit_round', 'implement_rsi'))
+                if policy.live.decision_continuation:
+                    unavailable.difference_update(('inspect_continuation', 'select_retained_intervention'))
+                    names = tuple(name for name in names if name in {
+                        'inspect_document', 'inspect_notebook', 'record_research', 'inspect_fixed_case',
+                        'check_capability', 'commit_round', 'finish',
+                    }) + ('inspect_continuation', 'select_retained_intervention', 'commit_round')
+                    names = tuple(dict.fromkeys(names))
+                    state['rsi']['continuation'] = history_index(study.inherited_research)
+                    feedback = (
+                        'Investigate the completed comparison and use a retained paired diagnostic or round result '
+                        'before choosing. Commit a distinct new proposal or select an original untested intervention. '
+                        'A selection ends this checkpoint and has no implementation or Evaluation authority. '
+                        'Use finish if no informative next intervention is justified.'
+                    )
                 if policy.live.retry_untested_round:
                     unavailable.add('commit_round')
                     next_operation = study.pending_recovery_operation()
@@ -522,8 +544,11 @@ def _reason_authorization(study: Study) -> str:
     if path.exists():
         return read_record(path)['authorization']
     plan, approval = open_grant(study.root)
+    policy = plan.spec.rsi_study
+    decision = policy.live.decision_continuation if policy and policy.live else None
+    cap = decision.reasoning_calls if decision else plan.spec.attempts
     authority = authorize_external_invocation(study.root, purpose=f'Coordinator reasoning {plan.digest}',
-        task_cap=plan.spec.attempts, invocation_cap=plan.spec.attempts, approval_reference=approval)
+        task_cap=plan.spec.attempts, invocation_cap=cap, approval_reference=approval)
     put_record(path, {'authorization': authority['authorization']})
     return authority['authorization']
 
@@ -638,6 +663,14 @@ def _apply(study: Study, directory: Path, name: str, action: Contract, notebook:
         'inspect_round': lambda request: inspect_round(study, request),
         'inspect_history': lambda request: inspect_history(study, request),
     }
+    if isinstance(action, ContinuationRead):
+        return inspect_retained_context(study.inherited_research, action)
+    if isinstance(action, SelectRetainedIntervention):
+        return record_next_decision(study, directory, notebook, action)
+    if isinstance(action, RoundPlan) and name == 'commit_round':
+        live = study.plan.spec.rsi_study
+        if live and live.live and live.live.decision_continuation:
+            return record_next_decision(study, directory, notebook, action)
     if isinstance(action, CapabilityQuery):
         return _check_capability(study, action)
     if isinstance(action, NotebookRef):

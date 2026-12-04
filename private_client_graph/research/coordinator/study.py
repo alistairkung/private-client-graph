@@ -178,11 +178,23 @@ class Study:
 
     def commit_round(self, round_plan: RoundPlan) -> dict:
         policy = self.plan.spec.rsi_study
-        if policy and policy.live and policy.live.retry_untested_round:
-            raise ValueError('This recovery grant permits only the retained untested intervention')
+        if policy and policy.live:
+            if policy.live.retry_untested_round:
+                raise ValueError('This recovery grant permits only the retained untested intervention')
+            if policy.live.decision_continuation:
+                raise ValueError('The decision checkpoint does not open a scientific round')
         return self._commit_round(round_plan)
 
-    def _commit_round(self, round_plan: RoundPlan) -> dict:
+    @cached_property
+    def inherited_research(self) -> dict:
+        from .rsi_continuation import continuation_history
+
+        policy = self.plan.spec.rsi_study
+        assert policy and policy.live and policy.live.decision_continuation and policy.live.baseline_recovery
+        return continuation_history(policy.live.baseline_recovery.source_root,
+                                    expected=policy.live.decision_continuation.history_sha256)
+
+    def _commit_round(self, round_plan: RoundPlan, *, retain: bool = True) -> dict:
         directory = self._round_dir(round_plan)
         path = directory / 'plan.json'
         proposed = round_plan.model_dump(mode='json')
@@ -238,7 +250,10 @@ class Study:
         commitment = {'plan': proposed, 'digest': digest}
         if policy is not None:
             commitment['lineage'] = value_digest(lineage)
-            put_record(directory / 'lineage.json', lineage)
+            if retain:
+                put_record(directory / 'lineage.json', lineage)
+        if not retain:
+            return commitment
         put_record(path, commitment)
         return {'round_id': round_plan.round_id, 'digest': digest,
                 'protected_evaluation': execution.model_dump(mode='json')}
@@ -1159,6 +1174,10 @@ def verify_study(root: Path) -> dict:
     verify_capacity(root, grant, terminal=settled)
     notes = [read_record(path) for path in sorted((directory / 'turns').glob('*/research-note.json'))]
     result = {'status': status, 'rounds': rounds, 'research_notes': notes}
+    if live and live.decision_continuation:
+        from .rsi_continuation import verify_decision
+
+        result['recursive_decision'] = verify_decision(root, directory, grant)
     if recorded is not None:
         result['rsi_admissions'] = recorded
     for key in implementation_jobs(directory):

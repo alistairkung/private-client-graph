@@ -146,6 +146,12 @@ class UntestedRound(Contract):
         return self
 
 
+class DecisionContinuation(Contract):
+    """Authorize one next-intervention decision and pin the preceding study evidence."""
+    history_sha256: Digest
+    reasoning_calls: int = Field(gt=0, le=24)
+
+
 class LiveFixedPolicy(Contract):
     acceptance_file: Path
     acceptance_sha256: Digest
@@ -154,6 +160,7 @@ class LiveFixedPolicy(Contract):
     max_rounds: int = Field(gt=0, le=12)
     baseline_recovery: BaselineRecovery | None = Field(default=None, exclude_if=lambda value: value is None)
     retry_untested_round: UntestedRound | None = Field(default=None, exclude_if=lambda value: value is None)
+    decision_continuation: DecisionContinuation | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def absolute_acceptance(self):
@@ -162,6 +169,9 @@ class LiveFixedPolicy(Contract):
         if self.retry_untested_round and (self.max_rounds != 1 or not self.baseline_recovery
                                           or not self.baseline_recovery.settled):
             raise ValueError('An implementation recovery grant requires one retained round and a settled baseline')
+        if self.decision_continuation and (self.retry_untested_round or self.max_rounds != 1
+                                           or not self.baseline_recovery or not self.baseline_recovery.settled):
+            raise ValueError('A decision continuation needs one next choice and a settled baseline')
         return self
 
 
