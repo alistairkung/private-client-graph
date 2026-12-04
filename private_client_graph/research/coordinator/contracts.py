@@ -78,12 +78,9 @@ class RunRef(RoundRef):
     arm: Literal['baseline', 'treatment']
 
 
-class RoundPlan(RoundRef):
+class _RoundCommitments(RoundRef):
     hypothesis: Hypothesis
     cohorts: tuple[Cohort, ...] = Field(min_length=1)
-    baseline: Design | None = Field(default=None, exclude_if=lambda value: value is None)
-    treatment: Design | None = Field(default=None, exclude_if=lambda value: value is None)
-    intervention: Intervention | None = Field(default=None, exclude_if=lambda value: value is None)
     outcome: Outcome
     selection_reason: Text
     alternatives: tuple[PrioritizedHypothesis, ...] = ()
@@ -93,6 +90,21 @@ class RoundPlan(RoundRef):
     run_seconds: int = Field(default=600, gt=0)
     graph_checkpoint_attempts: int | None = Field(default=None, gt=0)
     stopping_rule: str = 'Close the round at its planned allocation or when the minimum contrast is infeasible.'
+
+
+class RegisteredDesignRoundArguments(_RoundCommitments):
+    baseline: Design
+    treatment: Design
+
+
+class RsiRoundArguments(_RoundCommitments):
+    intervention: Intervention
+
+
+class RoundPlan(_RoundCommitments):
+    baseline: Design | None = Field(default=None, exclude_if=lambda value: value is None)
+    treatment: Design | None = Field(default=None, exclude_if=lambda value: value is None)
+    intervention: Intervention | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def distinct(self):

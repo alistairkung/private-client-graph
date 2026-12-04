@@ -34,7 +34,8 @@ from .authority import (
 from .context import (HistoryQuery, InspectCase, InspectRound, brief, inspect_case, inspect_document,
                       inspect_fixed_case, inspect_history, inspect_round, bounded)
 from .contracts import (
-    CloseRound, Commission, Eligibility, Finish, InspectDocument, NotebookRef, ResearchNote, RoundPlan, RoundRef, RunRef, Slot,
+    CloseRound, Commission, Eligibility, Finish, InspectDocument, NotebookRef, RegisteredDesignRoundArguments,
+    ResearchNote, RoundPlan, RoundRef, RsiRoundArguments, RunRef, Slot,
 )
 from .deepseek_reasoning import DIRECT_PROVIDER, direct_input_fits, with_previous_tool
 from .notebook import INVESTIGATION_TOOLS, READ_TOOLS, Notebook
@@ -115,7 +116,8 @@ _TOOLS: dict[str, tuple[type[Contract], str]] = {
     'inspect_history': (HistoryQuery, 'Inspect an owner-approved historical development Run and one Condition.'),
     'inspect_notebook': (NotebookRef, 'Recall an earlier observation or research note by retained turn number.'),
     'record_research': (ResearchNote, 'Retain a ranked shortlist, tool limitation and alternatives, exploration or checkpoint decision.'),
-    'commit_round': (RoundPlan, 'Precommit a new experimental round before commissioning and outcomes.'),
+    'commit_round': (RegisteredDesignRoundArguments,
+                     'Precommit a round comparing two distinct registered designs before commissioning and outcomes.'),
     'commission': (Commission, 'Submit one development Case asynchronously in a committed cohort.'),
     'case_status': (Slot, 'Inspect a Case without exposing unrelated or untouched material.'),
     'await_case': (Slot, 'Await or continue the same submitted Case and reconcile its result.'),
@@ -136,6 +138,7 @@ _TOOLS: dict[str, tuple[type[Contract], str]] = {
                              'Delegate one bounded failure analysis from the independently evaluated baseline.'),
     'finish': (Finish, 'Finish the study with a scientific interpretation and terminal rationale.'),
 }
+_RSI_ROUND_TOOL = (RsiRoundArguments, 'Precommit an RSI round with an intervention before implementation and outcomes.')
 
 
 def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, candidate: Provider,
@@ -251,6 +254,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
             unavailable.add('inspect_fixed_case')
     names = tuple(name for name in names if name not in unavailable)
     case_policy = study.plan.spec.case_policy
+    rsi = policy is not None
     packet = Packet(stage='coordinate', prompt=_RSI_PROMPT if policy else _PROMPT, route=route, output_schema={},
                     payload={'research_objective': study.plan.spec.objective,
                              'desired_independent_cases': study.plan.spec.desired_cases,
@@ -272,7 +276,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                                           'protected_execution': execution.model_dump(mode='json'),
                                           'protected_interpretation': study.plan.interpretation.model_dump(mode='json'),
                                           'next_action_feedback': feedback}},
-                    tools=tuple(_definition(name) for name in names))
+                    tools=tuple(_definition(name, rsi=rsi) for name in names))
     packet = with_previous_tool(packet, directory, previous)
     if closing:
         # An interpretation turn may spend its own allowance and keep still-viable execution protected.
@@ -287,7 +291,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
         return {'status': 'provider_attempt_unavailable', 'reason': 'The reasoning attempt remains charged.'}
     try:
         study.check_dispatch()
-        name, action = _decode(response, tuple(tool['function']['name'] for tool in packet.tools))
+        name, action = _decode(response, tuple(tool['function']['name'] for tool in packet.tools), rsi=rsi)
         arguments = action.model_dump(mode='json')
         if name in READ_TOOLS:
             previous_read = notebook.reads.get(notebook.read_key(name, arguments))
@@ -410,15 +414,19 @@ def _reason_authorization(study: Study) -> str:
     return authority['authorization']
 
 
-def _definition(name: str) -> dict:
-    contract, description = _TOOLS[name]
+def _tool(name: str, *, rsi: bool) -> tuple[type[Contract], str]:
+    return _RSI_ROUND_TOOL if rsi and name == 'commit_round' else _TOOLS[name]
+
+
+def _definition(name: str, *, rsi: bool = False) -> dict:
+    contract, description = _tool(name, rsi=rsi)
     schema = contract.model_json_schema()
     portable_schema(schema, explicit_fields=True)
     return {'type': 'function', 'function': {'name': name, 'description': description,
                                              'parameters': schema, 'strict': True}}
 
 
-def _decode(response: ProviderResponse, names: tuple[str, ...]) -> tuple[str, Contract]:
+def _decode(response: ProviderResponse, names: tuple[str, ...], *, rsi: bool = False) -> tuple[str, Contract]:
     calls = response.tool_calls
     if response.finish_reason not in (None, 'stop', 'tool_calls') or not isinstance(calls, list) or len(calls) != 1:
         raise ValueError('Return one complete native tool call')
@@ -430,8 +438,12 @@ def _decode(response: ProviderResponse, names: tuple[str, ...]) -> tuple[str, Co
     arguments, error = _parse_content(function.get('arguments'), unique_keys=True)
     if error:
         raise ValueError('Tool arguments require a JSON object with unique keys')
+    contract, _ = _tool(name, rsi=rsi)
     try:
-        return name, _TOOLS[name][0].model_validate(arguments)
+        action = contract.model_validate(arguments)
+        if name == 'commit_round':
+            action = RoundPlan.model_validate(action.model_dump())
+        return name, action
     except ValidationError as invalid:
         issues = invalid.errors(include_input=False, include_url=False, include_context=False)
         raise ValueError('; '.join(f'{issue["loc"]}: {issue["msg"]}' for issue in issues)) from invalid

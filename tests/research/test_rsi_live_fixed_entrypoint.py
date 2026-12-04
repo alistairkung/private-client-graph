@@ -84,7 +84,9 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
     if scenario == 'stream_cancel':
         responses = iter([call('finish', reason='no_useful_action', interpretation='Should not execute.')])
     elif direct:
-        responses = iter([call('commit_round', bogus='schema failure'), *_actions(baseline)])
+        invalid = intervention_plan() | {'baseline': {'id': 'parallel-discovery', 'version': 1},
+                                         'treatment': {'id': 'parallel-discovery-reflector', 'version': 2}}
+        responses = iter([call('commit_round', **invalid), *_actions(baseline)])
 
     def reason_reply(body):
         user_message = body['messages'][-1]
@@ -94,7 +96,12 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         timeline.append(packet.stage)
         assert 'approved_history' not in packet.payload.get('brief', {})
         assert not packet.payload.get('permitted_designs')
-        assert 'commission' not in {tool['function']['name'] for tool in packet.tools}
+        definitions = {tool['function']['name']: tool['function']['parameters'] for tool in packet.tools}
+        assert 'commission' not in definitions
+        if 'commit_round' in definitions:
+            round_schema = definitions['commit_round']
+            assert 'intervention' in round_schema['required']
+            assert {'baseline', 'treatment'}.isdisjoint(round_schema['properties'])
         assert 'PRIVATE-PREVIOUS-REASONING' not in user_message['content']
         assert 'PRIVATE-DELEGATED-REASONING' not in str(body)
         assert 'substituted-deepseek' not in str(body)
@@ -133,7 +140,11 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
             name = answer.tool_calls[0]['function']['name']
             if direct and len(reason_messages) == 1:
                 assert len(body['messages']) == 2
-                assert packet.payload['last_tool_result']['status'] == 'rejected'
+                rejection = packet.payload['last_tool_result']
+                assert rejection['status'] == 'rejected'
+                assert len(rejection['reason']) <= 1600
+                assert all(field in rejection['reason'] for field in ('baseline', 'treatment'))
+                assert 'Extra inputs are not permitted' in rejection['reason']
             if scenario == 'tamper' and name == 'promote_candidate':
                 path = study_directory(root) / 'rounds' / 'first' / 'result.json'
                 retained = json.loads(path.read_text())
