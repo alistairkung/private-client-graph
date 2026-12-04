@@ -18,7 +18,7 @@ DIRECT_PROFILE: DirectReasoningProfile = 'deepseek-v4-pro-direct'
 DIRECT_PROVIDER = 'deepseek-direct'
 DIRECT_ROUTE = ModelRoute(
     model='deepseek-v4-pro', provider=DIRECT_PROVIDER, family='deepseek',
-    input_limit=65536, output_limit=32768, timeout_seconds=240,
+    input_limit=131072, output_limit=32768, timeout_seconds=240,
     input_usd_per_million=Decimal('1.32'), output_usd_per_million=Decimal('3.96'),
 )
 CACHED_INPUT_USD_PER_MILLION = Decimal('0.044')
@@ -83,7 +83,7 @@ def direct_input_fits(packet: Packet, body: dict | None = None) -> bool:
 
 
 def with_previous_tool(packet: Packet, directory: Path, previous: dict) -> Packet:
-    """Continue one settled tool exchange when the full reasoning text fits the paid input bound."""
+    """Continue the complete native transcript or start a fresh conversation at the retained notebook."""
     if packet.route.provider != DIRECT_PROVIDER or previous.get('status') not in ('accepted', 'retained_observation'):
         return packet
     prior = directory.with_name(f'{int(directory.name) - 1:06d}')
@@ -100,6 +100,7 @@ def with_previous_tool(packet: Packet, directory: Path, previous: dict) -> Packe
         return packet
     user, _ = packet_wire_input(retained)
     continuation = packet.model_copy(update={'native_history': (
+        *retained.native_history,
         {'role': 'user', 'content': user},
         {'role': 'assistant', 'content': observed.raw_content, 'reasoning_content': observed.reasoning_content,
          'tool_calls': observed.tool_calls},

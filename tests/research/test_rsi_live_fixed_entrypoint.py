@@ -74,6 +74,7 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
     responses = iter(_actions(baseline))
 
     reason_messages = {}
+    continued_counts = []
     if direct:
         responses = iter([call('commit_round', bogus='schema failure'), *_actions(baseline)])
 
@@ -96,11 +97,16 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
             if packet.tools:
                 assert body['tool_choice'] == 'auto'
                 assert all('strict' not in tool['function'] for tool in packet.tools)
-            if len(body['messages']) > 2:
-                previous_assistant, previous_tool = body['messages'][-3:-1]
-                call_id = previous_tool['tool_call_id']
-                assert previous_assistant['reasoning_content'] == reason_messages[call_id]
-                assert previous_assistant['tool_calls'][0]['id'] == call_id
+            if packet.tools:
+                history = body['messages'][1:-1]
+                continued_counts.append(len(history) // 3)
+                for offset in range(0, len(history), 3):
+                    prior_user, assistant, tool = history[offset:offset + 3]
+                    assert prior_user['role'] == 'user'
+                    assert assistant['role'] == 'assistant' and tool['role'] == 'tool'
+                    call_id = tool['tool_call_id']
+                    assert assistant['reasoning_content'] == reason_messages[call_id]
+                    assert assistant['tool_calls'][0]['id'] == call_id
         if packet.stage == 'diagnose_development':
             assert packet.payload['case_id'] == 'v4_a0'
             if direct:
@@ -243,7 +249,8 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         assert any(json.loads(path.read_text()).get('native_history') for path in requests)
         assert not json.loads(requests[0].read_text()).get('native_history')
         assert status['rsi']['remaining_by_provider']['openrouter'] == '0'
-        bound = Decimal('0.2162688')
+        assert max(continued_counts) >= 2
+        bound = Decimal('0.30277632')
         reason_keys = sorted((ledger / 'capacity').glob('reason-*.json'))
         assert reason_keys
         for hold in reason_keys:
