@@ -7,6 +7,7 @@ import math
 from pathlib import Path
 from typing import Any, Literal
 
+from private_client_graph.research.agent_designs import HYBRID_RECONCILIATION, RETRIEVED_HYBRID_RECONCILIATION
 from private_client_graph.research.artifacts import Bundle
 from private_client_graph.research.dense_contracts import FrozenDenseRetrievalPlan
 from private_client_graph.research.dense_verification import require_fresh_dense_replay
@@ -31,6 +32,12 @@ class Arm:
     hybrid: str
     bm25: str
     graph_slots: int
+
+
+@dataclass(frozen=True)
+class Publication:
+    status: str
+    published: bool
 
 
 BM25_GRAPH_REPORT_SHA256 = 'f375852678ab80014d20ab16e0de1120a8fc545b83b37802fa68c195609d6ed4'
@@ -103,7 +110,7 @@ def _dense_arm(bundle: Bundle) -> tuple[RunPlan, FrozenDenseRetrievalPlan, Arm]:
             or not isinstance(plan.retrieval, FrozenDenseRetrievalPlan) or plan.retained_discovery_lineage is None):
         raise ValueError('Expected a frozen dense Benchmark v4 Run')
     arm = next((item for item in ARMS if item.discovery == plan.retained_discovery_lineage.run_id), None)
-    if arm is None or len(plan.inputs) != 35 or plan.maximum_attempts > arm.graph_slots:
+    if arm is None or len(plan.inputs) != 35 or plan.maximum_attempts != arm.graph_slots:
         raise ValueError('Dense Run differs from the approved retained-arm roster')
     return plan, plan.retrieval, arm
 
@@ -123,13 +130,26 @@ def _controls(leaderboard: ArchitectureLeaderboard, arm: Arm, plan: RunPlan
 
 
 def _comparator_bundles(root: Path, arm: Arm, plan: RunPlan) -> dict[str, Bundle]:
-    comparators = {key: Bundle.open(root / identity) for key, identity in [('hybrid', arm.hybrid), ('bm25', arm.bm25)]}
-    for bundle in comparators.values():
+    comparators = {}
+    for name, identity, design in (('hybrid', arm.hybrid, HYBRID_RECONCILIATION),
+                                   ('bm25', arm.bm25, RETRIEVED_HYBRID_RECONCILIATION)):
+        bundle = Bundle.open(root / identity)
         original = bundle.plan
-        if (not isinstance(original, RunPlan) or original.retained_discovery_lineage != plan.retained_discovery_lineage
+        if (not isinstance(original, RunPlan) or original.run_id != identity or original.agent_design is None
+                or original.agent_design.id != design or original.experiment_id != plan.experiment_id
+                or original.retained_discovery_lineage != plan.retained_discovery_lineage
                 or original.inputs != plan.inputs or original.settings != plan.settings):
-            raise ValueError('Sealed comparison does not match the dense Run’s ordered Sources, lineage or settings')
+            raise ValueError(f'Sealed {name} comparator identity, design, Sources, lineage or settings differ')
+        comparators[name] = bundle
     return comparators
+
+
+def _verify_comparator_graphs(root: Path, experiment_id: str, rows: tuple[ArchitectureBaselineRow, ...]) -> None:
+    for row in rows:
+        verified = read_run(root, experiment_id, row.run_id).benchmark_v4
+        if (verified is None or verified.state != 'complete' or verified.qualified != row.qualified_graph
+                or verified.consensus is None or verified.consensus.f1 != row.u8.f1):
+            raise ValueError(f'Verified comparator graph does not match sealed scores for Run {row.run_id}')
 
 
 def _graph_estimates(comparators: dict[str, Bundle], frozen: FrozenDenseRetrievalPlan, pricing: Pricing) -> dict:
@@ -170,9 +190,10 @@ def _characterize_arm(bundle: Bundle, plan: RunPlan, frozen: FrozenDenseRetrieva
             or sem['evaluator']['prompt_sha256'] != stage.prompt_sha256):
         raise ValueError('Dense characterization requires a terminal graph roster and the frozen judge')
     comparators = _comparator_bundles(root, arm, plan)
+    _verify_comparator_graphs(root, plan.experiment_id, (hybrid, bm25))
     publication = _publication(bundle)
     transitions = {key: _transitions(_publication(other), publication) for key, other in comparators.items()}
-    settled = sem['state'] in ('complete', 'complete_with_failures') and not sem.get('campaign_stop')
+    settled = _semantic_settled(sem)
     after = _metric_bounds(dense.benchmark_v4.qualified.f1, sem.get('score_bounds', {}) if settled else {})
     before = _metric_bounds(hybrid.qualified_graph.f1, hybrid.semantic.score_bounds.model_dump())
     lexical = _metric_bounds(bm25.qualified_graph.f1, bm25.semantic.score_bounds.model_dump())
@@ -190,7 +211,7 @@ def _characterize_arm(bundle: Bundle, plan: RunPlan, frozen: FrozenDenseRetrieva
         compatible_model=_serving_models_match(control_attempts, dense_attempts))
     return {'arm': arm.name, 'scores': {name: {key: asdict(value) for key, value in scores.items()}
         for name, scores in (('dense', after), ('hybrid', before), ('bm25', lexical))},
-            'evaluation_state': sem['state'], 'unresolved_bounds': sem.get('score_bounds'),
+            'evaluation_state': sem['state'], 'evaluation_settled': settled, 'unresolved_bounds': sem.get('score_bounds'),
             'versus_hybrid': _deltas(before, after), 'versus_bm25': _deltas(lexical, after),
             'availability': transitions,
             'u8': {'dense': dense.benchmark_v4.consensus.model_dump(mode='json'),
@@ -208,6 +229,13 @@ def _characterize_arm(bundle: Bundle, plan: RunPlan, frozen: FrozenDenseRetrieva
                 'budget_bytes': value.receipt.documentary_limit, 'rendered_request_bytes': value.receipt.rendered_request_bytes}
                 for condition, value in frozen.conditions.items()},
             'local_timing': [json.loads(path.read_text()) for path in sorted((bundle.path / 'dense-timings').glob('*.json'))]}, gates
+
+
+def _semantic_settled(report: dict) -> bool:
+    return (report['state'] in ('complete', 'complete_with_failures')
+            and not report.get('campaign_stop') and not report.get('evaluation_hold')
+            and all(outcome['status'] not in ('awaiting_receipt', 'unattempted', 'interrupted')
+                    for target in report['targets'] for outcome in target.get('assessments', ())))
 
 
 def _metric_bounds(graph_f1: float, semantic_bounds: dict) -> dict[str, Bounds]:
@@ -264,11 +292,15 @@ def _cost_bounds(attempts: dict[str, dict], pricing: Pricing) -> Bounds:
 
 
 def _matched_input_savings(control: dict[str, dict], treatment: dict[str, dict]) -> Decimal | None:
-    baseline = {condition: count for condition, attempt in control.items() if (count := _usage(attempt).input_tokens) is not None}
-    matched = [_usage(treatment.get(condition, {})).input_tokens for condition in baseline]
-    if not sum(baseline.values()) or any(value is None for value in matched):
-        return None
-    return 1 - Decimal(sum(value for value in matched if value is not None)) / Decimal(sum(baseline.values()))
+    control_tokens = treatment_tokens = 0
+    for condition, attempt in control.items():
+        before = _usage(attempt).input_tokens
+        after = _usage(treatment.get(condition, {})).input_tokens
+        if before is None or after is None:
+            return None
+        control_tokens += before
+        treatment_tokens += after
+    return 1 - Decimal(treatment_tokens) / Decimal(control_tokens) if control_tokens else None
 
 
 def _serving_models_match(control: dict[str, dict], treatment: dict[str, dict]) -> bool:
@@ -280,21 +312,22 @@ def _serving_models_match(control: dict[str, dict], treatment: dict[str, dict]) 
     return bool(expected) and all(model and fingerprint for model, fingerprint in expected) and identity(treatment) == expected
 
 
-def _publication(bundle: Bundle) -> dict[str, str]:
+def _publication(bundle: Bundle) -> dict[str, Publication]:
     assert isinstance(bundle.plan, RunPlan)
     planned = {slot.sample_id.removesuffix('_fresh_01') for slot in bundle.plan.planned_slots}
-    outcomes = {row['sample_id'].removesuffix('_fresh_01'): row['status'] for row in bundle.results()}
+    outcomes = {row['sample_id'].removesuffix('_fresh_01'): Publication(
+        row['status'], row['status'] == 'completed' and row.get('graph') is not None) for row in bundle.results()}
     if planned != outcomes.keys():
         raise ValueError('Publication transitions require the complete settled roster')
     return outcomes
 
 
-def _transitions(before: dict[str, str], after: dict[str, str]) -> dict:
+def _transitions(before: dict[str, Publication], after: dict[str, Publication]) -> dict:
     if before.keys() != after.keys():
         raise ValueError('Dense and control publication rosters differ')
-    return {'newly_unavailable': [key for key in before if before[key] == 'ok' and after[key] != 'ok'],
-            'newly_available': [key for key in before if before[key] != 'ok' and after[key] == 'ok'],
-            'outcome_transitions': {key: [before[key], after[key]] for key in before if before[key] != after[key]}}
+    return {'newly_unavailable': [key for key in before if before[key].published and not after[key].published],
+            'newly_available': [key for key in before if not before[key].published and after[key].published],
+            'outcome_transitions': {key: [before[key].status, after[key].status] for key in before if before[key] != after[key]}}
 
 
 def main() -> None:
