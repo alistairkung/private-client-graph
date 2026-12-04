@@ -26,6 +26,8 @@ rates and lack invoice confirmation.
 | Third RSI pilot, direct exact Evaluation | USD 0.001082640 estimated at peak rates for six attempts across two arms | The combined nine-attempt reservation was USD 0.110592. Three Cases delivered in each arm. |
 | Retained paired semantic campaign on a different v4 cohort | USD 0.028270440 estimated for 49 attempts, including one invalid judgment | USD 1.55232 authorized. The observed cost illustrates scale. Novel pair count, receipt reuse and model usage determine RSI's actual cost. |
 
+The four progress-study result manifests match the retained attempt-file
+digests and all 106 reported attempt costs sum to the stated Case total.
 The progress study's Case completion timestamps span about 3–16 minutes
 per attempted history and the whole run spans about 39 minutes. These are
 artifact timing proxies. The four trials produced no admissions, so they
@@ -38,24 +40,27 @@ Case respectively.
 
 | Billing account | Development ceiling | Independent final ceiling |
 | --- | ---: | ---: |
-| OpenRouter | USD 18 | USD 10 |
+| OpenRouter | USD 16 | USD 12 |
 | DeepSeek | USD 35 | USD 12 |
 
 Reserve the final allowances independently of the development ledger. Reconcile
 them against actual available balances before signing authority. All amounts
 are hard ceilings for a future plan; expected spending depends on the number
 of successful qualifications and verified settlements. Keep leftover account
-capacity unallocated.
+capacity unallocated. The final OpenRouter allowance gives priority to the
+independent cohort even if development reaches its ceiling.
 
-For OpenRouter, the latest spend range implies about USD 3–5 for eight attempted
-commissions and USD 6–11 for sixteen. If half of those commissions qualified,
-eight attempts would size four histories. At one in four, sixteen would be
-needed. At one in ten, forty attempts would imply about USD 15–26 for four,
-before reasoning. These are sensitivity scenarios using the observed costs
-of unsuccessful or cancelled commissions. Successful qualification may cost
-more and the retained sample does not establish a usable yield. As a
-reasoning reference, 24 recent turns cost USD 1.34. Protect interpretation
-and the cost of one next required operation while admitting discretionary work.
+For OpenRouter, the latest spend range implies about USD 3.0–5.3 for eight
+attempted commissions and USD 6.0–10.5 for sixteen. If half of those
+commissions qualified, eight attempts would size four histories. At one in
+four, sixteen would be needed. At one in ten, forty attempts would imply
+about USD 15–26.4 for four, before reasoning. The final USD 12 allowance can
+cover the high side of the one-in-four scenario. These sensitivity scenarios
+use the observed costs of unsuccessful or cancelled commissions. Successful
+qualification may cost more and the retained sample does not establish a
+usable yield. As a reasoning reference, 24 recent turns cost USD 1.34.
+Protect interpretation and the cost of one next required operation while
+admitting discretionary work.
 
 For DeepSeek, size an illustrative comparison over four Cases at one
 baseline graph call and up to four candidate calls per Case, plus a
@@ -73,7 +78,11 @@ the incumbent or withhold the claim.
 [Native comparison capacity](https://github.com/alistairkung/private-client-graph/blob/7c7335ed854ea39a658ac40ef00d15f96a990903/private_client_graph/research/coordinator/study.py#L487-L506)
 
 Target one meaningful development comparison and keep a second feasible if
-commissioning, settlement and an informative follow-up permit it. Plan around
+commissioning, settlement and an informative follow-up permit it. At one in
+four qualification yield, two four-history development cohorts would imply
+about USD 12–21 on OpenRouter before reasoning at the observed spend range.
+A second round fits the USD 16 ceiling only toward the low end of that
+scenario, with sufficient fresh evidence and room for remaining holds. Plan around
 roughly four fresh confirmation histories and four final histories. The
 evidence required for each claim determines sufficiency. Protect the final
 cohort before spending discretionary development capacity, and retain the
@@ -115,8 +124,9 @@ qualification rules or report the support shortfall.
    test-authority driver, protected candidate graph transport and capability
    admission. Preflight a provider-free study on the combined code while
    preserving the exact historical replay paths. The local successors to
-   `d60bcc9f` are separate dependencies for test authority, canonical graph
-   transport and model or local-service admission.
+   published pilots include independent test authority at `304b7197`, protected
+   canonical graph transport at `66c8bfbd` and model or service admission at
+   `dc6eab16`. Keep the owner-precommitted dispatch path for existing replay.
 2. **Complete a single vertical development round.** Add a typed Coordinator
    action to commit its own intervention within a standing grant and dispatch
    the existing OpenCode capability. Use native Case Generation, a justified
@@ -129,7 +139,10 @@ qualification rules or report the support shortfall.
    after interruption and a second autonomous decision. Use the budget and
    settlement changes above. Exercise a branch-parent finding, a guardrail
    failure with a supported hypothesis, and a missing receipt that retains its
-   reservation. Verify the durable report on replay.
+   reservation. Verify the durable report on replay. For each billing account,
+   compute capacity from verified settled expenditure, open reservations and
+   unresolved attempt bounds. Confirm that a new operation and protected work
+   fit atomically. Keep earlier grants on their original replay rules.
 4. **Verify the independent final lane.** Use the existing Benchmark v5 custody
    mechanisms with explicit exposure and eligibility checks. Test that both
    agents and their development artifacts lack final inputs and diagnostics.
@@ -141,3 +154,19 @@ qualification rules or report the support shortfall.
    provider-specific completion and dispatch bounds from the accepted
    manifest. Request live authorization only after readiness and the
    balance-constrained envelope are reviewable.
+
+## Verification checkpoint
+
+The isolated integration branch `codex/rsi-integrated-research` at
+`ba4529ac` combines current main, Benchmark v5, Coordinator progress, CPU
+provisioning, native dispatch, independent test-authority, protected
+canonical graph and capability-admission revisions. Its merge preserves the
+reviewed v4 scoring identity and the independent shared-grant replay check.
+
+Provider-free component tests exercise trusted admission, semantic judgment
+replay, custody and local capability binding. The pinned Docker boundary
+tests exercise the candidate sandbox and OpenCode fixture. The current
+native dispatch still consumes an owner-precommitted implementation request.
+It cannot attest to autonomous intervention selection. Provider-specific
+qualification holds and Case settlement, promotion policy, and the complete
+untouched final journey still require the vertical readiness test above.
