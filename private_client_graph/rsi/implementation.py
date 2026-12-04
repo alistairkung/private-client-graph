@@ -12,6 +12,7 @@ from .contracts import Disposition, ImplementationRequest, ImplementationResult
 from .git_store import seal, snapshot
 from .opencode import CodingRun, LiveCompletion, run_opencode
 from .sandbox import OutputLimit, isolated, resolve_image
+from .scope import scope_problems
 
 _RUNTIME_FILES = {'.python-version', 'pyproject.toml', 'uv.lock'}
 
@@ -34,8 +35,8 @@ def implement(repository: Path, root: Path, image: str, request: ImplementationR
     coding, files, unsafe, limitations = _develop(repository, image, request, fixtures, deadline, live)
     commit, changes = seal(repository, request.parent, attempt, files)
     changed_paths = {change.path for change in changes}
-    unpermitted = changed_paths - set(request.allowed_paths)
-    limitations.extend(f'Outside permitted scope: {name}' for name in sorted(unpermitted))
+    unpermitted = scope_problems(repository, request, commit, changes)
+    limitations.extend(unpermitted)
     limitations.extend(f'Unsupported workspace entry: {name}' for name in unsafe)
 
     tests = None

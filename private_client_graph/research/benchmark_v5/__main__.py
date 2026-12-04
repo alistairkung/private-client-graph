@@ -173,9 +173,11 @@ def _dispatch(args):
 
 def _evaluation(args):
     if args.action == 'evaluation-continue':
+        _, plan, _ = _open_verified(args.root, args.identity, owner_reference=args.owner_reference)
+        if plan.run.protected_rsi_graph is not None:
+            raise ValueError('Protected RSI Evaluation requires the trusted substituted judge entry point')
         if args.recorded:
             from private_client_graph.research.provider import ModelResponse
-            _, plan, _ = _open_verified(args.root, args.identity, owner_reference=args.owner_reference)
             if plan.request.execution_mode != 'recorded':
                 raise ValueError('Recorded CLI transport requires a recorded evaluation Run')
             data = json.loads(args.recorded.read_text())

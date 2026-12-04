@@ -1,0 +1,113 @@
+"""Owner commitments and typed RSI dispatch receipts."""
+
+from decimal import Decimal
+from pathlib import Path
+from typing import Literal
+
+from pydantic import Field, model_validator
+
+from private_client_graph.research.benchmark_v5.contracts import Contract, Key
+from private_client_graph.rsi.contracts import Commit, Digest, Disposition, ImplementationRequest
+from private_client_graph.rsi.execution import Observation
+from private_client_graph.rsi.live_authority import allowance
+from private_client_graph.rsi.scope import application_path
+from private_client_graph.rsi.test_authority import TestAuthority
+
+
+RsiPhase = Literal['implementation', 'provisioning', 'graph']
+
+
+class RsiRecordedGrant(Contract):
+    repository: Path
+    registry: Path
+    implementation_receipts: Path
+    implementation_attempt: str = Field(pattern=r'^[a-f0-9]{32}$')
+    implementation: Digest
+    publication: Path
+    profile: Digest
+    graphs: Path
+    graph_receipt: Digest
+
+    @model_validator(mode='after')
+    def owner_paths(self):
+        paths = (self.repository, self.registry, self.implementation_receipts, self.publication, self.graphs)
+        if any(not path.is_absolute() for path in paths):
+            raise ValueError('Recorded RSI receipts require absolute owner-side paths')
+        return self
+
+
+class RsiAdmissionRequest(Contract):
+    phase: RsiPhase
+
+
+class ImplementationAdmission(Contract):
+    phase: Literal['implementation'] = 'implementation'
+    commitment: Digest
+    candidate: Commit
+    parent: Commit
+    tree: Commit
+    disposition: Disposition
+    development_disposition: Disposition | None = Field(default=None, exclude_if=lambda value: value is None)
+    trusted_tests: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class ProvisioningAdmission(Contract):
+    phase: Literal['provisioning'] = 'provisioning'
+    implementation: Digest
+    profile: Digest
+    admission: Digest
+    candidate: Commit
+    image: Digest
+    tests: Digest
+
+
+class GraphPublication(Contract):
+    admission: Digest
+    snapshot: Digest
+    observations: dict[Key, Observation] = Field(min_length=1)
+
+
+class GraphAdmission(Contract):
+    phase: Literal['graph'] = 'graph'
+    admission: Digest
+    publication: Digest
+    run_id: Key
+    snapshot: Digest
+    result: Digest
+
+
+RsiAdmission = ImplementationAdmission | ProvisioningAdmission | GraphAdmission
+
+
+class RsiImplementationGrant(Contract):
+    repository: Path
+    parent_tree: Commit
+    image: Digest
+    request: ImplementationRequest
+    attempts: int = Field(gt=0, le=allowance('coding').calls)
+    test_authority: TestAuthority | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode='after')
+    def require_live_implementation(self):
+        if not self.repository.is_absolute():
+            raise ValueError('Live RSI requires an absolute owner-side repository path')
+        if (self.request.model != 'rsi/deepseek-v4-pro' or self.request.continuation is not None
+                or self.request.resources.substituted_calls):
+            raise ValueError('Live RSI requires one authorized native coding session')
+        if self.test_authority is not None:
+            if (self.request.edit_scope == 'retry_pilot') != (self.test_authority.acceptance == 'retry_pilot'):
+                raise ValueError('The retry pilot requires its matching modification and acceptance commitments')
+            if any(not application_path(path) for path in self.request.allowed_paths):
+                raise ValueError('The implementation grant includes paths outside the candidate application')
+        return self
+
+
+class RsiImplementationDispatch(Contract):
+    stage: Literal['implementation']
+
+
+class RsiImplementationOutcome(Contract):
+    state: Literal['sealed', 'interrupted']
+    implementation: ImplementationAdmission | None
+    reserved_attempts: int
+    maximum_reserved_usd: Decimal

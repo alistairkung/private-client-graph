@@ -33,6 +33,18 @@ Use `snapshots` to discover visible commitments and `pin-portfolio` to capture a
 
 Use `designs` to discover registered IDs, versions, supported settings, and v5 eligibility. Then use `evaluation-preflight` and `evaluation-submit` with a YAML evaluation request containing the exact snapshot commitment and configuration. Use `evaluation-continue --recorded` for fixture evaluation. `verify --kind evaluation` reconstructs the native scores without a provider. `comparison-plan` commits a treatment before candidate submission and `compare` reads two retained Runs. V5 supports registered fresh-input designs plus Hybrid Reconciliation v1 and Exact-Edge Reflector v2. For v4, submit a request with `benchmark: v4` and its native `configuration`, including the exact frozen v4 commitment. Continue the resulting v4 Run with native Workbench authority. In v5, set `upstream_run_id` to the completed native Parallel Discovery Run on the exact snapshot and task for either retained Review design. Its graph publication and worker receipts are verified before a child can be approved.
 
+The Coordinator's recorded RSI graph admission publishes the owner-approved graph
+receipts into private v5 custody. A trusted caller can select that publication by
+digest in `EvaluationRequest.protected_rsi_graph`. Preflight checks the exact
+development snapshot, Case roster, ordered Sources and admitted predictions. The
+native Run has zero graph attempts and a separate finite semantic judgment
+allowance. Submit it with native `LiveAuthority` for the exact judge-only plan and
+use `continue_evaluation(..., judge=...)` with the trusted substituted judge. The
+ledger exercises native reservation and receipt verification using fixture usage
+and estimated cost. The receipt replay reports an offline fixture observation
+origin. Judge execution requires an isolated fixture task. Provider credentials,
+CLI continuation and Coordinator study spending are disabled for this lane.
+
 For v5 evaluation, `judge_calls` reserves a maximum number of semantic pair requests under the native Run approval. Its default is zero. An approved `reuse_from` list can name settled donor Runs on the exact same snapshot. Reuse is applied before the call ceiling, and a changed snapshot requires a fresh assessment. Recorded Runs report exact credit and bounds on possible semantic credit. Live Runs preserve isolated failures as warnings, distinguish the graph and assessment states, and show the number and cost of incremental attempts. A headline Evidence point is available where the relevant endpoints agree. Compare the canonical paired bounds when individual judgments remain unresolved.
 
 For live generation or evaluation, review the resolved digest and limits and provision the existing research task ledger. Live submission requires an explicit digest-bound approval and applicable credentials, with generation and evaluation separately authorized. The [two-Matter generation feasibility pilot](benchmark-v5-feasibility.md) has a separate approval gate. Do not put credentials or approval records in request YAML.
