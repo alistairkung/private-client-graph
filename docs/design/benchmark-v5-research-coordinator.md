@@ -225,3 +225,43 @@ limits. These precedents support adaptation through recorded checkpoints and
 newly committed rounds.
 [V4 Hybrid progression criteria](../agent_architectures/hybrid-child-experiments.md#progression-criteria) ·
 [V5 continuation and comparison](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/docs/workflows/benchmark-v5.md#standalone-operating-details)
+
+## Q6 · Case Generation and Evaluation integration
+
+Expose the existing standalone Case Generation and Evaluation interfaces as
+native Coordinator tools through a thin, local typed Python adapter. Reuse
+their validation, execution, authorization, accounting and replay contracts.
+The native tool lifecycle supports asynchronous commissioning, durable Case
+and Run identities, status inspection, continuation and cancellation.
+
+### Responsibilities
+
+The Coordinator owns hypotheses, study commitments, experimental eligibility,
+Case allocation and artifact references. Case Generation remains authoritative
+for construction and scientific qualification. Snapshot publication,
+execution and scoring use the existing native workflows. The adapter
+translates study commitments into native requests and returns approved
+projections of those workflows' artifacts.
+
+### Tool sequencing
+
+Before publishing the immutable snapshot, apply the precommitted experimental
+eligibility checks and retain the documentary evidence for each decision.
+Cases whose eligibility cannot be established can inform exploration. Snapshot
+membership for a controlled round comes from Cases with documented eligibility.
+
+For retained-upstream comparisons, precommit the intended contrast and lineage
+requirements before execution. Bind the dependent native Run after the
+required parent's publication is sealed and verified against that commitment.
+
+Keep result visibility and scientific precommitment checks at the tool
+boundary, including for partial status responses.
+
+### Rationale
+
+The standalone interfaces already support provider-free preflight, durable
+submission, continued execution and replay. The local adapter provides the
+study-level bindings while reusing the existing worker, evaluator and scoring
+reports.
+[V5 Case and Evaluation workflow](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/docs/workflows/benchmark-v5.md) ·
+[Retained-upstream evaluation](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/docs/design/benchmark-v5-retained-upstream.md)
