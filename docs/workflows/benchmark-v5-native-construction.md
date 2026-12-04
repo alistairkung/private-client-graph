@@ -86,3 +86,38 @@ Completion requires an adequate independent utility assessment, all
 qualification gates and both original measurable criteria. The prior live
 outcome is immutable. Dispatch requires new owner authorization and passing
 exact-head CI.
+
+## Completing the retained repaired revision
+
+The live handoff preserved one repaired four-Source revision and five completed
+blind reviews. Seventeen propositions reached the majority threshold. The
+independent adjudicator marked every one supported and supplied a deed-only
+alternative for each, with an exact quotation and an explicit contribution.
+The proposal reasons and alternatives agreed about sufficiency. The redundant
+`complete_no_alternative` label conflicted with all 17 routes.
+
+The retained qualification path derives single-Source existence from the
+validated, approved alternatives. It records the normalized adjudication as a
+separate projection bound to the exact original packet and receipt. Validation
+still checks the vote threshold, support, exact quotations, distinct routes and
+contributions. A claim of a single-Source proof without an approved route
+requires independent clarification. A joint-only target still requires the
+adjudicator's completed no-alternative assessment and inspection of all frozen
+Sources. The archived contract may be replayed on its original revision with
+its original failure.
+
+The continuation verifies the prior execution under its archived contract,
+checks the repaired freeze, completed panel and original adjudication and search
+commitments, then runs at most one retained-dispute triage and one independent
+utility assessment. Both use the existing Gemini 3.8 Flash route. Triage uses
+native structured output, low reasoning and 16,384 completion tokens with no
+escalation. Utility uses 8,192 completion tokens. The objective is evaluated
+deterministically using the existing commissioning and utility rules. The
+continuation has no authority to change Sources or publish a separate admission.
+
+The maximum reservation is USD 0.282624 for two calls within ten minutes,
+with 65,536 input tokens and 24,576 completion tokens in total. Using the
+historical Matter and an HTTP-only fixture, both a qualifying completion and
+an unresolved-dispute outcome replayed from the same 17 normalized approvals.
+Live triage and utility judgments are still required before declaring the
+objective complete.

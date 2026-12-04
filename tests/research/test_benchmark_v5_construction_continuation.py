@@ -9,6 +9,7 @@ from private_client_graph.research.benchmark_v5.case import continue_case, prefl
 from private_client_graph.research.benchmark_v5.construction_continuation import prepare, run, verify
 from private_client_graph.research.benchmark_v5.contracts import Limits, preferred_qualification
 from private_client_graph.research.benchmark_v5.evidence_resources import CaseOpenRouter
+from private_client_graph.research.benchmark_v5 import retained_qualification
 from private_client_graph.research.benchmark_v5.storage import LiveAuthority, read_record
 from private_client_graph.research.live_accounting import initialize_task, task_state
 
@@ -161,8 +162,8 @@ def test_unconfirmed_finding_cannot_modify_a_frozen_matter(tmp_path):
     assert verify(destination, history, result['id']) == result
 
 
-@pytest.mark.parametrize('handoff', (False, True))
-def test_full_continuation_uses_wire_validation_and_live_reservations(tmp_path, monkeypatch, handoff):
+@pytest.mark.parametrize(('handoff', 'retained_failure'), [(False, False), (True, False), (True, True)])
+def test_full_continuation_uses_wire_validation_and_live_reservations(tmp_path, monkeypatch, handoff, retained_failure):
     history, destination = tmp_path / 'donor', tmp_path / 'continuation'
     identity, original = _original(history)
     destination.mkdir(mode=0o700)
@@ -255,6 +256,8 @@ def test_full_continuation_uses_wire_validation_and_live_reservations(tmp_path, 
                 output['unresolved'] = ['The filing does not say who received the copy.']
         else:
             assert body['reasoning']['effort'] == 'low'
+            if retained_failure:
+                output['rulings'][0]['single_source_check'] = 'complete_no_alternative'
         return output
 
     def send(url, **options):
@@ -294,9 +297,62 @@ def test_full_continuation_uses_wire_validation_and_live_reservations(tmp_path, 
 
     monkeypatch.setattr(httpx2, 'post', send)
     result = run(destination, history, plan, 'full-wire-path', provider, authority=authority)
+    if retained_failure:
+        assert result['disposition'] == 'failed'
+        assert 'A found single-Source proof must appear as an approved alternative' == result['reason']
+        assert quote_recovered and reviews == 5
+        assert 'Triage' not in calls and 'BenchmarkUtility' not in calls
+        assert verify(destination, history, result['id']) == result
+        _complete_retained_failure(tmp_path, monkeypatch, history, destination, result, response_for)
+        return
     assert result['disposition'] == 'qualified_revision' and result['completed'], result.get('reason')
     assert quote_recovered and calls.count('AgentTurn') == 2 and reviews == 5
     assert {'Adjudication', 'Triage', 'BenchmarkUtility'} <= set(calls)
     assert result['attempts'] == len(calls)
     assert sum(name.endswith('.context.json') for name in result['receipt_digests']) == len(calls)
     assert verify(destination, history, result['id']) == result
+
+
+def _complete_retained_failure(tmp_path, monkeypatch, history, donor, result, response_for):
+    root = tmp_path / 'retained-qualification'
+    root.mkdir(mode=0o700)
+    task = initialize_task(root, 'Two-call retained qualification fixture')
+    plan = retained_qualification.prepare(history, donor, result['id'], result)
+    assert plan.limits.attempts == 2
+    assert str(plan.limits.max_usd) == '0.282624'
+    authority = LiveAuthority(plan_digest=plan.digest, task_cap=2, approval_reference='HTTP fixture')
+    calls = []
+
+    def send(url, **options):
+        body = options['json']
+        wire = json.loads(body['messages'][1]['content'])
+        label = ('BenchmarkUtility' if 'required_json_schema' in wire
+                 else body['response_format']['json_schema']['name'])
+        title, maximum = {'BenchmarkUtility': ('BenchmarkUtility', 8192),
+                          'pcg_case_triage': ('Triage', 16384)}[label]
+        assert body['max_tokens'] == maximum and body['provider']['only'] == ['google-ai-studio']
+        calls.append(title)
+        assert task_state(Path(task['ledger']))['used'] == len(calls)
+        reply = response_for(title, wire['documentary_input'], body)
+        return httpx2.Response(200, json={'model': body['model'], 'provider': 'Google AI Studio',
+            'choices': [{'finish_reason': 'stop', 'message': {'content': json.dumps(reply)}}],
+            'usage': {'prompt_tokens': 1500, 'completion_tokens': 500, 'cost': '0.005'}},
+            request=httpx2.Request('POST', url))
+
+    monkeypatch.setattr(httpx2, 'post', send)
+    recovered = retained_qualification.run(root, history, donor, plan, 'retained', CaseOpenRouter('offline'),
+                                           authority=authority)
+    assert recovered['completed'] and recovered['triage'] == 'qualified'
+    assert calls == ['Triage', 'BenchmarkUtility']
+    assert recovered['reference']['proofs'][0]['multi_source'] == 'single_source_alternative'
+    assert recovered['projection_commitment'] == plan.projection_commitment
+    assert str(recovered['reported_usd']) == '0.010'
+    assert retained_qualification.verify(root, history, donor, recovered['id']) == recovered
+    original = donor / 'v5-construction-continuation' / result['id']
+    assert read_record(original / 'result.json') == result
+    receipt = original / 'attempts' / 'r1-adjudicate-tier-1.result.json'
+    assert read_record(receipt)['response']['output']['rulings'][0]['single_source_check'] == 'complete_no_alternative'
+    receipt.write_bytes(receipt.read_bytes() + b' ')
+    with pytest.raises(ValueError, match='committed inventory'):
+        retained_qualification.run(root, history, donor, plan, 'altered', CaseOpenRouter('offline'), authority=authority)
+    assert calls == ['Triage', 'BenchmarkUtility']

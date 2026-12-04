@@ -51,7 +51,7 @@ def adjudication_input(reviews: dict[str, Review], sources: tuple[Source, ...],
 
 
 def qualify(sources: tuple[Source, ...], cutoff, reviews: dict[str, Review],
-            threshold: int, adjudication: Adjudication) -> Reference:
+            threshold: int, adjudication: Adjudication, *, derive_single_source: bool = False) -> Reference:
     matrix = votes(reviews)
     expected = {row.edge for row in matrix if row.counts['support'] >= threshold}
     rulings = {row.edge: row for row in adjudication.rulings}
@@ -63,8 +63,11 @@ def qualify(sources: tuple[Source, ...], cutoff, reviews: dict[str, Review],
         raise ValueError('Adjudication inspected Source IDs are invalid')
     graph: list[SemanticEdge] = []
     proofs = []
+    projected = {}
     types: dict[str, set[str]] = defaultdict(set)
     for edge, ruling in sorted(rulings.items()):
+        if derive_single_source and ruling.single_source_check == 'found' and not ruling.alternatives:
+            raise ValueError('A claimed single-Source proof without an approved route requires independent clarification')
         if any(not exact(member, texts) or member.source_id not in inspected for member in ruling.support):
             raise ValueError('Documentary support must be exact and attributable to an inspected Source')
         if ruling.decision != 'supported':
@@ -89,13 +92,20 @@ def qualify(sources: tuple[Source, ...], cutoff, reviews: dict[str, Review],
             route_keys.add(pairs)
             single_source |= len({member.source_id for member in route.members}) == 1
         if (ruling.single_source_check == 'found') != single_source:
-            raise ValueError('A found single-Source proof must appear as an approved alternative')
+            if not derive_single_source:
+                raise ValueError('A found single-Source proof must appear as an approved alternative')
+            if not single_source:
+                raise ValueError('A claimed single-Source proof without an approved route requires independent clarification')
+            projected[edge] = ruling.model_copy(update={'single_source_check': 'found'})
         multi: MultiSource = ('single_source_alternative' if single_source else
                  'qualified' if ruling.single_source_check == 'complete_no_alternative'
                  and inspected == texts.keys() else 'check_incomplete')
         proofs.append(FormalTarget(edge=edge, alternatives=ruling.alternatives, multi_source=multi))
     if any(len(kinds) > 1 for kinds in types.values()):
         raise ValueError('Supported propositions disagree on entity types')
+    if projected:
+        adjudication = adjudication.model_copy(update={
+            'rulings': tuple(projected.get(ruling.edge, ruling) for ruling in adjudication.rulings)})
     return Reference(sources=sources, cutoff=cutoff, reviews=reviews, votes=matrix, adjudication=adjudication,
                      graph_edges=tuple(graph), proofs=tuple(proofs))
 

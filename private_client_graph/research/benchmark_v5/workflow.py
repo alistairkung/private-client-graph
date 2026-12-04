@@ -495,7 +495,7 @@ def _adjudicate(request: CaseRequest, journal: Journal, state: State) -> State:
     return {'reference': reference.model_dump(mode='json')}
 
 
-def _triage(request: CaseRequest, journal: Journal, state: State) -> State:
+def _triage(request: CaseRequest, journal: Journal, state: State, *, allow_escalation: bool = True) -> State:
     reference = Reference.model_validate(state['reference'])
     issues = _disputes(reference, request.qualification.threshold)
     if not issues:
@@ -513,7 +513,7 @@ def _triage(request: CaseRequest, journal: Journal, state: State) -> State:
             raise ValueError('Construction repairs require exact defect evidence and an identified Source')
     triage = _ask(journal, f'r{state["revision"]}-triage', 'triage', inputs,
                   request.qualification.adjudicator, Triage, validate=validate,
-                  native_evidence=state.get('native_evidence', False))
+                  native_evidence=state.get('native_evidence', False), allow_evidence_escalation=allow_escalation)
     marks_defect = any(row.decision == 'construction_defect' for row in triage.dispositions)
 
     report = DisputeReview(revision=state['revision'], issues=issues, assessment=triage)
@@ -575,13 +575,14 @@ def stage_packet(stage: Stage, payload: dict, route: ModelRoute, contract: type[
 
 def _ask(journal: Journal, slot: str, stage: Stage, payload: dict, route: ModelRoute, contract: type[T],
          *, validate: Callable[[T], None] | None = None, native_evidence=False,
-         prompt_suffix: str | None = None) -> T:
+         prompt_suffix: str | None = None, allow_evidence_escalation: bool = True) -> T:
     packet = stage_packet(stage, payload, route, contract)
     if prompt_suffix:
         packet = packet.model_copy(update={'prompt': f'{packet.prompt}\n{prompt_suffix}'})
     if native_evidence:
         result = contract.model_validate(attempt_evidence(slot, packet, journal.attempt, journal.retain,
-                                                          managed_context=True).output)
+                                                          managed_context=True,
+                                                          allow_escalation=allow_evidence_escalation).output)
         if validate:
             validate(result)
         return result

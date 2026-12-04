@@ -88,14 +88,18 @@ def _truncated(response: ProviderResponse) -> bool:
 
 
 def attempt_evidence(slot: str, packet: Packet, send: Callable[[str, Packet], ProviderResponse],
-                     retain: Callable[[str, dict], None], *, managed_context: bool = False) -> ProviderResponse:
+                     retain: Callable[[str, dict], None], *, managed_context: bool = False,
+                     allow_escalation: bool = True) -> ProviderResponse:
     contract: type[Adjudication | Triage]
+    caps: tuple[int, ...]
     if packet.stage == 'adjudicate':
         contract, caps = Adjudication, EVIDENCE_POLICY.adjudication
     elif packet.stage == 'triage':
         contract, caps = Triage, EVIDENCE_POLICY.triage
     else:
         raise ValueError('Only adjudication and triage may dispatch in Evidence continuation')
+    if not allow_escalation:
+        caps = caps[:1]
     schema = deepcopy(contract.model_json_schema())
     portable_schema(schema, explicit_fields=True)
     prompt = packet.prompt + '\nReturn the required JSON object directly. Use concise reasons and preserve all required judgments and evidence.'
