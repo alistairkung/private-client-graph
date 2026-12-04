@@ -10,6 +10,7 @@ from time import monotonic, sleep
 from uuid import uuid4
 
 from .contracts import ProcessResult
+from .provisioning.model_assets import StagedModelAssets
 from .git_store import stage
 
 _ARCHIVE_LIMIT = 40 * 1024 * 1024
@@ -41,14 +42,18 @@ class Pipe:
             raise OutputLimit('Sandbox output ceiling reached')
         return data
 
-    def line(self) -> bytes:
+    def line(self, max_bytes: int | None = None) -> bytes:
         while b'\n' not in self.buffer:
+            if max_bytes is not None and len(self.buffer) >= max_bytes:
+                raise OutputLimit('Sandbox frame ceiling reached')
             data = self.read()
             if not data:
                 line, self.buffer = self.buffer, b''
                 return line
             self.buffer += data
         line, _, self.buffer = self.buffer.partition(b'\n')
+        if max_bytes is not None and len(line) + 1 > max_bytes:
+            raise OutputLimit('Sandbox frame ceiling reached')
         return line + b'\n'
 
 
@@ -140,11 +145,14 @@ def resolve_image(image: str) -> str:
 
 
 @contextmanager
-def isolated(repository: Path, commit: str, image: str):
+def isolated(repository: Path, commit: str, image: str, *, model_assets: StagedModelAssets | None = None):
     name = 'pcg-rsi-' + uuid4().hex
     with TemporaryDirectory(prefix='rsi-sandbox-') as folder:
         checkout = Path(folder) / 'checkout'
         stage(repository, commit, checkout)
+        assets_mount = []
+        if model_assets is not None:
+            assets_mount = ['--mount', f'type=bind,src={model_assets.directory},dst=/rsi-model-assets,readonly']
         try:
             subprocess.run([
                 'docker', 'run', '--detach', '--pull=never', '--name', name, '--init',
@@ -153,7 +161,7 @@ def isolated(repository: Path, commit: str, image: str):
                 '--env=PYTHONPATH=/work/repo',
                 '--tmpfs=/work:rw,exec,nosuid,nodev,size=32m,mode=1777',
                 '--tmpfs=/tmp:rw,exec,nosuid,nodev,size=96m,mode=1777',
-                '--mount', f'type=bind,src={checkout},dst=/seed,readonly',
+                '--mount', f'type=bind,src={checkout},dst=/seed,readonly', *assets_mount,
                 image, 'sh', '-ec',
                 'mkdir /tmp/rsi-home /work/repo; cp -R /seed/. /work/repo; '
                 'touch /tmp/rsi-ready; exec sleep infinity',

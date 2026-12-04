@@ -150,3 +150,7 @@ it offline. The wheel was 14,312,005 bytes and the installed overlay was
 49,878,705 bytes. The same synthetic response scored and replayed with
 Graph F1 1.0 on both the base and derived images. The rehearsal verifies
 runtime selection and replay on one synthetic fixture.
+
+The separate [offline model asset rehearsal](rsi-model-rehearsal.md) exercises
+owner-side model staging and synthetic vector retrieval in a standalone
+network-disabled worker.
