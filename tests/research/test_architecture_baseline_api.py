@@ -440,6 +440,7 @@ def test_lexical_dense_projection_checks_controls_and_serves_sealed_pairs(tmp_pa
     report = {'status': 'canonical_settled', 'arms': {}, 'run_ids': [],
               'lexical_dense_q8': {'outcome': 'failed', 'failed': ['A availability', 'B availability'], 'inconclusive': []}}
     treatments = []
+    pair_ids = set()
     design = get_agent_design('lexical-dense-hybrid-reconciliation').label
     for index, arm in enumerate(closeout.ARMS, 1):
         treatment = _row(f'{index:032x}', arm.name, design.id, design.name)
@@ -458,6 +459,7 @@ def test_lexical_dense_projection_checks_controls_and_serves_sealed_pairs(tmp_pa
                 control = _row(f'{key}-{arm.name}', arm.name, label.id, label.name)
                 rows.append(control)
             control['operations']['graph']['origin_run_id'] = arm.discovery
+            pair_ids.add(frozenset((control['run_id'], treatment['run_id'])))
             scores[key] = committed
             changes[key] = {metric: {'lower': -0.25, 'upper': 0.25} for metric in committed}
         report['arms'][arm.name] = {
@@ -477,6 +479,8 @@ def test_lexical_dense_projection_checks_controls_and_serves_sealed_pairs(tmp_pa
     raw_report = json.dumps(report).encode()
     report_digest = hashlib.sha256(raw_report).hexdigest()
     monkeypatch.setattr(closeout, 'PAIRED_REPORT_SHA256', report_digest)
+    monkeypatch.setattr(closeout, 'DENSE_PROJECTION_SHA256', 'd' * 64)
+    monkeypatch.setattr(closeout, 'SEALED_PAIR_IDS', pair_ids)
     payload = {'dense_projection_sha256': 'd' * 64, 'paired_report_sha256': report_digest, 'rows': treatments}
     directory = tmp_path / 'lexical-dense'
     directory.mkdir(mode=0o700)
@@ -490,6 +494,7 @@ def test_lexical_dense_projection_checks_controls_and_serves_sealed_pairs(tmp_pa
             path.chmod(0o600)
 
     seal()
+    monkeypatch.setattr(closeout, 'PROJECTION_SHA256', hashlib.sha256((directory / 'projection.json').read_bytes()).hexdigest())
     base = ArchitectureLeaderboard.model_validate(data)
     board = closeout.append_lexical_dense_characterization(base, directory, dense_projection_sha256='d' * 64)
     assert board.rows[:-2] == base.rows
@@ -502,10 +507,20 @@ def test_lexical_dense_projection_checks_controls_and_serves_sealed_pairs(tmp_pa
     assert pair.paired_bounds.proof_completion.lower == -0.25
     assert closeout.read_sealed_semantic_comparison(report['run_ids'][1], 'bm25-A') is None
 
+    def missing_capsule():
+        raise ValueError('Optional lexical–dense projection is unavailable')
+
+    monkeypatch.setattr(closeout, 'configured_architecture_leaderboard', missing_capsule)
+    assert closeout.read_sealed_semantic_comparison('earlier-study-a', 'earlier-study-b') is None
+
+    with pytest.raises(ValueError, match='original sealed comparators'):
+        closeout.append_lexical_dense_characterization(base, directory, dense_projection_sha256='x' * 64)
+
     tampered = treatments[0]['semantic']['score_bounds']['proof_completion']
     tampered['lower'] = 0.55
     seal()
+    with pytest.raises(ValueError, match='projection seal does not match'):
+        closeout.append_lexical_dense_characterization(base, directory, dense_projection_sha256='d' * 64)
+    monkeypatch.setattr(closeout, 'PROJECTION_SHA256', hashlib.sha256((directory / 'projection.json').read_bytes()).hexdigest())
     with pytest.raises(ValueError, match='scores differ from the paired report'):
         closeout.append_lexical_dense_characterization(base, directory, dense_projection_sha256='d' * 64)
-    with pytest.raises(ValueError, match='original sealed comparators'):
-        closeout.append_lexical_dense_characterization(base, directory, dense_projection_sha256='x' * 64)

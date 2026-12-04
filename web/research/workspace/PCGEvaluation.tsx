@@ -3,7 +3,7 @@ import { percentMetric } from "../../src/shared/research/presentation";
 import { ScoreLoading } from "../../src/shared/research/ScoreLoading";
 import type {
   BenchmarkRun, BenchmarkV4Comparison, DeliveredGraphMetrics, RunDetail, SemanticOperations, SemanticOutcome, SemanticRunSummary, SemanticSummary,
-  SemanticTransition, SemanticScoreBounds, SemanticScoreBound,
+  SealedSemanticProjection, SemanticTransition, SemanticScoreBounds, SemanticScoreBound,
 } from "../shared/contracts";
 import { ReadState } from "../shared/presentation";
 import { useRead } from "../shared/useRead";
@@ -360,13 +360,13 @@ export function PCGEvaluationComparison({ left, right, scope, benchmark }: {
   if (!data) return <ReadState error={error} retry={retry} />;
   const rows = all ? data.transitions : data.transitions.filter(changed);
   const sealed = data.sealed_projection;
-  const comparisonLeft = sealed ? { ...data.left, state: sealed.left_state, score_bounds: sealed.left_bounds } : data.left;
-  const comparisonRight = sealed ? { ...data.right, state: sealed.right_state, score_bounds: sealed.right_bounds } : data.right;
+  const comparisonLeft = sealed ? { ...data.left, state: sealed.left_state } : data.left;
+  const comparisonRight = sealed ? { ...data.right, state: sealed.right_state } : data.right;
   return (
     <>
       {sealed && <p role="status">This comparison uses the verified sealed canonical scores. Individual quotation diagnostics retain their original assessment contracts.</p>}
       <EvaluationComparisonTable left={comparisonLeft} right={comparisonRight} comparable={data.comparable || !!sealed}
-        pairedBounds={sealed?.paired_bounds ?? data.paired_bounds} scope={scope} benchmark={benchmark} />
+        pairedBounds={sealed?.paired_bounds ?? data.paired_bounds} sealed={sealed} scope={scope} benchmark={benchmark} />
       {[comparisonLeft, comparisonRight].map((side, index) => (
         <p key={side.run_id}>{index ? "Selected Run" : "Comparison Run"} · {stateLabels[side.state]}
           {side.evaluation_hold && ` · ${side.evaluation_hold.reason}`}</p>
@@ -416,9 +416,10 @@ export function PCGEvaluationComparison({ left, right, scope, benchmark }: {
   );
 }
 
-function EvaluationComparisonTable({ left, right, comparable, pairedBounds, scope, benchmark }: {
+function EvaluationComparisonTable({ left, right, comparable, pairedBounds, sealed, scope, benchmark }: {
   left: SemanticRunSummary; right: SemanticRunSummary; comparable: boolean;
   pairedBounds?: SemanticScoreBounds | null;
+  sealed?: SealedSemanticProjection | null;
   scope: GraphScope; benchmark: BenchmarkV4Comparison;
 }) {
   const leftGraph = scopedGraph(scope, benchmark.left, benchmark.left_quality, left.graph_f1);
@@ -436,12 +437,18 @@ function EvaluationComparisonTable({ left, right, comparable, pairedBounds, scop
         </tr></thead>
         <tbody>{evaluationMetrics(scope, rightGraph, right).map((metric, index) => {
           const before = comparisonMetrics[index];
+          const key = pairedMetricKeys[index];
+          const sealedBounds = key && sealed ? [sealed.left_bounds[key], sealed.right_bounds[key]] : undefined;
           return (
             <tr key={metric.label}>
               <th scope="row">{metric.label}</th>
-              {[before, metric].map(({ rate, basis, bound }, side) => (
-                <td key={side}><strong>{bound ? scoreBoundLabel(bound) : percentMetric(rate)}</strong><small>{basis}</small></td>
-              ))}
+              {[before, metric].map(({ rate, basis, bound }, side) => {
+                const score = sealedBounds?.[side] ?? bound;
+                return <td key={side}>
+                  <strong>{score ? scoreBoundLabel(score) : percentMetric(rate)}</strong>
+                  <small>{sealedBounds ? "Sealed canonical evaluation" : basis}</small>
+                </td>;
+              })}
               <td>{pairedMetricDelta(index, pairedBounds, before.rate, metric.rate, comparable)}</td>
             </tr>
           );

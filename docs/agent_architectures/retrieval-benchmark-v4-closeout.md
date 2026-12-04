@@ -65,8 +65,9 @@ Arm A R000 and DA000 illustrate the gap. The excerpts and worker packet covered
 the required material for an approved route. Each published relationship still
 lacked credit for one required member, whose exact Source-attributed quotation
 appeared in the excerpts without a matching registered worker quotation. These
-examples also had coverage in the native retrieval contexts. The broader coverage
-gains in Arm A coincided with lower published Proof Completion across the cohort.
+included the R000 route gained over both native contexts and DA000 alternatives
+gained through fusion. The broader coverage gains in Arm A coincided with lower
+published Proof Completion across the cohort.
 
 Dense led the mean Graph F1, Evidence-Adjusted F1 and Evidence Support metrics.
 Full context led published Proof Completion and Multi-Source Coverage. Fusion
@@ -105,6 +106,8 @@ Arm A Run `40d82ebd67565badb4cb4e0cff035512` uses plan digest
 `6cd14e97ae940d2ff5f7db3547a364b8a10af8b8b3b3b03a5bc408035d1b5ce4`.
 The paired report SHA-256 is
 `60740cbad7c8ee10e0a741d409cb8e547470cbb841c709a4bb7a9713a5b0efc4`.
+The Workbench projection SHA-256 is
+`669fe037e08930a678d14f6c7519f118a7297585f1bdd61ee899acb93f233c87`.
 
 ## Workbench inspection
 
@@ -120,8 +123,11 @@ full-cohort leaderboard rows. [Hybrid Reflection study](hybrid-child-experiments
 Set `PCG_BENCHMARK_V4_LEXICAL_DENSE_CHARACTERIZATION` to the owner-only lexical–dense
 projection directory alongside the existing baseline, BM25 and dense settings.
 The reader verifies the projection and its parent seals. The Run inspector uses
-the existing exact replay and graph views. If a historical executable is needed,
-the configured read-only original verifier retains its original binding.
+the existing exact replay and graph views. Configure
+`PCG_HISTORICAL_LEXICAL_DENSE_CHECKOUT` and `PCG_HISTORICAL_LEXICAL_DENSE_PYTHON`
+with the approved original checkout and interpreter for historical lexical–dense
+replay. The historical process verifies the frozen binding and uses read-only
+custody access. The sealed comparison remains available when that runtime is missing.
 
 The native full-context assessment lacks the reliability policy and the native
 BM25 assessment remains pending. Workbench keeps those original assessment

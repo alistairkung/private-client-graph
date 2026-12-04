@@ -102,8 +102,7 @@ def read_historical_diagnostics(bundle: Bundle, condition_ids: Sequence[str]) ->
 
 def _needs_original_verifier(bundle: Bundle) -> bool:
     plan = bundle.plan
-    if (not isinstance(plan, RunPlan) or plan.retrieval is None
-            or plan.is_lexical_dense_reconciliation):
+    if not isinstance(plan, RunPlan) or plan.retrieval is None:
         return False
     try:
         verify_registered_binding(plan.retrieval)
@@ -113,8 +112,11 @@ def _needs_original_verifier(bundle: Bundle) -> bool:
 
 
 def _read_original(bundle: Bundle, view: str, experiment: str, conditions: Sequence[str] = ()) -> str:
-    checkout = Path(os.getenv('PCG_HISTORICAL_RETRIEVAL_CHECKOUT', ''))
-    interpreter = Path(os.getenv('PCG_HISTORICAL_RETRIEVAL_PYTHON', ''))
+    plan = bundle.plan
+    lexical_dense = isinstance(plan, RunPlan) and plan.is_lexical_dense_reconciliation
+    prefix = 'PCG_HISTORICAL_LEXICAL_DENSE' if lexical_dense else 'PCG_HISTORICAL_RETRIEVAL'
+    checkout = Path(os.getenv(f'{prefix}_CHECKOUT', ''))
+    interpreter = Path(os.getenv(f'{prefix}_PYTHON', ''))
     if not (checkout.is_absolute() and checkout.is_dir() and interpreter.is_absolute() and interpreter.is_file()):
         raise HistoricalReplayUnavailable()
     environment = {name: os.environ[name] for name in ('PATH', 'PCG_BENCHMARK_V4_CUSTODY', 'PCG_DENSE_MODEL_DIR')

@@ -22,11 +22,19 @@ from .dense_experiment import ARMS
 from .semantic_evidence_api import SealedSemanticProjection, SemanticScoreBounds
 
 PAIRED_REPORT_SHA256 = '60740cbad7c8ee10e0a741d409cb8e547470cbb841c709a4bb7a9713a5b0efc4'
+PROJECTION_SHA256 = '669fe037e08930a678d14f6c7519f118a7297585f1bdd61ee899acb93f233c87'
+DENSE_PROJECTION_SHA256 = '91d47f97f200233bf71e6a1139f0f8e8cf87ea50dce85bd5b6783bafca9b9082'
 EXPERIMENT_ID = '94f065b8cac2589093aff19f29688ec1'
 CONTROL_DESIGNS = {
     'hybrid': HYBRID_RECONCILIATION, 'bm25': RETRIEVED_HYBRID_RECONCILIATION, 'dense': DENSE_HYBRID_RECONCILIATION,
 }
 CONTROL_LABELS = {'hybrid': 'Full-context Hybrid', 'bm25': 'BM25', 'dense': 'Dense'}
+SEALED_PAIR_IDS = {
+    frozenset((treatment, control)) for treatment, controls in (
+        ('40d82ebd67565badb4cb4e0cff035512', (ARMS[0].hybrid, ARMS[0].bm25, 'dcf12dc5a66a50b7911b305bb892ddb6')),
+        ('47bfe6c1cbe1552f9576aae68dc375e6', (ARMS[1].hybrid, ARMS[1].bm25, 'eeea6eb65cb351fe8293ab15fa7fa0ec')),
+    ) for control in controls
+}
 
 
 class LexicalDenseLeaderboardCapsule(BaseModel):
@@ -49,10 +57,11 @@ def append_lexical_dense_characterization(leaderboard: ArchitectureLeaderboard, 
                                           dense_projection_sha256: str) -> ArchitectureLeaderboard:
     _require_private_directory(directory)
     raw = _private_file(directory, 'projection.json').read_bytes()
-    if json.loads(_private_file(directory, 'projection-sha256.json').read_bytes()) != checksum(raw):
+    if checksum(raw) != PROJECTION_SHA256 or json.loads(
+            _private_file(directory, 'projection-sha256.json').read_bytes()) != PROJECTION_SHA256:
         raise ValueError('Lexical–dense characterization projection seal does not match')
     capsule = LexicalDenseLeaderboardCapsule.model_validate_json(raw)
-    if (capsule.dense_projection_sha256 != dense_projection_sha256
+    if (capsule.dense_projection_sha256 != dense_projection_sha256 or dense_projection_sha256 != DENSE_PROJECTION_SHA256
             or capsule.paired_report_sha256 != PAIRED_REPORT_SHA256):
         raise ValueError('Lexical–dense characterization requires its original sealed comparators and paired report')
     report = read_paired_report(_private_file(directory, 'paired-report.json').read_bytes())
@@ -70,7 +79,7 @@ def append_lexical_dense_characterization(leaderboard: ArchitectureLeaderboard, 
 
 
 def read_sealed_semantic_comparison(left: str, right: str) -> SealedSemanticProjection | None:
-    if not os.getenv(LEXICAL_DENSE_CHARACTERIZATION_ENV):
+    if frozenset((left, right)) not in SEALED_PAIR_IDS or not os.getenv(LEXICAL_DENSE_CHARACTERIZATION_ENV):
         return None
     board = configured_architecture_leaderboard()
     if board is None or board.lexical_dense_characterization is None:
@@ -122,6 +131,8 @@ def _verified_comparisons(board: ArchitectureLeaderboard, capsule: LexicalDenseL
                     for metric, value in bounds.items() if metric != 'qualified_graph_f1'})
             comparisons.append(ArchitectureComparison(arm=arm.name, architecture=design.id, left_run_id=control.run_id,
                 right_run_id=treatment.run_id, shared_upstream=True, comparable=True, paired_bounds=paired_bounds))
+    if {frozenset((row.left_run_id, row.right_run_id)) for row in comparisons} != SEALED_PAIR_IDS:
+        raise ValueError('Lexical–dense comparisons differ from the retained treatment and control Runs')
     return comparisons
 
 

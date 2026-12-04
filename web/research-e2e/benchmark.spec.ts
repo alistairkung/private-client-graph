@@ -698,7 +698,12 @@ test("unified evaluation shows both F1 scores and compares completed evidence as
   useSealedComparison = true;
   await page.getByRole("button", { name: "Refresh comparison" }).click();
   await expect(page.getByText(/verified sealed canonical scores/)).toBeVisible();
-  await expect(table.getByRole("row", { name: /^Proof Completion/ })).toContainText("46.00%–47.00%");
+  const sealedProof = table.getByRole("row", { name: /^Proof Completion/ }).getByRole("cell");
+  await expect(sealedProof.nth(0)).toContainText("45.00%");
+  await expect(sealedProof.nth(1)).toContainText("46.00%–47.00%");
+  await expect(sealedProof.nth(0)).toContainText("Sealed canonical evaluation");
+  await expect(sealedProof.nth(0)).not.toContainText("11/71");
+  await expect(sealedProof.nth(2)).toContainText("+1.00 pp to +2.00 pp");
   useSealedComparison = false;
   matchingJudge = true;
 
