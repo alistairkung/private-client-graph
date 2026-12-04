@@ -2,7 +2,7 @@
 
 Design draft. The owner resolves one consequential question at a time. Each
 agreed decision, rationale, constraint and implication is recorded here and
-pushed before the next question. Q1 is open.
+pushed before the next question. Q1 is agreed. Q2 is open.
 
 ## Research objective
 
@@ -84,50 +84,55 @@ recovery revision was inspected on its local branch.
 
 ## Q1 — What counts as architectural improvement?
 
-**Status**. Open for owner decision.
+**Agreed decision**. The owner defines an application-oriented research mandate
+to improve how well PCG satisfies its intended application requirements. The
+permitted objectives include graph correctness, Evidence quality, graph
+delivery and operational efficiency. The owner sets the overarching quality
+requirements and non-negotiable constraints.
 
-PCG reconstructs reviewable family and trust relationships with documentary
-Evidence. The proposed mandate must say which gains are worth pursuing and
-which regressions can disqualify them. The Research Coordinator already
-supports an objective-led round with one precommitted primary outcome and
-deterministic guardrails. An RSI-wide policy can build on that shape.
+Within those boundaries, the Coordinator autonomously identifies weaknesses,
+selects hypotheses and chooses one primary outcome for each experiment. It
+proposes and justifies the experiment-specific minimum meaningful improvement
+and regression tolerances under the standing mandate. Freeze these commitments
+before observing the relevant treatment results and enforce them deterministically
+thereafter. The standing mandate authorizes those experiment-specific choices
+without routine owner approval.
 
-- Canonical Benchmark v5 reports Graph F1, Evidence-Adjusted F1, Evidence
-  Support, Proof Completion and Multi-Source Evidence Coverage. Graph F1
-  pools edge counts. For a settled unavailable graph, the Case's expected
-  relationships are false negatives and its formal targets earn zero credit.
-  Explicit graph-delivery outcomes still matter because pooled scores can rise
-  while more Cases go without a graph.
-- Evidence-Adjusted F1 uses the frozen formal-target share as its weight. The
-  weight can differ across snapshots, and formal Evidence deltas require
-  compatible, settled assessments. Exact-only scores and incomplete or
-  unequal semantic assessments limit the claims available.
-- Provider attempt receipts already retain usage, provider latency and
-  estimated cost, with unpriced attempts disclosed. Serving a Case may also
-  involve local compute, initialization and fallback. Trusted end-to-end
-  measurement and attribution would need explicit design if treated as
-  primary outcomes. [Evaluation methodology](../evaluation-methodology.md) ·
-  [Benchmark v5 report and accounting](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/private_client_graph/research/benchmark_v5/evaluation.py#L500-L596)
+Use canonical paired Evaluation for graph and Evidence claims. Efficiency
+claims require trusted, comparable measurements of the full serving behaviour,
+including retries and local computation. Provider expenditure is one input to
+that measurement. Retain multidimensional outcomes and architectural
+trade-offs. Use experiment-specific outcomes and constraints throughout the
+study, with global weighted objectives and mandatory Pareto optimization outside
+the design.
 
-| Alternative | Trade-offs |
-| --- | --- |
-| **One canonical score for every intervention** | Gives each round an auditable ranking within a fixed snapshot. Graph F1 can miss proof regressions. Evidence-Adjusted F1 captures some proof loss but can conceal availability or cost regressions, varies with the snapshot's target mix, and may be unavailable. |
-| **A broad mandate with a precommitted primary outcome and regression limits for each experiment** | Lets the Coordinator pursue graph quality, Evidence quality, delivery or an explicitly authorized efficiency goal while protecting the other dimensions. Requires explicit thresholds and trusted operational measurements where applicable. Some trade-offs remain unresolved by design. |
-| **A Pareto frontier across quality, delivery, cost and latency** | Keeps useful specialist candidates and preserves explicit trade-offs. Noisy estimates and common non-dominance can leave several plausible candidates and no clear choice for the next iteration. A selection policy would still be needed. |
+Report five separate outcomes.
 
-**Recommendation for discussion**. Use a broad mandate with one precommitted
-primary outcome per experiment. The owner specifies the permitted objectives
-and tolerances. The Coordinator chooses the hypothesis, primary outcome and
-experiment within that mandate and commits its effect threshold and material
-regression limits before seeing treatment results. Require canonical paired
-evidence for quality claims and comparable trusted measurements for
-operational claims. A cost or latency win can qualify when the mandate permits
-it and the quality and delivery requirements are met. Missing evidence leaves
-the relevant claim inconclusive. The generalization and promotion rules remain
-open for later questions.
+1. Whether the hypothesis was supported, refuted or inconclusive.
+2. Whether the intervention satisfied its experimental success criteria.
+3. Whether the candidate is eligible for promotion within the study.
+4. Whether independent evaluation demonstrated generalization.
+5. Whether the Practitioner Application adopts the design.
 
-For example, a candidate with higher pooled Graph F1 could leave more Cases
-without a usable graph and complete fewer formal proofs. Under the recommended
-mandate, agreed delivery or Evidence limits could rule out an improvement
-claim even with a clear gain on the primary score. The observed gain and the
-regressions would remain in the study record.
+Retain failed interventions and inconclusive outcomes with the evidence and
+limitations that make them useful for later research.
+
+### Rationale
+
+A candidate can raise pooled Graph F1 while delivering fewer usable graphs or
+completing fewer formal proofs. A primary outcome tied to the hypothesis keeps
+the experiment interpretable. Explicit regression limits give the Coordinator
+a way to account for those losses when judging success. The Research Coordinator
+already commits one primary outcome and applies typed graph delivery and
+Evidence guardrails. Benchmark v5 supplies canonical score and delivery
+observations and records provider usage, latency and estimated expenditure.
+[Coordinator outcome contract](https://github.com/alistairkung/private-client-graph/blob/7371933a06363687afb28831bf1ec7326ee6b598/private_client_graph/research/coordinator/contracts.py#L40-L96) ·
+[Benchmark v5 report and accounting](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/private_client_graph/research/benchmark_v5/evaluation.py#L500-L596)
+
+### Implications and open decisions
+
+The experiment record needs to bind the primary outcome, meaningful effect,
+regression limits and measurement scope before treatment results are visible.
+Operational claims need an end-to-end measurement alongside the existing
+provider receipts. Detailed promotion policy, numerical owner-level tolerances
+and candidate evolution strategy remain open.
