@@ -184,3 +184,44 @@ snapshot. The v1 design uses those existing capabilities for architecture
 comparisons and independently commissioned documentary cohorts.
 [V3 evaluation protocol](../../benchmark_v3/EVALUATION-PROTOCOL-v1.md#1-units-and-frozen-commitments) ·
 [V5 Case Generation and Evaluation](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/docs/workflows/benchmark-v5.md#snapshot-and-evaluation)
+
+## Q5 · Adaptive experimentation and interpretation
+
+Use frozen experimental rounds with predeclared checkpoints. Within the
+original research mandate and authorized resource envelope, the Coordinator
+can autonomously precommit and initiate follow-up rounds.
+
+### Checkpoints and follow-ups
+
+- **Operational recovery** reconciles existing attempts and resumes the same
+  frozen execution within its committed limits and stopping rules.
+- **Exploratory investigation** examines authorized observations and generates
+  new hypotheses. Retain the observations that prompted each hypothesis as
+  exploratory evidence.
+- **A scientific change** starts a new round with a new precommitment. A
+  controlled test of a hypothesis derived from earlier observations requires
+  fresh independent evidence.
+
+Preserve each round's original hypothesis, primary outcome, eligibility
+criteria, controls, stopping rules and verdict. Keep the committed metrics and
+Case population when interpreting results. Apply the predeclared sampling and
+stopping rules even when interim results favor a particular outcome.
+
+### Interpretation
+
+Apply the precommitted support, disconfirmation and inconclusive criteria to
+canonical evaluation results and conservative bounds. Retain commissioning
+shortfalls, unavailable outcomes and operational failures alongside the
+scientific verdict. Semantic Evidence bounds describe the effect of unresolved
+judgments on scorer credit. Consider sampling uncertainty across independent
+histories and variability across model executions separately.
+
+### Rationale
+
+The v4 Hybrid study kept its original canary verdict when the owner later
+authorized completion of the frozen roster. V5 Evaluation can continue a
+frozen Run at an existing dispatch boundary using its retained identity and
+limits. These precedents support adaptation through recorded checkpoints and
+newly committed rounds.
+[V4 Hybrid progression criteria](../agent_architectures/hybrid-child-experiments.md#progression-criteria) ·
+[V5 continuation and comparison](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/docs/workflows/benchmark-v5.md#standalone-operating-details)
