@@ -300,7 +300,7 @@ def verify_decision(root: Path, directory: Path, owner: StudyPlan) -> dict | Non
     assert continuation is not None and live.baseline_recovery is not None
     history = decision_history(live.baseline_recovery.source_root, continuation)
     if continuation.team:
-        from .rsi_team import verify_team
+        from .rsi_team_replay import verify_team
 
         return verify_team(root, directory, owner, history)
     path = directory / 'recursive-decision.json'

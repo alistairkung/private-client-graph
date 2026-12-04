@@ -2,15 +2,21 @@
 
 from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import AfterValidator, Field, model_validator
 
 from private_client_graph.research.benchmark_v5.contracts import Contract, Key
 
 from .contracts import RsiRoundArguments
 
 
+def _nonblank(value: str) -> str:
+    if not value.strip():
+        raise ValueError('Provide a substantive statement')
+    return value
+
+
 TeamPhase = Literal['direction', 'analysis', 'design', 'selection']
-Statement = Annotated[str, Field(min_length=1, max_length=1600)]
+Statement = Annotated[str, Field(min_length=1, max_length=1600), AfterValidator(_nonblank)]
 Evidence = Annotated[tuple[Key, ...], Field(min_length=1, max_length=6)]
 
 
@@ -71,7 +77,7 @@ class NewProposal(_Proposal):
     operational_guardrails: Statement
 
 
-Proposal = Annotated[RetainedProposal | NewProposal, Field(discriminator='kind')]
+Proposal = RetainedProposal | NewProposal
 
 
 class DesignHandoff(Contract):
