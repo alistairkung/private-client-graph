@@ -1,6 +1,6 @@
 # Dense vector retrieval for Hybrid Reconciliation
 
-**Draft.** Q1 and Q2 are agreed. Q3 is open. Implementation and paid execution each require approval.
+**Draft.** Q1 through Q3 are agreed. Q4 is open. Implementation and paid execution each require approval.
 
 ## Research question
 
@@ -12,7 +12,7 @@ The [query planner](../../private_client_graph/research/reconciliation_queries.p
 
 ## Q1 · Single CPU model and runtime
 
-**Agreed.** Use `BAAI/bge-small-en-v1.5`, MIT licensed, at revision `5c38ec7c405ec4b44b94cc5a9bb96e735b38267a`. Use the publisher's FP32 ONNX graph, with 384 output dimensions and a 512-token input limit. This is the only embedding model in the Benchmark v4 treatment. Rank exact cosine similarity over all passage vectors with a local in-memory matrix. Candidate eligibility and the score and tie-break commitments are later grill decisions. [Pinned snapshot](https://huggingface.co/BAAI/bge-small-en-v1.5/tree/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a)
+**Agreed.** Use `BAAI/bge-small-en-v1.5`, MIT licensed, at revision `5c38ec7c405ec4b44b94cc5a9bb96e735b38267a`. Use the publisher's FP32 ONNX graph, with 384 output dimensions and a 512-token input limit. This is the only embedding model in the Benchmark v4 treatment. Rank exact cosine similarity over all passage vectors with a local in-memory matrix under Q3. [Pinned snapshot](https://huggingface.co/BAAI/bge-small-en-v1.5/tree/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a)
 
 | Runtime asset | SHA-256 of acquired bytes |
 | --- | --- |
@@ -48,9 +48,9 @@ A tokenizer-only check over verified retained inputs found a maximum of 388 toke
 
 ## Q3 · Vector ranking and candidate eligibility
 
-**Proposed.** Build one local matrix per frozen Condition, with one vector for every existing Source interval in frozen Source and offset order. Encode each distinct dense query once. Promote the 384 pooled FP32 values to binary64 for L2 normalization and exhaustive NumPy dot-product scoring of the unit vectors. Verify shape, finite values, nonzero norm and unique interval membership. An invalid embedding or score is a retrieval integrity error.
+**Agreed.** Build one local matrix per frozen Condition, with one vector for every existing Source interval in frozen Source and offset order. Encode each distinct dense query once. Promote the 384 pooled FP32 values to binary64 for L2 normalization and exhaustive NumPy dot-product scoring of the unit vectors. Verify shape, finite values, nonzero norm and unique interval membership. An invalid embedding or score is a retrieval integrity error.
 
-Emit every valid passage for each valid query in descending finite cosine score order. Break exact ties by frozen Source order, then ascending start and end offsets. Bind the full ordered ranking and each native binary64 score using the existing hexadecimal score framing. The existing relationship best-rank fusion, Source-diverse round-robin assembly and 50% wire-byte allowance decide which candidates enter the request.
+Emit every valid passage for each valid query in descending finite cosine score order. Break exact ties by frozen Source order, then ascending start and end offsets. Bind the full ordered ranking and each native binary64 score using the existing hexadecimal score framing. The dense ranking has no top-K or score cutoff. Historical BM25 ranking and replay keep their original contracts. The existing relationship best-rank fusion, Source-diverse round-robin assembly and 50% wire-byte allowance decide which candidates enter the request.
 
 | Candidate policy | Trade-off |
 | --- | --- |
@@ -60,4 +60,4 @@ Emit every valid passage for each valid query in descending finite cosine score 
 
 The frozen arms support full ranking as the baseline. Offline rederivation matched the query, ranking, assembly and context digests for all 58 BM25 Conditions with verified worker packets. In the qualified subset BM25 admitted 5,832 of 6,661 query–passage pairs (87.6%), and 538 of 810 queries ranked every passage in their Condition. None of the 858 qualified or U8 queries returned zero matches. Across both scopes, 17 of 245 BM25 span admissions came from beyond the selecting relationship's best per-query rank of five. The deepest such qualified admission was at rank 11. The largest corpus contained 25 qualified passages per Condition and 72 for U8. These observations describe eligibility and assembly, independent of judged relevance. [BM25 ranker](../../private_client_graph/research/bm25_retrieval.py) · [Fusion and assembly](../../private_client_graph/research/reconciliation_context.py) · [BGE score calibration](https://huggingface.co/BAAI/bge-small-en-v1.5/blob/5c38ec7c405ec4b44b94cc5a9bb96e735b38267a/README.md#frequently-asked-questions)
 
-Preserve the existing empty outcomes. A valid query with an empty corpus yields `no_matches`. A valid nonempty ranking can yield `no_fit` when assembly selects no excerpt. A plan with no queries yields `no_queries`. Report eligible candidate volume, actual relationship-attributed admissions, selection depth, budget occupancy and empty dispositions. With full rankings, a selected chunk appears in every query's candidate list, so candidate overlap with selected excerpts measures inventory membership. Use evaluator-only proof coverage and rank diagnostics to assess relevance. [Receipt dispositions](../../private_client_graph/research/retrieval_run.py) · [Existing diagnostics](../../private_client_graph/research/retrieval_diagnostics.py)
+Preserve the existing empty outcomes. A valid query with an empty corpus yields `no_matches`. A valid nonempty ranking can yield `no_fit` when assembly selects no excerpt. A plan with no queries yields `no_queries`. Report candidate volume, selection depth, budget occupancy, empty dispositions and relationship coverage from actual assembly admissions. With full rankings, a selected chunk appears in every query's candidate list, so candidate overlap with selected excerpts measures inventory membership. Use evaluator-only proof coverage and rank diagnostics to assess relevance. [Receipt dispositions](../../private_client_graph/research/retrieval_run.py) · [Existing diagnostics](../../private_client_graph/research/retrieval_diagnostics.py)
