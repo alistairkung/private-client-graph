@@ -36,3 +36,19 @@ publication, separate U8 diagnostics, semantic warnings, and retained graph
 operation costs and judge accounting. Per-Run architecture costs include
 inherited stages. The separate campaign judge cost counts each paid comparison
 once, including unknown-usage slots at their full allowance.
+
+## BM25 characterization in Workbench
+
+Set `PCG_BENCHMARK_V4_BM25_CHARACTERIZATION` to the absolute, owner-only
+directory containing `projection.json` and `projection-sha256.json`. The
+Workbench verifies the projection against the sealed baseline digest and
+adds the two BM25 Runs and their matched full-context comparisons. The
+leaderboard shows equal-arm means, and the Run rows retain per-arm and U8
+results.
+
+The projection can narrow semantic bounds within the original intervals
+and supply the corresponding paired changes under the same graph Run
+identities. The original baseline and campaign accounting remain in
+custody. The BM25 badge distinguishes evaluation settlement from its
+original failed Q8 verdict. The [retrieval closeout](../../../docs/agent_architectures/retrieval-benchmark-v4-closeout.md)
+describes the later canonical comparisons.
