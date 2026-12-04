@@ -95,9 +95,10 @@ dispatch windows to verify against the integrated path.
 
 The current standard and extended native Case preflights require USD 85.082112
 and USD 107.016192 up front. Either exceeds the entire OpenRouter balance
-available for this study. Passing a smaller configured ceiling alone fails
-the nested qualification path check. The current design also adds alternative
-author and repair capacity before the workflow knows which paths are needed.
+available for this study. A provider-free preflight with the recorded
+profiles at USD 16 and USD 30 rejected both profiles before dispatch. The
+current design also adds alternative author and repair capacity before the
+workflow knows which paths are needed.
 [Qualification path capacity](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/private_client_graph/research/benchmark_v5/workflow.py#L310-L374)
 
 | Opportunity | Explanation and mechanism | Estimated effect at observed volume | Implementation effort | Risk to output quality |
@@ -163,9 +164,10 @@ provisioning, native dispatch, independent test-authority, protected
 canonical graph and capability-admission revisions. Its merge preserves the
 reviewed v4 scoring identity and the independent shared-grant replay check.
 
-Provider-free component tests exercise trusted admission, semantic judgment
-replay, custody and local capability binding. The pinned Docker boundary
-tests exercise the candidate sandbox and OpenCode fixture. The current
+The integrated checkout passed `uv run pytest -q` with 1,715 passed and
+246 skipped. A separate run with the pinned Docker image enabled passed all
+17 RSI boundary tests, including the candidate sandbox and OpenCode fixture.
+These checks cover the combined components. The current
 native dispatch still consumes an owner-precommitted implementation request.
 It cannot attest to autonomous intervention selection. Provider-specific
 qualification holds and Case settlement, promotion policy, and the complete
