@@ -39,7 +39,7 @@ from .inputs import (
     EXPECTED_MULTI_SOURCE, EXPECTED_TARGETS, VERSION, AssessmentInputs, Item, archived_inputs,
     extract_inputs, verify_run_manifest,
 )
-from .judging import Judgment, SYSTEM_PROMPT, judge_prompt_for_commitment, parse_judgment, uses_compact_packet
+from .judging import JudgePacket, Judgment, SYSTEM_PROMPT, judge_prompt_for_commitment, parse_judgment, uses_compact_packet
 from .packet_wire import compact_packet_json
 from .pairs import Comparison, individual_comparisons
 from .recovery import JudgmentRecovery, recover_judgment
@@ -76,6 +76,7 @@ class ReusedJudgment(Contract):
 
 
 AssessmentRequest = Item | Comparison
+Judge = Callable[[JudgePacket], ModelResponse]
 
 
 class Plan(Contract):
@@ -257,7 +258,8 @@ def _build_plan(directory: Path, inputs: AssessmentInputs, *, task_root: Path, t
         item.id: _request_digest(plan, item) for item in plan.comparisons}})
     if plan.derivation_version:
         plan = plan.model_copy(update={'donor_directories': tuple(str(path) for path in donors)})
-    reused, failures = _reuse_judgments(plan, donors, strict=run is None or bool(plan.derivation_version))
+    reused, failures = _reuse_judgments(plan, donors, strict=run is None or bool(plan.derivation_version)
+                                       or inputs.population is not None)
     plan = plan.model_copy(update={'reused': reused, 'carried_failures': failures})
     plan = plan.model_copy(update={'max_calls': len(plan.payable)})
     _validate_plan(plan)
@@ -360,10 +362,16 @@ def _bound_run(plan: Plan) -> Bundle:
     if not isinstance(run.plan, (RunPlan, RetainedGraphPlan)) or run.plan.evidence_stage is None:
         raise ValueError('Assessment does not belong to a unified Workbench Run')
     stage = run.plan.evidence_stage
-    reference = run.plan.benchmark_v4_sha256 if isinstance(run.plan, RunPlan) else stage.reference_sha256
+    snapshot = stage.reference_kind == 'snapshot'
+    if snapshot and not isinstance(run.plan, RunPlan):
+        raise ValueError('Snapshot Evidence requires a native Run')
+    reference = (run.plan.benchmark_v5_sha256 if snapshot else run.plan.benchmark_v4_sha256
+                 ) if isinstance(run.plan, RunPlan) else stage.reference_sha256
     task_cap = run.plan.task_call_cap if isinstance(run.plan, RunPlan) else (
         run.plan.admission.remainder_task_cap if run.plan.admission else 0)
-    if (plan.directory != str(root / 'semantic-evidence' / run.path.name)
+    namespace = 'v5-evidence' if snapshot else 'semantic-evidence'
+    if (plan.directory != str(root / namespace / run.path.name)
+            or snapshot != (plan.inputs.population is not None)
             or plan.run_plan_sha256 != plan_digest(run)
             or plan.inputs.extractor_manifest_sha256 != checksum((run.path / 'manifest.json').read_bytes())
             or run.plan.task_id != plan.task_id or task_cap != plan.task_limit
@@ -380,20 +388,39 @@ def _bound_run(plan: Plan) -> Bundle:
     return run
 
 
-def _validate_plan(plan: Plan) -> None:
-    items = plan.inputs.targets
+def validate_population(inputs: AssessmentInputs) -> None:
+    items = inputs.targets
     outcomes = Counter(item.baseline.exact_outcome for item in items)
     multi_source = [item for item in items if item.baseline.joint_only]
-    quality = plan.inputs.evidence_quality
-    if (len(items) != EXPECTED_TARGETS or len({item.id for item in items}) != len(items)
+    quality = inputs.evidence_quality
+    population = inputs.population
+    target_count = population.formal_targets if population else EXPECTED_TARGETS
+    joint_count = population.multi_source_targets if population else EXPECTED_MULTI_SOURCE
+    joint_mean = (sum(item.baseline.best_exact_pair_coverage for item in multi_source) / joint_count
+                  if joint_count else None)
+    reported_mean = quality.joint_only_coverage.mean
+    if (len(items) != target_count or len({item.id for item in items}) != len(items)
             or len({(item.condition, item.edge) for item in items}) != len(items)
             or outcomes['complete'] != quality.complete_proof.complete
-            or quality.complete_proof.targets != EXPECTED_TARGETS or quality.state != 'complete'
-            or len(multi_source) != EXPECTED_MULTI_SOURCE or quality.joint_only_coverage.targets != EXPECTED_MULTI_SOURCE
-            or quality.joint_only_coverage.mean is None
-            or not isclose(sum(item.baseline.best_exact_pair_coverage for item in multi_source) / EXPECTED_MULTI_SOURCE,
-                           quality.joint_only_coverage.mean, abs_tol=1e-12)):
+            or quality.complete_proof.targets != target_count or quality.state != 'complete'
+            or len(multi_source) != joint_count or quality.joint_only_coverage.targets != joint_count
+            or ((joint_mean is None) != (reported_mean is None))
+            or (joint_mean is not None and reported_mean is not None
+                and not isclose(joint_mean, reported_mean, abs_tol=1e-12))):
         raise ValueError('Assessment roster differs from the fixed formal-target scope or deterministic baseline')
+    if (population and (target_count > population.expected_relationships
+                        or population.expected_relationships != quality.expected_relationships
+                        or quality.qualified_graph is None
+                        or quality.qualified_graph.counts.tp + quality.qualified_graph.counts.fn
+                        != population.expected_relationships
+                        or any(item.multi_source_qualification is None for item in items))):
+        raise ValueError('Assessment scope differs from the committed snapshot population')
+    if population is None and any(item.multi_source_qualification is not None for item in items):
+        raise ValueError('Explicit Multi-Source qualification requires a snapshot population')
+
+
+def _validate_plan(plan: Plan) -> None:
+    validate_population(plan.inputs)
     prompt_sha256 = checksum(plan.system_prompt.encode())
     judge_prompt_for_commitment(prompt_sha256)
     if plan.matched_prompt_sha256 is not None and (plan.version != VERSION
@@ -406,6 +433,8 @@ def _validate_plan(plan: Plan) -> None:
         raise ValueError('Versioned semantic evaluation requires a frozen graph Run')
     if plan.historical_plan_sha256 is not None and (plan.version != PAIR_EVIDENCE_CONTRACT or plan.run_plan_sha256):
         raise ValueError('Historical import requires a standalone pair assessment')
+    if plan.inputs.population is not None and (not plan.run_plan_sha256 or not plan.reliability_policy):
+        raise ValueError('Snapshot assessments require a bound native Run and reliability policy')
     if plan.reliability_policy and plan.version != PAIR_EVIDENCE_CONTRACT:
         raise ValueError('The reliability policy requires the pair evaluator')
     if (plan.carried_failures and (not plan.reliability_policy
@@ -420,7 +449,8 @@ def _validate_plan(plan: Plan) -> None:
         raise ValueError('Assessment differs from the versioned model settings or limits')
     rates = frozen_rates(plan)
     if (not all(rate.is_finite() and rate > 0 for rate in rates) or not plan.max_usd.is_finite()
-            or plan.max_usd < 0 or (not plan.derivation_version and plan.max_usd == 0)
+            or plan.max_usd < 0
+            or (not plan.derivation_version and plan.inputs.population is None and plan.max_usd == 0)
             or upper_cost(plan, rates) > plan.max_usd):
         raise ValueError('The estimated maximum cost exceeds the proposed USD ceiling or pricing is invalid')
     for item in plan.comparisons:
@@ -516,19 +546,26 @@ def execute(directory: Path, *, approved_digest: str, approval_reference: str,
                                 lambda item: _dispatch(directory, plan, authority, item, api_key.strip(), http_client))
 
 
-def execute_for_run(run: Bundle, directory: Path, *, api_key: str,
-                    should_stop: Callable[[], bool]) -> bool:
+def execute_for_run(run: Bundle, directory: Path, *, api_key: str, should_stop: Callable[[], bool],
+                    snapshot_inputs: AssessmentInputs | None = None, judge: Judge | None = None) -> bool:
     """Execute the frozen assessment against the Workbench invocation's original ledger."""
     plan, digest, task = open_plan(directory)
     if not plan.run_plan_sha256 or _bound_run(plan).path != run.path:
         raise ValueError('Expected the assessment bound to this Workbench Run')
     validate_authorization(run)
-    if dependency_versions() != plan.dependencies or (plan.payable and not api_key.strip()):
+    if dependency_versions() != plan.dependencies or (plan.payable and judge is None and not api_key.strip()):
         raise ValueError('Judge credentials or transport environment are unavailable')
     with (run.execution_lock() if plan.derivation_version else nullcontext()), task_lock(directory):
-        custody = configured_custody()
-        if custody is None or plan.inputs != extract_inputs(run.path, load_workload(custody), version=plan.version,
-                                                            execution_locked=bool(plan.derivation_version)):
+        verified_inputs: AssessmentInputs | None
+        if plan.inputs.population is None:
+            custody = configured_custody()
+            if custody is None or snapshot_inputs is not None or judge is not None:
+                raise ValueError('Expected the original Benchmark v4 custody and transport')
+            verified_inputs = extract_inputs(run.path, load_workload(custody), version=plan.version,
+                                             execution_locked=bool(plan.derivation_version))
+        else:
+            verified_inputs = snapshot_inputs
+        if plan.inputs != verified_inputs:
             raise ValueError('Frozen assessment inputs differ from the final retained graphs')
         if plan.derivation_version:
             reused, failures = _reuse_judgments(plan, tuple(Path(path) for path in plan.donor_directories), strict=True)
@@ -545,7 +582,8 @@ def execute_for_run(run: Bundle, directory: Path, *, api_key: str,
         with dispatch_session(plan, digest, task) as faults:
             _verify_pending_slots(plan, reservations, task)
             return _dispatch_remaining(plan, reservations, faults,
-                                       lambda item: _dispatch_for_run(run, directory, plan, item, api_key), should_stop)
+                                       lambda item: _dispatch_for_run(run, directory, plan, item, api_key, judge=judge),
+                                       should_stop)
 
 
 def _verify_pending_slots(plan: Plan, reservations: 'ReservationSnapshot', task: dict[str, Any]) -> None:
@@ -569,7 +607,7 @@ def _dispatch_remaining(plan: Plan, reservations: 'ReservationSnapshot', faults:
 
 
 def _dispatch_for_run(run: Bundle, directory: Path, plan: Plan, item: AssessmentRequest,
-                      api_key: str) -> Receipt | None:
+                      api_key: str, *, judge: Judge | None = None) -> Receipt | None:
     attempt_id = f'evidence-{item.id}'
     lock = _attempt_lock(directory, item)
     lock.parent.mkdir(mode=0o700, exist_ok=True)
@@ -577,7 +615,7 @@ def _dispatch_for_run(run: Bundle, directory: Path, plan: Plan, item: Assessment
         fcntl.flock(stream, fcntl.LOCK_EX)
         if not run.reserve(attempt_id, _run_request(plan, item.id)):
             return None
-        receipt = _invoke(plan, item, api_key, None)
+        receipt = _invoke(plan, item, api_key, None, judge=judge)
         path = _receipt_path(directory, item)
         write_json_once(path, receipt.model_dump(mode='json'))
         completion = {'status': receipt_status(plan, item, receipt), 'artifact_sha256': checksum(path.read_bytes())}
@@ -770,13 +808,18 @@ def execution_active(directory: Path, item: AssessmentRequest) -> bool:
     return False
 
 
-def _invoke(plan: Plan, item: AssessmentRequest, api_key: str, http_client: httpx.Client | None) -> Receipt:
+def _invoke(plan: Plan, item: AssessmentRequest, api_key: str, http_client: httpx.Client | None, *,
+            judge: Judge | None = None) -> Receipt:
     started = monotonic()
     request_sha256 = plan.request_sha256[item.id]
     try:
-        response = invoke_deepseek_json(plan.system_prompt, _user_prompt(plan.system_prompt, item), settings=plan.settings,
-            max_output_tokens=plan.max_output_tokens, api_key=api_key, base_url=plan.base_url,
-            http_client=http_client)
+        if judge is None:
+            response = invoke_deepseek_json(plan.system_prompt, _user_prompt(plan.system_prompt, item),
+                settings=plan.settings, max_output_tokens=plan.max_output_tokens, api_key=api_key, base_url=plan.base_url,
+                http_client=http_client)
+        else:
+            assert item.packet is not None
+            response = judge(item.packet)
     except Exception as error:
         status_code = getattr(error, 'status_code', None)
         return Receipt(request_sha256=request_sha256, latency_seconds=monotonic() - started,

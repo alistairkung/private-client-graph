@@ -60,6 +60,10 @@ def provider_outcome(receipt: ProviderReceipt, *, model: str, max_input: int, ma
     return ProviderOutcome()
 
 
+class AssessmentStopped(ValueError):
+    """A retained provider fault disallows further assessment dispatch."""
+
+
 @dataclass(frozen=True)
 class FaultState:
     consecutive_transport_failures: int = 0
@@ -75,4 +79,4 @@ class FaultState:
 
     def require_dispatch(self) -> None:
         if self.stop:
-            raise ValueError(self.stop)
+            raise AssessmentStopped(self.stop)

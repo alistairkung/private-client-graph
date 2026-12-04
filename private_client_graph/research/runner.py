@@ -39,12 +39,14 @@ class MatrixExecutor(Protocol):
 def execute(bundle: Bundle, *, provider: Provider, live: bool = False,
             max_new_attempts: int | None = None,
             should_stop: Callable[[], bool] = lambda: False,
-            tracing: trace.ResearchTracing | None = None) -> dict[str, Any]:
+            tracing: trace.ResearchTracing | None = None,
+            v5_owner_reference: str | None = None) -> dict[str, Any]:
     """Resume recorded attempts without reissuing them, including uncertain calls."""
-    origin = validate_execution(bundle, live)
+    origin = validate_execution(bundle, live, v5_owner_reference=v5_owner_reference)
     plan = bundle.plan
     entry_point = (plan.benchmark_design().entry_point
-                   if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256 else execute_shared_pipeline)
+                   if isinstance(plan, RunPlan) and (plan.benchmark_v4_sha256 or plan.benchmark_v5_sha256)
+                   else execute_shared_pipeline)
     return entry_point(bundle, provider=provider, origin=origin, max_new_attempts=max_new_attempts,
                        should_stop=should_stop, tracing=tracing)
 
@@ -67,8 +69,9 @@ def execute_shared_pipeline(bundle: Bundle, *, provider: Provider,
                          should_stop=should_stop, perform=perform)
 
 
-def validate_execution(bundle: Bundle, live: bool
-                       ) -> ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | RecoveryOrigin | CompletenessOrigin | None:
+def validate_execution(
+    bundle: Bundle, live: bool, *, v5_owner_reference: str | None = None,
+) -> ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | RecoveryOrigin | CompletenessOrigin | None:
     plan = bundle.plan
     if isinstance(plan, RetainedGraphPlan):
         raise ValueError('Retained-graph plans require the recorded retained-graph entry point')
@@ -100,6 +103,10 @@ def validate_execution(bundle: Bundle, live: bool
             from .benchmark_v4_discovery_origin import verify_discovery_origin
             return verify_discovery_origin(bundle, workload)
         return verify_extraction_origin(bundle, workload)
+    if isinstance(plan, RunPlan) and plan.benchmark_v5_sha256:
+        from .benchmark_v5.evaluation import verify_native_binding
+        _, _, origin = verify_native_binding(bundle, owner_reference=v5_owner_reference)
+        return origin
     return None
 
 
@@ -181,7 +188,8 @@ def _run_resolution_repetition(
     with trace.observation(bundle, tracing, attempt_id, sample_id=sample.sample_id, template_id=template_id):
         result, _ = _pipeline_result(sample, PipelineConfig(resolver='generative'), mode='replay',
                                      resolution_provider=resolve,
-                                     score_result=not getattr(bundle.plan, 'benchmark_v4_sha256', None))
+                                     score_result=not (getattr(bundle.plan, 'benchmark_v4_sha256', None)
+                                                       or getattr(bundle.plan, 'benchmark_v5_sha256', None)))
         _save_resolution_result(bundle, repetition, attempt_id, result, observation, observation_seconds)
         _trace_result(result)
 
@@ -387,7 +395,8 @@ def _fresh_inputs(bundle: Bundle, execution: Execution,
                                template_id=template.sample_id):
             baseline, extracted = _pipeline_result(sample, PipelineConfig(), mode='live', extractor=extract,
                                                    source_extractor=extract_sources,
-                                                   score_result=not getattr(bundle.plan, 'benchmark_v4_sha256', None))
+                                                   score_result=not (getattr(bundle.plan, 'benchmark_v4_sha256', None)
+                                                       or getattr(bundle.plan, 'benchmark_v5_sha256', None)))
             _trace_result(baseline)
         if extracted is None:
             _save_unavailable_fresh_results(bundle, sample)

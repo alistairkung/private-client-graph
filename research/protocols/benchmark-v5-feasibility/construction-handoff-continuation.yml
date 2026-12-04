@@ -1,0 +1,31 @@
+# Provider-free preflight for one construction handoff on the existing development Matter.
+attempts: 103
+max_usd: '43.948032'
+repairs: 1
+parallelism: 1
+seconds: 14400
+total_input_tokens: 6750208
+total_output_tokens: 1150976
+native_construction: true
+construction_handoff: pcg-v5-construction-handoff-v1
+input_context:
+  tiers:
+    - wire_bytes: 49152
+      input_tokens: 49152
+    - wire_bytes: 65536
+      input_tokens: 65536
+tool_execution:
+  stages: [author, review]
+  reviewer_reconsideration: true
+  model_turns: 5
+  tool_actions: 5
+  input_tokens: 327680
+  output_tokens: 10240
+  seconds: 900
+  stage_limits:
+    review:
+      model_turns: 8
+      tool_actions: 8
+      input_tokens: 524288
+      output_tokens: 65536
+      seconds: 1200
