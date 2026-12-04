@@ -5,7 +5,7 @@ from typing import Any, TYPE_CHECKING, Annotated
 from pydantic import Field, ValidationError, WithJsonSchema
 
 from private_client_graph.models.evaluation_result import SemanticEdge
-from private_client_graph.research.benchmark_v5.contracts import Admission, Contract, Key
+from private_client_graph.research.benchmark_v5.contracts import Admission, Contract, Key, ModelRoute
 from private_client_graph.research.benchmark_v5.evaluation import evaluation_result
 from private_client_graph.research.benchmark_v5.fixed_development import FixedDevelopmentCase
 from private_client_graph.research.benchmark_v5.protected_rsi import read_rsi_publication, runtime_digest
@@ -35,14 +35,15 @@ _MAX_SOURCE_EXCERPTS = 4
 _MAX_INPUT = 16_384
 _MAX_OUTPUT = 1_536
 _DIRECT_MAX_OUTPUT = 8_192
+_ANALYSIS_TEXT_LIMIT = 250
 
 
 class DevelopmentFailureRequest(Contract):
     case_id: Key
 
 
-_AnalysisText = Annotated[str, Field(min_length=1, max_length=250, pattern=r'\S'),
-                          WithJsonSchema({'type': 'string'})]
+_AnalysisText = Annotated[str, Field(min_length=1, max_length=_ANALYSIS_TEXT_LIMIT, pattern=r'\S'),
+                          WithJsonSchema({'type': 'string'}, mode='serialization')]
 
 
 class FailureHypothesis(Contract):
@@ -58,12 +59,20 @@ class DevelopmentFailureAnalysis(Contract):
 
 
 def development_failure_packet(study: 'Study', request: DevelopmentFailureRequest) -> Packet:
-    payload = baseline_case_diagnostic(study, request)
-    route = study.plan.route
-    output_limit = _DIRECT_MAX_OUTPUT if route.provider == DIRECT_PROVIDER else _MAX_OUTPUT
-    schema = DevelopmentFailureAnalysis.model_json_schema()
-    portable_schema(schema, explicit_fields=True)
-    packet = Packet(stage='diagnose_development', prompt=_PROMPT, payload=payload, output_schema=schema,
+    return _analysis_packet(baseline_case_diagnostic(study, request), study.plan.route)
+
+
+def _analysis_packet(payload: dict, route: ModelRoute) -> Packet:
+    direct = route.provider == DIRECT_PROVIDER
+    output_limit = _DIRECT_MAX_OUTPUT if direct else _MAX_OUTPUT
+    prompt = _PROMPT
+    schema = DevelopmentFailureAnalysis.model_json_schema(mode='validation' if direct else 'serialization')
+    if direct:
+        prompt += (f'\nUse at most {_ANALYSIS_TEXT_LIMIT} characters for each mechanism, rival, '
+                   'discriminator and limitation. Write one short sentence per field.')
+    else:
+        portable_schema(schema, explicit_fields=True)
+    packet = Packet(stage='diagnose_development', prompt=prompt, payload=payload, output_schema=schema,
                     response_mode='json_schema', route=route.model_copy(update={
                         'input_limit': min(route.input_limit, _MAX_INPUT),
                         'wire_byte_limit': min(route.wire_byte_limit or route.input_limit, _MAX_INPUT),

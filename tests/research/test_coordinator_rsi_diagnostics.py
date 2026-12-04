@@ -15,6 +15,7 @@ from private_client_graph.research.benchmark_v5.snapshot import AnnotationWeight
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, put_record
 from private_client_graph.research.coordinator import rsi_diagnostics
 from private_client_graph.research.coordinator.context import InspectRound, inspect_round
+from private_client_graph.research.coordinator.deepseek_reasoning import DIRECT_ROUTE, _body
 from private_client_graph.research.coordinator.rsi_diagnostics import (
     DevelopmentFailureRequest, development_failure_packet, development_failure_result,
 )
@@ -97,6 +98,29 @@ def test_development_failure_packet_projects_one_case_without_traces(development
     assert (packet.route.model, packet.route.provider) == (study.plan.route.model, study.plan.route.provider)
     assert packet.route.reservation < study.plan.route.reservation
     assert input_fits(packet, *packet_wire_input(packet))
+
+
+def test_direct_analysis_wire_advertises_the_existing_analysis_bounds(development):
+    study, _, _, _ = development
+    study.plan.route = DIRECT_ROUTE
+    packet = development_failure_packet(study, DevelopmentFailureRequest(case_id='one'))
+    request = _body(packet)
+    schema = json.loads(request['messages'][-1]['content'])['required_json_schema']
+    fields = schema['properties']
+    assert fields['limitation']['maxLength'] == 250
+    assert fields['hypotheses']['maxItems'] == 2
+    hypothesis = schema['$defs']['FailureHypothesis']['properties']
+    for field in ('mechanism', 'rival', 'discriminator'):
+        assert hypothesis[field]['maxLength'] == 250
+    assert hypothesis['evidence_ids']['minItems'] == 1
+    assert hypothesis['evidence_ids']['maxItems'] == 4
+    assert '250 characters' in request['messages'][0]['content']
+
+    lengths = ['x' * 250, 'y' * 251]
+    analysis = {'hypotheses': [], 'limitation': lengths[0]}
+    assert development_failure_result(packet, ProviderResponse(output=analysis))['status'] == 'analyzed'
+    assert development_failure_result(packet, ProviderResponse(output=analysis | {
+        'limitation': lengths[1]}))['status'] == 'invalid_analysis'
 
 
 def test_diagnostic_rejects_unsettled_runs_and_foreign_cases_before_replay(development):
