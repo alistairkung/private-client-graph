@@ -36,7 +36,7 @@ from test_rsi_improvement_study import _authorization, intervention_plan
     (profile, scenario)
     for profile in ('gpt-5.5', DIRECT_PROFILE)
     for scenario in ('normal', 'cancel', 'tamper', 'native_resume')
-] + [(DIRECT_PROFILE, scenario) for scenario in ('reason_resume', 'stream_disconnect', 'stream_no_usage', 'stream_cancel')])
+] + [(DIRECT_PROFILE, scenario) for scenario in ('reason_resume', 'stream_disconnect', 'stream_no_usage', 'stream_cancel', 'wrong_stream_model')])
 def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted_comparator(
         tmp_path, monkeypatch, v4_archive, scenario, profile):
     root = tmp_path / 'study'
@@ -172,15 +172,16 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
             if scenario == 'reason_resume' and not interrupted_reasoning:
                 interrupted_reasoning.append(request)
                 raise KeyboardInterrupt
-            if scenario in ('stream_disconnect', 'stream_no_usage') and not lost_streams:
+            if scenario in ('stream_disconnect', 'stream_no_usage', 'wrong_stream_model') and not lost_streams:
                 lost_streams.append(data)
-                premature = {'model': data['model'], 'id': 'abandoned', 'choices': [{'finish_reason': 'tool_calls',
+                model = 'deepseek-flash' if scenario == 'wrong_stream_model' else data['model']
+                premature = {'model': model, 'id': 'abandoned', 'choices': [{'finish_reason': 'tool_calls',
                              'message': {'tool_calls': [{'id': 'abandoned', 'type': 'function', 'function': {
                                  'name': 'finish', 'arguments': json.dumps({'reason': 'no_useful_action',
                                      'interpretation': 'This tool arrived before final receipt.'}),
                              }}]}}]}
                 frames = _reasoning_frames(premature)
-                if scenario == 'stream_disconnect':
+                if scenario in ('stream_disconnect', 'wrong_stream_model'):
                     return httpx.Response(200, stream=_DisconnectedStream(b''.join(frames[:2])),
                                           headers={'content-type': 'text/event-stream'})
                 return httpx.Response(200, content=b''.join(frames), headers={'content-type': 'text/event-stream'})
@@ -249,6 +250,14 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         assert not (pending / 'response.json').exists()
 
     status = cli._dispatch(command)
+    if scenario == 'wrong_stream_model':
+        assert status['terminal']['reason'] == 'integrity_stop', status
+        assert timeline == ['graph'] and len(lost_streams) == 1
+        ledger = study_directory(root)
+        assert not (ledger / 'turns' / '000000' / 'response.json').exists()
+        settled = json.loads((ledger / 'settled' / 'reason-000000.json').read_text())
+        assert Decimal(settled['usd']) == Decimal('0.30277632')
+        return
     if scenario == 'stream_cancel':
         assert status['terminal']['reason'] == 'owner_cancelled', status
         assert timeline == ['graph', 'coordinate']
@@ -297,7 +306,7 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         reason_keys = sorted((ledger / 'capacity').glob('reason-*.json'))
         assert reason_keys
         conservative = {'reason-000000'}
-        uncertain_first = scenario in ('reason_resume', 'stream_disconnect', 'stream_no_usage', 'stream_cancel')
+        uncertain_first = scenario in ('reason_resume', 'stream_disconnect', 'stream_no_usage', 'stream_cancel', 'wrong_stream_model')
         if uncertain_first:
             conservative.add('reason-000001')
             assert not requests[0].with_name('response.json').exists()

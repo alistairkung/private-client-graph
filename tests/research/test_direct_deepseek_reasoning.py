@@ -123,7 +123,19 @@ def test_stream_reconstructs_exact_reasoning_assistant_text_and_native_call():
      'changed or malformed an identity'),
     (lambda events: [*events[:-2], events[-2].replace(b'"generation"', b'null'), events[-1]], 'lacks its completion'),
     (lambda events: [*events[:2], events[2].replace(b'"tool-1"', b'""'), *events[3:]], 'malformed an identity'),
+    (lambda events: [*events[:3], events[3].replace(b'"finish_reason": "tool_calls"', b'"finish_reason": "stop"'),
+                     *events[4:]], 'without its tool finish reason'),
 ])
 def test_stream_refuses_incomplete_or_inconsistent_provider_transcripts(mutate, error):
     with pytest.raises(DeepSeekStreamError, match=error):
         _reason_from_wire(b''.join(mutate(_native_events())))
+
+
+def test_metered_provider_abort_cannot_authorize_an_action():
+    events = _native_events()
+    events[3] = events[3].replace(b'"finish_reason": "tool_calls"', b'"finish_reason": "aborted"')
+    observed = _reason_from_wire(b''.join(events))
+    assert observed.finish_reason == 'aborted'
+    assert reasoning_charge(DIRECT_ROUTE, observed).usd == Decimal('0.0002112')
+    with pytest.raises(ValueError, match='complete native tool call'):
+        _decode(observed, ('inspect_notebook',))

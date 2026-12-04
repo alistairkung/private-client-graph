@@ -43,7 +43,7 @@ class DeepSeekReasoning:
         with self.client.stream('POST', _ENDPOINT, json=body, headers=headers,
                                 timeout=packet.route.timeout_seconds, follow_redirects=False) as response:
             response.raise_for_status()
-            result = read_completion(response, deadline=deadline)
+            result = read_completion(response, route=packet.route, deadline=deadline)
         usage = result['usage']
         content, calls = result['content'], result['tool_calls']
         output, error = (({}, None) if packet.tools and not content and calls is not None else

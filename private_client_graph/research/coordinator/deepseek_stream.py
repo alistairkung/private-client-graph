@@ -6,7 +6,9 @@ from time import monotonic
 
 import httpx
 
-from private_client_graph.research.benchmark_v5.providers import _parse_content
+from private_client_graph.research.benchmark_v5.providers import (
+    ModelRoute, ProviderResponse, RouteObservationError, _parse_content,
+)
 
 
 # Includes SSE framing overhead for up to 32,768 completion tokens.
@@ -17,7 +19,7 @@ class DeepSeekStreamError(ValueError):
     """An incomplete or inconsistent response cannot authorize a research action."""
 
 
-def read_completion(response: httpx.Response, *, deadline: float) -> dict:
+def read_completion(response: httpx.Response, *, route: ModelRoute, deadline: float) -> dict:
     media_type = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
     if media_type != 'text/event-stream':
         raise DeepSeekStreamError('DeepSeek reasoning expected an event-stream response')
@@ -28,6 +30,10 @@ def read_completion(response: httpx.Response, *, deadline: float) -> dict:
         frame, error = _parse_content(data, unique_keys=True)
         if error or frame.get('error') is not None:
             raise DeepSeekStreamError('DeepSeek returned an invalid or failed stream event')
+        model = frame.get('model')
+        if isinstance(model, str) and model != route.model:
+            raise RouteObservationError('DeepSeek returned a different model from the committed route',
+                                        ProviderResponse(output={}, model=model, provider=route.provider))
         completion.add(frame)
     raise DeepSeekStreamError('DeepSeek stream ended before its terminal event')
 
@@ -116,6 +122,8 @@ class _Completion:
         tool_calls = [self.calls[index].completed() for index in range(len(self.calls))]
         if self.finish == 'tool_calls' and not tool_calls:
             raise DeepSeekStreamError('DeepSeek finished a tool choice without a tool call')
+        if self.finish == 'stop' and tool_calls:
+            raise DeepSeekStreamError('DeepSeek returned a tool call without its tool finish reason')
         return {'id': self.identity, 'model': self.model, 'usage': self.usage, 'finish_reason': self.finish,
                 'content': ''.join(self.content) if self.content else None,
                 'reasoning_content': ''.join(self.reasoning) if self.reasoning else None,
