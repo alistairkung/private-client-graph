@@ -13,6 +13,7 @@ from .retained_graph_plan import RetainedGraphPlan
 from .provider import ModelRequest, ModelResponse
 
 Provider = Callable[[ModelRequest], ModelResponse]
+REQUESTED_CHECKPOINT = 'Requested checkpoint reached; inspect artifacts before continuing'
 
 
 @dataclass(frozen=True)
@@ -30,7 +31,7 @@ class Execution:
     def require_allowance(self, attempts: int) -> None:
         if (self.max_new_attempts is not None
                 and self.bundle.attempt_count - self.initial_count + attempts > self.max_new_attempts):
-            raise BudgetExceeded('Requested checkpoint reached; inspect artifacts before continuing')
+            raise BudgetExceeded(REQUESTED_CHECKPOINT)
 
     def reserve_pair(self, requests: Mapping[str, ModelRequest]) -> bool:
         self.require_allowance(len(requests))

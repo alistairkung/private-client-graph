@@ -26,6 +26,9 @@ dependencies = [
   "langfuse>=5,<6",
   "opentelemetry-sdk>=1,<2",
   "bm25s==0.3.17",
+  "langgraph>=1,<2",
+  "langgraph-checkpoint-sqlite>=3,<4",
+  "pyyaml>=6,<7",
 ]
 
 [dependency-groups]
@@ -33,6 +36,7 @@ dev = [
   "httpx>=0.28,<1",
   "mypy>=1,<2",
   "pytest>=8,<9",
+  "types-pyyaml>=6,<7",
 ]
 
 [tool.pytest.ini_options]

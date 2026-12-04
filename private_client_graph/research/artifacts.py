@@ -112,6 +112,12 @@ _RETRIEVED_HYBRID_SCORING_DIGEST = '54b426b03769a0a7709ca11a336c5d01f62dd3d148ff
 _RETRIEVED_HYBRID_PROVIDER_LIMIT_DIGEST = 'be84c2e4bab72b4789009edb017326e43fc7cc815a7f84dc086235741f56cd25'
 _DENSE_HYBRID_SCORING_DIGEST = '58262b4e9089c89a4d76538e1ccbefc426263603ef8f839a2f42b968f15206d9'
 
+# Shared retained packet projection preserves v4 graph and proof semantics.
+_SHARED_RETAINED_ORIGIN_SCORING_DIGEST = 'dd72cda8a9e32561408ae19e32d944ce43923091d057771a561ebe92c51c03c8'
+_INTEGRATED_RETAINED_ORIGIN_SCORING_DIGEST = 'b96923f8f1f6bf2cf3d229abb03d998cd1d3337daabfcc5a6072b4749cc29c7e'
+# The merged retained-origin and retrieval paths use the same scoring rules.
+_INTEGRATED_RETRIEVAL_SCORING_DIGEST = 'af320c7af31a07603178fc8e54b1e2194cd779b9196c68879443b895576c0bf1'
+
 
 def benchmark_v4_scoring_identity(digest: str) -> str:
     """Group reviewed compatible scoring revisions without changing frozen digests."""
@@ -121,7 +127,9 @@ def benchmark_v4_scoring_identity(digest: str) -> str:
                   _RELIABILITY_SPRINT_SCORING_DIGEST, _REFLECTOR_SCORING_DIGEST, _EXACT_EDGE_REFLECTOR_SCORING_DIGEST,
                   _NO_ECHO_PILOT_SCORING_DIGEST, _RECOVERY_SCORING_DIGEST, _COMPLETENESS_SCORING_DIGEST,
                   _COMPOSABLE_EXECUTION_SCORING_DIGEST, _SHARED_PRUNING_SCORING_DIGEST, _RETRIEVED_HYBRID_SCORING_DIGEST,
-                  _RETRIEVED_HYBRID_PROVIDER_LIMIT_DIGEST, _DENSE_HYBRID_SCORING_DIGEST):
+                  _RETRIEVED_HYBRID_PROVIDER_LIMIT_DIGEST, _DENSE_HYBRID_SCORING_DIGEST,
+                  _SHARED_RETAINED_ORIGIN_SCORING_DIGEST, _INTEGRATED_RETAINED_ORIGIN_SCORING_DIGEST,
+                  _INTEGRATED_RETRIEVAL_SCORING_DIGEST):
         return _LEGACY_V4_SCORING_DIGEST
     return digest
 
@@ -288,12 +296,12 @@ class Bundle:
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256:
             manifest['provenance']['extractor_version'] = plan.extractor_version
             manifest['provenance']['benchmark_v4_scoring_sha256'] = benchmark_v4_scoring_digest()
-            if plan.uses_final_supported_response or plan.is_reflection:
-                manifest['provenance']['response_schema_sha256'] = plan.benchmark_design().response_schema_sha256
             if plan.is_evidence_recovery:
                 manifest['provenance'].update(_recovery_provenance(plan))
             if plan.is_completeness:
                 manifest['provenance'].update(_completeness_provenance(plan.benchmark_design()))
+        if isinstance(plan, RunPlan) and (plan.uses_final_supported_response or plan.is_reflection):
+            manifest['provenance']['response_schema_sha256'] = plan.benchmark_design().response_schema_sha256
         write_json_once(path / 'manifest.json', manifest)
         write_json_once(path / 'manifest-checksum.json', checksum((path / 'manifest.json').read_bytes()))
         return cls(path, manifest)

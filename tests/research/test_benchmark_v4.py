@@ -2276,3 +2276,25 @@ def _check_bm25_workbench_run(root, experiment_id, frozen, approve, workload):
     with pytest.raises(ValueError, match='Reported provider usage exceeds'):
         execute(bundle, live=True, provider=lambda _: pytest.fail('Usage breach cannot dispatch'))
     assert bundle.attempt_count == 3
+
+
+def test_common_benchmark_tool_routes_v4_to_native_preflight(tmp_path, monkeypatch, workload):
+    from private_client_graph.research.evidence_stage import PAIR_JUDGE_CALL_LIMIT, RELIABILITY_POLICY
+    from private_client_graph.research.benchmark_v5.evaluation_interface import V4Request, preflight_benchmark, submit_v4
+
+    tmp_path.chmod(0o700)
+    monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(tmp_path))
+    monkeypatch.setattr(workbench, 'load_workload', lambda _: workload)
+    monkeypatch.setattr('private_client_graph.workbench.run_planning.require_live',
+                        lambda _: TaskBudget(task_id='fake-task', label='Fixture', used=0, cap=250, remaining=250))
+    request = V4Request(configuration=workbench.default_benchmark_draft(tmp_path).configuration)
+    plan = preflight_benchmark(tmp_path, request)
+    assert plan.native.benchmark_v4_sha256 == workload.roster.sha256
+    assert plan.preview.total_call_maximum == len(workload.inputs) + PAIR_JUDGE_CALL_LIMIT
+    assert plan.native.evidence_stage.reliability_policy == RELIABILITY_POLICY
+    native = submit_v4(tmp_path, plan, request_key='v4-tool')
+    assert native.preview.proposal.benchmark_v4_sha256 == workload.roster.sha256
+    assert native.preview.total_call_maximum == plan.preview.total_call_maximum
+    bundle = Bundle.open(tmp_path / native.id)
+    assert bundle.plan.inputs == list(workload.inputs)
+    assert bundle.attempt_count == 0

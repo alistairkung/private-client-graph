@@ -45,13 +45,20 @@ def match_proof_routes(saved: SavedIdeal, state: CanonicalState | None) -> list[
     matches = []
     for proof in sorted(saved.sufficient_evidence, key=lambda proof: _edge(*proof.edge)):
         edge = _edge(*proof.edge)
-        attached = attachments.get(edge, set())
-        routes = []
-        for alternative in proof.alternatives:
-            required = {(item.source_id, item.supporting_text) for item in alternative}
-            routes.append(ProofRouteMatch(tuple(sorted(required)), frozenset(required & attached)))
-        matches.append(ProofMatch(edge, proof.joint_only, edge in attachments, tuple(routes)))
+        alternatives = [[(item.source_id, item.supporting_text) for item in route]
+                        for route in proof.alternatives]
+        matches.append(match_proof_alternatives(edge, alternatives, attachments.get(edge),
+                                               joint_only=proof.joint_only))
     return matches
+
+
+def match_proof_alternatives(edge: SemanticEdge, alternatives: Sequence[Sequence[EvidencePair]],
+                             attached: set[EvidencePair] | None, *, joint_only: bool) -> ProofMatch:
+    """Keep independent alternatives separate at the deterministic baseline."""
+    credited = attached or set()
+    routes = tuple(ProofRouteMatch(tuple(sorted(set(route))), frozenset(credited.intersection(route)))
+                   for route in alternatives)
+    return ProofMatch(edge, joint_only, attached is not None, routes)
 
 
 class ProofRate(BaseModel):
