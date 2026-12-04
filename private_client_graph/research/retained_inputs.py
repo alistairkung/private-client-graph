@@ -1,16 +1,10 @@
 """Frozen provenance for actual fresh outputs reused as saved research inputs."""
-import hashlib
-import json
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from .digests import value_digest as value_digest
 from .inputs import ResearchInput
-
-
-def value_digest(value: object) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
-        separators=(',', ':')).encode()).hexdigest()
 
 
 def input_digests(sample: ResearchInput) -> dict[str, str]:
@@ -66,3 +60,34 @@ class RetainedDiscoveryLineage(BaseModel):
     @property
     def eligible_count(self) -> int:
         return sum(item.packet_digest is not None for item in self.conditions.values())
+
+
+class RetainedCompletenessCondition(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+
+    source_digest: str
+    parent_graph_digest: str | None
+    parent_result_digest: str
+    parent_receipt_digest: str | None
+    request_digest: str | None
+
+
+class RetainedCompletenessLineage(BaseModel):
+    model_config = ConfigDict(extra='forbid', frozen=True)
+
+    experiment_id: str
+    run_id: str
+    plan_digest: str
+    discovery_run_id: str
+    discovery_lineage_digest: str
+    mode: Literal['search', 'full_context']
+    selected_inputs: tuple[str, ...] | None
+    conditions: dict[str, RetainedCompletenessCondition]
+
+    @property
+    def eligible_count(self) -> int:
+        return sum(item.request_digest is not None for item in self.conditions.values())
+
+    @property
+    def maximum_attempts(self) -> int:
+        return self.eligible_count * (2 if self.mode == 'search' else 1)

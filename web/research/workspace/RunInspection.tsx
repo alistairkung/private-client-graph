@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { CompletenessComparisonSummary } from "./CompletenessComparisonSummary";
 import type {
   ReconciliationComparison,
   RunDetail,
@@ -33,6 +34,7 @@ export function RunInspection({
   if (run.benchmark)
     return (
       <BenchmarkRunInspection
+        key={run.id}
         workspace={workspace}
         run={run}
         number={number}
@@ -255,11 +257,13 @@ function RunComparisonPanel({
   left,
   right,
   graphScope,
+  matchedHybridParent = false,
 }: {
   experiment: string;
   left: string;
   right: string;
   graphScope: GraphScope;
+  matchedHybridParent?: boolean;
 }) {
   const load = useCallback(
     (signal: AbortSignal) => compareRuns(experiment, left, right, signal),
@@ -293,8 +297,14 @@ function RunComparisonPanel({
           {data.benchmark_v4.left.state === "complete" && data.benchmark_v4.right.state === "complete"
             ? <PCGEvaluationComparison left={left} right={right} scope={graphScope} benchmark={data.benchmark_v4} />
             : <p>The metric comparison becomes available after both Benchmark Runs finish.</p>}
-          {data.benchmark_v4.shared_extraction_run_id && (
-            <p>{data.benchmark_v4.reflection
+          {(matchedHybridParent || data.benchmark_v4.completeness || data.benchmark_v4.recovery || data.benchmark_v4.shared_extraction_run_id) && (
+            <p>{matchedHybridParent
+              ? "Paired comparison with this treatment’s original Hybrid Reconciliation Run."
+              : data.benchmark_v4.completeness
+              ? "Paired Exact-Edge Reflector → Evidence Completeness comparison."
+              : data.benchmark_v4.recovery
+              ? "Paired Exact-Edge Reflector → Evidence Recovery comparison."
+              : data.benchmark_v4.reflection
               ? "Verified Parallel Discovery parent and retained worker outputs."
               : data.benchmark_v4.reconciliation
               ? "Verified shared Parallel Discovery worker outputs."
@@ -302,6 +312,9 @@ function RunComparisonPanel({
           )}
           <details>
             <summary>Graph delivery and pipeline diagnostics</summary>
+            {data.benchmark_v4.completeness && <CompletenessComparisonSummary comparison={data.benchmark_v4.completeness} />}
+            {data.benchmark_v4.recovery && <ReconciliationComparisonSummary
+              comparison={data.benchmark_v4.recovery} recovery />}
             {data.benchmark_v4.reflection && <ReconciliationComparisonSummary
               comparison={data.benchmark_v4.reflection} reflector />}
             {data.benchmark_v4.reconciliation && <ReconciliationComparisonSummary
@@ -453,12 +466,17 @@ function BenchmarkRunInspection({
   graphScope: GraphScope;
   canCompare: (run: RunDetail) => boolean;
 }) {
-  const [other, setOther] = useState("");
+  const [other, setOther] = useState(run.hybrid_research?.parent_run_id ?? "");
   const [evidenceOpened, setEvidenceOpened] = useState(false);
   const comparisonReady = canCompare(run);
   const otherReady = runs.some(value => value.id === other && canCompare(value));
   return (
     <section className="run-inspection" aria-label={`Run ${number} details`}>
+      {run.hybrid_research && <dl className="architecture-baseline-usage" aria-label="Hybrid research findings">
+        <div><dt>Canary safety</dt><dd>{run.hybrid_research.canary_safety}</dd></div>
+        <div><dt>Documentary quality</dt><dd>{run.hybrid_research.documentary_quality}</dd></div>
+        <div><dt>Architecture progression</dt><dd>{run.hybrid_research.progression}</dd></div>
+      </dl>}
       <details className="case-evidence-disclosure" onToggle={(event) => {
         if (event.currentTarget.open) setEvidenceOpened(true);
       }}>
@@ -489,6 +507,7 @@ function BenchmarkRunInspection({
           left={other}
           right={run.id}
           graphScope={graphScope}
+          matchedHybridParent={run.hybrid_research?.parent_run_id === other}
         />
       )}
     </section>
@@ -498,9 +517,10 @@ function BenchmarkRunInspection({
 export function ReconciliationComparisonSummary({
   comparison,
   reflector = false,
-}: { comparison: ReconciliationComparison; reflector?: boolean }) {
+  recovery = false,
+}: { comparison: ReconciliationComparison; reflector?: boolean; recovery?: boolean }) {
   const attachments = comparison.verified_attachments;
-  const heading = reflector ? "Paired Reflector outcomes" : "Paired reconciliation outcomes";
+  const heading = recovery ? "Paired recovery outcomes" : reflector ? "Paired Reflector outcomes" : "Paired reconciliation outcomes";
   return <section aria-label={heading}>
     <h4>{heading}</h4>
     {reflector && <p>Pruning and flag classifications use the qualified Conditions.</p>}

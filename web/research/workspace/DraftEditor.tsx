@@ -15,7 +15,7 @@ import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
 import { CasePicker } from "./CasePicker";
 import { AgentDesignSelect } from "./AgentDesignSelect";
-import { benchmarkConfiguration, compatibleExtractionRuns, usesRetainedWorkers } from "./run-configuration";
+import { benchmarkConfiguration, compatibleExtractionRuns, retainedOriginLabel, usesCompleteness, usesReflectorOrigin, usesRetainedWorkers } from "./run-configuration";
 import { authorizeReviewedRun, freezeDraft, getRun, previewDraft, saveDraft } from "./api";
 import "../configuration/configuration.css";
 
@@ -61,8 +61,10 @@ export function DraftEditor({
   const origins = compatibleExtractionRuns(extractorRuns, design, capabilities.live_task?.task_id, benchmark);
   const designAvailable = designs.some(item => item.id === design?.id);
   const reconciliation = usesRetainedWorkers(design);
-  const originLabel = reconciliation ? "Verified Parallel Discovery origin" : "Verified extraction origin";
-  const originMissing = reconciliation
+  const recovery = usesReflectorOrigin(design);
+  const completeness = usesCompleteness(design);
+  const originLabel = retainedOriginLabel(design);
+  const originMissing = (reconciliation || recovery)
     ? !origins.some(origin => origin.id === configuration.retained_run_id)
     : !configuration.retained_run_id;
   const needsOrigin = !!(isBenchmark && design?.reuse_extraction_from && originMissing);
@@ -101,7 +103,7 @@ export function DraftEditor({
     setError("");
     setState("Checking draft…");
     if (blockedByDesign) {
-      setState(needsOrigin ? `Select a ${reconciliation ? "verified Parallel Discovery origin" : "verified extraction origin"}` : "Choose an available Agent Design");
+      setState(needsOrigin ? `Select a ${recovery ? "verified Exact-Edge v2 origin" : reconciliation ? "verified Parallel Discovery origin" : "verified extraction origin"}` : "Choose an available Agent Design");
       saving(false);
       return;
     }
@@ -145,7 +147,7 @@ export function DraftEditor({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [configuration, id, blockedByDesign, needsOrigin, reconciliation, retry]); // saved is a notification, not an input to persistence.
+  }, [configuration, id, blockedByDesign, needsOrigin, reconciliation, recovery, retry]); // saved is a notification, not an input to persistence.
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (state !== "Saved") {
@@ -167,9 +169,11 @@ export function DraftEditor({
     const matching = compatibleExtractionRuns(extractorRuns, selected, capabilities.live_task?.task_id, benchmark);
     const origin = matching.find(run => run.id === (runId ?? draft.copied_from_run)) ?? matching.at(-1);
     const usesReconciliation = usesRetainedWorkers(selected);
-    const settings = usesReconciliation ? undefined : origin?.plan.preview.proposal;
+    const settings = usesReconciliation || usesReflectorOrigin(selected) ? undefined : origin?.plan.preview.proposal;
     update({
       agent_design_id: selected.id,
+      completeness_mode: usesCompleteness(selected) ? configuration.completeness_mode ?? "search" : undefined,
+      completeness_input_ids: selected.id === configuration.agent_design_id ? configuration.completeness_input_ids : undefined,
       input_mode: selected.reuse_extraction_from ? "saved" : "fresh",
       invocation_cap: configuration.input_ids.length,
       retained_experiment_id: origin ? id : null,
@@ -188,7 +192,10 @@ export function DraftEditor({
       update({
         ...(isBenchmark ? {
           benchmark_v4_sha256: null,
+          evaluation_mode: undefined, judge_attempt_limit: undefined, judge_prompt_sha256: undefined,
           agent_design_id: undefined,
+          completeness_mode: undefined,
+          completeness_input_ids: undefined,
           extractor_version: undefined,
           input_mode: "saved",
           execution_mode: "replay",
@@ -284,8 +291,10 @@ export function DraftEditor({
   const freezeButton = <button type="button" disabled={busy} onClick={() => void freeze()}>
     {working ? unified ? "Starting…" : "Freezing…" : unified ? "Authorize and Run" : "Freeze Run"}
   </button>;
-  const freezeNote = unified
-    ? "One approval covers the Agent Design and the evidence assessment."
+  const freezeNote = configuration.evaluation_mode === "exact_only"
+    ? "One approval covers graph generation for this exact-only diagnostic."
+    : unified
+    ? "One approval covers the Agent Design and canonical semantic evaluation."
     : "Freezing saves the configuration for this Run. You start execution separately.";
   const configurationFields = (
     <div className="draft-configuration" hidden={!!nextRunDialog && reviewing}>
@@ -310,12 +319,30 @@ export function DraftEditor({
             const next = designs.find(item => item.id === identity);
             if (next) selectDesign(next);
           }} />
+          <label>
+            Benchmark evaluation
+            <select value={configuration.evaluation_mode ?? "semantic"} disabled={busy}
+              onChange={event => {
+                const evaluation_mode = event.target.value === "exact_only" ? "exact_only" : "semantic";
+                update(evaluation_mode === "exact_only"
+                  ? { evaluation_mode, judge_attempt_limit: undefined, judge_prompt_sha256: undefined }
+                  : { evaluation_mode });
+              }}>
+              <option value="semantic">Canonical semantic evaluation</option>
+              <option value="exact_only">Exact-only diagnostic</option>
+            </select>
+          </label>
+          {configuration.evaluation_mode !== "exact_only" && <label>
+            Maximum semantic judgment attempts
+            <input type="number" min={0} max={10000} disabled={busy} value={configuration.judge_attempt_limit ?? 192}
+              onChange={event => update({ judge_attempt_limit: event.target.value === "" ? undefined : Number(event.target.value) })} />
+          </label>}
           {designAvailable && design?.reuse_extraction_from && (origins.length > 0 ? (
             <label>
               {originLabel}
               <select value={originMissing ? "" : configuration.retained_run_id ?? ""} disabled={busy}
                 onChange={event => selectDesign(design, event.target.value)}>
-                {reconciliation && originMissing && <option value="">Choose a Run</option>}
+                {(reconciliation || recovery) && originMissing && <option value="">Choose a Run</option>}
                 {origins.map(run => (
                   <option key={run.id} value={run.id}>
                     Run {runNumbers?.[run.id] ?? runIds.indexOf(run.id) + 1} · {run.agent_design?.name}
@@ -323,7 +350,15 @@ export function DraftEditor({
                 ))}
               </select>
             </label>
-          ) : <p>Use a compatible completed {reconciliation ? "Parallel Discovery" : "extraction"} Run in this Experiment.</p>)}
+          ) : <p>Use a compatible completed {recovery ? "Exact-Edge v2" : reconciliation ? "Parallel Discovery" : "extraction"} Run in this Experiment.</p>)}
+          {completeness && <label>
+            Evidence context
+            <select value={configuration.completeness_mode ?? "search"} disabled={busy}
+              onChange={event => update({ completeness_mode: event.target.value === "full_context" ? "full_context" : "search" })}>
+              <option value="search">Shared Source search</option>
+              <option value="full_context">Full frozen Sources</option>
+            </select>
+          </label>}
         </>
       ) : configuration.retained_run_id ? (
         <p>

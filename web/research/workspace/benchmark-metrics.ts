@@ -36,7 +36,9 @@ export function awaitingRunScores(lifecycle: string) {
 }
 
 export function hasUnifiedEvaluation(run: RunDetail) {
-  return run.plan?.preview?.evidence_call_maximum != null;
+  const preview = run.plan?.preview;
+  if (preview?.proposal?.evaluation_mode) return preview.proposal.evaluation_mode === "semantic";
+  return preview?.evidence_call_maximum != null && preview.evidence_call_maximum > 0;
 }
 
 export const evaluationWarningsLabel = "Completed with evaluation warnings";
@@ -63,7 +65,8 @@ export function scorePublication(
 ): ScorePublication {
   if (!hasUnifiedEvaluation(run)) return "published";
   if (awaitingRunScores(run.lifecycle)) return "loading";
-  if (report === "complete" || report === "complete_with_failures") return "published";
+  if (report === "complete" || report === "complete_with_failures"
+    || (report === "pending" && run.plan?.preview.proposal.evaluation_mode === "semantic")) return "published";
   return run.benchmark_v4?.state === "complete" && !report && !error ? "loading" : "unavailable";
 }
 

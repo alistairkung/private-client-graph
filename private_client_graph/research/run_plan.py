@@ -1,4 +1,5 @@
 """Single-configuration execution matrices, additive to historical study plans."""
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -7,13 +8,16 @@ from private_client_graph.extraction import ExtractorVersion
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerRole
 
 from .agent_designs import (
-    HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT, PARALLEL_DISCOVERY_REFLECTOR,
+    EVIDENCE_COMPLETENESS, EVIDENCE_RECOVERY, HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT,
+    PARALLEL_DISCOVERY_REFLECTOR, RETRIEVED_HYBRID_RECONCILIATION,
     AgentDesign, AgentDesignCommitment, get_agent_design, legacy_agent_design,
 )
 from .plan import FiniteExperimentPlan
 from .case_metadata import CaseMetadata
-from .evidence_stage import EvidenceStage
-from .retained_inputs import RetainedDiscoveryLineage, RetainedInputLineage, input_digests
+from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, EvidenceStage, EvaluationMode, flash_peak_pricing
+from .retrieval_contracts import FrozenRetrievalPlan
+from .recovery_inputs import RetainedRecoveryLineage, ordered_source_digest
+from .retained_inputs import RetainedCompletenessLineage, RetainedDiscoveryLineage, RetainedInputLineage, input_digests
 
 
 class ObservationSlot(BaseModel):
@@ -26,6 +30,8 @@ class ObservationSlot(BaseModel):
     extraction_attempt_id: str | None = None
     worker_attempt_ids: dict[WorkerRole, str] | None = Field(default=None, exclude_if=lambda value: value is None)
     reconciliation_attempt_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    completeness_selection_attempt_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    completeness_attempt_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
     reflection_attempt_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
@@ -43,11 +49,17 @@ class RunPlan(FiniteExperimentPlan):
     retained_input_lineage: RetainedInputLineage | None = None
     retained_discovery_lineage: RetainedDiscoveryLineage | None = Field(
         default=None, exclude_if=lambda value: value is None)
+    retained_recovery_lineage: RetainedRecoveryLineage | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+    retained_completeness_lineage: RetainedCompletenessLineage | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+    retrieval: FrozenRetrievalPlan | None = Field(default=None, exclude_if=lambda value: value is None)
     benchmark_v4_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
     benchmark_v5_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
     v5_evidence_calls: int = Field(default=0, ge=0, exclude_if=lambda value: value == 0)
     extractor_version: ExtractorVersion = 'v1'
     agent_design: AgentDesignCommitment | None = Field(default=None, exclude_if=lambda value: value is None)
+    evaluation_mode: EvaluationMode | None = Field(default=None, exclude_if=lambda value: value is None)
     evidence_stage: EvidenceStage | None = Field(default=None, exclude_if=lambda value: value is None)
     evaluator_version: str = 'semantic_edges_v1'
     aggregate_version: Literal['observation_micro_f1_v1'] = 'observation_micro_f1_v1'
@@ -91,13 +103,23 @@ class RunPlan(FiniteExperimentPlan):
         live = self.execution_mode == 'live'
         if live != (self.kind == 'live_experiment'):
             raise ValueError('Live execution requires an explicit live plan')
-        zero_review_matrix = self.is_reflection or (self.benchmark_v5_sha256 and self.is_hybrid_reconciliation)
-        if live and (not self.task_call_cap or (not self.maximum_attempts and not zero_review_matrix)):
+        zero_cost_diagnostic = self.evaluation_mode == 'exact_only' and self.max_calls == 0
+        zero_review_matrix = (self.is_reflection or self.is_evidence_recovery or self.is_completeness
+                              or self.is_retrieved_reconciliation
+                              or bool(self.benchmark_v5_sha256 and self.is_hybrid_reconciliation))
+        if live and not zero_cost_diagnostic and (not self.task_call_cap or (
+                not self.maximum_attempts and not zero_review_matrix)):
             raise ValueError('Live execution requires a paid matrix and explicit task cap')
         if not live and self.task_call_cap:
             raise ValueError('Offline plans cannot authorize paid calls')
         if bool(self.retained_discovery_lineage) != (self.is_reconciliation or self.is_reflection):
             raise ValueError('Retained review requires its own verified Parallel Discovery parent')
+        if bool(self.retrieval) != self.is_retrieved_reconciliation:
+            raise ValueError('A retrieved reconciliation Run requires its frozen retrieval plan')
+        if bool(self.retained_recovery_lineage) != self.is_evidence_recovery:
+            raise ValueError('Evidence Recovery requires retained Exact-Edge lineage')
+        if bool(self.retained_completeness_lineage) != self.is_completeness:
+            raise ValueError('Evidence Completeness requires its own verified Reflector parent')
         if self.benchmark_v5_sha256:
             self._validate_benchmark_v5_matrix()
         elif self.benchmark_v4_sha256:
@@ -113,10 +135,18 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Replay requires saved extractions and no resolution')
         if self.resolver == 'none' and self.repetitions != 1:
             raise ValueError('No resolution has one deterministic observation per input')
-        if self.invocation_cap > 38 and not self.is_parallel_discovery:
+        if self.invocation_cap > 38 and not (self.is_parallel_discovery or self.is_evidence_recovery or self.is_completeness):
             raise ValueError('Invocation cap exceeds the existing limit of 38')
         if self.invocation_cap > self.maximum_attempts or (self.maximum_attempts and not self.invocation_cap):
             raise ValueError('Invocation bound must fit the frozen matrix')
+        if self.evaluation_mode is not None:
+            if (not self.benchmark_v4_sha256 or not live
+                    or (self.evaluation_mode == 'semantic') != (self.evidence_stage is not None)):
+                raise ValueError('Evaluation mode differs from the frozen Benchmark v4 lifecycle')
+            if self.evidence_stage and self.evidence_stage.derivation_version and (
+                    self.evidence_stage.reference_sha256 != self.benchmark_v4_sha256
+                    or self.evidence_stage.agent_peak_pricing != flash_peak_pricing(self.pricing)):
+                raise ValueError('Evaluation authority differs from the frozen graph contract')
         if self.evidence_stage:
             snapshot_stage = self.evidence_stage.reference_kind == 'snapshot'
             reference = self.benchmark_v5_sha256 if snapshot_stage else self.benchmark_v4_sha256
@@ -172,8 +202,14 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Parallel Discovery requires the baseline model settings')
         if len(self.inputs) != 35 or any(sample.sources is None for sample in self.inputs):
             raise ValueError('Benchmark v4 requires all 35 Source-aware frozen inputs')
+        if self.retained_completeness_lineage is not None:
+            self._validate_completeness_matrix(design)
+            return
         if self.retained_discovery_lineage is not None:
             self._validate_retained_discovery_matrix(design)
+            return
+        if self.retained_recovery_lineage is not None:
+            self._validate_recovery_matrix(design)
             return
         origin = self.retained_input_lineage
         if origin is None:
@@ -185,16 +221,34 @@ class RunPlan(FiniteExperimentPlan):
                 or self.run_id == origin.run_id):
             raise ValueError('Benchmark v4 resolution requires one verified extraction origin in this Experiment')
 
+    def _validate_completeness_matrix(self, design: AgentDesign) -> None:
+        origin = self.retained_completeness_lineage
+        assert origin is not None
+        if (self.retained_input_lineage is not None or (self.evidence_stage is not None and self.evaluation_mode is None)
+                or self.settings != design.default_settings() or self.pricing is None
+                or self.invocation_cap != self.maximum_attempts or self.task_call_cap < self.maximum_attempts
+                or (self.experiment_id is not None and origin.experiment_id != self.experiment_id)
+                or self.run_id == origin.run_id):
+            raise ValueError('Completeness requires frozen settings, pricing and a verified parent in this Experiment')
+        if set(origin.conditions) != {sample.sample_id for sample in self.inputs}:
+            raise ValueError('Completeness lineage must cover every frozen Condition')
+        if any(origin.conditions[sample.sample_id].source_digest != input_digests(sample)['source_digest']
+               for sample in self.inputs):
+            raise ValueError('Completeness lineage differs from frozen Sources')
+
     def _validate_retained_discovery_matrix(self, design: AgentDesign) -> None:
         origin = self.retained_discovery_lineage
         assert origin is not None
-        if (self.retained_input_lineage is not None or self.evidence_stage is None
+        if (self.retained_input_lineage is not None or (self.evaluation_mode is None
+                and (self.evidence_stage is None) != self.is_retrieved_reconciliation)
                 or self.settings != design.default_settings()
                 or (self.experiment_id and self.experiment_id != origin.experiment_id)
                 or self.run_id == origin.run_id):
             raise ValueError('Reconciliation requires its frozen settings and a verified parent in this Experiment')
         if set(origin.conditions) != {sample.sample_id for sample in self.inputs}:
             raise ValueError('Parallel Discovery lineage must cover every frozen Condition')
+        if self.retrieval is not None:
+            self._validate_retrieval_plan(origin)
         for sample in self.inputs:
             retained = origin.conditions[sample.sample_id]
             if (retained.source_digest != input_digests(sample)['source_digest']
@@ -208,6 +262,38 @@ class RunPlan(FiniteExperimentPlan):
                     raise ValueError('Reflection lineage requires verified parent publication and request commitments')
             elif any((retained.parent_outcome, retained.parent_graph_digest, retained.request_digest)):
                 raise ValueError('Only reflection lineage binds parent graph publication')
+
+    def _validate_retrieval_plan(self, origin: RetainedDiscoveryLineage) -> None:
+        assert self.retrieval is not None
+        if (not self.run_id or set(self.retrieval.conditions) != set(origin.conditions) or self.pricing is None
+                or self.invocation_cap != self.maximum_attempts or self.task_call_cap < self.maximum_attempts):
+            raise ValueError('Retrieved reconciliation requires a run identity, the complete roster and graph-only budget')
+        binding_digest = self.retrieval.binding.digest
+        for condition_id, frozen in self.retrieval.conditions.items():
+            row = frozen.receipt
+            lineage = origin.conditions[condition_id]
+            unavailable = row.disposition == 'upstream_unavailable'
+            if (row.run_id != self.run_id or row.condition_id != condition_id or row.binding_sha256 != binding_digest
+                    or row.source_digest != lineage.source_digest or row.packet_digest != lineage.packet_digest
+                    or unavailable != (lineage.packet_digest is None)
+                    or row.admits_attempt == (unavailable or row.disposition == 'request_envelope_overflow')
+                    or row.digest != frozen.receipt_sha256):
+                raise ValueError('Retrieval receipt differs from its frozen Condition or disposition')
+
+    def _validate_recovery_matrix(self, design: AgentDesign) -> None:
+        origin = self.retained_recovery_lineage
+        assert origin is not None
+        if (self.retained_input_lineage is not None or self.settings != design.default_settings()
+                or self.experiment_id != origin.experiment_id or self.run_id == origin.run_id
+                or (self.execution_mode == 'live' and (self.task_call_cap < self.max_calls or self.pricing is None))):
+            raise ValueError('Recovery requires its frozen settings, budget and a verified origin in this Experiment')
+        if set(origin.conditions) != {sample.sample_id for sample in self.inputs}:
+            raise ValueError('Reflector lineage must cover every frozen Condition')
+        for sample in self.inputs:
+            assert sample.sources is not None
+            condition = origin.conditions[sample.sample_id]
+            if condition.source_digest != ordered_source_digest(sample.sources):
+                raise ValueError('Retained Reflector lineage differs from the frozen Sources')
 
     def benchmark_design(self) -> AgentDesign:
         if self.agent_design is not None:
@@ -227,11 +313,54 @@ class RunPlan(FiniteExperimentPlan):
         return self.agent_design is not None and self.agent_design.id == HYBRID_RECONCILIATION
 
     @property
+    def is_retrieved_reconciliation(self) -> bool:
+        return self.agent_design is not None and self.agent_design.id == RETRIEVED_HYBRID_RECONCILIATION
+
+    @property
+    def graph_output_tokens(self) -> int:
+        if self.is_evidence_recovery:
+            from .provider import RECOVERY_OUTPUT_LIMIT
+            return RECOVERY_OUTPUT_LIMIT
+        if self.is_completeness:
+            from private_client_graph.extraction.evidence_completeness import COMPLETENESS_OUTPUT_LIMIT
+            return COMPLETENESS_OUTPUT_LIMIT
+        return AGENT_OUTPUT_LIMIT
+
+    @property
+    def reconciliation_usd_ceiling(self) -> Decimal:
+        if not self.is_retrieved_reconciliation or self.pricing is None:
+            raise ValueError('Provider context spending applies to retrieved reconciliation')
+        return self.pricing.maximum_context_usd(AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, self.maximum_attempts)
+
+    @property
+    def uses_final_supported_response(self) -> bool:
+        return self.is_hybrid_reconciliation or self.is_retrieved_reconciliation
+
+    @property
     def is_reflection(self) -> bool:
         return self.agent_design is not None and self.agent_design.id == PARALLEL_DISCOVERY_REFLECTOR
 
     @property
+    def is_evidence_recovery(self) -> bool:
+        return self.agent_design is not None and self.agent_design.id == EVIDENCE_RECOVERY
+
+    @property
+    def is_completeness(self) -> bool:
+        return self.agent_design is not None and self.agent_design.id == EVIDENCE_COMPLETENESS
+
+    @property
+    def unified_benchmark_execution(self) -> bool:
+        return (self.evaluation_mode is not None or self.evidence_stage is not None or self.is_evidence_recovery or self.is_completeness
+                or self.is_retrieved_reconciliation)
+
+    @property
     def maximum_attempts(self) -> int:
+        if self.retrieval is not None:
+            return self.retrieval.maximum_attempts
+        if self.retained_completeness_lineage is not None:
+            return self.retained_completeness_lineage.maximum_attempts
+        if self.retained_recovery_lineage is not None:
+            return self.retained_recovery_lineage.flag_count * 2
         if self.retained_discovery_lineage is not None:
             return self.retained_discovery_lineage.eligible_count
         extractions = len(self.inputs) * self.fresh_extractions if self.input_mode == 'fresh' else 0
@@ -244,7 +373,12 @@ class RunPlan(FiniteExperimentPlan):
         for template in self.inputs:
             eligible = (self.retained_discovery_lineage is not None
                         and self.retained_discovery_lineage.conditions[template.sample_id].packet_digest is not None)
-            if self.retained_discovery_lineage or (self.benchmark_v4_sha256 and self.retained_input_lineage):
+            if self.retrieval is not None:
+                eligible = self.retrieval.conditions[template.sample_id].receipt.admits_attempt
+            completeness = (self.retained_completeness_lineage is not None
+                            and self.retained_completeness_lineage.conditions[template.sample_id].request_digest is not None)
+            if self.retained_discovery_lineage or (self.benchmark_v4_sha256 and (
+                    self.retained_input_lineage or self.retained_recovery_lineage or self.retained_completeness_lineage)):
                 sample_ids = [f'{template.sample_id}_fresh_01']
             elif self.input_mode == 'fresh':
                 sample_ids = [f'{template.sample_id}_fresh_{index:02d}' for index in range(1, self.fresh_extractions + 1)]
@@ -264,5 +398,9 @@ class RunPlan(FiniteExperimentPlan):
                             if self.is_parallel_discovery else None),
                         reconciliation_attempt_id=(f'{sample_id}-reconciliation'
                             if self.is_reconciliation and eligible else None),
-                        reflection_attempt_id=(f'{sample_id}-reflection' if self.is_reflection and eligible else None)))
+                        reflection_attempt_id=(f'{sample_id}-reflection' if self.is_reflection and eligible else None),
+                        completeness_attempt_id=(f'{sample_id}-completeness' if completeness else None),
+                        completeness_selection_attempt_id=(f'{sample_id}-completeness-selection'
+                            if completeness and self.retained_completeness_lineage is not None
+                            and self.retained_completeness_lineage.mode == 'search' else None)))
         return slots

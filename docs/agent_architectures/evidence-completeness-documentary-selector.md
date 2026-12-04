@@ -1,0 +1,23 @@
+# Documentary justification selector pilot
+
+The control uses selector prompt version 2 and the treatment uses version 3. Both use independent proposal rejection and the same atomic publication policy. The treatment scopes novelty to a material fact or a gap in documentary justification, including authority, provenance, attribution, operative conditions, independent corroboration and applicable limitations. Relevance, standalone qualification and abstention remain required. Model settings, planning, deterministic retrieval, output schema, publication and evaluation semantics are shared.
+
+## Frozen panel and execution
+
+Use B0 and O000 from retained Exact-Edge arm 1 and D0 and CM000 from arm 2, in that order. The confirmation panel was unused by either of the earlier Completeness pilots. Select its Cases using only availability, Source counts and parent Evidence density. Treat the comparison as development confirmation within the existing roster.
+
+Verify the packet digest, clean implementation revision, exact parent and ordered Source commitments, four planner request and HTTP body hashes, task ledger and envelope bounds before dispatch. Obtain an explicit approval referencing the exact pilot digest and bind it to the existing task ledger with an invocation cap of 12. Reserve each named slot before dispatch and seal its outcome or uncertainty with the request commitment, receipt and accounting. An existing reservation spends the slot and forbids reissue. Retain the upper cost bound for attempts with missing usage. Stop dispatch if the committed envelopes or budget fail verification.
+
+For each Condition, send the frozen unchanged planner request once. Derive both selector requests together from its sealed response using `derive_selector_pair`, which executes the shared deterministic scanner once. An invalid plan, empty plan, zero-hit search or either request exceeding its input envelope yields an unpaired Condition with a retained reason. Use the frozen panel and slot order with no replacements. Before reserving either selection, seal the shared planner receipt digest, the common user-message digest, both selector request and HTTP body hashes and their exact input bounds. Odd Conditions run control first and even Conditions run treatment first. Both see the same verified documentary user message and receive only their respective system prompts. Keep evaluation records outside both prompts.
+
+The ceiling is four planner attempts and eight conditional selector attempts. DeepSeek Flash uses JSON-object mode, thinking disabled, no temperature override, a 90-second timeout and no retries. The per-attempt envelope is 65,536 input and 6,144 output tokens, bounded at US$0.0270336 under peak cache-miss pricing. The overall ceiling is **12 attempts and US$0.3244032**. Discovery, Reflector, Evidence Recovery and semantic judge calls are outside this scope. Full Benchmark v4 remains on hold. [DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/)
+
+## Blinded review and progression
+
+Mix published quotations from both variants in a fixed order independent of variant. Give the reviewer the exact relationship, original attachments, each distinct quotation with its Source and offsets, and the full frozen Sources. Hide variants, model explanations and benchmark results until the verdicts are fixed. Treat identical relationship–Source–quotation triples as one review item and apply its verdict to both outcomes. Assign each quotation one of materially complementary, redundant, irrelevant or misleading. Check standalone wording against dates, operative conditions, negation, scope and any applicable later record. Count useful contributions once per relationship and distinct material fact or documentary justification, allowing equivalent excerpts to match. Retain per-Condition execution and rejection records separately from the documentary review.
+
+| Masked item | Relationship | Source and offsets | Material contribution or qualification | Verdict | Documentary basis |
+| --- | --- | --- | --- | --- | --- |
+| | | | | | |
+
+Progression requires at least three matched selector pairs, a schema-valid and successfully published outcome for every attempted selector, complete parent preservation and zero misleading treatment attachments. Require at least one new useful contribution, at least as many distinct useful contributions as the control, at least 75% retention of the control's useful contributions with at most one lost, and a useful share of at least 50% of treatment publications. An empty control useful set satisfies the retention requirement. A smaller matched sample is inconclusive. These criteria govern the pilot and preserve the separate full benchmark decision.

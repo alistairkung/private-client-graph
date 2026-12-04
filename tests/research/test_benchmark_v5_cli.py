@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from test_benchmark_v5_case import DocumentaryProvider
 
 
-def test_yaml_preflight_and_recorded_case_use_same_typed_cli(tmp_path):
+def test_standalone_cli_commissions_publishes_and_verifies_a_benchmark_run(tmp_path):
     root = tmp_path / 'custody'
     request = tmp_path / 'case.yml'
     request.write_text('documentary_brief: PRIVATE COMMISSION\ncriteria:\n  - unit: sources\n    minimum: 1\n')
@@ -28,6 +28,22 @@ def test_yaml_preflight_and_recorded_case_use_same_typed_cli(tmp_path):
     assert result['disposition'] == 'admitted'
     assert result['criteria'][0]['met']
     assert command('verify', result['case_id']) == result
+
+    selection = tmp_path / 'selection.yml'
+    selection.write_text(f'case_ids: [{result["case_id"]}]\nrationale: One standalone recorded Case.\n')
+    snapshot = command('publish', str(selection))
+    assert command('verify', snapshot['digest'], '--kind', 'snapshot')['roster'] == snapshot['roster']
+    evaluation = tmp_path / 'evaluation.yml'
+    evaluation.write_text(f'snapshot: {snapshot["digest"]}\n')
+    candidate = tmp_path / 'candidate.json'
+    candidate.write_text(json.dumps({'extraction': {'payload': {'relationships': [{
+        'source_name': 'Marta Bell', 'relationship_type': 'trustee_of', 'target_name': 'Alder Trust',
+        'source_id': 'deed', 'supporting_text': 'Marta Bell is trustee of Alder Trust.',
+    }]}}}))
+    run = command('evaluation-submit', str(evaluation), '--request-key', 'recorded-run')['run_id']
+    score = command('evaluation-continue', run, '--recorded', str(candidate))
+    assert score['graph_f1'] == score['evidence_adjusted_f1'] == score['proof_completion'] == 1
+    assert command('verify', run, '--kind', 'evaluation') == score
 
 
 def test_interactive_cli_saves_explicit_negative_control_without_submitting(tmp_path, monkeypatch, capsys):

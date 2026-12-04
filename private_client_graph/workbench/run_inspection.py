@@ -25,6 +25,7 @@ from .run_evaluation import evaluate_run, retained_attempts
 from .parallel_discovery_inspection import ParallelDiscoveryInspection
 from .reconciliation_inspection import ReconciliationInspection
 from .reflection_inspection import ReflectionInspection
+from .recovery_inspection import RecoveryInspection
 from .run_evaluation_contracts import Coverage, RunEvaluation
 from .run_lifecycle import can_archive, latest_event
 from .benchmark_contracts import BenchmarkCondition, BenchmarkRun
@@ -56,12 +57,24 @@ class RunObservation(BaseModel):
         default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
 
+    recovery: RecoveryInspection | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+
 
 class ReferenceCostEstimate(BaseModel):
     total: float
     currency: str
     source_url: str
     retrieved_at: str
+
+
+class HybridResearchFindings(BaseModel):
+    parent_run_id: str
+    arm: int
+    canary_safety: str
+    documentary_quality: str
+    progression: str
 
 
 class RunDetail(BaseModel):
@@ -91,6 +104,8 @@ class RunDetail(BaseModel):
     authorized_invocations: list[str]
     attempts: list[dict[str, Any]]
     pricing: dict[str, Any] | None = None
+    hybrid_research: HybridResearchFindings | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
     agent_design: AgentDesignLabel | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
 
@@ -104,6 +119,9 @@ def read_run(root: Path, experiment_id: str, identity: str) -> RunDetail:
         from .workspaces import read_record
         membership = read_record(membership_path)
         if membership.get('read_only_import'):
+            if membership.get('import_kind') == 'hybrid-research':
+                from .hybrid_study import read_imported_hybrid
+                return read_imported_hybrid(root, experiment_id, identity, membership)
             from .benchmark_v3_import import read_imported_run
             return read_imported_run(root, experiment_id, identity)
     path = root / identity
@@ -152,7 +170,7 @@ def _observations(bundle: Bundle, evaluation: RunEvaluation) -> list[RunObservat
     for slot in bundle.plan.planned_slots:
         row = results.get((slot.sample_id, slot.configuration, slot.repetition))
         sample = inputs.get(slot.sample_id)
-        paired = bundle.plan.benchmark_v4_sha256 and (bundle.plan.retained_input_lineage or bundle.plan.retained_discovery_lineage)
+        paired = bundle.plan.benchmark_v4_sha256 and (bundle.plan.retained_input_lineage or bundle.plan.retained_discovery_lineage or bundle.plan.retained_recovery_lineage or bundle.plan.retained_completeness_lineage)
         fresh = slot.extraction_attempt_id or slot.worker_attempt_ids or paired
         template_id = slot.sample_id.rsplit('_fresh_', 1)[0] if fresh else slot.sample_id
         metadata = bundle.plan.case_metadata.get(template_id)

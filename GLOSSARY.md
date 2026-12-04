@@ -122,3 +122,5 @@ _Avoid_: Intake job, proposed Matter, draft Matter, analysis job, analysis run
 **Prototype Tenant**:
 The single organizational boundary assumed by an isolated synthetic prototype environment. Its Matter Proposals and Matters are publicly readable, while only allowlisted practitioners can change shared state; it is not a production firm or multi-firm tenancy model.
 _Avoid_: Firm, production tenant
+
+**Evidence Completeness** — The extent to which attached Evidence supports the material documentary facts of a represented relationship, including applicable qualifications and complementary facts across Sources.

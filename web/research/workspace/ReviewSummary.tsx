@@ -9,9 +9,13 @@ export function ReviewSummary({
   frozen?: boolean;
 }) {
   const configuration = preview.proposal;
+  const completeness = preview.completeness_call_maximum != null;
+  const recovery = preview.recovery_flag_count != null;
   const reflection = preview.reflection_call_maximum != null;
   const reconciliation = preview.reconciliation_call_maximum != null;
-  const stageAttempts = reflection ? `${preview.reflection_call_maximum} Reflector`
+  const stageAttempts = completeness ? `${preview.completeness_call_maximum} Evidence Completeness` : recovery
+    ? `${preview.recovery_planning_call_maximum} recovery planning · ${preview.recovery_reassessment_call_maximum} conditional reassessment`
+    : reflection ? `${preview.reflection_call_maximum} Reflector`
     : reconciliation ? `${preview.reconciliation_call_maximum} reconciliation`
     : `${preview.resolution_call_maximum} resolver`;
   return (
@@ -27,7 +31,11 @@ export function ReviewSummary({
       <dl className="review-summary">
         <dt>Pipeline</dt>
         <dd>
-          {reflection ? "Reflect on published parent graph → Build graph"
+          {completeness ? configuration.completeness_mode === "full_context"
+            ? "Read full frozen Sources → Validate additions → Publish Evidence"
+            : "Plan gaps → Search frozen Sources → Select Evidence → Validate additions"
+            : recovery ? "Plan missing fact → Search frozen Sources → Reassess exact target → Build graph"
+            : reflection ? "Reflect on published parent graph → Build graph"
             : reconciliation ? "Reconcile retained worker outputs → Build graph"
             : configuration.resolver === "generative"
             ? "Generative Resolver → Build graph"
@@ -35,7 +43,8 @@ export function ReviewSummary({
         </dd>
         <dt>Inputs</dt>
         <dd>
-          {reflection ? "Verified Parallel Discovery parent Run and frozen Sources"
+          {completeness || recovery ? "Verified Exact-Edge v2 parent Run and frozen Sources"
+            : reflection ? "Verified Parallel Discovery parent Run and frozen Sources"
             : reconciliation ? "Verified Parallel Discovery worker outputs"
             : configuration.input_mode === "saved"
             ? configuration.benchmark_v4_sha256 ? "Verified candidates inherited from the selected Run" : "Saved extractions"
@@ -47,18 +56,33 @@ export function ReviewSummary({
             <dt>Agent Design</dt>
             <dd>{preview.agent_design.name}</dd>
           </>}
-          {(reflection || reconciliation) && configuration.retained_run_id && <>
+          {(completeness || recovery || reflection || reconciliation) && configuration.retained_run_id && <>
             <dt>Verified parent Run</dt>
             <dd><code>{configuration.retained_run_id}</code></dd>
+          </>}
+          {preview.graph_request_input_limit_bytes != null && <><dt>Graph request envelope</dt>
+            <dd>{preview.graph_request_input_limit_bytes.toLocaleString()} bytes</dd></>}
+          {configuration.evaluation_mode && <>
+            <dt>Evaluation</dt><dd>{configuration.evaluation_mode === "semantic" ? "Canonical semantic evaluation" : "Exact-only diagnostic"}</dd>
+          </>}
+          {preview.graph_maximum_usd != null && <>
+            <dt>Graph authorization ceiling</dt>
+            <dd>{preview.matrix_call_maximum} attempts · USD {preview.graph_maximum_usd}</dd>
+          </>}
+          {preview.judge_maximum_usd != null && <>
+            <dt>Semantic authorization ceiling</dt>
+            <dd>{preview.evidence_call_maximum} attempts · USD {preview.judge_maximum_usd}</dd>
           </>}
           {preview.evidence_call_maximum != null && <>
             <dt>Whole Run limit</dt>
             <dd>{preview.total_call_maximum} calls · USD ${(Math.ceil((preview.maximum_cost_usd ?? 0) * 100) / 100).toFixed(2)} estimated maximum</dd>
             <dt>Task allowance</dt>
             <dd>{preview.task_paid_usage} used · cap {preview.task_paid_allowance} → {configuration.task_call_cap}</dd>
-            <dt>Per-call token ceilings</dt>
-            <dd>Agent input/output {preview.agent_token_limits?.join(" / ")} · Judge input/output {preview.evidence_token_limits?.join(" / ")}</dd>
+            {preview.judge_provider_context_tokens && <><dt>Provider limits</dt>
+              <dd>Graph context/output {preview.agent_token_limits?.join(" / ")} · Judge context/output{" "}
+                {preview.judge_provider_context_tokens} / {preview.evidence_token_limits?.[1]}</dd></>}
           </>}
+          {recovery && <><dt>Original unresolved flags</dt><dd>{preview.recovery_flag_count}</dd></>}
           <dt>Provider attempt maxima</dt>
           <dd>{preview.extraction_call_maximum} extraction · {stageAttempts}
             {preview.evidence_call_maximum != null && ` · ${preview.evidence_call_maximum} evidence judge`}

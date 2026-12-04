@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Any, Literal, TypedDict, TypeVar
+from typing import TYPE_CHECKING, Annotated, Any, Literal, TypedDict, TypeVar, cast
 
 from benchmark_v3.exploratory_consensus import Citation, Position, Review
 from langgraph.graph import END, START, StateGraph
@@ -27,6 +27,10 @@ from .reviewer import ReviewerResponse, canonicalize_review
 from .remediation import (ArtifactIssue, Diagnostic, OutputContractFailure, RemediationFailure,
                           execute_task, portable_schema, validate_stage_output as validate_stage_output)
 from .storage import DefinitiveConnectionFailure, Journal, put_record, read_record, retry_slot
+
+
+if TYPE_CHECKING:
+    from private_client_graph.extraction.evidence_recovery import RecoverySearchPlan
 
 
 PROMPTS = {
@@ -181,6 +185,11 @@ class PhraseHint:
 class EvidenceSearch:
     hints: tuple[PhraseHint, ...]
     flag_id: str = 'reference-adjudication'
+
+
+def scan_case_sources(plan: EvidenceSearch, sources: tuple[Source, ...]) -> dict:
+    # The shared scanner reads only the flag and phrase hints. V5 validates its own term inventory.
+    return scan_recovery_sources(cast('RecoverySearchPlan', plan), sources).model_dump(mode='json')
 
 
 class State(TypedDict, total=False):
@@ -483,15 +492,26 @@ def _adjudicate(request: CaseRequest, journal: Journal, state: State) -> State:
     if profile.search_followup:
         terms = _ask(journal, f'{prefix}-search', 'search_plan', inputs, profile.adjudicator, SearchTerms)
         search = EvidenceSearch(tuple(PhraseHint(f'h{index}', term) for index, term in enumerate(terms.terms, 1)))
-        inputs['search'] = scan_recovery_sources(search, sources).model_dump(mode='json')
+        inputs['search'] = scan_case_sources(search, sources)
     cutoff = date.fromisoformat(state['matter']['cutoff'])
 
+    derive_single_source = bool(request.limits.construction_handoff)
+
+    def validated_reference(ruling: Adjudication) -> Reference:
+        return qualify(sources, cutoff, reviews, profile.threshold, ruling, derive_single_source=derive_single_source)
+
     def validate(ruling: Adjudication) -> None:
-        qualify(sources, cutoff, reviews, profile.threshold, ruling)
+        validated_reference(ruling)
 
     ruling = _ask(journal, f'{prefix}-adjudicate', 'adjudicate', inputs, profile.adjudicator, Adjudication,
                   validate=validate, native_evidence=state.get('native_evidence', False))
-    reference = qualify(sources, cutoff, reviews, profile.threshold, ruling)
+    reference = validated_reference(ruling)
+    if reference.adjudication != ruling:
+        journal.retain(f'{prefix}-adjudication.projection.json', {
+            'policy': 'pcg-v5-approved-single-source-v1',
+            'original_adjudication': value_digest(ruling.model_dump(mode='json')),
+            'adjudication': reference.adjudication.model_dump(mode='json'),
+        })
     return {'reference': reference.model_dump(mode='json')}
 
 

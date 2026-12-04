@@ -4,15 +4,19 @@ The registry is provisioned explicitly once, not when a bundle is created or an
 index is rebuilt. Authorization records are the task's append-only cap history.
 """
 from contextlib import contextmanager
+from collections.abc import Mapping
 import fcntl
 import json
 import re
 from pathlib import Path
-from typing import Iterator, Literal, TYPE_CHECKING
+from typing import Any, Iterator, Literal, TYPE_CHECKING
 from uuid import uuid4
 
 from .artifacts import BudgetExceeded, checksum, utc_now, write_json_once
-from .provider import TokenUsage
+from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, exceeds_provider_limits, flash_peak_pricing
+from .provider import ModelRequest, TokenUsage, json_request_envelope, model_request_digest
+from .retained_graph_plan import GraphModelAllowance, RetainedGraphPlan
+from .run_plan import RunPlan
 
 if TYPE_CHECKING:
     from .artifacts import Bundle
@@ -120,7 +124,140 @@ def read_run_authorization(bundle: 'Bundle', invocation: str) -> dict:
         raise ValueError('Approval does not match this plan, task and invocation')
     if record != json.loads((bundle.path / 'authorizations' / f'{invocation}.json').read_text()):
         raise ValueError('Approval publication is incomplete')
+    plan = bundle.plan
+    grant = benchmark_stage_grant(plan)
+    if any(record.get(key) != value for key, value in grant.items()):
+        raise ValueError('Approved graph or semantic ceiling differs from the frozen Run')
+    if isinstance(plan, RetainedGraphPlan):
+        _hybrid_phase_slots(plan, record)
+    elif isinstance(plan, RunPlan) and plan.is_retrieved_reconciliation and not grant:
+        if (record.get('invocation_cap') != plan.maximum_attempts
+                or any(record.get(key) != value for key, value in reconciliation_grant(plan).items())):
+            raise ValueError('Approved reconciliation attempt or dollar ceiling differs from the frozen Run')
     return record
+
+
+def benchmark_stage_grant(plan: RunPlan | RetainedGraphPlan | object) -> dict[str, Any]:
+    if not isinstance(plan, (RunPlan, RetainedGraphPlan)):
+        return {}
+    if isinstance(plan, RunPlan) and plan.evaluation_mode == 'exact_only':
+        return {'invocation_cap': plan.maximum_attempts, 'evaluation_derivation': 'exact_only',
+                'graph_attempt_cap': plan.maximum_attempts,
+                'graph_usd_ceiling': str(flash_peak_pricing(plan.pricing).maximum_context_usd(
+                    AGENT_INPUT_LIMIT, plan.graph_output_tokens, plan.maximum_attempts)),
+                'graph_provider_context_tokens': AGENT_INPUT_LIMIT, 'graph_output_tokens': plan.graph_output_tokens,
+                'judge_attempt_cap': 0, 'judge_usd_ceiling': '0'}
+    stage = plan.evidence_stage
+    if stage is None or stage.derivation_version is None:
+        return {}
+    limit = plan.admission.output_tokens if isinstance(plan, RetainedGraphPlan) and plan.admission else (
+        plan.graph_output_tokens if isinstance(plan, RunPlan) else AGENT_OUTPUT_LIMIT)
+    return {'invocation_cap': plan.maximum_attempts + stage.judge_calls,
+            'evaluation_derivation': stage.derivation_version,
+            'graph_attempt_cap': plan.maximum_attempts,
+            'graph_usd_ceiling': str(stage.graph_max_usd(plan.maximum_attempts, limit)),
+            'graph_provider_context_tokens': stage.agent_input_tokens, 'graph_output_tokens': limit,
+            'judge_attempt_cap': stage.judge_calls, 'judge_usd_ceiling': str(stage.judge_max_usd),
+            'judge_provider_context_tokens': stage.judge_context_tokens, 'judge_output_tokens': stage.judge_output_tokens}
+
+
+def require_graph_usage_within_approval(plan: RunPlan | RetainedGraphPlan, row: Mapping[str, Any]) -> None:
+    stage = plan.evidence_stage
+    has_contract = (stage is not None and stage.derivation_version is not None
+                    or isinstance(plan, RunPlan) and plan.evaluation_mode == 'exact_only')
+    if not has_contract or not row.get('response'):
+        return
+    usage = TokenUsage.model_validate(row['response']['usage'])
+    output = plan.admission.output_tokens if isinstance(plan, RetainedGraphPlan) and plan.admission else (
+        plan.graph_output_tokens if isinstance(plan, RunPlan) else AGENT_OUTPUT_LIMIT)
+    if (exceeds_provider_limits(usage, AGENT_INPUT_LIMIT, output)
+            or any(value is not None and value < 0
+                   for value in (usage.input_tokens, usage.output_tokens, usage.cached_tokens))
+            or (usage.input_tokens is not None and (usage.cached_tokens or 0) > usage.input_tokens)):
+        raise BudgetExceeded('Reported graph usage exceeded or invalidated the approved provider limits')
+
+
+def reconciliation_grant(plan: RunPlan) -> dict[str, str | int]:
+    return {'reconciliation_usd_ceiling': str(plan.reconciliation_usd_ceiling),
+            'provider_context_tokens': AGENT_INPUT_LIMIT, 'output_tokens': AGENT_OUTPUT_LIMIT}
+
+
+def _hybrid_phase_slots(plan: RetainedGraphPlan, authority: dict) -> tuple[GraphModelAllowance, ...]:
+    phase = authority.get('hybrid_phase')
+    if phase == 'combined':
+        if (not plan.evidence_stage or not plan.evidence_stage.derivation_version or plan.admission is None
+                or authority['request'].get('hybrid_phase') is not None
+                or authority['task_cap'] != plan.admission.remainder_task_cap
+                or authority.get('hybrid_usd_ceiling') != str(plan.maximum_usd(plan.admission.slots))):
+            raise ValueError('Combined authority differs from the retained graph plan')
+        return plan.admission.slots
+    if (plan.admission is None or phase not in ('canary', 'remainder')
+            or authority.get('request', {}).get('hybrid_phase') != phase
+            or authority['task_cap'] != plan.admission.task_cap(phase)):
+        raise ValueError('Live authority does not grant the frozen Hybrid phase')
+    slots = plan.phase_slots(phase)
+    if (authority['invocation_cap'] != len(slots)
+            or authority.get('hybrid_usd_ceiling') != str(plan.maximum_usd(slots))):
+        raise ValueError('Hybrid authority differs from the frozen attempt or dollar ceiling')
+    return slots
+
+
+def _hybrid_slot(plan: RetainedGraphPlan, slots: tuple[GraphModelAllowance, ...], record: Mapping[str, Any]
+                 ) -> GraphModelAllowance:
+    slot = next((slot for slot in slots if slot.attempt_id == record['attempt_id']), None)
+    if slot is None:
+        raise ValueError('Attempt is outside the approved Hybrid phase')
+    request = ModelRequest.model_validate(record['request'])
+    commitment = record.get('commitment', {})
+    condition = next(row for row in plan.conditions if row.id == slot.condition)
+    step = next(step for step in condition.steps if step.id == slot.operation)
+    digest = model_request_digest(request)
+    if (request.stage != slot.operation or request.settings != plan.settings
+            or commitment.get('projection') != condition.projection_digest or commitment.get('rule') != step.rule
+            or commitment.get('request_digest') != digest or (step.request_digest and step.request_digest != digest)
+            or set(commitment.get('predecessors', {})) != set(step.predecessors)):
+        raise ValueError('Reservation differs from its Hybrid model request commitment')
+    if json_request_envelope(request) > slot.request_envelope_bytes:
+        raise BudgetExceeded('Hybrid request exceeds its frozen wire envelope')
+    return slot
+
+
+def verify_hybrid_reservations(bundle: 'Bundle', attempt_ids: set[str]) -> None:
+    experiment = bundle.manifest['experiment_id']
+    paths = (bundle.task_ledger / 'reservations').glob(f'{experiment}-*.json')
+    retained = {path.stem.removeprefix(f'{experiment}-') for path in paths
+                if is_graph_attempt(json.loads(path.read_text()))}
+    if retained != attempt_ids:
+        raise ValueError('Hybrid reservations differ from shared custody. Recover the Run before replay.')
+
+
+def verify_retained_attempt(bundle: 'Bundle', attempt_id: str, attempt: Mapping[str, Any],
+                            verified_invocations: set[str]) -> None:
+    prefix = f'{bundle.path.name}-'
+    authority = attempt.get('authorization', '')
+    if not authority.startswith(prefix):
+        raise ValueError('Retained attempt has no matching live authorization')
+    invocation = authority.removeprefix(prefix)
+    if invocation not in verified_invocations:
+        read_run_authorization(bundle, invocation)
+        verified_invocations.add(invocation)
+    identity = bundle.manifest['experiment_id']
+    ledger = bundle.task_ledger / 'reservations' / f'{identity}-{attempt_id}.json'
+    started = bundle.path / 'attempts' / f'{attempt_id}.started.json'
+    reservation = json.loads(ledger.read_text())
+    if (reservation.get('attempt_id') != attempt_id or reservation.get('authorization') != authority
+            or reservation.get('request') != attempt['request']
+            or (started.exists() and json.loads(started.read_text()) != reservation)):
+        raise ValueError('Retained attempt differs from the shared reservation')
+    plan = bundle.plan
+    if isinstance(plan, RetainedGraphPlan) and is_graph_attempt(dict(attempt)):
+        grant = read_run_authorization(bundle, invocation)
+        _hybrid_slot(plan, _hybrid_phase_slots(plan, grant), reservation)
+        if attempt['status'] == 'completed':
+            usage = TokenUsage.model_validate(attempt['response']['usage'])
+            assert plan.admission is not None
+            if exceeds_provider_limits(usage, plan.admission.provider_context_tokens, plan.admission.output_tokens):
+                raise ValueError('Reported provider usage exceeds the frozen Hybrid allowance')
 
 
 def recover_reservations(bundle: 'Bundle') -> None:
@@ -165,7 +302,10 @@ def _reserve(bundle: 'Bundle', entries: list[tuple[Path, dict]]) -> bool:
             if path.exists():
                 raise FileExistsError(path)
         batch_size = len(entries)
-        if bundle.attempt_count + batch_size > bundle.plan.max_calls:
+        maximum = bundle.plan.max_calls
+        if 'evaluation_derivation' in authority:
+            maximum = authority['invocation_cap']
+        if bundle.attempt_count + batch_size > maximum:
             raise BudgetExceeded('Frozen matrix allowance exhausted')
         state = task_state(bundle.task_ledger)
         records = [json.loads(p.read_text()) for p in reservations.glob('*.json')]
@@ -177,6 +317,20 @@ def _reserve(bundle: 'Bundle', entries: list[tuple[Path, dict]]) -> bool:
             raise BudgetExceeded('Approved invocation allowance exhausted; explicit continuation required')
         if state['used'] + batch_size > authority['task_cap']:
             raise BudgetExceeded('Shared task allowance exhausted; new explicit approval required')
+        graph_pending = [record for _, _, record in pending if is_graph_attempt(record)]
+        if 'evaluation_derivation' in authority:
+            _enforce_evaluation_grant(bundle, authority, records, pending)
+        if isinstance(bundle.plan, RetainedGraphPlan):
+            plan = bundle.plan
+            slots = _hybrid_phase_slots(plan, authority)
+            added = tuple(_hybrid_slot(plan, slots, record) for record in graph_pending)
+            already_reserved = {r['attempt_id'] for r in records if r['authorization'].startswith(f'{bundle.path.name}-')}
+            spent = tuple(slot for slot in slots if slot.attempt_id in already_reserved)
+            if plan.maximum_usd(spent + added) > plan.maximum_usd(slots):
+                raise BudgetExceeded('Frozen Hybrid phase dollar ceiling exhausted')
+        elif isinstance(bundle.plan, RunPlan) and bundle.plan.is_retrieved_reconciliation:
+            for record in graph_pending:
+                _verify_reconciliation_slot(bundle.plan, record)
         # Shared records spend the slots, even if publication or dispatch is interrupted.
         authorized = [(path, shared, {**record, 'authorization': authority['authorization']})
                       for path, shared, record in pending]
@@ -185,6 +339,36 @@ def _reserve(bundle: 'Bundle', entries: list[tuple[Path, dict]]) -> bool:
         for path, _, record in authorized:
             write_json_once(path, record)
         return True
+
+
+def _enforce_evaluation_grant(bundle: 'Bundle', grant: dict, records: list[dict],
+                              pending: list[tuple[Path, Path, dict]]) -> None:
+    from .semantic_evidence.assessment import verify_run_reservation
+
+    new = [record for _, _, record in pending]
+    already = [row for row in records if row['authorization'] == grant['authorization']]
+    graph_count = sum(is_graph_attempt(row) for row in [*already, *new])
+    if (graph_count > grant['graph_attempt_cap']
+            or len(already) + len(new) - graph_count > grant['judge_attempt_cap']):
+        raise BudgetExceeded('The frozen graph or semantic stage allowance is exhausted')
+    for row in new:
+        if not is_graph_attempt(row):
+            verify_run_reservation(bundle, row)
+
+
+def _verify_reconciliation_slot(plan: RunPlan, record: Mapping[str, Any]) -> None:
+    from .retrieval_run import attempt_commitment
+
+    assert plan.retrieval is not None
+    slot = next((slot for slot in plan.planned_slots
+                 if slot.reconciliation_attempt_id == record['attempt_id']), None)
+    if slot is None:
+        raise ValueError('Attempt is outside the frozen reconciliation inventory')
+    condition = plan.retrieval.conditions[slot.sample_id.removesuffix('_fresh_01')]
+    commitment = attempt_commitment(condition)
+    request = ModelRequest.model_validate(record['request'])
+    if record.get('commitment') != commitment or model_request_digest(request) != commitment['request_digest']:
+        raise ValueError('Reservation differs from the frozen reconciliation request')
 
 
 def authorize_external_invocation(root: Path, *, purpose: str, task_cap: int,

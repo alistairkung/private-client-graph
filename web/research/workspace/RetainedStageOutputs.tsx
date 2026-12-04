@@ -3,6 +3,8 @@ import type {
   RunDetail, RunObservation, SourcedRelationshipCandidate,
 } from "../shared/contracts";
 import { DeterministicProcessing, ReconciliationOutputs } from "./ReconciliationOutputs";
+import { CompletenessOutputs } from "./CompletenessOutputs";
+import { RecoveryOutputs } from "./RecoveryOutputs";
 import { ReflectionOutputs } from "./ReflectionOutputs";
 import { usesRetainedWorkers } from "./run-configuration";
 
@@ -10,12 +12,13 @@ type WorkerInput = NonNullable<RunObservation["reconciliation"]>["inputs"][numbe
 
 export function RetainedStageOutputs({ run }: { run: RunDetail }) {
   const conditions = run.observations.filter(observation =>
-    observation.parallel_discovery || observation.reconciliation || observation.reflection,
+    observation.parallel_discovery || observation.reconciliation || observation.reflection || observation.recovery || observation.result?.completeness,
   );
-  const groupedAttemptIds = new Set(conditions.flatMap(({ parallel_discovery, reconciliation, reflection }) => [
+  const groupedAttemptIds = new Set(conditions.flatMap(({ parallel_discovery, reconciliation, reflection, recovery }) => [
     ...(parallel_discovery?.workers.map(worker => worker.attempt_id) ?? []),
     reconciliation?.attempt_id,
     reflection?.attempt_id,
+    ...(recovery?.flags.flatMap(flag => [flag.planning.attempt_id, flag.reassessment?.attempt_id]) ?? []),
   ]));
   const attempts = run.attempts?.filter(attempt => !groupedAttemptIds.has(String(attempt.attempt_id))) ?? [];
   if (!conditions.length && !attempts.length) return null;
@@ -24,7 +27,7 @@ export function RetainedStageOutputs({ run }: { run: RunDetail }) {
     <summary>Retained stage outputs</summary>
     <p>The evaluation uses the final graph.</p>
     {run.pipeline_usage?.origin_run_id && <p>
-      {usesRetainedWorkers(run.agent_design) ? "Worker" : "Extraction"} receipts are retained in Run {run.pipeline_usage.origin_run_id}.
+      {usesRetainedWorkers(run.agent_design) ? "Worker" : run.observations.some(item => item.result?.completeness) ? "Reflector" : "Extraction"} receipts are retained in Run {run.pipeline_usage.origin_run_id}.
     </p>}
     {conditions.map(observation => <details key={observation.id}>
       <summary>{observation.benchmark
@@ -33,10 +36,11 @@ export function RetainedStageOutputs({ run }: { run: RunDetail }) {
     </details>)}
     {attempts.map((attempt, index) => {
       const request = attempt.request as { stage?: string } | undefined;
-      const response = attempt.response as { payload?: unknown; error_type?: string } | undefined;
+      const response = attempt.response as { payload?: unknown; raw_response?: unknown; error_type?: string } | undefined;
+      const completeness = request?.stage?.startsWith("completeness");
       return <details key={String(attempt.attempt_id ?? index)}>
         <summary>{request?.stage ?? "Provider stage"} · {String(attempt.attempt_id)} · {String(attempt.status)}</summary>
-        <pre>{JSON.stringify(response?.payload ?? { error: response?.error_type ?? attempt.error_type ?? null }, null, 2)}</pre>
+        <pre>{JSON.stringify(response?.payload ?? (completeness ? response?.raw_response : undefined) ?? { error: response?.error_type ?? attempt.error_type ?? null }, null, 2)}</pre>
       </details>;
     })}
   </details>;
@@ -45,16 +49,20 @@ export function RetainedStageOutputs({ run }: { run: RunDetail }) {
 export function ConditionStageOutputs({ observation, parentExperimentId }: {
   observation: RunObservation; parentExperimentId: string;
 }) {
-  const { parallel_discovery: discovery, reconciliation, reflection } = observation;
+  const { parallel_discovery: discovery, reconciliation, reflection, recovery } = observation;
+  if (observation.result?.completeness) {
+    return <CompletenessOutputs audit={observation.result.completeness} parentExperimentId={parentExperimentId} />;
+  }
   return <>
+    {recovery && <RecoveryOutputs recovery={recovery} parentExperimentId={parentExperimentId} />}
     {reflection && <ReflectionOutputs reflection={reflection} parentExperimentId={parentExperimentId} />}
     {discovery?.pair_seconds != null && <p>Worker pair elapsed time · {discovery.pair_seconds.toFixed(2)} s</p>}
-    <WorkerOutput label="Graph Worker" worker={discovery?.workers.find(worker => worker.role === "graph_worker")}
-      inputs={reconciliation?.inputs} />
-    <WorkerOutput label="Evidence Worker" worker={discovery?.workers.find(worker => worker.role === "evidence_worker")}
-      inputs={reconciliation?.inputs} />
-    {reconciliation ? <ReconciliationOutputs observation={observation} reconciliation={reconciliation} />
-      : <MergeOutput merge={discovery?.merge ?? null} parent={!!reflection} />}
+    {!recovery && <WorkerOutput label="Graph Worker" worker={discovery?.workers.find(worker => worker.role === "graph_worker")}
+      inputs={reconciliation?.inputs} />}
+    {!recovery && <WorkerOutput label="Evidence Worker" worker={discovery?.workers.find(worker => worker.role === "evidence_worker")}
+      inputs={reconciliation?.inputs} />}
+    {!recovery && (reconciliation ? <ReconciliationOutputs observation={observation} reconciliation={reconciliation} />
+      : <MergeOutput merge={discovery?.merge ?? null} parent={!!reflection} />)}
     {reconciliation?.deterministic_processing &&
       <DeterministicProcessing processing={reconciliation.deterministic_processing} />}
   </>;

@@ -5,6 +5,7 @@ from typing import Any
 from .artifacts import checksum
 from .fixtures import ROOT
 from .provider import ModelRequest, ModelResponse
+from .recovery_inputs import request_digest
 
 
 def recorded_response(request: ModelRequest, *, records: dict[str, Any] | None = None) -> ModelResponse:
@@ -20,6 +21,8 @@ def recorded_response(request: ModelRequest, *, records: dict[str, Any] | None =
 
 def recording_key(request: ModelRequest) -> str:
     """Keep attributed recordings distinct from legacy source-string snapshots."""
+    if request.recovery_planning is not None or request.recovery_reassessment is not None:
+        return request_digest(request)
     if request.sources is not None:
         raw = json.dumps([source.model_dump() for source in request.sources], sort_keys=True)
         prefix = 'sourced:' if request.extractor_version == 'v1' else f'sourced:{request.extractor_version}:'

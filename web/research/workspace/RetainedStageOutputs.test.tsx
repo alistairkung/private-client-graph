@@ -1,7 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it } from "vitest";
-import type { RunDetail, RunObservation } from "../shared/contracts";
+import type { CompletenessAudit, RunDetail, RunObservation } from "../shared/contracts";
+import { CompletenessOutputs } from "./CompletenessOutputs";
 import { RelationshipEvidence } from "./RelationshipEvidence";
 import { RetainedStageOutputs } from "./RetainedStageOutputs";
 
@@ -15,6 +16,27 @@ const condition = {
   kind: "condition", quotations: [{ source_id: "S3", supporting_text: "Delivery must follow approval." }],
   explanation: "The Sources do not confirm delivery.",
 };
+
+it("distinguishes rejected proposals from valid additions withheld by graph fallback", () => {
+  const audit: CompletenessAudit = {
+    parent_run_id: "verified-parent", status: "fallback", eligible_relationship_ids: ["r001"], unresolved: [],
+    attempt_id: null, receipt_sha256: null, request_sha256: null, returned_model: null,
+    failure_detail: "Additive graph construction failed.", search_plan: [], searches: [],
+    selection_receipt_sha256: null, selection_request_sha256: null,
+    proposed: [
+      { relationship_id: "r001", source_id: "S1", quotation: "A proposed quote.", explanation: "Provides authority." },
+      { relationship_id: "r001", source_id: "S2", quotation: "A verified quote.", explanation: "Supplies the date." },
+    ],
+    published_indices: [], duplicate_indices: [], rejections: [
+      { index: 0, reason: "outside_returned_passages", detail: "Quotation is outside the returned passages." },
+    ],
+  };
+  render(<CompletenessOutputs audit={audit} parentExperimentId="experiment" />);
+  const rejected = screen.getByText("r001 · S1 · Rejected").closest("li")!;
+  expect(within(rejected).getByText("Quotation is outside the returned passages.")).toBeVisible();
+  expect(screen.getByText("r001 · S2 · Unpublished")).toBeVisible();
+  expect(screen.getByText(/0 additions · 0 duplicates · 1 rejected/)).toBeVisible();
+});
 
 it("groups original worker outputs and merge provenance by Condition, retaining failed stages", async () => {
   const user = userEvent.setup();
@@ -338,4 +360,45 @@ it("shows a retained Reflector call and proposed decisions while the child graph
   await user.click(screen.getByText("Proposed unresolved flag · Rhea · beneficiary of · Birch Trust"));
   expect(screen.getByText("The delivery date is unclear.")).toBeVisible();
   expect(screen.queryByText(/carried forward|relationship removed|child graph is unavailable/)).not.toBeInTheDocument();
+});
+
+it("groups recovery attempts under their flag and keeps fallback proposals visibly withheld", async () => {
+  const user = userEvent.setup();
+  const recovery = {
+    parent_run_id: "reflector-parent", discovery_run_id: "discovery-parent", status: "fallback",
+    failure_detail: "Preservation check failed", remaining_flag_ids: ["flag-1"],
+    flags: [{
+      flag: { flag_id: "flag-1", relationship: parentDeed, rationale: "Delivery is uncertain.", citations: [], existing_evidence: [] },
+      planning: { attempt_id: "plan-flag-1", status: "completed", request_sha256: "digest", provider_seconds: null },
+      plan: { decision: { flag_id: "flag-1", status: "search", missing_fact: "Was the deed delivered?", hints: [{ id: "h1", kind: "name", text: "Alex" }] } },
+      search: { passages: [{ id: "p001", source_id: "S2", start: 8, end: 26, text: "The deed arrived." }],
+        source_hashes: { S2: "frozen-source-hash" }, coverage: [{ source_id: "S2", eligible_hits: 2, covered_hits: 1, omitted_source_cap: 1, omitted_flag_cap: 0 }] },
+      reassessment: { attempt_id: "reassess-flag-1", status: "completed", request_sha256: "digest" },
+      decision: { decision: { flag_id: "flag-1", status: "confirm", rationale: "Delivery confirmed.", passage_ids: ["p001"], attachments: [] } },
+      applied: false, diagnostic: "Withheld after fallback", added_attachments: [], proposed_attachments: [],
+    }, {
+      flag: { flag_id: "flag-2", relationship: { ...parentDeed, source_name: "Bea" }, rationale: "A separate uncertainty.", citations: [], existing_evidence: [] },
+      planning: { attempt_id: "plan-flag-2", status: "invalid", request_sha256: "digest" },
+      plan: { decision: { flag_id: "wrong-flag", status: "skip", reason: "rationale_mismatch", explanation: "Different claim." } },
+      applied: false, added_attachments: [], proposed_attachments: [],
+    }],
+  };
+  const run = { experiment_id: "experiment", observations: [{ id: "c2", case_id: "C2", recovery }],
+    attempts: [{ attempt_id: "plan-flag-1", status: "completed" }, { attempt_id: "reassess-flag-1", status: "completed" }] } as unknown as RunDetail;
+  render(<RetainedStageOutputs run={run} />);
+  await user.click(screen.getByText("Retained stage outputs"));
+  await user.click(screen.getByText("C2"));
+  await user.click(screen.getByText("Evidence Recovery · fallback"));
+  expect(screen.getByRole("link", { name: /Exact-Edge Reflector parent/ })).toHaveAttribute("href", "#workspace=experiment&run=reflector-parent");
+  await user.click(screen.getByText(/Unresolved \/ withheld · Alex/));
+  expect(screen.getByText("Retained verdict; not applied · confirm")).toBeVisible();
+  expect(screen.queryByText("Applied verdict · confirm")).not.toBeInTheDocument();
+  await user.click(screen.getByText("Source search · 1 verified passages"));
+  expect(screen.getByText(/1 \/ 2 hits covered · 1 omitted/)).toBeVisible();
+  await user.click(screen.getByText("p001 · Source S2 · characters 8–26"));
+  expect(screen.getByText("The deed arrived.")).toBeVisible();
+  expect(screen.queryByText(/Provider stage · plan-flag-1/)).not.toBeInTheDocument();
+  await user.click(screen.getByText(/Unresolved \/ withheld · Bea/));
+  expect(screen.getByText(/Rejected skip/)).toBeVisible();
+  expect(screen.queryByText(/Valid skip/)).not.toBeInTheDocument();
 });

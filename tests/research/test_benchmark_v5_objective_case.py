@@ -396,3 +396,45 @@ def test_unchanged_repair_never_resamples_the_blind_panel(tmp_path):
     assert result.objective_outcome.qualification_rounds == 1
     assert 'unchanged' in result.objective_outcome.reason
     assert verify_case(tmp_path, identity) == result
+
+
+def test_standalone_native_case_projects_single_source_classification_and_completes(tmp_path):
+    from private_client_graph.research.benchmark_v5.providers import construction_route
+
+    profile = preferred_qualification().model_copy(update={'designer': construction_route(), 'max_sources': 1})
+    plan = preflight_case(request(qualification=profile, coordination={'reflection': {'draft_repairs': 0}},
+        criteria=[{'unit': 'formal_targets', 'minimum': 1}],
+        limits={'repairs': 0, 'attempts': 60, 'max_usd': 20, 'total_input_tokens': 2_000_000,
+                'total_output_tokens': 1_000_000, 'native_construction': True,
+                'construction_handoff': 'pcg-v5-construction-handoff-v1'}))
+    identity = submit_case(tmp_path, plan, request_key='standalone-native-projection')
+    baseline = DocumentaryProvider()
+    stages = []
+
+    def provider(packet):
+        stages.append(packet.stage)
+        if packet.stage in {'reflect', 'coordinate'}:
+            names = {tool['function']['name'] for tool in packet.tools}
+            assert 'accept' in names and 'repair_sources' not in names
+            return ProviderResponse(output={}, finish_reason='tool_calls', tool_calls=[{
+                'type': 'function', 'function': {'name': 'accept', 'arguments': '{"rationale":"Fit to proceed."}'}}])
+        if packet.stage == 'search_plan':
+            return answer(terms=['Marta Bell'])
+        if packet.stage == 'utility':
+            assert set(packet.payload) == {'sources', 'cutoff', 'ontology', 'objective', 'inventory'}
+            return utility()
+        if packet.stage == 'adjudicate':
+            original = baseline(packet).output
+            original['rulings'][0]['single_source_check'] = 'complete_no_alternative'
+            return answer(**original)
+        if packet.stage == 'review':
+            assert set(packet.payload) == {'sources', 'cutoff', 'ontology'}
+        return baseline(packet)
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'admitted'
+    assert result.objective_outcome and result.objective_outcome.status == 'completed'
+    assert result.admission and result.admission.reference.proofs[0].multi_source == 'single_source_alternative'
+    assert 'r0-adjudication.projection.json' in result.receipt_digests
+    assert stages.count('adjudicate') == 1 and stages.count('review') == 5
+    assert verify_case(tmp_path, identity) == result

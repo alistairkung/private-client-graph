@@ -5,6 +5,7 @@ import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
@@ -18,7 +19,7 @@ from private_client_graph.models.source import Source
 from private_client_graph.models.sourced_extraction import SourcedRelationshipCandidate
 from private_client_graph.research import benchmark_v4
 from private_client_graph.research.agent_designs import get_agent_design
-from private_client_graph.research.artifacts import Bundle, benchmark_v4_scoring_digest, checksum
+from private_client_graph.research.artifacts import Bundle, benchmark_v4_scoring_digest, checksum, write_json_once
 from private_client_graph.research.benchmark_v4 import BenchmarkWorkload, load_roster, load_workload
 from private_client_graph.research.benchmark_v4_run import evaluate_retained_run, require_frozen_plan
 from private_client_graph.research.benchmark_v4_scoring import evaluate_benchmark_v4
@@ -29,7 +30,7 @@ from private_client_graph.research.evidence_stage import (
 from private_client_graph.research.exploratory_reference import ConsensusReference
 from private_client_graph.research.inputs import ResearchInput
 from private_client_graph.research.parallel_discovery_replay import worker_request
-from private_client_graph.research.provider import ModelRequest, ModelResponse, TokenUsage, request_messages
+from private_client_graph.research.provider import ModelRequest, ModelResponse, TokenUsage, invoke_deepseek, request_messages
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.runner import execute
 from private_client_graph.workbench import benchmark_v4 as workbench
@@ -228,7 +229,10 @@ def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
         ('parallel-discovery', 'Parallel Discovery'),
         ('reasoned-reconciliation', 'Reasoned Reconciliation'),
         ('hybrid-reconciliation', 'Hybrid Reconciliation'),
+        ('bm25-hybrid-reconciliation', 'BM25 Hybrid Reconciliation'),
         ('parallel-discovery-reflector', 'Parallel Discovery + Reflector'),
+        ('parallel-discovery-reflector-evidence-recovery', 'Parallel Discovery + Reflector + Evidence Recovery'),
+        ('parallel-discovery-reflector-evidence-completeness', 'Parallel Discovery + Reflector + Evidence Completeness'),
     ]
     assert all(row['description'] for row in catalogue)
     draft = workbench.default_benchmark_draft(tmp_path)
@@ -473,6 +477,7 @@ def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_
     monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
     monkeypatch.setattr(benchmark_v4, 'load_workload', lambda _: workload)
     monkeypatch.setattr(workbench, 'load_workload', lambda _: workload)
+    monkeypatch.setattr('private_client_graph.research.semantic_evidence.reporting.load_workload', lambda _: workload)
     initialize_task(tmp_path, 'Substituted boundary test')
     draft = workbench.default_benchmark_draft(tmp_path)
     experiment = create_experiment(tmp_path, CreateExperiment(request_id='new', name='Tests'), initial_draft=draft)
@@ -528,6 +533,7 @@ def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_
     research_cli(['inspect', str(bundle.path)])
     cli_json = json.loads(capsys.readouterr().out)
     assert cli_json['quality'] == retained.quality.model_dump(mode='json')
+    assert cli_json['canonical_evaluation']['state'] == 'pending'
     assert 'joint_only_targets' not in cli_json
     research_cli(['inspect', str(bundle.path), '--include-proof-members'])
     private_json = json.loads(capsys.readouterr().out)
@@ -538,6 +544,28 @@ def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_
     research_cli(['summarize', str(bundle.path)])
     assert json.loads(capsys.readouterr().out) == cli_json
     assert not (bundle.path / 'summary.json').exists()
+
+    research_cli(['benchmark-cost-result', str(bundle.path), '--substituted-provider'])
+    cost_result = json.loads(capsys.readouterr().out)
+    assert cost_result['run_id'] == first.id
+    assert cost_result['provider'] == 'substituted'
+    assert cost_result['qualified_f1'] == retained.benchmark_v4.qualified.f1
+    assert cost_result['cost']['estimated_cost'] is None
+    assert cost_result['cost']['unpriced_attempts'] == 35
+    assert 'configuration' not in cost_result
+    assert 'observations' not in cost_result
+
+    from private_client_graph.research.artifacts import write_json_once
+    from private_client_graph.workbench.benchmark_cost import read_ci_cost_results
+
+    handoff = tmp_path / 'ci-benchmark-cost'
+    handoff.mkdir(mode=0o700)
+    path = handoff / f'{first.id}.json'
+    write_json_once(path, cost_result)
+    assert [result.model_dump(mode='json') for result in read_ci_cost_results(tmp_path)] == [cost_result]
+    path.rename(handoff / f'{second.id}.json')
+    with pytest.raises(ValueError, match='filename differs from its Run ID'):
+        read_ci_cost_results(tmp_path)
 
     assert 'attempts' not in summarize(bundle)['operations']
     assert read_run(tmp_path, identity, first.id).benchmark_v4 == retained.benchmark_v4
@@ -824,7 +852,7 @@ def _full_evidence_fixture(template):
     return replace(template, qualified=tuple(qualified), inputs=(*inputs, template.inputs[-1])), predictions
 
 
-@pytest.mark.parametrize('judge_mode', ['exact', 'equivalent', 'invalid', 'legacy_limit', 'failed', 'interrupt', 'over_limit', 'parallel'])
+@pytest.mark.parametrize('judge_mode', ['exact', 'equivalent', 'invalid', 'legacy_limit', 'failed', 'interrupt', 'over_limit', 'parallel', 'budget'])
 def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
         tmp_path, monkeypatch, workload, judge_mode, capsys):
     from private_client_graph.research import benchmark_v4_operations, provider
@@ -846,20 +874,26 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
     monkeypatch.setattr(assessment, 'load_workload', lambda _: workload)
     monkeypatch.setattr('private_client_graph.research.semantic_evidence.reporting.load_workload', lambda _: workload)
     previous_prompt_digest = '8543833a9a172737e2d18800588b831efbf72b102cca56b60b62e0601e35ba47'
-    if judge_mode == 'legacy_limit':
+    if judge_mode in ('legacy_limit', 'interrupt'):
         # Simulate a Run frozen before the judge contract changed.
         from private_client_graph.workbench import run_planning
         evidence_stage = run_planning._evidence_stage
-        monkeypatch.setattr(run_planning, '_evidence_stage', lambda *args: evidence_stage(*args).model_copy(update={
-            'scorer': LEGACY_EVIDENCE_CONTRACT, 'judge_calls': JUDGE_CALL_LIMIT,
-            'prompt_sha256': previous_prompt_digest, 'reliability_policy': None,
-        }))
+        legacy = {'derivation_version': None, 'judge_context_tokens': None}
+        if judge_mode == 'legacy_limit':
+            legacy.update(scorer=LEGACY_EVIDENCE_CONTRACT, judge_calls=JUDGE_CALL_LIMIT,
+                          prompt_sha256=previous_prompt_digest, reliability_policy=None)
+        monkeypatch.setattr(run_planning, '_evidence_stage',
+                            lambda *args: evidence_stage(*args).model_copy(update=legacy))
     if judge_mode == 'over_limit':
         envelope = assessment._input_envelope
         monkeypatch.setattr(assessment, '_input_envelope',
             lambda prompt, item: 12_001 if item.packet.relationship[0] == 'Parent 0' else envelope(prompt, item))
     initialize_task(tmp_path, 'Unified evaluation on substituted providers')
     draft = workbench.default_benchmark_draft(tmp_path)
+    if judge_mode == 'budget':
+        draft = RunDraft(configuration=RunConfiguration.model_validate({
+            **draft.configuration.model_dump(), 'judge_attempt_limit': 1,
+        }))
     if parallel:
         configuration = RunConfiguration.model_validate({
             **draft.configuration.model_dump(), 'agent_design_id': 'parallel-discovery',
@@ -981,6 +1015,12 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
 
         monkeypatch.setattr(worker, '_evaluate_evidence', check_pending_bounds)
 
+    if judge_mode == 'budget':
+        from private_client_graph.research.cli import main
+        main(['plan-benchmark', str(tmp_path), workspace.id, '--request-id', 'first', '--expected-revision', '0'])
+        cli_result = json.loads(capsys.readouterr().out)
+        assert cli_result['preview']['proposal']['evaluation_mode'] == 'semantic'
+        assert cli_result['preview']['judge_maximum_usd'] == '1.39468032'
     first = create_and_approve('first')
     if judge_mode == 'interrupt':
         with pytest.raises(KeyboardInterrupt):
@@ -999,6 +1039,32 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
     result = report_run(tmp_path, first.id)
     detail = read_run(tmp_path, workspace.id, first.id)
     assert len(extraction_calls) == len(detail.attempts) == discovery_attempts
+    if judge_mode == 'budget':
+        assert first.preview.evidence_call_maximum == 1
+        assert result['evaluator']['prompt_sha256'] == 'cc36c5937a6a77dfe17d7b28e4f05771998e25f69bd4733e407e72959c1a5f1b'
+        assert first.preview.judge_maximum_usd == '1.39468032'
+        assert first.preview.graph_maximum_usd == '11.268096'
+        assert not judge_calls
+        assert detail.benchmark_v4.state == 'complete'
+        assert result['state'] == 'pending'
+        assert 'requires 3' in result['evaluation_hold']['reason']
+        assert result['score_bounds']['proof_completion']['determinate'] is False
+        assert live_budget(tmp_path).used == discovery_attempts
+        from decimal import Decimal
+        from private_client_graph.research.semantic_evidence.store import entry, initialize, task_root
+
+        initialize(tmp_path)
+        directory = entry(tmp_path, first.id, supplementary=True, reliability=True)
+        directory.parent.mkdir(mode=0o700)
+        rates = Decimal('1.32'), Decimal('3.96')
+        digest = assessment.prepare_overflow(tmp_path / first.id, directory, task_root=task_root(tmp_path),
+                                             task_call_ceiling=3, max_usd=Decimal('4.18404096'), rates=rates)
+        assessment.execute(directory, approved_digest=digest, approval_reference='fixture approval',
+                           verified_rates=rates, api_key='substituted-provider')
+        assert len(extraction_calls) == discovery_attempts and len(judge_calls) == 3
+        assert live_budget(tmp_path).used == discovery_attempts
+        assert report_run(tmp_path, first.id)['state'] == 'complete'
+        return
     assert len(judge_calls) == {'exact': 0, 'over_limit': 2, 'legacy_limit': 2}.get(judge_mode, 3)
     assert live_budget(tmp_path).used == discovery_attempts + len(judge_calls)
     assert len(list((tmp_path / first.id / 'authorizations').glob('*.json'))) == 1
@@ -1167,7 +1233,7 @@ def test_hybrid_registry_pins_the_refined_contract_and_has_its_own_entry_point()
 
 
 @pytest.mark.parametrize('design_id', [
-    'reasoned-reconciliation', 'hybrid-reconciliation', 'parallel-discovery-reflector',
+    'reasoned-reconciliation', 'hybrid-reconciliation', 'parallel-discovery-reflector', 'bm25-hybrid-reconciliation',
 ])
 def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tmp_path, monkeypatch, workload,
                                                                            design_id):
@@ -1242,6 +1308,9 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
         _check_reflection_workflow(tmp_path, workspace.id, parent_detail, child, approved(child, 'approve-child'),
                                    workload, 2)
         return
+    if design_id == 'bm25-hybrid-reconciliation':
+        _check_bm25_workbench_run(tmp_path, workspace.id, child, approved, workload)
+        return
     assert child.preview.reconciliation_call_maximum == 34
     assert child.preview.extraction_call_maximum == child.preview.resolution_call_maximum == 0
     assert child.preview.total_call_maximum == 34 + PAIR_JUDGE_CALL_LIMIT
@@ -1261,7 +1330,41 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
 
         from private_client_graph.extraction.final_supported_relationships import final_supported_prompt_for_commitment
         from private_client_graph.research.benchmark_v4_discovery_origin import verify_discovery_origin
-        from private_client_graph.research.reasoned_reconciliation import execute_retained_reconciliation
+        from dataclasses import replace
+        from private_client_graph.research.reasoned_reconciliation import (
+            HYBRID, ReconciliationBehaviour, ReconciliationContextStrategy, execute_reconciliation,
+            execute_retained_reconciliation,
+        )
+
+        custom = replace(HYBRID, request=lambda packet, settings: HYBRID.request(
+            packet, settings.model_copy(update={'temperature': 0.5})))
+        before = child_bundle.attempt_count
+        with pytest.raises(ValueError, match='frozen reconciliation request'):
+            execute_reconciliation(child_bundle, behaviour=custom, origin=verify_discovery_origin(child_bundle, workload),
+                provider=lambda _: pytest.fail('An altered request must never reach the provider'),
+                max_new_attempts=None, should_stop=lambda: False, tracing=None)
+        assert child_bundle.attempt_count == before
+
+        class MutatesVerifiedPacket(ReconciliationBehaviour):
+            def prepare(self, packet, settings, **kwargs):
+                packet.sources[0].title = 'Substituted Source title'
+                return super().prepare(packet, settings, **kwargs)
+
+        origin = verify_discovery_origin(child_bundle, workload)
+        source_titles = {name: packet.sources[0].title for name, packet in origin.packets.items()}
+        with pytest.raises(ValueError, match='frozen reconciliation request'):
+            execute_reconciliation(child_bundle, behaviour=MutatesVerifiedPacket(HYBRID.design_id, HYBRID.request),
+                origin=origin, provider=lambda _: pytest.fail('A mutable packet must never reach the provider'),
+                max_new_attempts=None, should_stop=lambda: False, tracing=None)
+        assert child_bundle.attempt_count == before
+        assert {name: packet.sources[0].title for name, packet in origin.packets.items()} == source_titles
+
+        context = ReconciliationContextStrategy('fixture-retrieved-v1', lambda packet: packet.sources[:1])
+        with pytest.raises(ValueError, match='frozen full-Source strategy'):
+            execute_reconciliation(child_bundle, behaviour=HYBRID, context=context, origin=origin,
+                provider=lambda _: pytest.fail('An unapproved context must never reach the provider'),
+                max_new_attempts=None, should_stop=lambda: False, tracing=None)
+        assert child_bundle.attempt_count == before
 
         original = 'b911e681b8f109534079ca60eb25a65684f4aa4775105f2d025e4ce953b726bd'
         provenance['response_schema_sha256'] = child_bundle.plan.benchmark_design().response_schema_sha256
@@ -1277,6 +1380,15 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
             execute_retained_reconciliation(historic, hybrid=True, origin=origin, provider=lambda _: pytest.fail(
                 'An archived prompt must never dispatch a call'), max_new_attempts=None, should_stop=lambda: False,
                 tracing=None)
+        class AllowsHistoricalPrompt(ReconciliationBehaviour):
+            require_current_commitment = False
+
+        with pytest.raises(ValueError, match='Live Hybrid execution requires the current prompt'):
+            execute_reconciliation(historic, behaviour=AllowsHistoricalPrompt(HYBRID.design_id, HYBRID.request),
+                origin=origin, provider=lambda _: pytest.fail('An archived prompt must never dispatch a call'),
+                max_new_attempts=None, should_stop=lambda: False, tracing=None)
+        assert child_bundle.attempt_count == before
+
 
     def reconcile(request):
         assert request.stage == 'reconciliation'
@@ -1360,12 +1472,48 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
     # A changed worker receipt cannot start further paid attempts, even when its parsed meaning is unchanged.
     parent_slot = parent_bundle.plan.planned_slots[1]
     receipt_path = parent_bundle.path / 'attempts' / f"{parent_slot.worker_attempt_ids['graph_worker']}.finished.json"
-    receipt = json.loads(receipt_path.read_text())
+    original_worker_receipt = receipt_path.read_bytes()
+    receipt = json.loads(original_worker_receipt)
     receipt['response']['raw_response'] = {'content': 'another retained response'}
     receipt_path.write_text(json.dumps(receipt))
     with pytest.raises(ValueError, match='worker receipts|frozen worker lineage'):
         execute(child_bundle, live=True, provider=reconcile)
     assert len(calls) == 2
+
+    receipt_path.write_bytes(original_worker_receipt)
+    assert execute(child_bundle, live=True, provider=reconcile)['stop_reason'] == 'matrix_complete'
+    write_json_once(child_bundle.path / 'graph-complete.json', checksum((child_bundle.path / 'manifest.json').read_bytes()))
+    event(child_bundle, 'complete', 'Provider-free fixture complete', 'approve-child')
+    assert read_run(tmp_path, workspace.id, child.id).benchmark_v4.state == 'complete'
+    if hybrid:
+        from private_client_graph.research.hybrid_children import HybridCompleteness, HybridPruning
+
+        pruning = HybridPruning()
+        _check_recorded_child(tmp_path, parent_bundle, workload, pruning, 'reflection', {'decisions': []})
+        _check_recorded_child(tmp_path, child_bundle, workload, pruning, 'reflection', {'decisions': []})
+        _check_recorded_child(tmp_path, child_bundle, workload, HybridCompleteness(),
+                              'completeness_search', {'searches': []})
+
+
+def _check_recorded_child(root, parent, workload, capability, stage, response):
+    from private_client_graph.research.hybrid_children import freeze_hybrid_child, run_hybrid_child
+    from private_client_graph.research.hybrid_origin import load_graph_origin
+
+    path = root / f'recorded-{parent.path.name}-{stage}'
+    origin = load_graph_origin(parent.path, workload, workers=stage == 'reflection')
+    bundle = freeze_hybrid_child(path, parent.path, workload, capability)
+    recorded = {f'{row.id}-{stage}': ModelResponse(payload=response) for row in bundle.plan.conditions if row.steps}
+    assert recorded
+    run = run_hybrid_child(path, parent.path, workload, capability, recorded=recorded)
+    assert run.stop_reason == 'matrix_complete'
+    assert run.results == run_hybrid_child(path, parent.path, workload, capability).results
+    assert len(run.results) == len(origin.conditions) == 35
+    for result, projection in zip(run.results, origin.conditions, strict=True):
+        assert result.state == (projection.state.read() if projection.state is not None else None)
+        assert result.retained_graph.projection_digest == projection.commitment
+        if result.completeness is not None:
+            assert result.completeness.unresolved == [value.read() for value in projection.reflection_decisions
+                                                      if value.read().status == 'unresolved']
 
 
 def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workload, version):
@@ -1481,11 +1629,452 @@ def _check_reflection_workflow(root, experiment_id, parent, child, bundle, workl
     assert comparison.conditions[3].removed_incorrect_relationships == []
     assert comparison.shared_graph_attachments.preserved == 3
 
+    _check_recovery_workflow(root, experiment_id, child, bundle, workload, reflect)
+    _check_completeness_workflow(root, experiment_id, child, workload)
+    from private_client_graph.research.hybrid_children import HybridCompleteness
+
+    _check_recorded_child(root, bundle, workload, HybridCompleteness(), 'completeness_search', {'searches': []})
+
     saved = json.loads(first.read_text())
     saved['reflection']['decisions'][0]['rationale'] = 'Tampered documentary rationale.'
     first.write_text(json.dumps(saved))
     with pytest.raises(ValueError, match='Retained reflection result differs'):
         evaluate_retained_run(bundle, workload, attempts=bundle.attempts())
+
+
+def _check_recovery_workflow(root, experiment_id, reflector, reflected_bundle, workload, reflect):
+    from dataclasses import replace
+
+    from private_client_graph.research.agent_designs import EVIDENCE_RECOVERY
+    from private_client_graph.research.artifacts import checksum, write_json_once
+    from private_client_graph.research.recovery_origin import load_recovery_origin
+    from private_client_graph.workbench.approval import authorize
+    from private_client_graph.workbench.execution_contracts import LiveApproval
+    from private_client_graph.workbench.planning import live_budget, open_executable
+    from private_client_graph.workbench.workspace_contracts import DraftUpdate
+    from private_client_graph.workbench.workspaces import read_experiment, save_draft
+
+    execute(reflected_bundle, live=True, provider=reflect)
+    write_json_once(reflected_bundle.path / 'graph-complete.json',
+                    checksum((reflected_bundle.path / 'manifest.json').read_bytes()))
+    event(reflected_bundle, 'complete', 'Fixture Exact-Edge complete', 'approve-child')
+    control = read_run(root, experiment_id, reflector.id)
+    retained_result = control.observations[2].result.model_dump(mode='json')
+    verified_origin = load_recovery_origin(root, experiment_id, reflector.id, workload)
+    planned = workload.qualified[2]
+    saved = planned.frozen.saved.model_dump(mode='json')
+    saved['truth']['entities'].append({'id': 'isolated', 'name': 'private-evaluation-marker', 'type': 'person'})
+    saved['sufficient_evidence'][0]['alternatives'][0].reverse()
+    alternate = replace(planned, frozen=replace(planned.frozen, saved=SavedIdeal.model_validate(saved)))
+    changed_evaluation = replace(workload, qualified=(*workload.qualified[:2], alternate, *workload.qualified[3:]))
+    assert load_recovery_origin(root, experiment_id, reflector.id, changed_evaluation) == verified_origin
+    workspace = read_experiment(root, experiment_id)
+    proposal = RunConfiguration.model_validate({**reflector.preview.proposal.model_dump(),
+        'agent_design_id': EVIDENCE_RECOVERY, 'agent_design_version': None,
+        'retained_run_id': reflector.id, 'retained_experiment_id': experiment_id})
+    draft = save_draft(root, experiment_id, DraftUpdate(request_id='recovery-draft',
+        expected_revision=workspace.draft.revision, configuration=proposal))
+    run = freeze_run(root, experiment_id, FreezeRun(request_id='recovery', expected_revision=draft.revision))
+    assert run.preview.total_call_maximum == 4 + PAIR_JUDGE_CALL_LIMIT
+    assert run.preview.evidence_call_maximum == PAIR_JUDGE_CALL_LIMIT
+    bundle, _ = open_executable(root, run.id)
+    assert bundle.plan.benchmark_design().label.version == 3
+    for field, tampered in (('prompts', {'recovery_reassessment': 'Changed prompt'}),
+                            ('response_schema_sha256', 'f' * 64)):
+        with pytest.raises(ValueError, match='frozen prompts, schema or execution'):
+            Bundle(bundle.path, {**bundle.manifest, 'provenance': {**bundle.manifest['provenance'], field: tampered}})
+    budget = live_budget(root)
+    authorize(bundle, run, LiveApproval(request_id='approve-recovery', plan_digest=run.digest,
+        approved=True, task_id=run.task_id, expected_task_usage=budget.used, expected_task_cap=budget.cap,
+        task_cap=run.preview.proposal.task_call_cap), 'http://localhost')
+    bundle.authorization_id = 'approve-recovery'
+    calls = []
+
+    def respond(http_request):
+        body = json.loads(http_request.content)
+        assert body['response_format'] == {'type': 'json_object'}
+        system, user = body['messages']
+        assert 'private-evaluation-marker' not in user['content']
+        packet = json.loads(user['content'])
+        planning = 'search' not in packet
+        calls.append('recovery_planning' if planning else 'recovery_reassessment')
+        assert set(packet) == ({'version', 'flag'} if planning
+                               else {'version', 'flag', 'plan', 'search'})
+        flag = packet['flag']
+        claim = flag['relationship']['source_name']
+        assert claim in ('Tess', 'Uncertain Trustee')
+        expected_sources = {FIRST['source_id'], SECOND['source_id']} if claim == 'Tess' else {FIRST['source_id']}
+        assert {item['source_id'] for item in flag['existing_evidence']} == expected_sources
+        if planning:
+            assert 'only top-level key is "decision"' in system['content']
+            decision = {'flag_id': flag['flag_id'], 'status': 'search',
+                'missing_fact': f'Did {claim} hold office by the cutoff?',
+                'hints': [{'id': 'h1', 'kind': 'phrase', 'text': 'office'}]}
+        else:
+            assert 'sole top-level key is "decision"' in system['content']
+            assert packet['search']['passages']
+            assert 'source_hashes' not in packet['search']
+            assert 'hits' not in packet['search']['passages'][0]
+            if claim == 'Uncertain Trustee':
+                raise TimeoutError('Substituted provider failure')
+            decision = {'flag_id': flag['flag_id'], 'status': 'confirm',
+                'rationale': 'The verified passage bears on the flagged trusteeship.',
+                'passage_ids': [packet['search']['passages'][0]['id']], 'attachments': []}
+        return httpx.Response(200, json={'id': 'recovery-fixture', 'model': 'deepseek-flash',
+            'choices': [{'index': 0, 'finish_reason': 'stop', 'message': {
+                'role': 'assistant', 'content': json.dumps({'decision': decision})}}],
+            'usage': {'prompt_tokens': 20, 'completion_tokens': 10, 'total_tokens': 30}})
+
+    def recover(request):
+        with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+            return invoke_deepseek(request, api_key='offline-only', http_client=client)
+
+    stopped = execute(bundle, live=True, provider=recover, max_new_attempts=1)
+    assert stopped['new_attempts'] == 1
+    assert stopped['stop_reason'] != 'matrix_complete'
+    assert execute(bundle, live=True, provider=recover)['stop_reason'] == 'matrix_complete'
+    assert calls == ['recovery_planning', 'recovery_reassessment'] * 2
+    slot = bundle.plan.planned_slots[2]
+    (bundle.path / 'results' / f'{slot.observation_id}.json').unlink()
+    assert execute(bundle, live=True, provider=lambda _: pytest.fail('Recovery retried a sealed attempt'),
+                   max_new_attempts=0)['new_attempts'] == 0
+    event(bundle, 'complete', 'Fixture Evidence Recovery complete', 'approve-recovery')
+    detail = read_run(root, experiment_id, run.id)
+    assert len(detail.observations) == 35
+    assert detail.observations[0].recovery.status == 'inherited_unavailable'
+    audit = detail.observations[2].recovery
+    assert audit.status == 'partially_recovered'
+    assert [(row.applied, row.reassessment.status) for row in audit.flags] == [
+        (True, 'completed'), (False, 'provider_error')]
+    assert detail.observations[2].result.state == control.observations[2].result.state
+    assert read_run(root, experiment_id, reflector.id).observations[2].result.model_dump(mode='json') == retained_result
+    assert detail.pipeline_usage.inherited_extraction.attempts == 70
+    assert detail.pipeline_usage.reflection.attempts == 33
+    assert detail.pipeline_usage.recovery_planning.attempts == detail.pipeline_usage.recovery_reassessment.attempts == 2
+    paired = compare_benchmark_v4_runs(control, detail).benchmark_v4.recovery
+    assert paired.baseline_run_id == reflector.id
+    _check_recovery_pilot_freeze(root, reflector.id, verified_origin.lineage, workload, bundle)
+    path = next((bundle.path / 'recovery-search').glob('*.json'))
+    path.write_text('{}')
+    with pytest.raises(ValueError, match='Retained recovery search differs'):
+        evaluate_retained_run(bundle, workload, attempts=bundle.attempts())
+
+
+def _check_recovery_pilot_freeze(root, reflector_id, lineage, workload, bundle):
+    from private_client_graph.research import recovery_pilot
+    from private_client_graph.research.artifacts import write_json_once
+    from private_client_graph.research.fixtures import ROOT
+    from private_client_graph.research.live_accounting import task_state
+
+    panel = tuple((sample, flag.relationship_id)
+                  for sample, condition in lineage.conditions.items() for flag in condition.flags)
+    pricing = bundle.plan.pricing
+    price_path = root / 'test-peak-rates.json'
+    write_json_once(price_path, pricing.model_dump(mode='json'))
+    historical_path = root / 'test-original-pilot.json'
+    revised_path = root / 'test-revised-pilot.json'
+    revision = 'b' * 40
+    before = task_state(bundle.task_ledger)
+    args = ['recovery_pilot', '--root', str(root), '--custody', str(root), '--pricing', str(price_path)]
+
+    def git(command, *, cwd, text):
+        assert cwd == ROOT and text
+        if command == ['git', 'status', '--porcelain']:
+            return dirty
+        assert command == ['git', 'rev-parse', 'HEAD']
+        return revision + '\n'
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.chdir(root)
+        patch.setattr(recovery_pilot, 'EXPERIMENT', lineage.experiment_id)
+        patch.setattr(recovery_pilot, 'PANEL', {reflector_id: panel})
+        patch.setattr(recovery_pilot, 'load_workload', lambda _: workload)
+        patch.setattr(recovery_pilot.subprocess, 'check_output', git)
+        dirty = ' M changed.py\n'
+        patch.setattr('sys.argv', [*args, '--output', str(revised_path)])
+        with pytest.raises(ValueError, match='clean implementation checkout'):
+            recovery_pilot.main()
+        dirty = ''
+        with patch.context() as exhausted:
+            exhausted.setattr(recovery_pilot, 'task_state', lambda _: {**before, 'used': before['cap']})
+            with pytest.raises(ValueError, match='cannot cover the complete pilot'):
+                recovery_pilot.main()
+        assert not revised_path.exists()
+
+        recovery_pilot.main()
+        revised = json.loads(revised_path.read_text())
+        assert revised['version'] == 3
+        assert revised['implementation_revision'] == revision
+        assert revised['task_id'] == before['task_id'] and revised['authorization'] == 'none'
+        assert revised['maximum_new_attempts'] == 4 and revised['maximum_usd'] == '0.049152'
+        patch.setattr('sys.argv', [*args, '--verify', str(revised_path)])
+        recovery_pilot.main()
+        revision = 'c' * 40
+        with pytest.raises(ValueError, match='differs from current replay'):
+            recovery_pilot.main()
+
+        historical = recovery_pilot.freeze_pilot(root, root, pricing, design_version=1)
+        assert historical['version'] == 1 and 'implementation_revision' not in historical
+        write_json_once(historical_path, historical)
+        patch.setattr('sys.argv', [*args, '--verify', str(historical_path)])
+        dirty = ' M unrelated.py\n'
+        recovery_pilot.main()
+        planning_repair = recovery_pilot.freeze_pilot(root, root, pricing, design_version=2,
+                                                      implementation_revision='d' * 40)
+        assert planning_repair['version'] == 2
+        assert planning_repair['runs'][0]['recovery_lineage_digest'] == revised['runs'][0]['recovery_lineage_digest']
+        assert planning_repair['design']['prompt_hashes']['recovery_planning'] == revised['design']['prompt_hashes']['recovery_planning']
+        earlier_path = root / 'test-planning-repair-pilot.json'
+        write_json_once(earlier_path, planning_repair)
+        patch.setattr('sys.argv', [*args, '--verify', str(earlier_path)])
+        recovery_pilot.main()
+    assert task_state(bundle.task_ledger) == before
+
+
+
+def _check_completeness_workflow(root, experiment_id, reflector, workload):
+    from dataclasses import replace
+
+    from private_client_graph.research.agent_designs import EVIDENCE_COMPLETENESS
+    from private_client_graph.research.artifacts import write_json_once
+    from private_client_graph.research.completeness import load_completeness_origin
+    from private_client_graph.workbench.approval import authorize
+    from private_client_graph.workbench.execution_contracts import LiveApproval
+    from private_client_graph.workbench.planning import live_budget, open_executable
+    from private_client_graph.workbench.workspace_contracts import DraftUpdate
+    from private_client_graph.workbench.workspaces import read_experiment, save_draft
+
+    control = read_run(root, experiment_id, reflector.id)
+    selections = [workload.inputs[index].sample_id for index in (2, 5, 6, 7, 8)]
+    workspace = read_experiment(root, experiment_id)
+    proposal = RunConfiguration.model_validate({**reflector.preview.proposal.model_dump(),
+        'agent_design_id': EVIDENCE_COMPLETENESS, 'retained_run_id': reflector.id,
+        'retained_experiment_id': experiment_id, 'completeness_input_ids': selections, 'completeness_mode': 'search'})
+    draft = save_draft(root, experiment_id, DraftUpdate(request_id='completeness-draft',
+        expected_revision=workspace.draft.revision, configuration=proposal))
+    run = freeze_run(root, experiment_id, FreezeRun(request_id='completeness', expected_revision=draft.revision))
+    assert run.preview.completeness_call_maximum == 10
+    assert run.preview.total_call_maximum == 10 + PAIR_JUDGE_CALL_LIMIT
+    assert run.preview.evidence_call_maximum == PAIR_JUDGE_CALL_LIMIT
+    assert run.preview.extraction_call_maximum == run.preview.resolution_call_maximum == 0
+    bundle, _ = open_executable(root, run.id)
+    origin = load_completeness_origin(root, experiment_id, reflector.id, workload,
+                                      bundle.plan.settings, tuple(selections))
+    condition = workload.qualified[2]
+    saved = condition.frozen.saved.model_dump(mode='json')
+    saved['truth']['entities'].append({'id': 'isolated', 'name': 'private-completeness-marker', 'type': 'person'})
+    saved['sufficient_evidence'][0]['alternatives'][0].reverse()
+    altered = replace(condition, frozen=replace(condition.frozen, saved=SavedIdeal.model_validate(saved)))
+    counterfactual = replace(workload, qualified=(*workload.qualified[:2], altered, *workload.qualified[3:]))
+    assert load_completeness_origin(root, experiment_id, reflector.id, counterfactual,
+                                    bundle.plan.settings, tuple(selections)).lineage == origin.lineage
+
+    budget = live_budget(root)
+    authorize(bundle, run, LiveApproval(request_id='approve-completeness', plan_digest=run.digest,
+        approved=True, task_id=run.task_id, expected_task_usage=budget.used, expected_task_cap=budget.cap,
+        task_cap=run.preview.proposal.task_call_cap), 'http://localhost')
+    bundle.authorization_id = 'approve-completeness'
+    calls = []
+
+    def respond(http_request):
+        body = json.loads(http_request.content)
+        assert body['response_format'] == {'type': 'json_object'}
+        assert body['max_tokens'] == 6144
+        system, user = body['messages']
+        assert 'private-completeness-marker' not in user['content']
+        packet = json.loads(user['content'])
+        if 'graph' in packet:
+            calls.append('plan')
+            assert set(packet) == {'graph', 'source_ids'}
+            assert packet['graph']['sources'] == []
+            assert 'existing Evidence' in system['content']
+            if calls.count('plan') == 2:
+                raise TimeoutError('Substituted provider failure')
+            names = {row['id']: row['name'] for row in packet['graph']['entities']}
+            edge = next((edge for edge in packet['graph']['relationships'] if names[edge['source']] == 'Uncertain Trustee'),
+                        packet['graph']['relationships'][0])
+            hint = 'absent documentary phrase' if calls.count('plan') == 5 else 'steward'
+            response = {'searches': [] if calls.count('plan') == 4 else [
+                {'flag_id': edge['id'], 'status': 'search', 'missing_fact': 'Which steward was appointed?',
+                 'hints': [{'id': 'h1', 'kind': 'phrase', 'text': hint}]}]}
+        else:
+            calls.append('select')
+            assert set(packet) == {'plan', 'queries', 'searches'}
+            assert packet['plan']['graph']['sources'] == []
+            query, = packet['queries']
+            result, = packet['searches']
+            assert any(SECOND['supporting_text'] in passage['text'] for passage in result['passages'])
+            response = {'additions': [{'relationship_id': query['flag_id'],
+                'source_id': SECOND['source_id'] if calls.count('select') == 1 else 'invalid-source',
+                'quotation': SECOND['supporting_text'], 'explanation': 'Records the assigned office.'}]}
+            if calls.count('select') == 1:
+                valid = response['additions'][0]
+                response['additions'] = [
+                    {**valid, 'relationship_id': 'unknown-relationship'},
+                    valid,
+                    {**valid, 'quotation': 'Non-verbatim statement.'},
+                    valid,
+                ]
+        return httpx.Response(200, json={'id': 'completeness-fixture', 'model': 'deepseek-flash',
+            'choices': [{'index': 0, 'finish_reason': 'stop', 'message': {
+                'role': 'assistant', 'content': json.dumps(response)}}],
+            'usage': {'prompt_tokens': 20, 'completion_tokens': 10, 'total_tokens': 30}})
+
+    def substitute(request):
+        with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+            return invoke_deepseek(request, api_key='offline-only', http_client=client)
+
+    execute(bundle, live=True, provider=substitute, max_new_attempts=1)
+    assert calls == ['plan']
+    assert read_run(root, experiment_id, run.id).observations[2].result is None
+    execute(bundle, live=True, provider=substitute)
+    assert calls == ['plan', 'select', 'plan', 'plan', 'select', 'plan', 'plan']
+    write_json_once(bundle.path / 'graph-complete.json', checksum((bundle.path / 'manifest.json').read_bytes()))
+    event(bundle, 'complete', 'Completeness fixture complete', bundle.authorization_id)
+    execute(bundle, live=True, provider=lambda _: pytest.fail('Replayed receipt was reissued'))
+    detail = read_run(root, experiment_id, run.id)
+    assert detail.benchmark_v4.qualified == control.benchmark_v4.qualified
+    assert detail.pipeline_usage.completeness.attempts == 7
+    paired = compare_benchmark_v4_runs(control, detail).benchmark_v4.completeness
+    assert paired.parent_run_id == control.id and paired.child_run_id == detail.id
+    assert paired.verified_attachments.added == 1
+    assert paired.verified_attachments.omitted == paired.lost_graphs == 0
+    assert all(not condition.regressed_proofs for condition in paired.conditions)
+    assert compare_benchmark_v4_runs(detail, control).benchmark_v4.completeness == paired
+    target = detail.observations[2].result
+    audit = target.completeness
+    assert audit.status == 'completed' and audit.selection_receipt_sha256
+    assert audit.published_indices == [1] and audit.duplicate_indices == [3]
+    assert [(item.index, item.reason) for item in audit.rejections] == [
+        (0, 'unknown_relationship'), (2, 'non_verbatim'),
+    ]
+    assert len(audit.unresolved) == 2
+    assert sum(len(edge.evidence_ids) for edge in target.state.relationships) == (
+        sum(len(edge.evidence_ids) for edge in control.observations[2].result.state.relationships) + 1)
+    for index in (7, 8):
+        result = detail.observations[index].result
+        assert result.completeness.status == 'completed'
+        assert result.completeness.selection_receipt_sha256 is None
+        assert result.state == control.observations[index].result.state
+    assert len(detail.observations[8].result.completeness.searches) == 1
+    assert detail.observations[8].result.completeness.searches[0].passages == []
+    for index in (5, 6):
+        result = detail.observations[index].result
+        assert result.completeness.status == 'fallback'
+        assert result.state == control.observations[index].result.state
+    assert detail.observations[5].result.completeness.rejections is None
+    invalid_source, = detail.observations[6].result.completeness.rejections
+    assert (invalid_source.index, invalid_source.reason) == (0, 'unknown_source')
+    assert detail.observations[0].result.graph is None
+    assert detail.observations[0].result.completeness.status == 'inherited_unavailable'
+
+    from private_client_graph.research import completeness
+
+    slot = bundle.plan.planned_slots[2]
+    attempt = bundle.attempt(slot.completeness_attempt_id)
+    selection = bundle.attempt(slot.completeness_selection_attempt_id)
+
+    def invalid_construction(_):
+        raise RuntimeError('Substituted construction failure')
+
+    with pytest.MonkeyPatch.context() as failure:
+        failure.setattr(completeness, 'reconstruct_graph', invalid_construction)
+        fallback = completeness.build_completeness_result(bundle.plan, origin, slot, attempt, selection)
+    assert fallback.completeness.status == 'fallback'
+    assert fallback.completeness.failure_detail == 'Additive graph construction failed (RuntimeError)'
+    assert fallback.completeness.proposed == audit.proposed
+    assert fallback.completeness.rejections == audit.rejections
+    assert fallback.completeness.published_indices == []
+    assert fallback.state == control.observations[2].result.state
+    assert fallback.graph == control.observations[2].result.graph
+
+
+def _check_bm25_workbench_run(root, experiment_id, frozen, approve, workload):
+    from private_client_graph.research.live_accounting import read_run_authorization
+    from private_client_graph.research.retrieval_run import inspect_retrieval
+    from private_client_graph.workbench.planning import open_executable
+
+    unopened, _ = open_executable(root, frozen.id)
+    with pytest.raises(ValueError, match='approval is required'):
+        execute(unopened, live=True, provider=lambda _: pytest.fail('Unapproved dispatch'))
+    assert unopened.attempt_count == 0
+    assert frozen.preview.reconciliation_call_maximum == 34
+    assert frozen.preview.total_call_maximum == 34 + PAIR_JUDGE_CALL_LIMIT
+    assert frozen.preview.evidence_call_maximum == PAIR_JUDGE_CALL_LIMIT
+    assert frozen.preview.extraction_call_maximum == 0
+    assert float(frozen.preview.graph_maximum_usd) == 10.9461504
+    assert frozen.preview.agent_token_limits == (1_048_576, 8192)
+    bundle = approve(frozen, 'approve-bm25')
+    grant = read_run_authorization(bundle, 'approve-bm25')
+    assert grant['graph_usd_ceiling'] == '10.9461504'
+    assert (grant['graph_provider_context_tokens'], grant['graph_output_tokens']) == (1_048_576, 8192)
+    key = f'{frozen.id}-approve-bm25.json'
+    shared = bundle.task_ledger / 'authorizations' / key
+    local = bundle.path / 'authorizations' / 'approve-bm25.json'
+    for path in (shared, local):
+        path.write_text(json.dumps({**grant, 'graph_usd_ceiling': '999.00'}))
+    with pytest.raises(ValueError, match='graph or semantic ceiling'):
+        execute(bundle, live=True, provider=lambda _: pytest.fail('Altered grant must not dispatch'))
+    assert bundle.attempt_count == 0
+    for path in (shared, local):
+        path.write_text(json.dumps(grant))
+    assert bundle.plan.evidence_stage.judge_calls == PAIR_JUDGE_CALL_LIMIT
+    assert len(bundle.plan.retrieval.conditions) == 35
+    first = inspect_retrieval(bundle, workload, bundle.plan.inputs[1].sample_id)
+    assert first.trace is not None and first.receipt.admits_attempt
+    assert first.receipt.input_envelope < 200_000
+    request = first.prepared.request.model_dump(mode='json')
+    with pytest.raises(ValueError, match='outside the frozen reconciliation inventory'):
+        bundle.reserve('unexpected-reconciliation', request)
+    slot = bundle.plan.planned_slots[1]
+    with pytest.raises(ValueError, match='differs from the frozen reconciliation request'):
+        bundle.reserve(slot.reconciliation_attempt_id, request, commitment={'request_digest': 'substituted'})
+    assert bundle.attempt_count == 0
+
+    changed_price = root / 'updated-peak-pricing.json'
+    changed_price.write_text(bundle.plan.pricing.model_copy(update={'input_per_million': 0.31}).model_dump_json())
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv('PCG_BENCHMARK_V4_PRICING_FILE', str(changed_price))
+        with pytest.raises(ValueError, match='Current pricing differs'):
+            open_executable(root, frozen.id)
+    seen = []
+
+    def reconcile(request):
+        packet = request.retrieved_reconciliation
+        assert packet.documentary_context.kind == 'retrieved_excerpts'
+        assert request.reconciliation is None and request.hybrid_reconciliation
+        row = next(row for worker in packet.workers.values() for row in worker.candidates
+                   if row.candidate.source_name != row.candidate.target_name)
+        seen.append(request)
+        reference = row.evidence_reference if len(seen) == 1 else 'retrieved-passage-1'
+        return ModelResponse(usage=TokenUsage(input_tokens=200_000, cached_tokens=0, output_tokens=10),
+            payload={'relationships': [{'relationship':row.candidate.model_dump(exclude={'source_id', 'supporting_text'}),
+                'anchor': row.reference, 'evidence_refs': [reference], 'rationale': 'Fixture documentary reasoning.'}]})
+
+    execute(bundle, live=True, provider=reconcile, max_new_attempts=2)
+    detail = read_run(root, experiment_id, frozen.id)
+    assert [row.status for row in detail.observations[:3]] == ['parse_failure', 'scored', 'parse_failure']
+    assert len(detail.observations) == 35 and len(seen) == 2
+    assert detail.pipeline_usage.inherited_extraction.attempts == 70
+    attempt = bundle.attempts()[0]
+    path = bundle.path / 'attempts' / f"{attempt['attempt_id']}.finished.json"
+    finish = json.loads(path.read_text())
+    path.write_text(json.dumps({**finish, 'commitment': {'request_digest': 'substituted'}}))
+    with pytest.raises(ValueError, match='commitment'):
+        evaluate_retained_run(bundle, workload, attempts=bundle.attempts())
+
+    path.write_text(json.dumps(finish))
+
+    def exceed_context(request):
+        response = reconcile(request)
+        return response.model_copy(update={'usage': TokenUsage(input_tokens=1_048_571, output_tokens=6)})
+
+    stopped = execute(bundle, live=True, provider=exceed_context, max_new_attempts=1)
+    assert 'approved provider limits' in stopped['stop_reason']
+    assert bundle.attempt_count == 3
+    with pytest.raises(ValueError, match='Reported provider usage exceeds'):
+        execute(bundle, live=True, provider=lambda _: pytest.fail('Usage breach cannot dispatch'))
+    assert bundle.attempt_count == 3
 
 
 def test_common_benchmark_tool_routes_v4_to_native_preflight(tmp_path, monkeypatch, workload):

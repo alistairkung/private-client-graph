@@ -3,7 +3,6 @@ from typing import Annotated, Literal, get_args
 
 from pydantic import Field, ValidationError
 
-from private_client_graph.extraction.recovery_search import scan_recovery_sources
 from private_client_graph.models.source import Source
 
 from .artifact_tools import ArtifactTools, ReadSource, RejectedAction
@@ -16,7 +15,7 @@ from .providers import ProviderResponse
 from .remediation import OutputContractFailure, validate_stage_output
 from .storage import Journal, read_record
 from .workflow import (EvidenceSearch, PhraseHint, State, _ask, _authored_documentary, _design_input,
-                       _documentary_input, require_path_capacity, stage_packet)
+                       _documentary_input, require_path_capacity, scan_case_sources, stage_packet)
 
 
 class AssessmentRead(Contract):
@@ -473,7 +472,7 @@ def _stop(journal: Journal, prefix: str, utility: BenchmarkUtility | None, reaso
 def _investigate(state: State, terms: tuple[str, ...]) -> dict:
     hints = tuple(PhraseHint(f'construction-{index}', term) for index, term in enumerate(terms, 1))
     sources = tuple(Source.model_validate(row) for row in state['sources'])
-    return scan_recovery_sources(EvidenceSearch(hints, 'construction-investigation'), sources).model_dump(mode='json')
+    return scan_case_sources(EvidenceSearch(hints, 'construction-investigation'), sources)
 
 
 def _revision(request: CaseRequest, journal: Journal, state: State, slot: str, decision: ConstructionDecision,

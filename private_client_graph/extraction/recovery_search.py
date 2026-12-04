@@ -2,26 +2,14 @@
 import hashlib
 import re
 from collections.abc import Mapping, Sequence
-from typing import Literal, Protocol
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict
 
 from private_client_graph.models.source import Source
 
-class SearchHint(Protocol):
-    @property
-    def id(self) -> str: ...
-    @property
-    def kind(self) -> str: ...
-    @property
-    def text(self) -> str: ...
-
-
-class SearchPlan(Protocol):
-    @property
-    def flag_id(self) -> str: ...
-    @property
-    def hints(self) -> Sequence[SearchHint]: ...
+if TYPE_CHECKING:
+    from .evidence_recovery import RecoverySearchPlan
 
 
 class SearchModel(BaseModel):
@@ -72,7 +60,7 @@ def recovery_source_hashes(sources: Sequence[Source]) -> dict[str, str]:
     return {source.id: hashlib.sha256(source.text.encode('utf-8')).hexdigest() for source in sources}
 
 
-def scan_recovery_sources(plan: SearchPlan, sources: Sequence[Source], *,
+def scan_recovery_sources(plan: 'RecoverySearchPlan', sources: Sequence[Source], *,
                           expected_source_hashes: Mapping[str, str] | None = None) -> RecoverySearchRecord:
     hashes = recovery_source_hashes(sources)
     if expected_source_hashes is not None and hashes != dict(expected_source_hashes):
@@ -125,13 +113,13 @@ def verify_recovery_spans(record: RecoverySearchRecord, sources: Sequence[Source
             raise ValueError('Recovery passage Source cap exceeded')
 
 
-def verify_recovery_search(record: RecoverySearchRecord, plan: SearchPlan, sources: Sequence[Source]) -> None:
+def verify_recovery_search(record: RecoverySearchRecord, plan: 'RecoverySearchPlan', sources: Sequence[Source]) -> None:
     expected = scan_recovery_sources(plan, sources, expected_source_hashes=record.source_hashes)
     if record != expected:
         raise ValueError('Recovery search does not replay against frozen Sources')
 
 
-def _ranked_hits(plan: SearchPlan, sources: Sequence[Source]
+def _ranked_hits(plan: 'RecoverySearchPlan', sources: Sequence[Source]
                  ) -> list[tuple[int, int, int, int, int, RecoveryHit]]:
     ranked = []
     for hint_index, hint in enumerate(plan.hints):

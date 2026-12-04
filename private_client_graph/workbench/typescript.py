@@ -11,6 +11,9 @@ from .execution_state import ExecutionAvailability
 from .run_inspection import RunDetail, RunObservation
 from .run_evaluation_contracts import RunEvaluation, RunComparison
 from .semantic_evidence_api import SemanticComparison, SemanticEvidenceReport
+from .architecture_baseline_api import ArchitectureBaseline, ArchitectureLeaderboard
+from .hybrid_study import HybridStudy
+from .benchmark_cost import BenchmarkCostResult
 from .workspace_contracts import (CreateExperiment, DraftUpdate, CopyRunDraft, FreezeRun,
                                  RunConfiguration, RunDraft, WorkspaceDetail, WorkspaceHistory,
                                  LegacyHistoryRecord, LegacyStudyDetail, RunAuthorization)
@@ -19,6 +22,8 @@ from .workspace_contracts import (CreateExperiment, DraftUpdate, CopyRunDraft, F
 def _type(schema: dict[str, Any]) -> str:
     if '$ref' in schema:
         return schema['$ref'].split('/')[-1]
+    if 'oneOf' in schema:
+        return ' | '.join(_type(item) for item in schema['oneOf'])
     if 'anyOf' in schema:
         return ' | '.join(_type(item) for item in schema['anyOf'])
     if 'const' in schema:
@@ -49,7 +54,8 @@ def render() -> str:
                   RunDetail, RunObservation, RunEvaluation, RunComparison, CreateExperiment,
                   DraftUpdate, CopyRunDraft, FreezeRun, RunConfiguration, RunDraft,
                   WorkspaceDetail, WorkspaceHistory, LegacyHistoryRecord, LegacyStudyDetail, RunAuthorization,
-                  SemanticComparison, SemanticEvidenceReport):
+                  SemanticComparison, SemanticEvidenceReport, ArchitectureBaseline, ArchitectureLeaderboard, HybridStudy,
+                  BenchmarkCostResult):
         schema = model.model_json_schema(mode='serialization')
         definitions.update(schema.pop('$defs', {}))
         definitions[model.__name__] = schema

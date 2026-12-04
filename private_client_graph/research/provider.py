@@ -1,6 +1,7 @@
 """Single-call DeepSeek boundary. No retries, truth access or live defaults."""
 import json
 from collections.abc import Mapping
+from hashlib import sha256
 from typing import Any, Literal
 
 import httpx
@@ -13,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from private_client_graph.extraction import (ExtractorVersion, extraction_messages, build_relationship_extraction_chain,
     sourced_extraction_messages, build_sourced_relationship_extraction_chain)
+from private_client_graph.extraction.retrieved_reconciliation import RETRIEVED_HYBRID_PROMPT, RetrievedReconciliationPacket
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerOutput, WorkerRole, worker_messages
 from private_client_graph.extraction.final_supported_relationships import (
     FINAL_SUPPORTED_PROMPT, FinalSupportedResponse, final_supported_prompt_for_commitment,
@@ -20,13 +22,27 @@ from private_client_graph.extraction.final_supported_relationships import (
 from private_client_graph.extraction.reasoned_reconciliation import (
     RECONCILIATION_PROMPT, ReconciliationPacket, ReconciliationResult, reconciliation_messages,
 )
+from private_client_graph.extraction.evidence_completeness import (
+    COMPLETENESS_OUTPUT_LIMIT, COMPLETENESS_PROMPT, COMPLETENESS_SEARCH_PROMPT, completeness_selection_prompt,
+    CompletenessPacket, CompletenessResponse, CompletenessSearchPacket, CompletenessSearchResponse, CompletenessSelection,
+)
 from private_client_graph.extraction.reflector import ReflectionPacket
 from private_client_graph.extraction.reflector_exact_edge import reflection_prompt_for_version, reflection_schema_for_version
+from private_client_graph.extraction.evidence_recovery import (
+    RecoveryPlanningPacket, RecoveryPlanningResponse, RecoveryReassessmentPacket, RecoveryReassessmentResponse,
+    RecoveryPlanningVersion, RecoveryReassessmentVersion, recovery_planning_messages, recovery_reassessment_messages,
+)
 from private_client_graph.models.source import Source
 from private_client_graph.models import ExtractionResult
 from private_client_graph.resolution import EndpointEdits, ResolutionRequest, resolution_messages
 
+from .digests import value_digest
+
 REFLECTOR_BASE_URL = 'https://api.deepseek.com/v1'
+RecoveryStage = Literal['recovery_planning', 'recovery_reassessment']
+RECOVERY_STAGES: tuple[RecoveryStage, RecoveryStage] = ('recovery_planning', 'recovery_reassessment')
+RECOVERY_INPUT_LIMIT = 32_768
+RECOVERY_OUTPUT_LIMIT = 2_048
 
 
 class ModelSettings(BaseModel):
@@ -51,23 +67,56 @@ class TokenUsage(BaseModel):
         return self
 
 
+COMPLETENESS_STAGES = ('completeness', 'completeness_search', 'completeness_selection')
+
+
 class ModelRequest(BaseModel):
-    stage: Literal["extraction", "resolution", "reconciliation", "reflection"] | WorkerRole
+    stage: Literal["extraction", "resolution", "reconciliation", "reflection", "completeness", "completeness_search", "completeness_selection"] | WorkerRole | RecoveryStage
     source: str
     sources: list[Source] | None = None
     extraction: ExtractionResult | None = None
     settings: ModelSettings
     reconciliation: ReconciliationPacket | None = Field(default=None, exclude_if=lambda value: value is None)
+    retrieved_reconciliation: RetrievedReconciliationPacket | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     reflection: ReflectionPacket | None = Field(default=None, exclude_if=lambda value: value is None)
+    completeness_search: CompletenessSearchPacket | None = Field(default=None, exclude_if=lambda value: value is None)
+    completeness_selection: CompletenessSelection | None = Field(default=None, exclude_if=lambda value: value is None)
+    completeness_selection_version: int = Field(default=1, ge=1, le=3, exclude_if=lambda value: value == 1)
+    completeness: CompletenessPacket | None = Field(default=None, exclude_if=lambda value: value is None)
     reflection_version: int = Field(default=1, ge=1, le=3, exclude_if=lambda value: value == 1)
+    recovery_planning: RecoveryPlanningPacket | None = Field(default=None, exclude_if=lambda value: value is None)
+    recovery_planning_version: RecoveryPlanningVersion = Field(default=1, exclude_if=lambda value: value == 1)
+    recovery_reassessment: RecoveryReassessmentPacket | None = Field(default=None, exclude_if=lambda value: value is None)
+    recovery_reassessment_version: RecoveryReassessmentVersion = Field(default=1, exclude_if=lambda value: value == 1)
     hybrid_reconciliation: bool = Field(default=False, exclude_if=lambda value: not value)
     # Preserve the on-disk request shape of existing v1 receipts.
     extractor_version: ExtractorVersion = Field(default='v1', exclude_if=lambda value: value == 'v1')
 
     @model_validator(mode="after")
     def stage_input(self) -> "ModelRequest":
-        if (self.stage == 'reconciliation') != (self.reconciliation is not None):
-            raise ValueError('Only reconciliation requests require a frozen adjudication packet')
+        if ((self.stage == 'recovery_planning') != (self.recovery_planning is not None)
+                or (self.stage == 'recovery_reassessment') != (self.recovery_reassessment is not None)):
+            raise ValueError('Recovery requests require exactly their scoped stage packet')
+        if self.recovery_planning_version != 1 and self.recovery_planning is None:
+            raise ValueError('Only planning requests can specify a recovery planning version')
+        if self.recovery_reassessment_version != 1 and self.recovery_reassessment is None:
+            raise ValueError('Only reassessment requests can specify a recovery reassessment version')
+        if self.stage in RECOVERY_STAGES and (self.source or self.sources is not None):
+            raise ValueError('Recovery requests use only their relationship-scoped packet')
+        packets = {'completeness': self.completeness, 'completeness_search': self.completeness_search,
+                   'completeness_selection': self.completeness_selection}
+        if any((self.stage == stage) != (packet is not None) for stage, packet in packets.items()):
+            raise ValueError('Completeness stages require their exact packet')
+        if self.completeness_selection_version != 1 and self.completeness_selection is None:
+            raise ValueError('Only completeness selection requests can specify a selector version')
+        if self.stage in packets and (self.source or self.sources is not None or self.extraction is not None):
+            raise ValueError('Completeness input must come from its stage packet')
+        reconciliation_count = int(self.reconciliation is not None) + int(self.retrieved_reconciliation is not None)
+        if reconciliation_count != int(self.stage == 'reconciliation'):
+            raise ValueError('Reconciliation requires exactly one frozen adjudication packet')
+        if self.retrieved_reconciliation is not None and not self.hybrid_reconciliation:
+            raise ValueError('Retrieved reconciliation requires the Hybrid response contract')
         if (self.stage == 'reflection') != (self.reflection is not None):
             raise ValueError('Only reflection requests require a frozen parent graph packet')
         if self.stage != 'reflection' and self.reflection_version != 1:
@@ -88,6 +137,11 @@ class ModelRequest(BaseModel):
         if (self.stage == "resolution") != (self.extraction is not None):
             raise ValueError("Only resolution requests require extraction input")
         return self
+
+
+def extraction_model_request(source: str, settings: ModelSettings, *, sources: list[Source] | None = None,
+                             version: ExtractorVersion = 'v1') -> ModelRequest:
+    return ModelRequest(stage='extraction', source=source, sources=sources, settings=settings, extractor_version=version)
 
 
 def resolution_model_request(request: ResolutionRequest, settings: ModelSettings) -> ModelRequest:
@@ -111,6 +165,10 @@ _SAFE_RESPONSE_METADATA = {
 
 
 def request_messages(request: ModelRequest) -> list[tuple[str, str]]:
+    if request.recovery_planning is not None:
+        return recovery_planning_messages(request.recovery_planning, version=request.recovery_planning_version)
+    if request.recovery_reassessment is not None:
+        return recovery_reassessment_messages(request.recovery_reassessment, version=request.recovery_reassessment_version)
     if request.stage == "extraction":
         if request.sources is not None:
             return sourced_extraction_messages(request.sources, version=request.extractor_version)
@@ -118,9 +176,19 @@ def request_messages(request: ModelRequest) -> list[tuple[str, str]]:
     if request.stage in WORKER_ROLES:
         assert request.sources is not None
         return worker_messages(request.stage, request.sources)
+    if request.completeness_search is not None:
+        return [('system', COMPLETENESS_SEARCH_PROMPT), ('human', request.completeness_search.model_dump_json())]
+    if request.completeness_selection is not None:
+        return [('system', completeness_selection_prompt(request.completeness_selection_version)),
+                ('human', request.completeness_selection.model_dump_json())]
+    if request.completeness is not None:
+        return [('system', COMPLETENESS_PROMPT), ('human', request.completeness.model_dump_json())]
     if request.reflection is not None:
         return [('system', reflection_prompt_for_version(request.reflection_version)),
                 ('human', request.reflection.model_dump_json())]
+    if request.retrieved_reconciliation is not None:
+        return [('system', RETRIEVED_HYBRID_PROMPT),
+                ('human', request.retrieved_reconciliation.model_dump_json(exclude={'version'}))]
     if request.reconciliation is not None:
         if request.hybrid_reconciliation:
             return [('system', FINAL_SUPPORTED_PROMPT), ('human', request.reconciliation.model_dump_json())]
@@ -129,10 +197,27 @@ def request_messages(request: ModelRequest) -> list[tuple[str, str]]:
     return resolution_messages(request.source, request.extraction)
 
 
-def reconciliation_prompt(*, hybrid: bool, commitment: str | None = None) -> str:
+def model_request_digest(request: ModelRequest) -> str:
+    return value_digest({'request': request.model_dump(mode='json'), 'messages': request_messages(request)})
+
+
+def json_request_envelope(request: ModelRequest) -> int:
+    """Conservatively bound JSON-mode input with UTF-8 bytes and chat framing."""
+    return sum(len(text.encode()) for _, text in request_messages(request)) + 512
+
+
+def reconciliation_prompt(*, hybrid: bool, commitment: str | None = None, retrieved: bool = False) -> str:
+    if retrieved:
+        if not hybrid or (commitment is not None and commitment != sha256(RETRIEVED_HYBRID_PROMPT.encode()).hexdigest()):
+            raise ValueError('Unrecognized frozen retrieved Hybrid prompt')
+        return RETRIEVED_HYBRID_PROMPT
     if hybrid and commitment is not None:
         return final_supported_prompt_for_commitment(commitment)
     return FINAL_SUPPORTED_PROMPT if hybrid else RECONCILIATION_PROMPT
+
+
+def recovery_response_schema(stage: RecoveryStage) -> type[BaseModel]:
+    return RecoveryPlanningResponse if stage == 'recovery_planning' else RecoveryReassessmentResponse
 
 
 def invoke_deepseek(request: ModelRequest, *, api_key: str,
@@ -141,26 +226,39 @@ def invoke_deepseek(request: ModelRequest, *, api_key: str,
     if not api_key:
         raise ValueError("DeepSeek API key is required")
     settings = request.settings
-    if request.stage in ('reconciliation', 'reflection'):
+    if request.stage in RECOVERY_STAGES:
+        max_output_tokens = min(max_output_tokens or RECOVERY_OUTPUT_LIMIT, RECOVERY_OUTPUT_LIMIT)
+    elif request.stage in COMPLETENESS_STAGES:
+        max_output_tokens = min(max_output_tokens or COMPLETENESS_OUTPUT_LIMIT, COMPLETENESS_OUTPUT_LIMIT)
+    elif request.stage in ('reconciliation', 'reflection'):
         from .evidence_stage import AGENT_OUTPUT_LIMIT
         max_output_tokens = min(max_output_tokens or AGENT_OUTPUT_LIMIT, AGENT_OUTPUT_LIMIT)
-    transport: dict[str, Any] = {'base_url': REFLECTOR_BASE_URL} if request.stage == 'reflection' else {}
+    transport: dict[str, Any] = ({'base_url': REFLECTOR_BASE_URL}
+                                if request.stage in ('reflection', *COMPLETENESS_STAGES, *RECOVERY_STAGES) else {})
     llm = ChatDeepSeek(model=settings.model, api_key=SecretStr(api_key),
                       max_retries=0, timeout=settings.timeout_seconds,
                       temperature=settings.temperature, http_client=http_client,
                       max_tokens=max_output_tokens, extra_body={"thinking": {"type": "disabled"}}, **transport)
     result: dict[str, Any] | BaseModel
     with tracing_context(enabled=False):
-        if request.stage in ('reconciliation', 'reflection'):
+        if request.stage in ('reconciliation', 'reflection', *COMPLETENESS_STAGES, *RECOVERY_STAGES):
             system, user = request_messages(request)
             try:
                 message = llm.invoke([SystemMessage(content=system[1]), HumanMessage(content=user[1])],
                                      response_format={'type': 'json_object'})
             except LengthFinishReasonError as error:
                 return _truncated_reconciliation(error, api_key)
-            response_schema: type[BaseModel] = (reflection_schema_for_version(request.reflection_version)
-                if request.stage == 'reflection' else
-                (FinalSupportedResponse if request.hybrid_reconciliation else ReconciliationResult))
+            response_schema: type[BaseModel]
+            if request.stage == 'completeness_search':
+                response_schema = CompletenessSearchResponse
+            elif request.stage in ('completeness', 'completeness_selection'):
+                response_schema = CompletenessResponse
+            elif request.stage in ('recovery_planning', 'recovery_reassessment'):
+                response_schema = recovery_response_schema(request.stage)
+            elif request.stage == 'reflection':
+                response_schema = reflection_schema_for_version(request.reflection_version)
+            else:
+                response_schema = FinalSupportedResponse if request.hybrid_reconciliation else ReconciliationResult
             result = _reconciliation_json(message, response_schema)
         elif request.stage == "extraction":
             if request.sources is not None:

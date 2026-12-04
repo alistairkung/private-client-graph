@@ -4,6 +4,9 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from private_client_graph.extraction.parallel_discovery import WorkerRole
+from private_client_graph.extraction.evidence_completeness import (
+    CompletenessAddition, CompletenessRejection, RecoverySearchPlan, RecoverySearchRecord,
+)
 from private_client_graph.extraction.final_supported_relationships import FinalSupportedResponse
 from private_client_graph.extraction.reasoned_reconciliation import ReconciliationDecision
 from private_client_graph.extraction.reflector import VerifiedReflectionDecision
@@ -15,6 +18,7 @@ from .source_attribution import SourceAttributionDiagnostic
 
 from .metrics import IdentityDiagnostics
 from .provider import TokenUsage
+from .recovery_audit import RecoveryAudit
 
 
 DiscoveryWorkerStatus = Literal['completed', 'provider_error', 'parse_error', 'uncertain', 'not_attempted']
@@ -57,7 +61,7 @@ class ReconciliationAudit(BaseModel):
     model_config = ConfigDict(extra='forbid')
 
     status: Literal['worker_admission_failure', 'completed', 'provider_error', 'parse_error',
-                    'decision_error', 'graph_error', 'uncertain', 'not_attempted']
+                    'decision_error', 'graph_error', 'uncertain', 'not_attempted', 'request_envelope_overflow']
     attempt_id: str | None = None
     receipt_sha256: str | None = None
     failure_detail: str | None = None
@@ -78,6 +82,29 @@ class ReflectionAudit(BaseModel):
     returned_model: str | None = None
     system_fingerprint: str | None = None
     decisions: list[VerifiedReflectionDecision] | None = None
+
+
+class CompletenessAudit(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+
+    parent_run_id: str
+    status: Literal['inherited_unavailable', 'empty_graph', 'not_selected', 'completed', 'fallback']
+    eligible_relationship_ids: list[str] = Field(default_factory=list)
+    unresolved: list[VerifiedReflectionDecision] = Field(default_factory=list)
+    attempt_id: str | None = None
+    receipt_sha256: str | None = None
+    request_sha256: str | None = None
+    returned_model: str | None = None
+    failure_detail: str | None = None
+    search_plan: list[RecoverySearchPlan] = Field(default_factory=list)
+    searches: list[RecoverySearchRecord] = Field(default_factory=list)
+    selection_receipt_sha256: str | None = None
+    selection_request_sha256: str | None = None
+    proposed: list[CompletenessAddition] = Field(default_factory=list)
+    published_indices: list[int] = Field(default_factory=list)
+    duplicate_indices: list[int] = Field(default_factory=list)
+    rejections: list[CompletenessRejection] | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
 
 
 class ResearchResult(BaseModel):
@@ -123,6 +150,11 @@ class ResearchResult(BaseModel):
     reconciliation: ReconciliationAudit | None = Field(
         default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
+    completeness: CompletenessAudit | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
     reflection: ReflectionAudit | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
+    recovery: RecoveryAudit | None = Field(
         default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})

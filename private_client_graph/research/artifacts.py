@@ -11,15 +11,19 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Iterator
+from typing import TYPE_CHECKING, Any, Iterator
 from uuid import uuid4
 
 from .fixtures import ROOT
 from .plan import ExperimentPlan, FiniteExperimentPlan
+from .retained_graph_plan import RetainedGraphPlan
 from .run_plan import RunPlan
 from private_client_graph.resolution import RESOLUTION_PROMPT
 from private_client_graph.extraction import EXTRACTION_PROMPT, ExtractorVersion, sourced_extraction_prompt
 from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, worker_prompt
+
+if TYPE_CHECKING:
+    from .agent_designs import AgentDesign
 
 
 class BudgetExceeded(ValueError):
@@ -99,9 +103,17 @@ _RELIABILITY_SPRINT_SCORING_DIGEST = '0ee436fa563507fac0153a35429801fb6727781275
 _REFLECTOR_SCORING_DIGEST = '0de0d63d09b80bdb0df912572dd766a1cd6d872e4bd005bdbf0ef3cd822c15b4'
 _EXACT_EDGE_REFLECTOR_SCORING_DIGEST = '07751cef80e4d7fd18657fc3cbfd7e638a59c9ea6b20ef0dec6b8bee2646cf15'
 _NO_ECHO_PILOT_SCORING_DIGEST = '4c09e011a370c7a31910725494cf78bb5e094febfffc88815ef0d3fdf7f5f1b2'
+_RECOVERY_SCORING_DIGEST = 'fbadf9743e15a732badef55ee0cb5f543c4b33ea68bbac79927babf6db4c93ce'
+
+_COMPLETENESS_SCORING_DIGEST = '5bc0a790951d382eacec75800809c6a2b6df23eac9f9c6c907753fa2a028ec0e'
+_COMPOSABLE_EXECUTION_SCORING_DIGEST = '1465cfdc67b9fc6cbea69e4ea1a1501f10cfdc20222d9f28c3ec8e5bab3e88a0'
+_SHARED_PRUNING_SCORING_DIGEST = '3a10afb571ea80a15bd0e96b260cde93f8b87713731a83ac460c6c212d15830e'
+_RETRIEVED_HYBRID_SCORING_DIGEST = '54b426b03769a0a7709ca11a336c5d01f62dd3d148ff2634c6edb1cc6bcdd2c4'
+_RETRIEVED_HYBRID_PROVIDER_LIMIT_DIGEST = 'be84c2e4bab72b4789009edb017326e43fc7cc815a7f84dc086235741f56cd25'
 
 # Shared retained packet projection preserves v4 graph and proof semantics.
 _SHARED_RETAINED_ORIGIN_SCORING_DIGEST = 'dd72cda8a9e32561408ae19e32d944ce43923091d057771a561ebe92c51c03c8'
+_INTEGRATED_RETAINED_ORIGIN_SCORING_DIGEST = 'b96923f8f1f6bf2cf3d229abb03d998cd1d3337daabfcc5a6072b4749cc29c7e'
 
 
 def benchmark_v4_scoring_identity(digest: str) -> str:
@@ -110,7 +122,10 @@ def benchmark_v4_scoring_identity(digest: str) -> str:
                   _UNIFIED_RUN_SCORING_DIGEST, _PARALLEL_DISCOVERY_SCORING_DIGEST,
                   _REASONED_RECONCILIATION_SCORING_DIGEST, _HYBRID_RECONCILIATION_SCORING_DIGEST,
                   _RELIABILITY_SPRINT_SCORING_DIGEST, _REFLECTOR_SCORING_DIGEST, _EXACT_EDGE_REFLECTOR_SCORING_DIGEST,
-                  _NO_ECHO_PILOT_SCORING_DIGEST, _SHARED_RETAINED_ORIGIN_SCORING_DIGEST):
+                   _NO_ECHO_PILOT_SCORING_DIGEST, _RECOVERY_SCORING_DIGEST, _COMPLETENESS_SCORING_DIGEST,
+                   _COMPOSABLE_EXECUTION_SCORING_DIGEST, _SHARED_PRUNING_SCORING_DIGEST, _RETRIEVED_HYBRID_SCORING_DIGEST,
+                   _RETRIEVED_HYBRID_PROVIDER_LIMIT_DIGEST, _SHARED_RETAINED_ORIGIN_SCORING_DIGEST,
+                   _INTEGRATED_RETAINED_ORIGIN_SCORING_DIGEST):
         return _LEGACY_V4_SCORING_DIGEST
     return digest
 
@@ -167,19 +182,63 @@ def _require_reflector_contract(plan: RunPlan) -> str:
     return prompt
 
 
+def _recovery_provenance(plan: RunPlan) -> dict[str, Any]:
+    from .agent_designs import recovery_prompts, recovery_schema_digest
+    from .recovery_inputs import recovery_execution_commitment
+
+    design = plan.benchmark_design()
+    prompts = recovery_prompts(design.label.version)
+    prompt_hashes = {stage: checksum(prompt.encode()) for stage, prompt in prompts.items()}
+    schema_hash = recovery_schema_digest()
+    if prompt_hashes != dict(design.prompt_hashes) or schema_hash != design.response_schema_sha256:
+        raise ValueError('Recovery prompts or schemas differ from their versioned design')
+    return {'prompts': prompts, 'prompt_hashes': prompt_hashes,
+            'response_schema_sha256': schema_hash,
+            'recovery_execution': recovery_execution_commitment()}
+
+
+def _verify_recovery_commitment(plan: RunPlan, provenance: dict[str, Any]) -> None:
+    if any(provenance.get(key) != value for key, value in _recovery_provenance(plan).items()):
+        raise ValueError('Recovery implementation differs from its frozen prompts, schema or execution commitment')
+
+
+def _completeness_provenance(design: 'AgentDesign') -> dict[str, Any]:
+    from private_client_graph.extraction.evidence_completeness import (
+        COMPLETENESS_PROMPT, COMPLETENESS_SEARCH_PROMPT, completeness_selection_prompt,
+        COMPLETENESS_INPUT_LIMIT, COMPLETENESS_OUTPUT_LIMIT, CompletenessResponse, CompletenessSearchResponse,
+    )
+    from .agent_designs import completeness_selector_version
+    from .provider import REFLECTOR_BASE_URL
+    from .retained_inputs import value_digest
+
+    prompts = {'completeness': COMPLETENESS_PROMPT, 'completeness_search': COMPLETENESS_SEARCH_PROMPT,
+               'completeness_selection': completeness_selection_prompt(completeness_selector_version(design.label.version))}
+    hashes = {stage: checksum(prompt.encode()) for stage, prompt in prompts.items()}
+    schema = value_digest({'search': CompletenessSearchResponse.model_json_schema(),
+                           'additions': CompletenessResponse.model_json_schema()})
+    if hashes != dict(design.prompt_hashes) or schema != design.response_schema_sha256:
+        raise ValueError('Completeness prompts or schemas differ from their versioned design')
+    return {'prompts': prompts, 'prompt_hashes': hashes, 'response_schema_sha256': schema,
+            'completeness_execution': {'version': 2 if design.label.version >= 3 else 1,
+                'input_tokens': COMPLETENESS_INPUT_LIMIT,
+                'output_tokens': COMPLETENESS_OUTPUT_LIMIT, 'retries': 0, 'base_url': REFLECTOR_BASE_URL,
+                'thinking': 'disabled', 'response_format': 'json_object',
+                'scanner_sha256': checksum((ROOT / 'private_client_graph/extraction/recovery_search.py').read_bytes())}}
+
+
 class Bundle:
     """One experiment's immutable manifest and persistent attempt ledger."""
     def __init__(self, path: Path, manifest: dict[str, Any]):
         self.path = path
         self.manifest = manifest
         plan_types: dict[int, type[ExperimentPlan]] = {1: ExperimentPlan, 2: FiniteExperimentPlan,
-            3: FiniteExperimentPlan, 4: RunPlan}
+            3: FiniteExperimentPlan, 4: RunPlan, 5: RetainedGraphPlan}
         self.plan = plan_types[manifest['schema_version']].model_validate(manifest['plan'])
         if isinstance(self.plan, RunPlan) and self.plan.agent_design is not None:
             hashes = manifest['provenance']['prompt_hashes']
             if any(hashes.get(stage) != digest for stage, digest in self.plan.agent_design.prompt_hashes.items()):
                 raise ValueError('Frozen prompts do not match the Agent Design commitment')
-            if self.plan.is_hybrid_reconciliation:
+            if self.plan.uses_final_supported_response:
                 from private_client_graph.extraction.final_supported_relationships import FinalSupportedResponse
                 from .retained_inputs import value_digest
 
@@ -194,20 +253,29 @@ class Bundle:
                 if (manifest['provenance'].get('response_schema_sha256')
                         != self.plan.benchmark_design().response_schema_sha256):
                     raise ValueError('Reflection response schema differs from the frozen Agent Design commitment')
+            if self.plan.is_evidence_recovery:
+                _verify_recovery_commitment(self.plan, manifest['provenance'])
+            if self.plan.is_completeness and any(
+                    manifest['provenance'].get(key) != value
+                    for key, value in _completeness_provenance(self.plan.benchmark_design()).items()):
+                raise ValueError('Completeness implementation differs from the frozen commitment')
         self.task_ledger = Path(manifest['task_ledger'])
         self.authorization_id: str | None = None
 
     @classmethod
     def create(cls, path: Path, plan: ExperimentPlan, *, task_ledger: Path | None = None) -> "Bundle":
-        from .agent_designs import executable_reflector_contract
+        from .agent_designs import executable_recovery_contract, executable_reflector_contract
         from .provider import reconciliation_prompt
 
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256 and plan.agent_design is None:
             plan = plan.model_copy(update={'agent_design': plan.benchmark_design().commit()})
-        if (isinstance(plan, RunPlan) and plan.is_hybrid_reconciliation
+        if (isinstance(plan, RunPlan) and plan.uses_final_supported_response
                 and plan.agent_design != plan.benchmark_design().commit()):
             raise ValueError('New Hybrid Runs require the current prompt commitment')
-        reconciliation = (reconciliation_prompt(hybrid=plan.is_hybrid_reconciliation)
+        if (isinstance(plan, RunPlan) and plan.is_evidence_recovery
+                and not executable_recovery_contract(plan.agent_design)):
+            raise ValueError('New Evidence Recovery Runs require the current planning contract')
+        reconciliation = (reconciliation_prompt(hybrid=plan.uses_final_supported_response, retrieved=plan.is_retrieved_reconciliation)
                           if isinstance(plan, RunPlan) and plan.is_reconciliation else None)
         reflection = None
         if isinstance(plan, RunPlan) and plan.is_reflection:
@@ -215,7 +283,7 @@ class Bundle:
                 raise ValueError('New Reflector Runs require the current contract')
             reflection = _require_reflector_contract(plan)
         path.mkdir(parents=True, exist_ok=False)
-        manifest: dict[str, Any] = {'schema_version': plan.plan_version if isinstance(plan, FiniteExperimentPlan) else 1, 'experiment_id': uuid4().hex,
+        manifest: dict[str, Any] = {'schema_version': plan.plan_version if isinstance(plan, (FiniteExperimentPlan, RetainedGraphPlan)) else 1, 'experiment_id': uuid4().hex,
                     'created_at': utc_now(), 'plan': plan.model_dump(mode='json'),
                     'task_ledger': str((task_ledger or ROOT / 'runs/research/task-ledgers' / plan.task_id).resolve()),
                     'provenance': _provenance(plan.extractor_version if isinstance(plan, RunPlan) else 'v1',
@@ -224,7 +292,11 @@ class Bundle:
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256:
             manifest['provenance']['extractor_version'] = plan.extractor_version
             manifest['provenance']['benchmark_v4_scoring_sha256'] = benchmark_v4_scoring_digest()
-        if isinstance(plan, RunPlan) and (plan.is_hybrid_reconciliation or plan.is_reflection):
+            if plan.is_evidence_recovery:
+                manifest['provenance'].update(_recovery_provenance(plan))
+            if plan.is_completeness:
+                manifest['provenance'].update(_completeness_provenance(plan.benchmark_design()))
+        if isinstance(plan, RunPlan) and (plan.uses_final_supported_response or plan.is_reflection):
             manifest['provenance']['response_schema_sha256'] = plan.benchmark_design().response_schema_sha256
         write_json_once(path / 'manifest.json', manifest)
         write_json_once(path / 'manifest-checksum.json', checksum((path / 'manifest.json').read_bytes()))
@@ -236,17 +308,32 @@ class Bundle:
         if checksum(data) != json.loads((path / 'manifest-checksum.json').read_text()):
             raise ValueError('Manifest checksum mismatch')
         manifest = json.loads(data)
-        if manifest['schema_version'] not in (1, 2, 3, 4):
+        if manifest['schema_version'] not in (1, 2, 3, 4, 5):
             raise ValueError('Unsupported artifact schema version')
         return cls(path, manifest)
 
     @contextmanager
-    def execution_lock(self) -> Iterator[None]:
-        with (self.path / '.execution.lock').open('a') as stream:
+    def execution_lock(self, *, read_only: bool = False) -> Iterator[None]:
+        path = self.path / '.execution.lock'
+        busy = 'Another process is executing this experiment'
+        try:
+            stream = path.open('r' if read_only else 'a')
+        except FileNotFoundError:
+            if not read_only:
+                raise
+            # An unstarted Run may have no lock. Reject a snapshot that raced its first execution.
             try:
-                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                yield
+            finally:
+                if path.exists():
+                    raise ValueError(busy) from None
+            return
+        mode = fcntl.LOCK_SH if read_only else fcntl.LOCK_EX
+        with stream:
+            try:
+                fcntl.flock(stream, mode | fcntl.LOCK_NB)
             except BlockingIOError as error:
-                raise ValueError('Another process is executing this experiment') from error
+                raise ValueError(busy) from error
             try:
                 yield
             finally:
@@ -265,11 +352,13 @@ class Bundle:
             return task_state(self.task_ledger)['used']
         return len(list(self.task_ledger.glob('*.json')))
 
-    def reserve(self, attempt_id: str, request: dict[str, Any]) -> bool:
+    def reserve(self, attempt_id: str, request: dict[str, Any], *, commitment: dict[str, Any] | None = None) -> bool:
         """Reserve a provider call, returning false when a shared reservation is recovered."""
         path = self.path / 'attempts' / f'{_safe_id(attempt_id)}.started.json'
         record = {'attempt_id': attempt_id, 'started_at': utc_now(),
                   'request': request, 'status': 'uncertain'}
+        if commitment is not None:
+            record['commitment'] = commitment
         if self.plan.kind == 'demonstration':
             self._reserve_demonstration(path, record)
             return True
@@ -350,6 +439,9 @@ class Bundle:
             raise ValueError('Cannot finish an unreserved attempt')
         write_json_once(self.path / 'attempts' / f'{attempt_id}.finished.json',
                         {**observation, 'attempt_id': attempt_id, 'finished_at': utc_now()})
+        if isinstance(self.plan, (RunPlan, RetainedGraphPlan)) and not attempt_id.startswith('evidence-'):
+            from .live_accounting import require_graph_usage_within_approval
+            require_graph_usage_within_approval(self.plan, observation)
 
     def attempts(self) -> list[dict[str, Any]]:
         attempts = []
@@ -377,6 +469,10 @@ class Bundle:
     def results(self) -> list[dict[str, Any]]:
         from .results import ResearchResult
 
+        if isinstance(self.plan, RetainedGraphPlan):
+            from .retained_graph import RetainedGraphResult
+            return [RetainedGraphResult.model_validate_json(path.read_text()).model_dump(mode='json')
+                    for path in sorted((self.path / 'results').glob('*.json'))]
         return [
             ResearchResult.model_validate_json(path.read_text()).model_dump(mode='json')
             for path in sorted((self.path / 'results').glob('*.json'))

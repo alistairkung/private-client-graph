@@ -6,8 +6,7 @@ from private_client_graph.research.artifacts import Bundle
 from private_client_graph.research.benchmark_v4_discovery_origin import (
     DiscoveryOrigin, ReflectionOrigin, replay_discovery_origin, replay_reflection_origin,
 )
-from private_client_graph.research.benchmark_v4_run import _verify_live_attempt
-from private_client_graph.research.live_accounting import plan_digest, retained_run_attempts
+from private_client_graph.research.live_accounting import plan_digest, retained_run_attempts, verify_retained_attempt
 from private_client_graph.research.parallel_discovery_replay import build_parallel_result, worker_request
 from private_client_graph.research.results import ResearchResult
 from private_client_graph.research.retained_inputs import value_digest
@@ -68,7 +67,7 @@ def _verified_publication(parent: Bundle) -> tuple[dict[str, ResearchResult], li
             attempt = by_id.pop(identity, None)
             if attempt is None or attempt['request'] != worker_request(role, template, plan.settings).model_dump(mode='json'):
                 raise ValueError('Missing or changed Parallel Discovery worker receipt')
-            _verify_live_attempt(parent, identity, attempt, invocations)
+            verify_retained_attempt(parent, identity, attempt, invocations)
             workers[role] = attempt
         expected = build_parallel_result(template, slot, workers, pricing=plan.pricing)
         fields = {'graph_seconds', 'downstream_seconds'}

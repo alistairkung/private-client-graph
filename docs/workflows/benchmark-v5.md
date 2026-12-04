@@ -37,7 +37,7 @@ For v5 evaluation, `judge_calls` reserves a maximum number of semantic pair requ
 
 For live generation or evaluation, review the resolved digest and limits and provision the existing research task ledger. Live submission requires an explicit digest-bound approval and applicable credentials, with generation and evaluation separately authorized. The [two-Matter generation feasibility pilot](benchmark-v5-feasibility.md) has a separate approval gate. Do not put credentials or approval records in request YAML.
 
-## Pre-pilot operating details
+## Standalone operating details
 
 - **Machine lifecycle.** `submit_case` durably records a case identity for its caller. A local service can dispatch that identity on its bounded executor using `dispatch_case`, or use the existing detached CLI worker. `case_status`, `case_result` and `cancel_case` use the durable identity. The future returned by `dispatch_case` is a process-local convenience. After a restart, reconcile by ID and dispatch the same case again. Per-case locking and the attempt ledger prevent duplicate execution and admissions.
 - **Portfolio independence.** The exact-duplicate gate fingerprints the sorted frozen Source titles and bodies, independently of Source IDs and order. Renaming a participant or rewording documents changes that fingerprint. The Matter Designer receives a pinned inventory of visible prior settings and contributions, and retains its explanation of how the documentary mechanism differs. This is a lightweight planning judgment based on summaries. Semantic independence and coverage remain unverified by this check.
@@ -49,6 +49,7 @@ For live generation or evaluation, review the resolved digest and limits and pro
 - **Deterministic task completion.** Case protocol v7 completes a corrected artifact when all validators pass and constructs quotation patches from frozen Source selections. [Policy and retained-pilot findings](benchmark-v5-tool-completion-and-quotations.md)
 - **Designer coverage.** Case protocol v8 gives the Designer the canonical relationship ontology, private-client domain, commissioning objective and criteria. Its private design reflection precedes Source authoring. [Policy and two-Matter feasibility protocol](benchmark-v5-designer-coverage.md)
 - **Objective-driven coordination.** Case protocol v9 can assess independent utility and authorize bounded same-Matter construction revisions under the ordinary standalone lifecycle. Native Evidence resource tiers are available on the committed Gemini route. [Coordination policy and development feasibility proposal](benchmark-v5-objective-case.md)
+- **Construction reflection and verified repair.** The same standalone preflight, submit and continue operations accept `coordination.reflection` and a bounded native construction profile. Set `limits.native_construction` and commit the registered frontier Designer route. The optional `limits.construction_handoff: pcg-v5-construction-handoff-v1` enables field-specific repair feedback, the more capable direct repair author, and a separate projection of single-Source status from independently approved alternatives. A claimed single-Source proof without an approved route requires clarification. A Multi-Source target still requires the independent completeness assessment. The [native construction record](benchmark-v5-native-construction.md) documents the live development history and its separate, retained-only diagnostic commands.
 - **Comparison control.** Precommit each changed field with its exact before and after values, such as `settings.temperature` from `null` to `0.2`. Comparison verifies those values against the frozen incumbent Run and candidate plan. A design version change can count as one intervention when the registered stages still match.
 - **Semantic Evidence reliability.** V5 uses the [shared pair evaluator](semantic-evidence-pair-v2.md) with its own frozen population and weight. The [integration record](../design/benchmark-v5-semantic-evidence-integration.md) covers custody, compatibility and provider-free verification.
 - **Retained-upstream evaluation.** The [implementation record](../design/benchmark-v5-retained-upstream.md) describes retained lineage, cost reporting and the comparison controls.
@@ -68,3 +69,27 @@ uv run --locked --offline --no-sync python -m private_client_graph.research.benc
 ```
 
 Verification runs without provider credentials, uses retained judgments, and checks the committed code and runtime before replay. Supply the retained owner reference where required. For early draft Case Generation receipts without `runtime.json`, recover the original revision from the experiment record, then verify the retained protocol hashes in that checkout.
+
+
+## Release scope and follow-up research
+
+The stable entry points are the standalone Case and batch lifecycle, snapshot
+publication, and the native Benchmark evaluation interface. Objective
+coordination is private to one commissioned Matter. It manages bounded
+construction and qualification and returns its outcome to the caller. A
+Research Coordinator can consume these interfaces in a separate implementation.
+
+The existing Workbench owns its own Run supervision and approval. Standalone
+Case dispatch can be concurrent within a caller's bounded executor and shared
+attempt ledger. The historical recovery and continuation commands remain
+available for versioned replay. Their permitted spend and retained donor
+commitments are specific to their experiments.
+
+The live development completion establishes feasibility on one retained
+history. It leaves fresh-case completion rates, portfolio diversity,
+generalisation on an untouched population and cost distributions for future
+research. Consensus remains a reference assurance level. V5 evaluates its
+currently registered fresh and retained-review designs on frozen snapshots.
+Eligibility for additional retrieval configurations and cross-snapshot
+judgment reuse requires separate validation. Historical replay requires
+the original revision, runtime and private artifacts.

@@ -38,7 +38,8 @@ from private_client_graph.research.results import ResearchResult
 from private_client_graph.research.retained_review import verify_retained_review
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.research.run_plan import RunPlan
-from private_client_graph.research.runner import REQUESTED_CHECKPOINT, Provider, execute, validate_environment
+from private_client_graph.research.execution import REQUESTED_CHECKPOINT, Provider
+from private_client_graph.research.runner import execute, validate_environment
 from private_client_graph.research.semantic_evidence.assessment import (
     SETTINGS, Judge, execute_for_run, freeze, open_plan,
 )

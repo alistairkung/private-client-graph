@@ -6,7 +6,9 @@ import { authorizeReviewedRun, createWorkspace, freezeDraft, getCases, getRuns, 
 import { CasePicker } from "./CasePicker";
 import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
-import { benchmarkConfiguration, compatibleExtractionRuns, fixtureConfiguration, usesRetainedWorkers } from "./run-configuration";
+import {
+  benchmarkConfiguration, compatibleExtractionRuns, fixtureConfiguration, retainedOriginLabel, usesCompleteness, usesReflectorOrigin, usesRetainedWorkers,
+} from "./run-configuration";
 import { AgentDesignSelect } from "./AgentDesignSelect";
 
 const newExperiment = "new";
@@ -81,6 +83,10 @@ export function NewRunHome({
   const usingBenchmark = canUseBenchmark && inputOrigin !== "fixtures";
   const design = designId ? designs.find(item => item.id === designId) : designs[0];
   const reconciliation = usesRetainedWorkers(design);
+  const recovery = usesReflectorOrigin(design);
+  const completeness = usesCompleteness(design);
+  const [completenessMode, setCompletenessMode] = useState<"search" | "full_context">("search");
+  const originType = recovery ? "Exact-Edge v2 Run" : reconciliation ? "Parallel Discovery Run" : "verified extraction";
   const needsCases = !usingBenchmark && (!benchmarkLoading || !capabilities.live_enabled || inputOrigin === "fixtures");
   const loadWorkspace = useCallback(
     (signal: AbortSignal) => experiment === newExperiment ? Promise.resolve(null) : getWorkspace(experiment, signal),
@@ -107,7 +113,10 @@ export function NewRunHome({
   const caseIds = caseSelection ?? cases.data?.filter(item => item.kind === "benchmark").map(item => item.id) ?? [];
   const benchmarkReady = benchmark && design && (!design.reuse_extraction_from || origin);
   const configuration = usingBenchmark
-    ? benchmarkReady ? benchmarkConfiguration(design, benchmark, capabilities, origin) : null
+    ? benchmarkReady ? {
+      ...benchmarkConfiguration(design, benchmark, capabilities, origin),
+      ...(completeness ? { completeness_mode: completenessMode } : {}),
+    } : null
     : caseIds.length ? fixtureConfiguration(caseIds) : null;
   const pendingBenchmark = benchmarkLoading && capabilities.live_enabled && inputOrigin === undefined;
   const canReview = !!configuration && !pendingBenchmark && (creating ? !!name.trim() : workspace?.read_only_import === false);
@@ -199,7 +208,7 @@ export function NewRunHome({
   const description = pendingBenchmark ? "Checking benchmark availability…"
     : !usingBenchmark ? caseIds.length ? `${caseIds.length} benchmark inputs · Saved replay` : ""
     : design?.reuse_extraction_from && !origin
-      ? `Select an Experiment with a compatible ${reconciliation ? "Parallel Discovery Run" : "verified extraction"}.`
+      ? `Select an Experiment with a compatible ${originType}.`
     : `${benchmark.definition.input_count} frozen inputs`;
   return (
     <div className="workbench-home-theme">
@@ -235,9 +244,17 @@ export function NewRunHome({
               setError("");
             }} />}
             {usingBenchmark && design?.reuse_extraction_from && extractors.length > 0 && <label>
-              {reconciliation ? "Verified Parallel Discovery origin" : "Verified extraction origin"}
+              {retainedOriginLabel(design)}
               <select value={origin?.id ?? ""} onChange={event => setRetainedId(event.target.value)}>
                 {extractors.map(run => <option key={run.id} value={run.id}>{runLabel(run.id)} · {run.agent_design?.name}</option>)}
+              </select>
+            </label>}
+            {usingBenchmark && completeness && <label>
+              Evidence context
+              <select value={completenessMode} onChange={event => setCompletenessMode(
+                event.target.value === "full_context" ? "full_context" : "search")}>
+                <option value="search">Shared Source search</option>
+                <option value="full_context">Full frozen Sources</option>
               </select>
             </label>}
             {description && <p className="new-run-note">{description}</p>}
@@ -248,7 +265,7 @@ export function NewRunHome({
             </details>}
             {!creating && !workspace && !target.error && <p role="status">Reading experiment…</p>}
             {target.error && <ReadState error={target.error} retry={target.retry} />}
-            {retained.error && <p role="status">Could not check for {reconciliation ? "verified Parallel Discovery Runs" : "verified extractions"}.{" "}
+            {retained.error && <p role="status">Could not check for {recovery || reconciliation ? `verified ${originType}s` : "verified extractions"}.{" "}
               <button type="button" className="secondary" onClick={retained.retry}>Retry</button></p>}
             {!usingBenchmark && cases.error && <ReadState error={cases.error} retry={cases.retry} />}
             {error && <p role="alert">{error}</p>}

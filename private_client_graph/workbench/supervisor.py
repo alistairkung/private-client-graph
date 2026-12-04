@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from private_client_graph.research.artifacts import Bundle, utc_now, write_json_once
 from private_client_graph.research.runner import validate_execution, validate_environment
+from private_client_graph.research.retained_graph_plan import RetainedGraphPlan
 from private_client_graph.research.run_plan import RunPlan
 from .evidence import digest_text
 from .execution_contracts import Command, LiveApproval, RunStatus
@@ -96,7 +97,7 @@ def start(root: Path, identity: str, command: Command, *, continuation: bool = F
         live = bundle.plan.kind == 'live_experiment'
         if approval is not None and not live:
             raise ValueError('Live approval requires a live plan')
-        unified = isinstance(bundle.plan, RunPlan) and bundle.plan.evidence_stage is not None
+        unified = _unified(bundle)
         if unified and continuation and (not resume_unified or approval is not None):
             raise ValueError('Unified Run continuation uses the original approval')
         if approval is not None and approval.continuation != continuation:
@@ -139,7 +140,11 @@ def start(root: Path, identity: str, command: Command, *, continuation: bool = F
             if live:
                 bundle.authorization_id = authorization_id
             write_json_once(request, value)
-            validate_execution(bundle, live=live)
+            if isinstance(bundle.plan, RetainedGraphPlan):
+                from private_client_graph.research.live_accounting import validate_authorization
+                validate_authorization(bundle)
+            else:
+                validate_execution(bundle, live=live)
             event(bundle, 'running', 'Executing the Agent Design and constructing graphs.'
                   if plan.preview.evidence_call_maximum else 'Running live.' if live else 'Running offline.',
                   command.request_id)
@@ -154,10 +159,17 @@ def start(root: Path, identity: str, command: Command, *, continuation: bool = F
         return _status(root, identity)
 
 
+def _unified(bundle: Bundle) -> bool:
+    plan = bundle.plan
+    if isinstance(plan, RetainedGraphPlan):
+        return plan.evidence_stage is not None
+    return isinstance(plan, RunPlan) and plan.unified_benchmark_execution
+
+
 def _original_approval(bundle: Bundle, origin: str) -> str:
     from private_client_graph.research.live_accounting import read_run_authorization
 
-    if not isinstance(bundle.plan, RunPlan) or not bundle.plan.evidence_stage:
+    if not _unified(bundle):
         raise ValueError('Continuation under the original approval requires a unified Run')
     initial = []
     for path in (bundle.path / 'commands').glob('*.json'):
@@ -168,8 +180,11 @@ def _original_approval(bundle: Bundle, origin: str) -> str:
         raise ValueError('Continuation requires one retained original Run approval')
     invocation, request = initial[0]
     authority = read_run_authorization(bundle, invocation)
+    plan = bundle.plan
+    ceiling = plan.maximum_attempts + plan.evidence_stage.judge_calls if (
+        isinstance(plan, RetainedGraphPlan) and plan.evidence_stage) else plan.max_calls
     if (authority['request'] != request or authority['origin'] != origin
-            or not request.get('approved') or authority['invocation_cap'] != bundle.plan.max_calls):
+            or not request.get('approved') or authority['invocation_cap'] != ceiling):
         raise ValueError('Continuation does not match the original Run approval')
     return invocation
 

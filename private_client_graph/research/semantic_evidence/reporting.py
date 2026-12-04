@@ -8,6 +8,7 @@ from typing import Any, Literal
 from benchmark_v3.evaluation_protocol import GraphCounts
 from private_client_graph.research.artifacts import Bundle, checksum
 from private_client_graph.research.run_plan import RunPlan
+from private_client_graph.research.retained_graph_plan import RetainedGraphPlan
 from private_client_graph.research.benchmark_v4 import configured_custody, load_workload
 from private_client_graph.research.evidence_stage import (
     EvidenceContract, EvidenceStage, PAIR_EVIDENCE_CONTRACT, RELIABILITY_POLICY, ReliabilityPolicy,
@@ -35,6 +36,10 @@ SCOPE_NOTE = ('Approved members define the comparison. Bounded Source context ca
 def report_run(root: Path, run_id: str, *, supplementary: bool = False, legacy_pair: bool = False) -> dict[str, Any]:
     directory = find(root, run_id, supplementary=supplementary, legacy_pair=legacy_pair)
     if directory is not None:
+        if not supplementary and open_plan(directory)[0].evaluation_hold:
+            additional = find(root, run_id, supplementary=True)
+            if additional is not None and open_plan(additional)[0].supplements_assessment_sha256:
+                return report(additional)
         return report(directory)
     if supplementary:
         raise ValueError(f'No supplementary Semantic Evidence assessment for Run {run_id}')
@@ -43,7 +48,7 @@ def report_run(root: Path, run_id: str, *, supplementary: bool = False, legacy_p
         raise ValueError('Evaluation requires the verified private Benchmark v4 custody')
     bundle = Bundle.open(root / run_id)
     inputs = extract_inputs(bundle.path, load_workload(custody))
-    if isinstance(bundle.plan, RunPlan) and bundle.plan.evidence_stage:
+    if isinstance(bundle.plan, (RunPlan, RetainedGraphPlan)) and bundle.plan.evidence_stage:
         return _pending_baseline(inputs, bundle.plan.evidence_stage)
     return exact_report(inputs)
 
@@ -118,6 +123,8 @@ def _assessment_report(plan: Plan, targets: list[dict[str, Any]], reservations: 
                    prompt_sha256=checksum(plan.system_prompt.encode()), version=plan.version)
     if plan.reliability_policy:
         _add_reliability_metrics(data, plan.inputs, plan.reliability_policy, campaign_stop=campaign_stop)
+    if plan.evaluation_hold:
+        data['evaluation_hold'] = plan.evaluation_hold
     return data
 
 
@@ -425,7 +432,8 @@ def _judged(item: AssessmentRequest, judgment: Judgment) -> dict[str, Any]:
 
 
 def _pair_targets(directory: Path, plan: Plan, reservations: ReservationSnapshot, digest: str) -> list[dict[str, Any]]:
-    admitted = {item.id for item in plan.payable} | plan.reused.keys() | plan.carried_failures.keys()
+    admitted = plan.request_sha256.keys() if plan.evaluation_hold else (
+        {item.id for item in plan.payable} | plan.reused.keys() | plan.carried_failures.keys())
     return _pair_rows(plan, lambda item: _request_outcome(directory, plan, item, reservations, digest), admitted=admitted)
 
 

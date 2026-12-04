@@ -2,14 +2,22 @@
 
 Each Agent Design delivers one canonical graph per successful Benchmark v4
 Condition. The [Workbench workflow](../workflows/agent-designs.md) lists the
-selectable designs and the shared approval sequence.
+selectable designs and the shared approval sequence. The
+[Composable Agent Architecture](composable-agent-architecture.md) describes the
+shared execution contracts, supported capability compositions and context and
+retrieval interfaces.
 
 | Agent Design | Architecture |
 | --- | --- |
-| Parallel Discovery | [Approved worker and merge specification](../design/parallel-discovery.md) |
+| Hackathon Baseline | [Single-pass extraction and deterministic graph construction](hackathon-baseline.md) |
+| Evidence-Focused Extraction | [Evidence-focused extraction and provider-free replay](evidence-focused-extraction.md) |
+| Extraction + Name Resolution | [Retained extraction and bounded endpoint resolution](extraction-name-resolution.md) |
+| Parallel Discovery | [Independent workers and deterministic merge](parallel-discovery.md) |
 | Reasoned Reconciliation | [Retained workers and one-pass adjudication](reasoned-reconciliation.md) |
 | Hybrid Reconciliation | [Retained workers and final supported relationships](hybrid-reconciliation.md) |
 | Parallel Discovery + Reflector | [One-pass documentary pruning and the Exact-Edge iteration](parallel-discovery-reflector.md) |
+| Parallel Discovery + Reflector + Evidence Completeness | [Additive Evidence with shared Source search](evidence-reflector-completeness.md) |
+| Parallel Discovery + Reflector + Evidence Recovery | [Targeted investigation of unresolved flags](reflector-led-evidence-recovery.md) |
 
 The Reflector’s [no-echo ablation](reflector-no-echo-ablation.md) is a separate
 paired pilot within the same Agent Design.
@@ -25,6 +33,14 @@ flowchart TD
     R --> G
     D --> G
     G --> E[Unified PCG Evaluation]
+    G --> F[Exact-Edge Reflector]
+    F --> O[Published reflected graph]
+    O --> E
+    O --> I[Plan, scan frozen Sources, reassess flagged relationships]
+    I --> E
+    O --> C[Completeness planning, shared search and Evidence selection]
+    C --> A[Atomic additive Evidence publication]
+    A --> E
 ```
 
 Both reconciliation designs can use the same sealed worker outputs from a
