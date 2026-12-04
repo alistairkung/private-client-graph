@@ -125,7 +125,9 @@ def _actions(baseline):
     }}
     return [
         call('diagnose_development', case_id='v4_a0'),
-        call('check_capability', name='sentence-transformers'),
+        ProviderResponse(output={}, tool_calls=[{'type': 'function', 'function': {
+            'name': 'check_capability', 'arguments': json.dumps({'name': 'sentence-transformers'}),
+        }}]),
         call('commit_round', **first),
         call('implement_rsi', stage='implementation', round_id='first'),
         call('evaluate', round_id='first'),
