@@ -55,7 +55,7 @@ export function Workspace({
   const [cases, setCases] = useState<CaseMetadata[]>([]);
   const [availability, setAvailability] =
     useState<ExecutionAvailability | null>(null);
-  const [failures, setFailures] = useState<string[]>([]);
+  const [failures, setFailures] = useState(new Map<string, string>());
   const [readError, setReadError] = useState("");
   const [copyError, setCopyError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -106,7 +106,10 @@ export function Workspace({
         if (status.active_run_id && detail.run_ids.includes(status.active_run_id)) setTrackedRunId(status.active_run_id);
         setReadError("");
         setRuns(verifiedRuns);
-        setFailures([...failed]);
+        setFailures(new Map([...failed].map(run => {
+          const result = reads.get(run);
+          return [run, result?.status === "rejected" && result.reason instanceof Error ? result.reason.message : ""];
+        })));
         refreshAll = false;
         // Imported Runs are immutable and are verified again on each explicit read.
         shouldPoll = !detail.read_only_import;
@@ -144,7 +147,8 @@ export function Workspace({
   if (executionRun && executionRun !== activeRun && (reviewedRun || progressId === executionRun.id)) {
     topExecutionRuns.push(executionRun);
   }
-  const delayed = !!readError || failures.length > 0;
+  const historicalReplayUnavailable = selected && failures.get(selected)?.startsWith("Exact historical retrieval replay is unavailable.");
+  const delayed = !!readError || failures.size > 0;
   useEffect(() => {
     if (!run || focusRun.current !== run.id) return;
     focusRun.current = null;
@@ -320,8 +324,11 @@ export function Workspace({
               collapseHistory={workspace.read_only_import && !!run?.benchmark}
             />
           )}
-          {selected && !run && !failures.length && (
+          {selected && !run && !failures.has(selected) && (
             <p role="status">Loading selected Run…</p>
+          )}
+          {historicalReplayUnavailable && (
+            <p role="status">Exact historical retrieval replay is unavailable. <a href="#architecture-baseline=1">View the sealed canonical results</a>.</p>
           )}
           {run && (
             <div

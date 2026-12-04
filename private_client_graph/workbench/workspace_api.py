@@ -16,7 +16,7 @@ from .execution_state import ExecutionAvailability, execution_availability
 from private_client_graph.research.evidence_quality import EvidenceQuality
 from .run_evaluation import compare_runs
 from .run_evaluation_contracts import RunComparison, RunEvaluation
-from .run_inspection import RunDetail, RunObservation, read_run
+from .run_inspection import RunDetail, RunObservation, read_available_runs, read_run
 from .workspace_contracts import (WorkspaceDetail, WorkspaceHistory, LegacyHistoryRecord,
                                   LegacyCaseLabel, LegacyStudyDetail)
 from .index import history_page, experiment_detail
@@ -70,8 +70,7 @@ def mount_workspace_reads(app: FastAPI, root: Path, refresh=None) -> None:
 
     @app.get(f'{PREFIX}/experiments/{{experiment_id}}/runs', response_model=list[RunDetail])
     def runs(experiment_id: str):
-        workspace = read_experiment(root, experiment_id)
-        return [read_run(root, experiment_id, identity) for identity in workspace.run_ids]
+        return read_available_runs(root, experiment_id)
 
     @app.get(f'{PREFIX}/experiments/{{experiment_id}}/runs/{{run_id}}', response_model=RunDetail)
     def detail(experiment_id: str, run_id: str):

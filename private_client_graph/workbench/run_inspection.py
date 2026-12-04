@@ -110,6 +110,19 @@ class RunDetail(BaseModel):
         json_schema_extra={'x-typescript-optional': True})
 
 
+def read_available_runs(root: Path, experiment_id: str) -> list[RunDetail]:
+    from .historical_retrieval import HistoricalReplayUnavailable
+
+    runs = []
+    for identity in read_experiment(root, experiment_id).run_ids:
+        try:
+            runs.append(read_run(root, experiment_id, identity))
+        except HistoricalReplayUnavailable:
+            # The individual Run read explains the unavailable runtime and links to its sealed evaluation.
+            continue
+    return runs
+
+
 def read_run(root: Path, experiment_id: str, identity: str) -> RunDetail:
     workspace = read_experiment(root, experiment_id)
     if identity not in workspace.run_ids:
@@ -130,6 +143,12 @@ def read_run(root: Path, experiment_id: str, identity: str) -> RunDetail:
     if not isinstance(bundle.plan, RunPlan) or bundle.plan.experiment_id != experiment_id:
         raise ValueError('Run membership does not match its frozen plan')
     _verify_execution_binding(path)
+    if bundle.plan.retrieval is not None:
+        from .historical_retrieval import read_historical_run
+
+        historical = read_historical_run(bundle, experiment_id, digest)
+        if historical is not None:
+            return historical
     frozen = FrozenPlan.model_validate_json((path / 'execution.json').read_text())
     if frozen.id != identity or bundle.plan.run_id != identity or frozen.task_id != bundle.plan.task_id:
         raise ValueError('Frozen Run identity mismatch')
