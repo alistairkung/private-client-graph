@@ -19,6 +19,10 @@ from private_client_graph.research.benchmark_v5.storage import (
 )
 from private_client_graph.research.benchmark_v5.workflow import planned_capacity, require_path_capacity
 from private_client_graph.research.artifacts import checksum
+from private_client_graph.research.evidence_stage import (
+    AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, AGENT_PEAK_PRICING, JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT,
+    JUDGE_PRICING, _maximum,
+)
 from private_client_graph.research.live_accounting import initialize_task, read_task, task_lock, task_state
 from private_client_graph.research.retained_inputs import value_digest
 
@@ -298,7 +302,11 @@ def _verify_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Bud
     bound = Budget.model_validate(hold['bound'])
     if not used.fits(bound):
         raise JournalIntegrityError('Operation usage exceeds its grant commitment')
-    if hold['kind'] != 'reasoning' or used == bound:
+    if hold['kind'] in ('case', 'evaluation'):
+        if used != _native_charge(ledger, key, hold['kind']):
+            raise JournalIntegrityError('Native operation settlement differs from its reservations')
+        return
+    if used == bound:
         return
 
     base = ledger / 'coordinator'
@@ -320,6 +328,23 @@ def _verify_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Bud
             or value_digest(request) != hold['digest'] or value_digest(response) != receipt.get('artifact_sha256')
             or receipt['outcome'] != 'completed' or used != expected):
         raise JournalIntegrityError('Reasoning capacity release requires a verified provider cost receipt')
+
+
+def _native_charge(ledger: Path, key: str, kind: Literal['case', 'evaluation']) -> Budget:
+    if kind == 'case':
+        identity = value_digest(['pcg-v5-case', key])[:32]
+        authority = f'v5-{identity}'
+        paths = (ledger / 'reservations').glob(f'{authority}-*.json')
+        records = [read_record(path) for path in paths]
+        return Budget(attempts=len(records),
+                      usd=sum((Decimal(row['reserved_usd']) for row in records), Decimal(0)))
+    identity = value_digest(['pcg-v5-run', key])[:32]
+    paths = (ledger / 'reservations').glob('*.json')
+    records = [row for path in paths if (row := read_record(path))['authorization'] == f'{identity}-v5-authorized']
+    judges = sum(row['request'].get('stage') == 'evidence_equivalence' for row in records)
+    graph_reservation = _maximum(AGENT_PEAK_PRICING, AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT)
+    judge_reservation = _maximum(JUDGE_PRICING, JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT)
+    return Budget(attempts=len(records), usd=(len(records) - judges) * graph_reservation + judges * judge_reservation)
 
 
 def _committed(ledger: Path) -> Budget:

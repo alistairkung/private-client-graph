@@ -11,9 +11,11 @@ from private_client_graph.research.artifacts import benchmark_v4_scoring_digest,
 from private_client_graph.research.agent_designs import EVIDENCE_RECOVERY, agent_design_catalogue, get_agent_design
 from private_client_graph.research.benchmark_v4 import load_roster
 from private_client_graph.research.evidence_stage import PAIR_EVIDENCE_CONTRACT, RELIABILITY_POLICY
-from private_client_graph.workbench.architecture_baseline_api import APPROVED_PROMPT_SHA256, BASELINE_DESIGNS
 from private_client_graph.workbench.api import create_app
-from private_client_graph.workbench.architecture_baseline_api import read_architecture_baseline
+from private_client_graph.workbench.architecture_baseline_api import (
+    APPROVED_PROMPT_SHA256, BASELINE_DESIGNS, ArchitectureBaselineRow, ArchitectureLeaderboard, read_architecture_baseline,
+)
+from private_client_graph.workbench.dense_leaderboard import append_dense_characterization
 
 
 URL = '/api/research/v2/benchmark-v4/architecture-baseline'
@@ -359,3 +361,177 @@ def test_leaderboard_extends_sealed_baseline_with_bm25_in_both_arms(monkeypatch,
     revised['score_bounds']['evidence_support'] = {'lower': 0.4, 'upper': 0.4, 'determinate': True}
     seal()
     assert client.get(URL).status_code == 409
+
+
+def test_dense_projection_preserves_both_same_arm_controls_and_the_sealed_verdict(tmp_path):
+    baseline = tmp_path / 'baseline'
+    _capsule(baseline)
+    base = read_architecture_baseline(baseline).model_dump()
+    rows = base['rows']
+    dense_rows, comparisons, inspections = [], [], []
+    for index, arm in enumerate(('A', 'B'), start=1):
+        hybrid = next(row for row in rows if row['arm'] == arm and row['architecture'] == 'hybrid-reconciliation')
+        bm25 = get_agent_design('bm25-hybrid-reconciliation').label
+        lexical = _row(f'bm25-{arm}', arm, bm25.id, bm25.name)
+        dense = get_agent_design('dense-hybrid-reconciliation').label
+        vector = _row(f'{index:032x}', arm, dense.id, dense.name)
+        for row in (hybrid, lexical, vector):
+            row['operations']['graph']['origin_run_id'] = f'origin-{arm}'
+        rows.append(lexical)
+        dense_rows.append(vector)
+        comparisons.extend({'arm': arm, 'architecture': dense.id, 'left_run_id': control['run_id'],
+            'right_run_id': vector['run_id'], 'shared_upstream': True, 'comparable': True,
+            'paired_bounds': {key: {'lower': -0.1, 'upper': 0.1, 'determinate': False}
+                              for key in vector['semantic']['score_bounds']}} for control in (hybrid, lexical))
+        inspections.append({'run_id': vector['run_id'], 'experiment_id': 'a' * 32, 'local_retrieval': [],
+            'availability': [{'comparator': label, 'newly_unavailable': [], 'newly_available': []}
+                             for label in ('Full-context Hybrid', 'BM25')],
+            'proof_coverage': {'proof_targets': 60, 'excerpts_complete': 37, 'worker_quotations_complete': 19,
+                               'combined_complete': 42, 'u8_retrieved_reference_quotes': 68}})
+    board = ArchitectureLeaderboard.model_validate(base)
+    projection = tmp_path / 'dense'
+    projection.mkdir(mode=0o700)
+    report = json.dumps({'dense_q8': {'outcome': 'failed', 'failed': ['B availability'], 'inconclusive': []}}).encode()
+    payload = {'bm25_projection_sha256': 'b' * 64, 'paired_report_sha256': hashlib.sha256(report).hexdigest(),
+        'progression': 'failed', 'failed_gates': ['B availability'], 'inconclusive_gates': [],
+        'rows': dense_rows, 'comparisons': comparisons, 'runs': inspections}
+
+    def seal():
+        raw = json.dumps(payload).encode()
+        files = {'projection.json': raw, 'projection-sha256.json': json.dumps(hashlib.sha256(raw).hexdigest()).encode(),
+                 'paired-report.json': report}
+        for name, data in files.items():
+            path = projection / name
+            path.write_bytes(data)
+            path.chmod(0o600)
+
+    seal()
+    verified = append_dense_characterization(board, projection, bm25_projection_sha256='b' * 64)
+    assert verified.rows[:-2] == board.rows
+    assert [row.arm for row in verified.rows[-2:]] == ['A', 'B']
+    assert [row.left_run_id for row in verified.comparisons[-4:]] == [row['left_run_id'] for row in comparisons]
+    assert verified.dense_characterization.failed_gates == ['B availability']
+
+    pinned_digest = hashlib.sha256((projection / 'projection.json').read_bytes()).hexdigest()
+    evidence_bound = comparisons[0]['paired_bounds']['evidence_adjusted_f1']
+    evidence_bound['lower'] = -0.2
+    seal()
+    append_dense_characterization(board, projection, bm25_projection_sha256='b' * 64)
+    with pytest.raises(ValueError, match='pinned dense projection'):
+        append_dense_characterization(board, projection, bm25_projection_sha256='b' * 64,
+                                      expected_projection_sha256=pinned_digest)
+    evidence_bound['lower'] = -0.1
+    seal()
+
+    with pytest.raises(ValueError, match='original sealed comparators'):
+        append_dense_characterization(board, projection, bm25_projection_sha256='c' * 64)
+    payload['failed_gates'] = []
+    seal()
+    with pytest.raises(ValueError, match='retained Q8 verdict'):
+        append_dense_characterization(board, projection, bm25_projection_sha256='b' * 64)
+    payload['failed_gates'] = ['B availability']
+    inspections[0]['proof_coverage']['combined_complete'] = 61
+    seal()
+    with pytest.raises(ValueError, match='target population'):
+        append_dense_characterization(board, projection, bm25_projection_sha256='b' * 64)
+    inspections[0]['proof_coverage']['combined_complete'] = 42
+    comparisons[0]['left_run_id'] = comparisons[2]['left_run_id']
+    seal()
+    with pytest.raises(ValueError, match='comparisons per arm'):
+        append_dense_characterization(board, projection, bm25_projection_sha256='b' * 64)
+
+
+def test_lexical_dense_projection_checks_controls_and_serves_sealed_pairs(tmp_path, monkeypatch):
+    from private_client_graph.workbench import lexical_dense_leaderboard as closeout
+
+    baseline = tmp_path / 'baseline'
+    _capsule(baseline)
+    data = read_architecture_baseline(baseline).model_dump()
+    rows = data['rows']
+    report = {'status': 'canonical_settled', 'arms': {}, 'run_ids': [],
+              'lexical_dense_q8': {'outcome': 'failed', 'failed': ['A availability', 'B availability'], 'inconclusive': []}}
+    treatments = []
+    pair_ids = set()
+    design = get_agent_design('lexical-dense-hybrid-reconciliation').label
+    for index, arm in enumerate(closeout.ARMS, 1):
+        treatment = _row(f'{index:032x}', arm.name, design.id, design.name)
+        treatment['operations']['graph']['origin_run_id'] = arm.discovery
+        treatments.append(treatment)
+        typed = ArchitectureBaselineRow.model_validate(treatment)
+        report['run_ids'].append(treatment['run_id'])
+        scores, changes = {}, {}
+        committed = {'qualified_graph_f1': {'lower': 0.8571428571428571, 'upper': 0.8571428571428571},
+                     **treatment['semantic']['score_bounds']}
+        for key, architecture in closeout.CONTROL_DESIGNS.items():
+            if key == 'hybrid':
+                control = next(row for row in rows if row['arm'] == arm.name and row['architecture'] == architecture)
+            else:
+                label = get_agent_design(architecture).label
+                control = _row(f'{key}-{arm.name}', arm.name, label.id, label.name)
+                rows.append(control)
+            control['operations']['graph']['origin_run_id'] = arm.discovery
+            pair_ids.add(frozenset((control['run_id'], treatment['run_id'])))
+            scores[key] = committed
+            changes[key] = {metric: {'lower': -0.25, 'upper': 0.25} for metric in committed}
+        report['arms'][arm.name] = {
+            'comparison': {
+                'run_id': treatment['run_id'], 'semantic_settled': True, 'semantic_state': 'complete_with_failures',
+                'condition_count': 35, 'operations': {'lexical_dense': typed.operations.graph.model_dump(mode='json')},
+                'scores': {**scores, 'lexical_dense': committed}, 'deltas': changes,
+                'availability': {key: {'newly_unavailable': ['v4_b0'], 'newly_available': []} for key in scores},
+                'retrieval': {'u8': {'reference_quotes': {'lexical_dense': {'excerpt_quotes': 68}}}},
+            },
+            'local_timing_summary': {},
+            'retrieval_summary': {'scope': {'target_count': 60}, 'coverage': {'lexical_dense': {
+                mode: {'complete_targets': count}
+                for mode, count in (('excerpt', 38), ('worker', 19), ('union', 43))}}},
+        }
+
+    raw_report = json.dumps(report).encode()
+    report_digest = hashlib.sha256(raw_report).hexdigest()
+    monkeypatch.setattr(closeout, 'PAIRED_REPORT_SHA256', report_digest)
+    monkeypatch.setattr(closeout, 'DENSE_PROJECTION_SHA256', 'd' * 64)
+    monkeypatch.setattr(closeout, 'SEALED_PAIR_IDS', pair_ids)
+    payload = {'dense_projection_sha256': 'd' * 64, 'paired_report_sha256': report_digest, 'rows': treatments}
+    directory = tmp_path / 'lexical-dense'
+    directory.mkdir(mode=0o700)
+
+    def seal():
+        raw_projection = json.dumps(payload).encode()
+        for name, content in {'projection.json': raw_projection, 'paired-report.json': raw_report,
+            'projection-sha256.json': json.dumps(hashlib.sha256(raw_projection).hexdigest()).encode()}.items():
+            path = directory / name
+            path.write_bytes(content)
+            path.chmod(0o600)
+
+    seal()
+    monkeypatch.setattr(closeout, 'PROJECTION_SHA256', hashlib.sha256((directory / 'projection.json').read_bytes()).hexdigest())
+    base = ArchitectureLeaderboard.model_validate(data)
+    board = closeout.append_lexical_dense_characterization(base, directory, dense_projection_sha256='d' * 64)
+    assert board.rows[:-2] == base.rows
+    assert len(board.comparisons) == 6
+    assert board.lexical_dense_characterization.progression == 'failed'
+    assert board.lexical_dense_characterization.runs[0].proof_coverage.combined_complete == 43
+    monkeypatch.setenv(closeout.LEXICAL_DENSE_CHARACTERIZATION_ENV, str(directory))
+    monkeypatch.setattr(closeout, 'configured_architecture_leaderboard', lambda: board)
+    pair = closeout.read_sealed_semantic_comparison('bm25-A', report['run_ids'][0])
+    assert pair.paired_bounds.proof_completion.lower == -0.25
+    assert closeout.read_sealed_semantic_comparison(report['run_ids'][1], 'bm25-A') is None
+
+    def missing_capsule():
+        raise ValueError('Optional lexical–dense projection is unavailable')
+
+    monkeypatch.setattr(closeout, 'configured_architecture_leaderboard', missing_capsule)
+    assert closeout.read_sealed_semantic_comparison('earlier-study-a', 'earlier-study-b') is None
+
+    with pytest.raises(ValueError, match='original sealed comparators'):
+        closeout.append_lexical_dense_characterization(base, directory, dense_projection_sha256='x' * 64)
+
+    tampered = treatments[0]['semantic']['score_bounds']['proof_completion']
+    tampered['lower'] = 0.55
+    seal()
+    with pytest.raises(ValueError, match='projection seal does not match'):
+        closeout.append_lexical_dense_characterization(base, directory, dense_projection_sha256='d' * 64)
+    monkeypatch.setattr(closeout, 'PROJECTION_SHA256', hashlib.sha256((directory / 'projection.json').read_bytes()).hexdigest())
+    with pytest.raises(ValueError, match='scores differ from the paired report'):
+        closeout.append_lexical_dense_characterization(base, directory, dense_projection_sha256='d' * 64)

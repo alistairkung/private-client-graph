@@ -7,7 +7,7 @@ import { CasePicker } from "./CasePicker";
 import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
 import {
-  benchmarkConfiguration, compatibleExtractionRuns, fixtureConfiguration, retainedOriginLabel, usesCompleteness, usesReflectorOrigin, usesRetainedWorkers,
+  benchmarkConfiguration, compatibleExtractionRuns, fixtureConfiguration, usesLocalEmbeddingRetrieval, retainedOriginLabel, usesCompleteness, usesReflectorOrigin, usesRetainedWorkers,
 } from "./run-configuration";
 import { AgentDesignSelect } from "./AgentDesignSelect";
 
@@ -41,7 +41,7 @@ async function freezeReviewedRun(review: PendingRun) {
     expected_revision: draft.revision,
     request_id: review.freezeId,
   });
-  if (review.preview.evidence_call_maximum != null) {
+  if (review.preview.evidence_call_maximum != null && !usesLocalEmbeddingRetrieval(review.preview.agent_design)) {
     await authorizeReviewedRun(workspace.id, run, review.preview, review.approvalId);
   }
   return { experimentId: workspace.id, runId: run.id };
@@ -85,6 +85,8 @@ export function NewRunHome({
   const reconciliation = usesRetainedWorkers(design);
   const recovery = usesReflectorOrigin(design);
   const completeness = usesCompleteness(design);
+  const localEmbeddings = usesLocalEmbeddingRetrieval(design);
+  const [judgeAttempts, setJudgeAttempts] = useState<number>();
   const [completenessMode, setCompletenessMode] = useState<"search" | "full_context">("search");
   const originType = recovery ? "Exact-Edge v2 Run" : reconciliation ? "Parallel Discovery Run" : "verified extraction";
   const needsCases = !usingBenchmark && (!benchmarkLoading || !capabilities.live_enabled || inputOrigin === "fixtures");
@@ -116,10 +118,11 @@ export function NewRunHome({
     ? benchmarkReady ? {
       ...benchmarkConfiguration(design, benchmark, capabilities, origin),
       ...(completeness ? { completeness_mode: completenessMode } : {}),
+      ...(localEmbeddings ? { evaluation_mode: "semantic" as const, judge_attempt_limit: judgeAttempts } : {}),
     } : null
     : caseIds.length ? fixtureConfiguration(caseIds) : null;
   const pendingBenchmark = benchmarkLoading && capabilities.live_enabled && inputOrigin === undefined;
-  const canReview = !!configuration && !pendingBenchmark && (creating ? !!name.trim() : workspace?.read_only_import === false);
+  const canReview = !!configuration && !pendingBenchmark && (!usingBenchmark || !localEmbeddings || judgeAttempts != null) && (creating ? !!name.trim() : workspace?.read_only_import === false);
 
   useEffect(() => {
     mounted.current = true;
@@ -240,6 +243,7 @@ export function NewRunHome({
             </label>
             {usingBenchmark && <AgentDesignSelect designs={designs} selected={design} change={id => {
               setDesignId(id);
+              setJudgeAttempts(undefined);
               setRetainedId("");
               setError("");
             }} />}
@@ -248,6 +252,11 @@ export function NewRunHome({
               <select value={origin?.id ?? ""} onChange={event => setRetainedId(event.target.value)}>
                 {extractors.map(run => <option key={run.id} value={run.id}>{runLabel(run.id)} · {run.agent_design?.name}</option>)}
               </select>
+            </label>}
+            {usingBenchmark && localEmbeddings && <label>
+              Maximum semantic judgment attempts
+              <input type="number" min={0} max={10000} value={judgeAttempts ?? ""}
+                onChange={event => setJudgeAttempts(event.target.value === "" ? undefined : Number(event.target.value))} />
             </label>}
             {usingBenchmark && completeness && <label>
               Evidence context
@@ -282,13 +291,13 @@ export function NewRunHome({
       {review && <ReviewDialog title="Review run" close={closeReview} busy={busy === "freeze"} actions={<>
         <button type="button" className="secondary" disabled={busy === "freeze"} onClick={closeReview}>Back to setup</button>
         <button type="button" disabled={busy === "freeze"} onClick={() => void freezeRun()}>
-          {review.preview.evidence_call_maximum != null
+          {review.preview.evidence_call_maximum != null && !usesLocalEmbeddingRetrieval(review.preview.agent_design)
             ? busy === "freeze" ? "Starting…" : "Authorize and Run"
             : busy === "freeze" ? "Freezing…" : "Freeze Run"}
         </button>
       </>}>
         <p>Experiment · {review.name}</p>
-        <p>{review.preview.evidence_call_maximum != null
+        <p>{review.preview.evidence_call_maximum != null && !usesLocalEmbeddingRetrieval(review.preview.agent_design)
           ? "One approval covers the Agent Design and the evidence assessment."
           : "Freezing saves the configuration. Start execution separately."}</p>
         {freezeError && <p role="alert">{freezeError}</p>}

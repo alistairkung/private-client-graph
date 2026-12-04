@@ -50,7 +50,7 @@ from private_client_graph.research.semantic_evidence.reporting import report as 
 
 from .contracts import Admission, Contract, Key
 from .evidence import assessment_directory, assessment_inputs, assessment_items, assessment_report
-from .snapshot import Snapshot, inspect_snapshot, load_cases, verify_snapshot
+from .snapshot import Snapshot, inspect_snapshot, load_cases, require_unexposed_snapshot, verify_snapshot
 from .storage import LiveAuthority, locked, private_root, put_record, read_record
 from .upstream import load_upstream, seal_parallel_parent, verify_parallel_publication
 
@@ -247,12 +247,13 @@ def submit_evaluation(root: Path, plan: EvaluationPlan, *, request_key: str,
         from .comparison import verify_comparison_candidate
         verify_comparison_candidate(root, comparison, plan, owner_reference=owner_reference)
     identity = value_digest(['pcg-v5-run', TypeAdapter(Key).validate_python(request_key)])[:32]
-    with locked(root / '.v5-run.lock'):
+    with locked(root / '.v5-snapshot.lock'), locked(root / '.v5-run.lock'):
         directory = root / identity
         if directory.exists():
             if Bundle.open(directory).plan != plan.run:
                 raise ValueError('The request key already binds another Run plan')
         else:
+            require_unexposed_snapshot(root, inspect_snapshot(root, plan.request.snapshot, owner_reference=owner_reference))
             Bundle.create(directory, plan.run, task_ledger=Path(read_task(root)['ledger']) if live else None)
         put_record(directory / 'v5-binding.json', plan.model_dump(mode='json'))
         put_record(directory / 'v5-owner.json', {'reference': owner_reference})
@@ -269,7 +270,8 @@ class EvaluationState(TypedDict, total=False):
 
 def continue_evaluation(root: Path, identity: str, provider: Provider, judge: Judge | None = None,
                         *, owner_reference: str | None = None, api_key: str = '',
-                        max_new_graph_attempts: int | None = None) -> EvaluationResult:
+                        max_new_graph_attempts: int | None = None,
+                        parent_should_stop: Callable[[], bool] | None = None) -> EvaluationResult:
     if max_new_graph_attempts is not None and max_new_graph_attempts < 0:
         raise ValueError('Continuation checkpoint must be nonnegative')
     bundle, plan, snapshot = _open_verified(root, identity, owner_reference=owner_reference)
@@ -287,7 +289,8 @@ def continue_evaluation(root: Path, identity: str, provider: Provider, judge: Ju
         deadline = read_record(start_path)['started'] + plan.request.seconds
 
         def stop():
-            return time() >= deadline or (bundle.path / 'v5-cancel.json').exists()
+            return (time() >= deadline or (bundle.path / 'v5-cancel.json').exists()
+                    or (parent_should_stop is not None and parent_should_stop()))
 
         graph = StateGraph(EvaluationState)
         graph.add_node('native', lambda _: {'native': execute(

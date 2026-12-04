@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ExecutionAvailability, RunDetail } from "../shared/contracts";
 import { authorizeAndStartRun, authorizeRun, controlRun } from "./api";
 import { ReviewDialog } from "./ReviewDialog";
+import { usesLocalEmbeddingRetrieval } from "./run-configuration";
 import { ReviewSummary } from "./ReviewSummary";
 import { ArchiveRun } from "./ArchiveRun";
 import { RunProgress } from "./RunProgress";
@@ -237,6 +238,9 @@ export function RunExecution({
         >
           <p className="frozen-notice">Configuration frozen · Run {number}</p>
           <ReviewSummary preview={plan.preview} frozen />
+          {usesLocalEmbeddingRetrieval(plan.preview.agent_design) && (
+            <dl className="review-summary"><dt>Frozen plan SHA-256</dt><dd><code>{plan.digest}</code></dd></dl>
+          )}
           {continuing && (
             <p>
               Existing results are retained. Uncertain attempts remain counted
