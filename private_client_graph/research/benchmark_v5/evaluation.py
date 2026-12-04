@@ -11,6 +11,7 @@ from pydantic import Field, TypeAdapter
 
 from benchmark_v3.replay_evidence import _attached_evidence
 from private_client_graph.graph import build_canonical_state
+from private_client_graph.models.canonical_state import CanonicalState
 from private_client_graph.models import ExtractionResult, GroundTruth, SourcedExtractionResult
 from private_client_graph.research.agent_designs import (
     HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_REFLECTOR, AgentDesign,
@@ -531,6 +532,7 @@ def _verified_graphs(root: Path, bundle: Bundle, snapshot: Snapshot
     items: list[Item] = []
     for case, slot, template in zip(admitted, plan.planned_slots, plan.inputs, strict=True):
         result = results.get(slot.sample_id)
+        state: CanonicalState | None
         if protected is not None:
             state, failure = protected[case.case_id], None
         elif origin is not None:
