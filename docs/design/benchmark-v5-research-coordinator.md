@@ -257,6 +257,28 @@ required parent's publication is sealed and verified against that commitment.
 Keep result visibility and scientific precommitment checks at the tool
 boundary, including for partial status responses.
 
+### Adapt to tool capability limitations
+
+When Case Generation or Evaluation cannot support the preferred design, the
+Coordinator records the missing capability and the scientific consequence. It
+considers alternatives supported by the available tools, selects the most
+scientifically defensible design and precommits it before commissioning or
+evaluation. It continues autonomously within the original research objective
+and authorized resources.
+
+Retain the preferred design and the design the tools can execute. Record how
+the difference changes causal attribution or the strength of conclusions. For
+example, when new same-history matched Conditions are unavailable, a shared
+snapshot with independently commissioned documentary cohorts can still support
+a comparative finding. Differences between histories limit attribution to the
+documentary mechanism.
+
+When no feasible design can test a hypothesis defensibly, defer it with the
+reason and investigate another hypothesis with meaningful decision value.
+Record warranted recommendations for future tool development. V1 adaptation
+selects experiments within the existing capabilities and scientific standards
+of Case Generation and Evaluation.
+
 ### Rationale
 
 The standalone interfaces already support provider-free preflight, durable
