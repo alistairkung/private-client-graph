@@ -7,7 +7,7 @@ from pathlib import Path
 from shutil import which
 import subprocess
 from tempfile import TemporaryDirectory
-from time import monotonic
+from time import monotonic, sleep
 from typing import Annotated, Literal
 from uuid import uuid4
 
@@ -201,9 +201,20 @@ def _run_worker(docker: list[str], name: str, mounts: list[str], script: bytes,
                 if process.poll() is None:
                     process.kill()
     finally:
+        _discard_worker(docker, name)
+
+
+def _discard_worker(docker: list[str], name: str) -> None:
+    deadline = monotonic() + 2
+    while True:
         removed = _docker(docker, 'rm', '-fv', name, check=False)
-        if removed.returncode and 'No such container:' not in removed.stderr:
+        if removed.returncode == 0 or 'No such container:' in removed.stderr:
+            return
+        # Docker may already be removing the worker when its attached CLI is interrupted.
+        if (f'removal of container {name} is already in progress' not in removed.stderr
+                or monotonic() >= deadline):
             raise RuntimeError('Could not discard the vector-service worker')
+        sleep(0.05)
 
 
 def _docker(docker: list[str], *arguments: str, check: bool = True) -> subprocess.CompletedProcess:

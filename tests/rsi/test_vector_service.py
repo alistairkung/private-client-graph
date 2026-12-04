@@ -46,6 +46,10 @@ def local_worker(monkeypatch):
                 install.script = script
             if command == 'rm':
                 assert args[0] == '-fv'
+                if failure == 'auto_remove_race' and events.count('rm') == 1:
+                    return SimpleNamespace(
+                        returncode=1, stderr=f'removal of container {args[1]} is already in progress',
+                    )
                 return SimpleNamespace(returncode=0)
 
         def start(args, **kwargs):
@@ -144,6 +148,14 @@ def test_owner_enforces_per_run_query_limit(local_worker):
             assert len(service.search(components(1, 0), top_k=1)) == 1
         with pytest.raises(ValueError, match='query ceiling'):
             service.search(components(1, 0), top_k=1)
+
+
+def test_auto_remove_race_preserves_the_caller_error(local_worker):
+    events = local_worker('auto_remove_race')
+    with pytest.raises(ValueError, match='Caller stopped'):
+        with vector_service.open_synthetic_vector_service(Path('/unused.sock')):
+            raise ValueError('Caller stopped')
+    assert events == ['image', 'create', 'start', 'rm', 'rm']
 
 
 def test_wire_and_seed_schemas_reject_ambiguous_inputs():
