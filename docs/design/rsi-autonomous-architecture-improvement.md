@@ -2,7 +2,7 @@
 
 Design draft. The owner resolves one consequential question at a time. Each
 agreed decision, rationale, constraint and implication is recorded here and
-pushed before the next question. Q1 through Q3 are agreed. Q4 is open.
+pushed before the next question. Q1 through Q4 are agreed. Q5 is open.
 
 ## Research objective
 
@@ -134,8 +134,8 @@ observations and records provider usage, latency and estimated expenditure.
 The experiment record needs to bind the primary outcome, meaningful effect,
 regression limits and measurement scope before treatment results are visible.
 Operational claims need an end-to-end measurement alongside the existing
-provider receipts. Detailed promotion policy and numerical owner-level
-tolerances remain open. Q3 records the candidate evolution strategy.
+provider receipts. Q3 and Q4 record candidate evolution and promotion.
+Numerical owner-level tolerances remain open.
 
 ## Q2 — How does RSI discover and select interventions?
 
@@ -221,7 +221,7 @@ combined changes came from. Evaluate the resulting candidate independently to
 test how the changes behave together.
 
 Improvement relative to a branch parent supports a finding about that
-comparison. Q4 will define the evidence required to replace the incumbent.
+comparison. Q4 defines the evidence required to replace the incumbent.
 
 ### Research memory
 
@@ -244,3 +244,72 @@ which admitted candidate is incumbent and why it was selected.
 [Implementation receipts](https://github.com/alistairkung/private-client-graph/blob/cda54e8be44a612dcc737b4cd6b0a15c2c2b0592/private_client_graph/rsi/implementation.py#L27-L75) ·
 [Candidate admission](https://github.com/alistairkung/private-client-graph/blob/cda54e8be44a612dcc737b4cd6b0a15c2c2b0592/private_client_graph/rsi/registry.py#L18-L72) ·
 [Coordinator notebook](https://github.com/alistairkung/private-client-graph/blob/7c7335ed854ea39a658ac40ef00d15f96a990903/private_client_graph/research/coordinator/notebook.py#L16-L74)
+
+## Q4 — What evidence is required to promote a candidate?
+
+**Agreed decision**. Test the intervention against the comparator appropriate
+to its proposed mechanism. Promotion within the study requires precommitted
+paired evidence against the current incumbent. A comparison designed for both
+purposes may support the scientific finding and the promotion decision.
+
+Before observing the relevant treatment results, freeze the qualified Case
+scope, comparator, intended architectural differences, primary outcome,
+minimum meaningful effect, regression tolerances and treatment of uncertainty.
+Use canonical Evaluation for graph and Evidence claims and trusted full-serving
+measurements for operational claims.
+
+### Scientific and study decisions
+
+Record four distinct outcomes.
+
+1. **Hypothesis disposition.** Did the results support or refute the
+   hypothesis, or was the contrast inconclusive?
+2. **Intervention success.** Did the result meet the experiment's success
+   criteria, including its applicable regression limits?
+3. **Promotion eligibility.** Does precommitted evidence against the current
+   incumbent meet the promotion requirements and standing study constraints?
+4. **Promotion decision.** Did the Coordinator promote the eligible candidate,
+   and what was its rationale?
+
+The current Coordinator treats every guardrail failure as hypothesis
+disconfirmation. RSI must correct this coupling. A result can support the
+hypothesis while failing the intervention's broader success criteria and
+leaving the candidate ineligible for promotion. A guardrail failure affects
+hypothesis disposition only when it bears on the precommitted hypothesis.
+[Coordinator verdict](https://github.com/alistairkung/private-client-graph/blob/7c7335ed854ea39a658ac40ef00d15f96a990903/private_client_graph/research/coordinator/outcomes.py#L11-L69)
+
+### Cumulative regression and uncertainty
+
+Experiment-specific tolerances operate within the standing study-level
+application requirements across changes of incumbent. Establish enough broad
+regression evidence to detect whether a series of locally acceptable
+trade-offs has cumulatively degraded the architecture beyond those
+requirements. The Coordinator justifies the coverage needed for the decision,
+including which prior regression evidence remains applicable. A justified
+subset of historical Cases can suffice.
+
+Distinguish unresolved semantic judgments, variation across independent
+documentary histories and stochastic execution variability. The Coordinator
+justifies and precommits an evidence plan proportionate to the claim.
+Choose the number of independent histories and whether to repeat executions
+or use formal statistical tests for that decision. Where missing evidence or
+material uncertainty could change eligibility, keep the incumbent and retain
+any narrower finding the evidence supports.
+[Paired Evidence bounds](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/private_client_graph/research/semantic_evidence/comparison.py#L48-L63) ·
+[Coordinator interpretation design](https://github.com/alistairkung/private-client-graph/blob/b68dd2744b5f92dfd279e543fcb56c690b2c1a20/docs/design/benchmark-v5-research-coordinator.md#interpretation)
+
+### Promotion authority and implications
+
+The study grant lets the Coordinator autonomously promote an eligible
+candidate after deterministic checks pass and it records its rationale.
+Reserve untouched independent Evaluation for the separate generalization
+claim. Practitioner Application adoption has its own authority.
+
+Native Benchmark v5 can verify binding to a common snapshot and distinguish a
+controlled intervention from a precommitted comparison of complete
+architectures. Reuse those comparisons and retain the distinct dispositions
+and verified incumbent transition in the study record. The protected RSI
+feasibility comparison currently covers direct parents and exact scoring.
+Q5 will establish how Case exposure and custody support the different claims.
+[Benchmark v5 comparison](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/private_client_graph/research/benchmark_v5/comparison.py#L33-L120) ·
+[RSI feasibility comparison](https://github.com/alistairkung/private-client-graph/blob/cda54e8be44a612dcc737b4cd6b0a15c2c2b0592/private_client_graph/rsi/evaluation_v5.py#L140-L155)
