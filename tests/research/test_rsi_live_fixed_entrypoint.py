@@ -24,12 +24,14 @@ from private_client_graph.research.coordinator import (
     __main__ as cli, rsi_contracts, rsi_live_fixed, rsi_live_graphs,
 )
 from private_client_graph.research.coordinator.authority import (
-    ProviderLimits, authorize_study, available, provider_available, preview_study,
+    ProviderLimits, authorize_study, available, implementation_budget, provider_available, preview_study,
 )
 from private_client_graph.research.coordinator.contracts import CloseRound
 from private_client_graph.research.coordinator.deepseek_reasoning import DIRECT_PROFILE
 from private_client_graph.research.coordinator.rsi_baseline_recovery import settled_source_clock, source_receipt_digest
-from private_client_graph.research.coordinator.rsi_contracts import LiveFixedPolicy, RsiStudyPolicy, StandingRequirements
+from private_client_graph.research.coordinator.rsi_contracts import (
+    LiveFixedPolicy, RsiStudyPolicy, StandingRequirements, UntestedRound,
+)
 from private_client_graph.research.coordinator.study import Study, study_directory, study_status, verify_study
 from private_client_graph.research.provider import _truncated_json_response
 from private_client_graph.research.retained_inputs import value_digest
@@ -484,9 +486,12 @@ def _candidate_rows():
     ]
 
 
-@pytest.mark.parametrize('settled_handoff', [False, True])
+@pytest.mark.parametrize('mode', ['baseline_retry', 'settled_handoff', 'coding_retry', 'coding_retry_failed'])
 def test_production_recovery_reuses_baseline_and_continues_after_metered_truncation(
-        tmp_path, monkeypatch, v4_archive, settled_handoff):
+        tmp_path, monkeypatch, v4_archive, mode):
+    settled_handoff = mode != 'baseline_retry'
+    coding_retry = mode.startswith('coding_retry')
+    retry_fails = mode == 'coding_retry_failed'
     old_root, new_root = tmp_path / 'original', tmp_path / 'replacement'
     custody, _, _ = v4_archive
     selection = SnapshotSelection(v4_development=('v4_a0',), rationale='Same original-qualified roster')
@@ -524,6 +529,8 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
     old_stage = True
     final_stage = False
     replayed_corrections = []
+    coding_dispatches = []
+    retrying = False
 
     def deepseek(request):
         body = json.loads(request.content)
@@ -539,6 +546,13 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
                 assert state['fixed_baseline']['state'] == 'complete'
                 assert str(old_root) not in str(body) and recovery.source_assessment not in str(body)
                 assert isinstance(state['baseline_failure_profile']['groups'], list)
+                if retrying:
+                    assert 'commit_round' not in {item['function']['name'] for item in body['tools']}
+                    active = payload['active_round_plans']
+                    if active:
+                        assert active[0] == source_precommitment['plan']
+                        assert 'finish' not in {item['function']['name'] for item in body['tools']}
+                    assert state['recovery']['round_id'] == 'first'
                 reply = next(actions)
                 tool_calls = [dict(tool, id=f'{key}-{i}') for i, tool in enumerate(reply.tool_calls)]
                 name = tool_calls[0]['function']['name']
@@ -567,8 +581,13 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
                 'choices': [{'finish_reason': 'tool_calls' if body.get('tools') else 'stop', 'message': message}],
                 'usage': {'prompt_tokens': 100, 'completion_tokens': 20}})
             return httpx.Response(200, content=b''.join(frames), headers={'content-type': 'text/event-stream'})
+        if body.get('stream'):
+            coding_dispatches.append(body)
+            packet = {'model': body['model'], 'choices': [],
+                      'usage': {'prompt_tokens': 100, 'completion_tokens': 20}}
+            return httpx.Response(200, content=f'data: {json.dumps(packet)}\n\ndata: [DONE]\n\n')
         if body.get('response_format') == {'type': 'json_object'}:
-            assert not final_stage, 'Settled baseline handoff must dispatch no new judgments'
+            assert not final_stage or retrying, 'Settled baseline handoff must dispatch no new judgments'
             packet = json.loads(body['messages'][1]['content'])
             judge_requests.append(packet)
             response = _response(packet)
@@ -577,7 +596,7 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
                 completion['choices'][0]['finish_reason'] = 'length'
                 return httpx.Response(200, json=completion)
             return response
-        assert not final_stage, 'Settled baseline handoff must dispatch no new graphs'
+        assert not final_stage or retrying, 'Settled baseline handoff must dispatch no new graphs'
         return httpx.Response(200, json={'model': body['model'], 'choices': [],
                               'usage': {'prompt_tokens': 20, 'completion_tokens': 10}})
 
@@ -710,8 +729,27 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
         case = call('inspect_fixed_case', case_id='v4_a0')
         source = call('inspect_fixed_case', case_id='v4_a0', source_id='terms')
         diagnostic = call('diagnose_development', case_id='v4_a0')
+        source_actions = commit_and_finish
+        if coding_retry:
+            from private_client_graph.research.artifacts import BudgetExceeded
+            from private_client_graph.rsi import implementation
+            from private_client_graph.rsi.contracts import ProcessResult
+            from private_client_graph.rsi.opencode import CodingRun
+
+            _stubs(monkeypatch, edits={})
+
+            def stop_at_context(sandbox, request, fixtures, deadline, live):
+                body = {'model': 'deepseek-v4-pro', 'messages': [{'role': 'user', 'content': 'x' * 36_000}]}
+                with pytest.raises(BudgetExceeded, match='text and framing envelope') as denied:
+                    live(body, deadline)
+                return CodingRun([ProcessResult(exit_code=None, output='')], [], ['failed-fixture'],
+                                 [{'body': body, 'permitted': False, 'denial': str(denied.value)}])
+
+            monkeypatch.setattr(implementation, 'run_opencode', stop_at_context)
+            source_actions = [commit_and_finish[0], call('implement_rsi', stage='implementation', round_id='first'),
+                              *commit_and_finish[1:]]
         actions = iter([multi, multi, doc, second_doc, bad_path, multi, bad_path, multi, multi, multi,
-                        case, source, diagnostic, case, *commit_and_finish])
+                        case, source, diagnostic, case, *source_actions])
         final_stage = True
         final_status = cli._dispatch(Namespace(action='run', root=final_root, env_file=env_file))
         final_result = cli._dispatch(Namespace(action='verify', root=final_root))
@@ -727,3 +765,64 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
         final_evidence, _, _ = open_plan(final_root / 'v5-evidence' / final_baseline['run_id'])
         assert len(final_evidence.carried_failures) == 1 and len(final_evidence.reused) == carried.reused_judgments
         assert verify_study(new_root) == result
+        if not coding_retry:
+            return
+
+        recovery_root = tmp_path / 'coding-retry'
+        assert publish_snapshot(recovery_root, selection, v4_custody=custody) == snapshot
+        directory = study_directory(final_root)
+        source_round = directory / 'rounds' / 'first'
+        source_precommitment = json.loads((source_round / 'plan.json').read_text())
+        failed = final_result['rsi_implementations']['rsi-live-implementation-first']['implementation']
+        assert failed['disposition'] == 'harness_failed' and failed.get('trusted_tests') is None
+        retry = UntestedRound(round_id='first', precommitment=source_precommitment['digest'],
+                              failed_implementation=failed['commitment'])
+        source_run = final_baseline['run_id']
+        source_assessment = final_root / 'v5-evidence' / source_run
+        elapsed, final_receipt = settled_source_clock(final_root)
+        transfer = BaselineRecovery(source_root=final_root, destination_root=recovery_root,
+            source_grant=final_status['study'], source_run=source_run,
+            source_publication=final_baseline['operations']['protected_rsi_graph'],
+            source_assessment=open_plan(source_assessment)[1], source_receipts=source_receipt_digest(source_assessment),
+            source_result=checksum((final_root / source_run / 'v5-report.json').read_bytes()),
+            source_terminal=checksum((directory / 'terminal.json').read_bytes()),
+            source_clock=BaselineSourceClock(elapsed_seconds=elapsed, final_reason_completion=final_receipt),
+            reused_judgments=carried.reused_judgments, carried_judgments=1, payable_judgments=0)
+        final_owner = preview_study(next_spec)
+        remaining = available(final_root, final_owner)
+        retry_live = live.model_copy(update={'baseline_recovery': transfer, 'max_rounds': 1,
+                                            'retry_untested_round': retry})
+        retry_spec = next_spec.model_copy(update={'rsi_study': policy.model_copy(update={
+            'live': retry_live, 'coding_profile': 'compacting-v1'}),
+            'attempts': remaining.attempts, 'max_usd': remaining.usd, 'dispatch_window_seconds': 700,
+            'provider_limits': provider_available(final_root, final_owner)})
+        invalid_live = retry_live.model_copy(update={
+            'retry_untested_round': retry.model_copy(update={'precommitment': '0' * 64})})
+        invalid = retry_spec.model_copy(update={'rsi_study': retry_spec.rsi_study.model_copy(update={'live': invalid_live})})
+        with pytest.raises(JournalIntegrityError, match='closed, unchanged and untested'):
+            authorize_study(recovery_root, invalid, approved_digest=preview_study(invalid).digest, approval_reference='fixture')
+        authorize_study(recovery_root, retry_spec, approved_digest=preview_study(retry_spec).digest, approval_reference='fixture')
+        _stubs(monkeypatch, acceptance=not retry_fails)
+        settlement_action = (call('close_round', round_id='first', rationale='Trusted acceptance failed.')
+                             if retry_fails else call('evaluate', round_id='first'))
+        actions = iter([call('implement_rsi', stage='implementation', round_id='first'), settlement_action,
+                        call('finish', reason='no_useful_action', interpretation='The authorized comparison is settled.')])
+        retrying = True
+        final_stage = False
+        completed = cli._dispatch(Namespace(action='run', root=recovery_root, env_file=env_file))
+        verified = cli._dispatch(Namespace(action='verify', root=recovery_root))
+        assert completed['terminal']['rounds'] == ['first']
+        retry_result = verified['rounds']['first']
+        admission = verified['rsi_implementations']['rsi-live-implementation-first']['implementation']
+        if retry_fails:
+            assert retry_result['hypothesis_disposition'] == 'untested'
+            assert retry_result['implementation_status'] == 'admission_failed' and graph_calls == [baseline]
+            assert admission['disposition'] == 'tests_failed'
+        else:
+            assert retry_result['precommitment'] == retry.precommitment and admission['disposition'] == 'passed'
+            assert graph_calls[0] == baseline and len(graph_calls) == 2 and graph_calls[1] != baseline
+        assert len(coding_dispatches) == 1 and coding_dispatches[0]['max_tokens'] == 8192
+        assert verified['fixed_baseline']['operations']['attempts'] == 0
+        settlement = study_directory(recovery_root) / 'settled' / 'rsi-live-implementation-first.json'
+        assert json.loads(settlement.read_text()) == implementation_budget(1, 'compacting-v1').model_dump(mode='json')
+        assert verify_study(final_root) == final_result

@@ -8,7 +8,7 @@ from pydantic import Field, model_validator
 
 from private_client_graph.research.benchmark_v5.contracts import Contract, Key, Text
 from private_client_graph.research.benchmark_v5.protected_rsi import BaselineRecovery
-from private_client_graph.rsi.contracts import Commit, Digest, Disposition, ImplementationRequest
+from private_client_graph.rsi.contracts import CODING_CALLS, CodingProfile, Commit, Digest, Disposition, ImplementationRequest
 from private_client_graph.rsi.execution import Observation
 from private_client_graph.rsi.live_authority import allowance
 from private_client_graph.rsi.scope import application_path
@@ -50,6 +50,7 @@ class ImplementationAdmission(Contract):
     disposition: Disposition
     development_disposition: Disposition | None = Field(default=None, exclude_if=lambda value: value is None)
     trusted_tests: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
+    context_feedback: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ProvisioningAdmission(Contract):
@@ -85,7 +86,7 @@ class RsiImplementationGrant(Contract):
     parent_tree: Commit
     image: Digest
     request: ImplementationRequest
-    attempts: int = Field(gt=0, le=allowance('coding').calls)
+    attempts: int = Field(gt=0, le=CODING_CALLS)
     test_authority: TestAuthority | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
@@ -95,6 +96,8 @@ class RsiImplementationGrant(Contract):
         if (self.request.model != 'rsi/deepseek-v4-pro' or self.request.continuation is not None
                 or self.request.resources.substituted_calls):
             raise ValueError('Live RSI requires one authorized native coding session')
+        if self.attempts > allowance('coding', self.request.coding_profile).calls:
+            raise ValueError('The implementation attempt ceiling exceeds its coding profile')
         if self.test_authority is not None:
             if (self.request.edit_scope == 'retry_pilot') != (self.test_authority.acceptance == 'retry_pilot'):
                 raise ValueError('The retry pilot requires its matching modification and acceptance commitments')
@@ -129,6 +132,20 @@ class StandingRequirements(Contract):
     maximum_unavailable: int = Field(ge=0)
 
 
+class UntestedRound(Contract):
+    round_id: Key
+    precommitment: Digest
+    failed_implementation: Digest
+    allowed_paths: tuple[str, ...] = Field(default=(), max_length=32, exclude_if=lambda paths: not paths)
+
+    @model_validator(mode='after')
+    def application_only(self):
+        ImplementationRequest.validate_paths(self.allowed_paths)
+        if any(not application_path(path) for path in self.allowed_paths):
+            raise ValueError('Recovery edit scope must stay within the candidate application')
+        return self
+
+
 class LiveFixedPolicy(Contract):
     acceptance_file: Path
     acceptance_sha256: Digest
@@ -136,11 +153,15 @@ class LiveFixedPolicy(Contract):
     evaluation_seconds: int = Field(ge=30, le=3600)
     max_rounds: int = Field(gt=0, le=12)
     baseline_recovery: BaselineRecovery | None = Field(default=None, exclude_if=lambda value: value is None)
+    retry_untested_round: UntestedRound | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def absolute_acceptance(self):
         if not self.acceptance_file.is_absolute():
             raise ValueError('Live intervention acceptance requires a private absolute manifest path')
+        if self.retry_untested_round and (self.max_rounds != 1 or not self.baseline_recovery
+                                          or not self.baseline_recovery.settled):
+            raise ValueError('An implementation recovery grant requires one retained round and a settled baseline')
         return self
 
 
@@ -153,7 +174,8 @@ class RsiStudyPolicy(Contract):
     regression_tests: int = Field(ge=1)
     standing: StandingRequirements
     stopping_condition: Text | None = None
-    implementation_attempts: int = Field(gt=0, le=allowance('coding').calls)
+    implementation_attempts: int = Field(gt=0, le=CODING_CALLS)
+    coding_profile: CodingProfile | None = Field(default=None, exclude_if=lambda value: value is None)
     implementation_seconds: int = Field(default=120, ge=1, le=600)
     graph_calls_per_case: int = Field(default=4, ge=1, le=12)
     fixed_snapshot: Digest | None = None
@@ -164,6 +186,8 @@ class RsiStudyPolicy(Contract):
     def validate_custody(self):
         if not self.repository.is_absolute():
             raise ValueError('RSI requires an absolute owner-side candidate repository')
+        if self.implementation_attempts > allowance('coding', self.coding_profile).calls:
+            raise ValueError('The implementation attempt ceiling exceeds its coding profile')
         if self.baseline != HACKATHON_BASELINE and not self.fixture:
             raise ValueError('A genuine RSI study must start at the sealed Hackathon Baseline')
         if (self.mode == 'fixed') != bool(self.fixed_snapshot):

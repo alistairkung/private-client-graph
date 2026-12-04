@@ -28,6 +28,7 @@ from private_client_graph.research.live_accounting import (
     benchmark_stage_grant, initialize_task, is_graph_attempt, read_task, task_lock, task_state,
 )
 from private_client_graph.research.retained_inputs import value_digest
+from private_client_graph.rsi.contracts import CodingProfile
 from private_client_graph.rsi.live_authority import allowance, runtime_commitments
 
 from .deepseek_reasoning import DIRECT_PROFILE, DIRECT_PROVIDER, DIRECT_ROUTE, DirectReasoningProfile, direct_reasoning_cost
@@ -203,7 +204,7 @@ def preview_study(spec: StudySpec) -> StudyPlan:
             'rsi_runtime': runtime_commitments(),
         })
         selection = Budget(attempts=1, usd=plan.route.reservation)
-        if not (implementation_budget(spec.rsi_implementation.attempts) + selection + plan.interpretation).fits(spec.budget):
+        if not (implementation_budget(spec.rsi_implementation.attempts, spec.rsi_implementation.request.coding_profile) + selection + plan.interpretation).fits(spec.budget):
             raise ValueError('Study capacity must cover the RSI implementation, tool selection and protected interpretation')
     if spec.rsi_study:
         operations = tuple(operation for operation in plan.operations
@@ -254,7 +255,7 @@ def _verify_rsi_study_budget(plan: StudyPlan) -> None:
     policy = plan.spec.rsi_study
     provider_limits = plan.spec.provider_limits
     assert policy is not None and provider_limits is not None
-    implementation = implementation_budget(policy.implementation_attempts)
+    implementation = implementation_budget(policy.implementation_attempts, policy.coding_profile)
     selection = Budget(attempts=1, usd=plan.route.reservation)
     reasoning = selection + plan.interpretation
     required = implementation
@@ -444,8 +445,8 @@ def _provider_remaining(limits: ProviderLimits, ledger: Path) -> ProviderLimits:
                           openrouter=limits.openrouter - committed.openrouter)
 
 
-def implementation_budget(attempts: int) -> Budget:
-    return Budget(attempts=attempts, usd=attempts * allowance('coding').reserve_usd)
+def implementation_budget(attempts: int, profile: CodingProfile | None = None) -> Budget:
+    return Budget(attempts=attempts, usd=attempts * allowance('coding', profile).reserve_usd)
 
 
 def graph_budget(attempts: int) -> Budget:
@@ -500,13 +501,13 @@ def _check_operation(plan: StudyPlan, kind: OperationKind, key: str, bound: Budg
         standalone = plan.spec.rsi_implementation
         study = plan.spec.rsi_study
         if standalone and key == RSI_IMPLEMENTATION:
-            attempts = standalone.attempts
+            exact = implementation_budget(standalone.attempts, standalone.request.coding_profile)
         elif study and key.startswith(f'{RSI_IMPLEMENTATION}-'):
             TypeAdapter(Key).validate_python(key.removeprefix(f'{RSI_IMPLEMENTATION}-'))
-            attempts = study.implementation_attempts
+            exact = implementation_budget(study.implementation_attempts, study.coding_profile)
         else:
             raise CapacityError('RSI implementation requires an owner-approved study or individual grant')
-        if bound != implementation_budget(attempts):
+        if bound != exact:
             raise CapacityError('RSI implementation requires the exact owner-approved capacity')
     if kind == 'rsi_graph':
         policy = plan.spec.rsi_study
@@ -535,6 +536,9 @@ def _verify_rsi_round_authority(base: Path, plan: StudyPlan, key: str, digest: s
         raise CapacityError('RSI implementation requires a durably committed intervention round')
     record = read_record(round_file)
     round_plan = RoundPlan.model_validate(record['plan'])
+    retry = policy.live.retry_untested_round if policy.live else None
+    if retry is not None and (round_id != retry.round_id or record['digest'] != retry.precommitment):
+        raise JournalIntegrityError('The implementation is outside the approved recovery round')
     lineage = read_record(lineage_file)
     grant = RsiImplementationGrant.model_validate(read_record(grant_file))
     if (round_plan.round_id != round_id or round_plan.intervention is None
@@ -678,7 +682,11 @@ def _verify_provider_settlement(root: Path, ledger: Path, key: str, hold: dict, 
         elif kind == 'rsi_graph':
             expected = graph_budget(len(rows))
         else:
-            expected = implementation_budget(len(rows))
+            plan, _ = open_grant(root)
+            standalone, study = plan.spec.rsi_implementation, plan.spec.rsi_study
+            profile = (standalone.request.coding_profile if standalone is not None
+                       else study.coding_profile if study is not None else None)
+            expected = implementation_budget(len(rows), profile)
         if used != expected:
             raise JournalIntegrityError('Provider settlement differs from the verified charge')
     elif kind == 'reasoning':

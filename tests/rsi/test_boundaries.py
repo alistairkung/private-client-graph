@@ -171,3 +171,47 @@ def test_denied_live_route_stops_opencode_and_preserves_the_seal(tmp_path):
     assert result.disposition == 'harness_failed' and result.tests is None
     assert result.paid_calls == 0 and result.changed_files == ()
     assert git(repository, 'rev-parse', f'{result.candidate}^').decode().strip() == parent
+
+
+@pytest.mark.skipif('PCG_RSI_TEST_IMAGE' not in os.environ, reason='Requires the pinned RSI Docker image')
+def test_compacting_coding_profile_handles_real_opencode_read_and_edit(tmp_path):
+    from private_client_graph.research.artifacts import BudgetExceeded
+    from private_client_graph.rsi.deepseek_relay import constrained_request
+    from private_client_graph.rsi.opencode import _stream, run_opencode
+
+    _repository(tmp_path)
+    (tmp_path / 'tracked').write_text(''.join(f'value_{i} = "a documentary fixture value"\n' for i in range(240)))
+    git(tmp_path, 'add', 'tracked')
+    git(tmp_path, 'commit', '--quiet', '--amend', '--no-edit')
+    parent = git(tmp_path, 'rev-parse', 'HEAD').decode().strip()
+    request = ImplementationRequest(parent=parent, model='rsi/deepseek-v4-pro', coding_profile='compacting-v1',
+        intervention='Read the bound fixture and change its first line. ' + ('Retained instruction. ' * 65),
+        acceptance=('Keep the remaining file content.',), allowed_paths=('tracked',),
+        resources=Resources(seconds=50, substituted_calls=0))
+    fixtures = [
+        {'tool_calls': [{'name': 'read', 'arguments': {'filePath': '/work/repo/tracked', 'limit': 185}}]},
+        {'tool_calls': [{'name': 'edit', 'arguments': {'filePath': '/work/repo/tracked',
+            'oldString': 'value_0 = "a documentary fixture value"', 'newString': 'value_0 = "edited fixture"'}}]},
+        {'content': 'Finished the fixture edit.'},
+    ]
+    delivered = []
+
+    def substitute(body, _):
+        index = len(delivered)
+        assert index < len(fixtures)
+        if index == 1:
+            with pytest.raises(BudgetExceeded, match='text and framing envelope'):
+                constrained_request('coding', body)
+            assert any(message['role'] == 'tool' and 'value_90' in message['content'] for message in body['messages'])
+        packet = constrained_request('coding', body, request.coding_profile)
+        assert packet['max_tokens'] == 8192 and packet['thinking'] == {'type': 'disabled'}
+        delivered.append(packet)
+        return f'fixture-{index}', _stream(fixtures[index], body['model'], index).encode()
+
+    image = resolve_image(os.environ['PCG_RSI_TEST_IMAGE'])
+    deadline = monotonic() + request.resources.seconds
+    with isolated(tmp_path, parent, image) as sandbox:
+        outcome = run_opencode(sandbox, request, [], deadline, live=substitute)
+        observed = sandbox.run('head', '-n', '1', 'tracked', deadline=deadline)
+    assert outcome.succeeded and len(delivered) == len(outcome.requests) == 3
+    assert len(outcome.sessions) == 1 and observed.output.strip() == 'value_0 = "edited fixture"'

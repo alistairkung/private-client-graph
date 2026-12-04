@@ -104,7 +104,8 @@ def verify_live_graph_receipts(root: Path, publication: GraphPublication, snapsh
     assert binding is not None
     owner, _ = open_grant(root)
     job = _GraphJob(root, owner, binding)
-    approval = _check_job(job, snapshot)
+    # Historical Evaluation donors retain their own runner commitment.
+    approval = _check_job(job, snapshot, require_current_runtime=False)
     authorization, _ = _verified_authorization(job, approval)
     observations, budget = _verified_observations(job, authorization)
     if (publication.admission != runtime_digest(binding.runtime) or observations != publication.observations
@@ -206,7 +207,7 @@ def _check_pair(job: _GraphJob, pair: ProtectedPair | None) -> RoundPlan | None:
     return plan
 
 
-def _check_job(job: _GraphJob, snapshot: Snapshot) -> str:
+def _check_job(job: _GraphJob, snapshot: Snapshot, *, require_current_runtime: bool = True) -> str:
     from .rsi_rounds import baseline_runtime, job_key
 
     owner, approval = open_grant(job.root)
@@ -216,7 +217,8 @@ def _check_job(job: _GraphJob, snapshot: Snapshot) -> str:
     if (owner != job.owner or owner.digest != binding.grant or policy is None or policy.live is None
             or policy.mode != 'fixed' or policy.fixed_snapshot != snapshot.digest
             or not snapshot.selection.v4_development or snapshot.digest != binding.snapshot
-            or owner.spec.provider_limits is None or owner.rsi_runtime != runtime_commitments()
+            or owner.spec.provider_limits is None or owner.rsi_runtime is None
+            or (require_current_runtime and owner.rsi_runtime != runtime_commitments())
             or binding.cases != tuple(case for case, _ in snapshot.roster)
             or len(binding.cases) != owner.spec.desired_cases or binding.seconds != policy.live.evaluation_seconds
             or binding.calls_per_case != policy.graph_calls_per_case or binding.operation != graph_operation(runtime)):
@@ -435,6 +437,8 @@ def _match_exchanges(phase: Phase, observation: Observation, retained: list[tupl
 
 @dataclass(frozen=True)
 class _GraphLedger:
+    coding_profile = None
+
     job: _GraphJob
     authorization: str
     attempts: Iterator[str]
