@@ -148,3 +148,33 @@ Use unrounded values and conservative bounds for progression. A hard breach or a
 Register one dense Agent Design, its versioned encoder and ranked-passage operation, exact freeze and replay binding, and timing observations. Reuse the existing excerpt assembly, reconciliation, publication, task ledger and canonical evaluator. Extend the existing Workbench pairing to recognize the two dense-to-control comparisons on the same verified origin. Only evaluator-side diagnostics can read benchmark answers or approved proof routes.
 
 Before any live review, exercise both full rosters with substituted providers. Verify exact dense rederivation and BM25 historical replay, request and Evidence authority, independent graph and judge limits, positive and negative donor reuse, all-or-nothing over-budget holds, interruption handling, canonical bounds and completion display. Verify the paired reports against the original Q8 gates and sealed comparators. Provider-free implementation and verification precede a separate live authorization review.
+
+## Benchmark v4 research closeout
+
+Dense Hybrid Reconciliation remains selectable for research. Full-context Hybrid Reconciliation remains the recommended quality incumbent. The implementation was accepted after independent review. The experimental treatment **failed Q8** under the original criteria.
+
+Arm B lost B0, which both controls published. The provider returned a response and validation rejected an endpoint correction that the retained workers had never raised. Arm B Multi-Source Coverage fell from 66.00–66.67% under full-context Hybrid to 62.00%, a 4.00–4.67 percentage-point decline against the 3-point tolerance. Dense recovered X001 relative to full context and A2 relative to BM25. The prior BM25 Q8 failure remains attributed to the provider connection failure at A2.
+
+The table retains all 34 qualified Conditions per arm. Equal-arm rows use arithmetic means, with lower and upper bounds averaged separately. U8 uses its separate reference and stays outside these metrics.
+
+| Arm | Architecture | Graph F1 | Evidence-Adjusted F1 | Evidence Support | Proof Completion | Multi-Source Coverage |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| A | Dense | 91.51% | 88.88% | 81.69% | 67.61% | 58.11% |
+| A | Full-context Hybrid | 91.08% | 88.72% | 81.69% | 69.01% | 59.78% |
+| A | BM25 | 91.08% | 88.98% | 81.69% | 70.42% | 60.89% |
+| B | Dense | 82.29% | 79.94% | 83.10% | 70.42% | 62.00% |
+| B | Full-context Hybrid | 81.44% | 79.64% | 81.69% | 71.83% | 66.00–66.67% |
+| B | BM25 | 80.21% | 77.91% | 81.69% | 69.01% | 59.33–60.67% |
+| Equal-arm mean | **Dense** | **86.90%** | **84.41%** | **82.39%** | 69.01% | 60.06% |
+| Equal-arm mean | Full-context Hybrid | 86.26% | 84.18% | 81.69% | **70.42%** | **62.89–63.22%** |
+| Equal-arm mean | BM25 | 85.64% | 83.45% | 81.69% | 69.72% | 60.11–60.78% |
+
+Dense led the three architectures in mean Graph F1, Evidence-Adjusted F1 and Evidence Support. Both dense U8 graphs were exact. Citation overlap was 17/87 in Arm A and 15/87 in Arm B, equal to full-context Hybrid. BM25 matched 18/87 and 16/87 respectively.
+
+Matched reconciliation input tokens fell 12.61% in Arm A and 13.30% in Arm B relative to full context, for an equal-arm saving of 12.96%. Normalized cache-aware reconciliation costs were 66.19–81.88% lower. At uncached rates, the reduction was 10.20–47.18%. The cost ranges retain the unknown historical Arm B control usage. The cache-aware result reflects observed prompt caching. These savings apply to reconciliation-stage provider usage. Local embedding and exact replay have their own time costs. Full-pipeline accounting includes inherited Discovery separately. The study incurred 68 new paid attempts and USD 0.05187 at receipt-derived rates.
+
+Evaluator-only coverage distinguishes the documentary material in retrieved excerpts, the exact quotations registered by the Discovery workers, and the Evidence reconciliation ultimately published. In Arm A, dense excerpts covered a complete route for 36 of 60 measured proof targets, compared with 31 for BM25. Adding registered worker quotations raised those counts to 42 and 38. In Arm B, the combined material covered 38 of 60 in both designs. Mean published Proof Completion nevertheless fell to 69.01% for dense, compared with 70.42% for full context and 69.72% for BM25. The difference between available proof and published proof is a research finding in this cohort.
+
+The qualified cohort averaged 7.59 Sources per Condition. Larger-corpus benefits remain a hypothesis. The shared ranking-to-assembly boundary gives a later lexical–dense experiment a place to combine ranks. Such a treatment would need its own operation and receipt, explicit alignment of query origins across the two encodings, and a committed fusion and tie-break rule. Exact historical replay remains tied to the original bound verifier and runtime.
+
+Provider-free replay reproduced the canonical results and Q8 verdict from the two retained Workbench Runs. The paired report SHA-256 is `91b7235f8de9122b56c7f8f016bd17f13a3e26141d1d07afc25f5996ca176bea`. The owner-only Workbench custody holds the exact Runs, receipts, semantic plans and checksum manifests.
