@@ -100,6 +100,8 @@ export type ArchitectureLeaderboard = {
   campaign: ArchitectureBaselineCampaign;
   comparisons: Array<ArchitectureComparison>;
   characterization?: BM25Characterization | null;
+  dense_characterization?: DenseCharacterization | null;
+  lexical_dense_characterization?: LexicalDenseCharacterization | null;
 };
 
 export type ArchitectureMatterObservation = {
@@ -576,6 +578,22 @@ export type DeliveredGraphMetrics = {
   outcomes: Record<string, number>;
 };
 
+export type DenseCharacterization = {
+  paired_report_sha256: string;
+  progression: "passed" | "failed" | "inconclusive";
+  failed_gates: Array<string>;
+  inconclusive_gates: Array<string>;
+  runs: [DenseRunInspection, DenseRunInspection];
+};
+
+export type DenseRunInspection = {
+  run_id: string;
+  experiment_id: string;
+  availability: [RetrievalAvailabilityTransition, RetrievalAvailabilityTransition];
+  local_retrieval: Array<RetrievalTimingObservation>;
+  proof_coverage: RetrievedProofCoverage;
+};
+
 export type DeterministicProcessingInspection = {
   status: "not_run" | "validation_failed" | "construction_failed" | "awaiting_publication" | "constructed";
   failure_detail: string | null;
@@ -919,6 +937,30 @@ export type LegacyStudyDetail = {
   metadata: LegacyHistoryRecord;
   cases: Array<LegacyCaseLabel>;
   detail: ExperimentDetail;
+};
+
+export type LexicalDenseCharacterization = {
+  paired_report_sha256: string;
+  progression: "passed" | "failed" | "inconclusive";
+  failed_gates: Array<string>;
+  inconclusive_gates: Array<string>;
+  runs: [LexicalDenseRunInspection, LexicalDenseRunInspection];
+};
+
+export type LexicalDenseRunInspection = {
+  run_id: string;
+  experiment_id: string;
+  availability: [RetrievalAvailabilityTransition, RetrievalAvailabilityTransition, RetrievalAvailabilityTransition];
+  local_retrieval: Array<LexicalDenseTimingObservation>;
+  proof_coverage: RetrievedProofCoverage;
+};
+
+export type LexicalDenseTimingObservation = {
+  phase: "freeze" | "independent_roster_replay" | "execution_roster_replay" | "pre_dispatch_verification";
+  wall_seconds: number;
+  matrix_builds: number;
+  matrix_reuses: number;
+  peak_process_mib: number;
 };
 
 export type LiveApproval = {
@@ -1548,6 +1590,27 @@ export type ResearchResult = {
   recovery?: RecoveryAudit | null;
 };
 
+export type RetrievalAvailabilityTransition = {
+  comparator: "Full-context Hybrid" | "BM25" | "Dense";
+  newly_unavailable: Array<string>;
+  newly_available: Array<string>;
+};
+
+export type RetrievalTimingObservation = {
+  phase: "freeze" | "independent_roster_replay" | "execution_roster_replay" | "pre_dispatch_verification";
+  wall_seconds: number;
+  matrix_builds: number;
+  matrix_reuses: number;
+};
+
+export type RetrievedProofCoverage = {
+  proof_targets: number;
+  excerpts_complete: number;
+  worker_quotations_complete: number;
+  combined_complete: number;
+  u8_retrieved_reference_quotes: number;
+};
+
 export type RunAggregate = {
   version: "observation_micro_f1_v1";
   tp: number;
@@ -1736,6 +1799,15 @@ export type ScopeInput = {
   repetitions: number;
 };
 
+export type SealedSemanticProjection = {
+  left_bounds: SemanticScoreBounds;
+  right_bounds: SemanticScoreBounds;
+  left_state: "exact_only" | "pending" | "complete" | "complete_with_failures";
+  right_state: "exact_only" | "pending" | "complete" | "complete_with_failures";
+  paired_bounds: SemanticScoreBounds;
+  paired_report_sha256: string;
+};
+
 export type SemanticComparison = {
   methodology: string;
   scope_note: string;
@@ -1748,6 +1820,7 @@ export type SemanticComparison = {
   transitions: Array<SemanticTransition>;
   reliability_policy?: "semantic-evidence-reliability-v1" | null;
   paired_bounds?: SemanticScoreBounds | null;
+  sealed_projection?: SealedSemanticProjection | null;
   campaign_stop?: string | null;
 };
 

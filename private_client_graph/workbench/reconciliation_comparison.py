@@ -5,7 +5,9 @@ from typing import Literal
 from private_client_graph.evaluation import _edge
 from private_client_graph.models.evaluation_result import SemanticEdge
 from private_client_graph.research.agent_designs import (
-    EVIDENCE_COMPLETENESS, EVIDENCE_RECOVERY, HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_REFLECTOR, REASONED_RECONCILIATION, RETRIEVED_HYBRID_RECONCILIATION,
+    DENSE_HYBRID_RECONCILIATION, EVIDENCE_COMPLETENESS, EVIDENCE_RECOVERY, HYBRID_RECONCILIATION,
+    LEXICAL_DENSE_HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_REFLECTOR, REASONED_RECONCILIATION,
+    RETRIEVED_HYBRID_RECONCILIATION,
 )
 
 from .contracts import RelationshipOutcome
@@ -109,9 +111,14 @@ def _paired_origin(baseline: RunDetail, child: RunDetail, *,
     if (origin and baseline.agent_design.id == REASONED_RECONCILIATION and child.agent_design.id == HYBRID_RECONCILIATION
             and baseline.pipeline_usage is not None and baseline.pipeline_usage.origin_run_id == origin):
         return origin
-    if (origin and baseline.agent_design.id == HYBRID_RECONCILIATION
-            and child.agent_design.id == RETRIEVED_HYBRID_RECONCILIATION
-            and baseline.pipeline_usage is not None and baseline.pipeline_usage.origin_run_id == origin):
+    retrieval_controls = {
+        RETRIEVED_HYBRID_RECONCILIATION: (HYBRID_RECONCILIATION,),
+        DENSE_HYBRID_RECONCILIATION: (HYBRID_RECONCILIATION, RETRIEVED_HYBRID_RECONCILIATION),
+        LEXICAL_DENSE_HYBRID_RECONCILIATION: (HYBRID_RECONCILIATION, RETRIEVED_HYBRID_RECONCILIATION,
+                                             DENSE_HYBRID_RECONCILIATION),
+    }
+    if (origin and baseline.pipeline_usage is not None and baseline.pipeline_usage.origin_run_id == origin
+            and baseline.agent_design.id in retrieval_controls.get(child.agent_design.id, ())):
         return origin
     return None
 

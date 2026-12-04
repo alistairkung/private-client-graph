@@ -116,6 +116,16 @@ def test_recorded_study_pairs_native_runs_and_replays_after_reopening(tmp_path):
     assert status['budget']['attempts_used'] > 6
     assert Decimal(status['budget']['usd_used']) < Decimal('40')
 
+    from private_client_graph.research.coordinator.study import study_directory
+
+    directory = study_directory(root)
+    operation = json.loads((directory / 'rounds' / 'first' / 'baseline-run.json').read_text())['operation']
+    settlement = directory / 'settled' / f'{operation}.json'
+    charge = json.loads(settlement.read_text())
+    settlement.write_text(json.dumps({**charge, 'usd': '0'}))
+    with pytest.raises(ValueError, match='Native operation settlement differs from its reservations'):
+        verify_study(root)
+
 
 def test_failed_eligibility_does_not_reach_the_evaluator(tmp_path):
     root = tmp_path / 'study'
@@ -654,3 +664,49 @@ def test_inflight_target_does_not_expose_its_required_control_reserve(tmp_path):
     replay = verify_study(root)['rounds']['first']
     assert set(replay['cohorts']) == {'target', 'control'}
     assert replay['comparison']['right']['operations']['upstream_run_id'] == replay['baseline']
+
+
+def test_five_case_round_uses_canonical_paired_allowances(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from private_client_graph.research.coordinator.contracts import Commission, Eligibility, RoundPlan, RoundRef, Slot
+    from private_client_graph.research.coordinator.study import Study
+    from test_benchmark_v5_retained_upstream import usage
+
+    class DistinctCases(RecordedCaseTransport):
+        index = 0
+
+        def __call__(self, packet):
+            response = super().__call__(packet)
+            output = json.loads(json.dumps(response.output)
+                                .replace('Marta Bell', f'Marta Bell{self.index}')
+                                .replace('family trust review', f'family trust review {self.index}')
+                                .replace('dated appointment', f'dated appointment {self.index}'))
+            return response.model_copy(update={'output': output})
+
+    root = tmp_path / 'study'
+    approval(root, desired_cases=5, attempts=500, max_usd='200')
+    provider = DistinctCases()
+    plan = round_plan()
+    plan['cohorts'][0].update(count=5, minimum=5)
+
+    def candidate(packet):
+        if packet.stage == 'reflection':
+            return usage({'decisions': []})
+        return usage({'relationships': [], 'findings': []})
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        study = Study(root, executor=executor, case_provider=provider, candidate=candidate)
+        study.commit_round(RoundPlan.model_validate(plan))
+        for index in range(5):
+            provider.index = index
+            slot = {'round_id': 'first', 'slot': f'case-{index}'}
+            study.commission(Commission(**slot, cohort='target', brief='An operative appointment.'))
+            assert study.await_case(Slot(**slot))['disposition'] == 'admitted'
+            study.assess_case(Eligibility(**slot, eligible=True, rationale='The deed states the appointment.',
+                                          evidence=[{'source_id': 'deed',
+                                                     'quote': f'Marta Bell{index} is trustee of Alder Trust.'}]))
+        study.evaluate(RoundRef(round_id='first'))
+    result = verify_study(root)['rounds']['first']
+    assert result['comparison']['classification'] == 'controlled_intervention'
+    assert len(result['cases']) == 5

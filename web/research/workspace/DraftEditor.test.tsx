@@ -248,6 +248,7 @@ it("selects a Benchmark v4 Agent Design and offers only compatible origins for t
 it.each([
   ["reasoned-reconciliation", "Reasoned Reconciliation", undefined],
   ["hybrid-reconciliation", "Hybrid Reconciliation", undefined],
+  ["lexical-dense-hybrid-reconciliation", "Lexical–Dense Hybrid Reconciliation", undefined],
   ["parallel-discovery-reflector", "Parallel Discovery + Reflector", undefined],
   ["parallel-discovery-reflector", "Parallel Discovery + Reflector", 3],
 ] as const)("starts a %s draft from an eligible Parallel Discovery parent (%s, previous version %s)", async (designId, designName, version) => {
@@ -304,10 +305,17 @@ it.each([
   expect(picker).toHaveValue("parallel");
   expect(picker).toHaveTextContent("Run 1 · Parallel Discovery");
   expect(picker.querySelectorAll("option")).toHaveLength(version ? 2 : 1);
+  if (designId === "lexical-dense-hybrid-reconciliation") {
+    expect(screen.getByRole("button", { name: "Review run" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: "Benchmark evaluation" })).toBeDisabled();
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Maximum semantic judgment attempts" }),
+      { target: { value: "32" } });
+  }
   await waitFor(() => expect(api.saveDraft).toHaveBeenCalledWith("experiment",
     expect.objectContaining({ configuration: expect.objectContaining({
       agent_design_id: childDesign.id, input_mode: "saved", retained_run_id: "parallel",
       retained_experiment_id: "experiment", resolver: "none", invocation_cap: 35,
+      ...(designId === "lexical-dense-hybrid-reconciliation" ? { evaluation_mode: "semantic", judge_attempt_limit: 32 } : {}),
     }) })));
   await waitFor(() => expect(screen.getByRole("button", { name: "Review run" })).toBeEnabled());
   fireEvent.click(screen.getByRole("button", { name: "Review run" }));

@@ -230,6 +230,8 @@ def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
         ('reasoned-reconciliation', 'Reasoned Reconciliation'),
         ('hybrid-reconciliation', 'Hybrid Reconciliation'),
         ('bm25-hybrid-reconciliation', 'BM25 Hybrid Reconciliation'),
+        ('dense-hybrid-reconciliation', 'Dense Hybrid Reconciliation'),
+        ('lexical-dense-hybrid-reconciliation', 'Lexical–Dense Hybrid Reconciliation'),
         ('parallel-discovery-reflector', 'Parallel Discovery + Reflector'),
         ('parallel-discovery-reflector-evidence-recovery', 'Parallel Discovery + Reflector + Evidence Recovery'),
         ('parallel-discovery-reflector-evidence-completeness', 'Parallel Discovery + Reflector + Evidence Completeness'),
@@ -852,7 +854,8 @@ def _full_evidence_fixture(template):
     return replace(template, qualified=tuple(qualified), inputs=(*inputs, template.inputs[-1])), predictions
 
 
-@pytest.mark.parametrize('judge_mode', ['exact', 'equivalent', 'invalid', 'legacy_limit', 'failed', 'interrupt', 'over_limit', 'parallel', 'budget'])
+@pytest.mark.parametrize('judge_mode', ['exact', 'equivalent', 'invalid', 'legacy_limit', 'failed', 'interrupt', 'over_limit',
+                                      'parallel', 'budget', 'dense', 'lexical_dense'])
 def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
         tmp_path, monkeypatch, workload, judge_mode, capsys):
     from private_client_graph.research import benchmark_v4_operations, provider
@@ -863,7 +866,8 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
     from private_client_graph.workbench.execution_contracts import Command, LiveApproval
     from private_client_graph.workbench.planning import live_budget
 
-    parallel = judge_mode == 'parallel'
+    dense = judge_mode in ('dense', 'lexical_dense')
+    parallel = judge_mode == 'parallel' or dense
     discovery_attempts = 70 if parallel else 35
     workload, predictions = _full_evidence_fixture(workload)
     monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(tmp_path))
@@ -897,6 +901,7 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
     if parallel:
         configuration = RunConfiguration.model_validate({
             **draft.configuration.model_dump(), 'agent_design_id': 'parallel-discovery',
+            **({'evaluation_mode': 'exact_only'} if dense else {}),
         })
         draft = RunDraft(configuration=configuration)
     workspace = create_experiment(tmp_path, CreateExperiment(request_id='new', name='Unified'), initial_draft=draft)
@@ -910,7 +915,27 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
         events.append((state, message, invocation))
         event(bundle, state, message, invocation)
 
+    reconciliations = []
+
     def extract(request, **_):
+        if dense and request.stage == 'reconciliation':
+            from collections import defaultdict
+
+            packet = request.retrieved_reconciliation
+            assert packet is not None and packet.documentary_context.kind == 'retrieved_excerpts'
+            reconciliations.append(request)
+            claims = defaultdict(list)
+            for rows in packet.workers.values():
+                for item in rows.candidates:
+                    candidate = item.candidate
+                    claims[(candidate.source_name, candidate.relationship_type, candidate.target_name)].append(item)
+            relationships = [{'relationship': {'source_name': source, 'relationship_type': kind,
+                              'target_name': target}, 'anchor': rows[0].reference,
+                              'evidence_refs': sorted({row.evidence_reference for row in rows if row.evidence_reference}),
+                              'rationale': 'The verified documentary statements support this relationship.'}
+                             for (source, kind, target), rows in claims.items()]
+            return ModelResponse(payload={'relationships': relationships}, returned_model=request.settings.model,
+                                 usage=TokenUsage(input_tokens=100, cached_tokens=0, output_tokens=20))
         extraction_calls.append(request)
         if len(request.sources) == 65:
             result = _consensus()
@@ -952,6 +977,12 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
             assert '1,000 characters' not in _system
         if judge_mode in ('invalid', 'legacy_limit') and packet['relationship'][0] == 'Parent 0':
             judgment['decisions'][0]['reason'] = 'x' * (401 if judge_mode == 'legacy_limit' else 1_001)
+        if dense and len(judge_calls) == 1:
+            decision = judgment['decisions'][0]
+            decision.update(verdict='Not Equivalent', reason='The excerpt omits the material event.',
+                material_differences=['The material event is missing.'])
+            for occurrence in decision['occurrences']:
+                occurrence['basis'] = 'insufficient'
         return ModelResponse(returned_model='deepseek-v4-pro',
             raw_response={'content': json.dumps(judgment), 'response_metadata': {'finish_reason': 'stop'}},
             usage=provider.TokenUsage(input_tokens=200, cached_tokens=0, output_tokens=40))
@@ -1022,6 +1053,165 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
         assert cli_result['preview']['proposal']['evaluation_mode'] == 'semantic'
         assert cli_result['preview']['judge_maximum_usd'] == '1.39468032'
     first = create_and_approve('first')
+    if dense:
+        import numpy as np
+        from private_client_graph.research import dense_execution, dense_run, dense_verification
+        from private_client_graph.research.benchmark_v4_discovery_origin import verify_discovery_origin
+        from private_client_graph.research.dense_encoder import EncodedRows, EncoderStartup
+        from private_client_graph.research.live_accounting import read_run_authorization
+        from private_client_graph.workbench.workspace_contracts import DraftUpdate
+        from private_client_graph.workbench.workspaces import save_draft
+
+        class FixtureEncoder:
+            environment = {'fixture': 'substituted-local-encoder'}
+            startup = EncoderStartup(0, 0, 0)
+
+            def token_lengths(self, texts):
+                return tuple(len(text.split()) + 2 for text in texts)
+
+            def encode(self, texts):
+                rows = np.zeros((len(texts), 384), dtype=np.float32)
+                rows[:, 0] = 1
+                return EncodedRows(rows, 0, 0)
+
+        encoder = FixtureEncoder()
+        if judge_mode == 'lexical_dense':
+            from private_client_graph.research import lexical_dense_execution, lexical_dense_run, lexical_dense_verification
+
+            design_id = 'lexical-dense-hybrid-reconciliation'
+            retrieval_run = lexical_dense_run
+            verify_condition = lexical_dense_run.verify_lexical_dense_condition
+            execution_module = lexical_dense_execution
+            verification = lexical_dense_verification
+            replay = verification.replay_lexical_dense_run
+            fresh = 'require_fresh_lexical_dense_replay'
+        else:
+            design_id = 'dense-hybrid-reconciliation'
+            retrieval_run = dense_run
+            verify_condition = dense_run.verify_dense_condition
+            execution_module = dense_execution
+            verification = dense_verification
+            replay = verification.replay_dense_run
+            fresh = 'require_fresh_dense_replay'
+        monkeypatch.setattr(retrieval_run, 'trusted_encoder', lambda: encoder)
+        monkeypatch.setattr(execution_module, 'trusted_encoder', lambda: encoder)
+        # Substitute process isolation, retaining the complete exact replay and approval checks.
+        monkeypatch.setattr(verification, 'load_workload', lambda _: workload)
+        monkeypatch.setattr(verification, fresh, replay)
+        run_launched()
+        assert len(extraction_calls) == 70 and not judge_calls
+        par = read_run(tmp_path, workspace.id, first.id)
+        assert par.lifecycle == 'complete'
+        proposal = draft.configuration.model_dump()
+        revision = 0
+        for arm in ('A', 'B'):
+            if arm == 'B':
+                saved = save_draft(tmp_path, workspace.id, DraftUpdate(request_id='new-parent-B',
+                    expected_revision=revision, configuration=RunConfiguration.model_validate(proposal)))
+                revision = saved.revision
+                first = create_and_approve('parent-B', revision)
+                run_launched()
+            configuration = RunConfiguration.model_validate({**proposal, 'agent_design_id': design_id,
+                'input_mode': 'saved', 'retained_experiment_id': workspace.id, 'retained_run_id': first.id,
+                'evaluation_mode': 'semantic', 'judge_attempt_limit': 3 if arm == 'A' else 0})
+            saved = save_draft(tmp_path, workspace.id, DraftUpdate(request_id=f'dense-draft-{arm}',
+                expected_revision=revision, configuration=configuration))
+            revision = saved.revision
+            if judge_mode == 'lexical_dense' and arm == 'A':
+                from private_client_graph.workbench.run_planning import preview_run
+
+                preview_timing = {}
+                preview_run(configuration, tmp_path, retrieval_profile=preview_timing)
+                assert preview_timing['phase'] == 'preview' and preview_timing['matrix_builds'] == 35
+            frozen = create_and_approve(f'dense-{arm}', revision)
+            bundle = Bundle.open(tmp_path / frozen.id)
+            assert len(bundle.plan.retrieval.conditions) == 35
+            assert bundle.plan.maximum_attempts == frozen.preview.reconciliation_call_maximum == 35
+            manifest = json.loads((bundle.path / 'manifest.json').read_text())
+            assert manifest['plan']['retrieval']['conditions']['v4_u8']['receipt']['embeddings_sha256']
+            grant = read_run_authorization(bundle, f'approve-dense-{arm}')
+            assert grant['graph_attempt_cap'] == 35
+            assert grant['judge_attempt_cap'] == (3 if arm == 'A' else 0)
+            assert grant['replay_gate_digest'] == verification.replay_commitment(bundle, bundle.plan.retrieval)
+            if arm == 'A':
+                assert not reconciliations
+                retrieval = bundle.plan.retrieval
+                origin = verify_discovery_origin(bundle, workload)
+                condition = 'v4_u8'
+                row = retrieval.conditions[condition]
+                receipt = row.receipt.model_copy(update={'embeddings_sha256': '0' * 64})
+                forged = row.model_copy(update={'receipt': receipt, 'receipt_sha256': receipt.digest})
+                altered = retrieval.model_copy(update={'conditions': {**retrieval.conditions, condition: forged}})
+                with pytest.raises(ValueError, match='differs from independent derivation'):
+                    verify_condition(altered, bundle.path.name, condition,
+                        origin.lineage.conditions[condition], origin.packets[f'{condition}_fresh_01'], bundle.plan.settings)
+            run_launched()
+            report = report_run(tmp_path, frozen.id)
+            assert report['state'] == 'complete'
+            assert report['operations']['reserved_attempts'] == (3 if arm == 'A' else 0)
+            assert len(judge_calls) == 3
+            detail = read_run(tmp_path, workspace.id, frozen.id)
+            assert len(detail.observations) == 35 and detail.lifecycle == 'complete'
+            assert detail.benchmark_v4.consensus.inputs == 1
+            if judge_mode == 'lexical_dense' and arm == 'A':
+                from private_client_graph.research.digests import value_digest
+                from private_client_graph.research.retrieval_diagnostics import diagnose_condition
+
+                report = diagnose_condition(bundle, workload, 'v4_u8')
+                assert report['rankings']
+                ranks = [(row['query_id'], [(hit['interval'], hit['score']) for hit in row['hits']])
+                         for row in report['rankings']]
+                assert value_digest(ranks) == report['receipt']['rankings_sha256']
+        assert len(extraction_calls) == 140 and len(reconciliations) == 70
+        if judge_mode == 'lexical_dense':
+            from private_client_graph.research.live_accounting import task_state
+
+            tampered = create_and_approve('tampered-after-approval', revision)
+            bundle = Bundle.open(tmp_path / tampered.id)
+            task_before = task_state(bundle.task_ledger)
+            encode = encoder.encode
+
+            def changed_rows(texts):
+                rows = encode(texts)
+                rows.vectors[:, 0] = 0
+                rows.vectors[:, 1] = 1
+                return rows
+
+            # Preserve agent, package and runtime identity. Replace native results at worker dispatch.
+            with monkeypatch.context() as scoped:
+                scoped.setattr(encoder, 'encode', changed_rows)
+                run_launched()
+            assert events[-1][0] == 'failed'
+            assert bundle.attempt_count == 0 and task_state(bundle.task_ledger) == task_before
+            assert len(extraction_calls) == 140 and len(reconciliations) == 70 and len(judge_calls) == 3
+        if judge_mode == 'dense':
+            import shlex
+            import sys
+            from private_client_graph.workbench.run_inspection import read_available_runs
+
+            monkeypatch.setattr(encoder, 'environment', {'fixture': 'different-runtime'})
+            monkeypatch.delenv('PCG_HISTORICAL_RETRIEVAL_CHECKOUT', raising=False)
+            monkeypatch.delenv('PCG_HISTORICAL_RETRIEVAL_PYTHON', raising=False)
+            with pytest.raises(ValueError, match='Exact historical retrieval replay is unavailable'):
+                read_run(tmp_path, workspace.id, frozen.id)
+            assert first.id in {run.id for run in read_available_runs(tmp_path, workspace.id)}
+
+            # Substitute only the external archived verifier process.
+            legacy_detail = tmp_path / 'legacy-detail.json'
+            legacy_detail.write_text(detail.model_dump_json())
+            interpreter = tmp_path / 'legacy-python'
+            probe = 'import os; assert "DEEPSEEK_API_KEY" not in os.environ'
+            interpreter.write_text(
+                f'#!/bin/sh\n{shlex.quote(sys.executable)} -c {shlex.quote(probe)} || exit 2\n'
+                f'exec cat {shlex.quote(str(legacy_detail))}\n')
+            interpreter.chmod(0o700)
+            monkeypatch.setenv('PCG_HISTORICAL_RETRIEVAL_CHECKOUT', str(tmp_path))
+            monkeypatch.setenv('PCG_HISTORICAL_RETRIEVAL_PYTHON', str(interpreter))
+            legacy = read_run(tmp_path, workspace.id, frozen.id)
+            assert legacy.id == frozen.id
+            assert legacy.benchmark_v4 == detail.benchmark_v4
+            assert legacy.artifact_digest == detail.artifact_digest
+        return
     if judge_mode == 'interrupt':
         with pytest.raises(KeyboardInterrupt):
             run_launched()
@@ -2056,6 +2246,17 @@ def _check_bm25_workbench_run(root, experiment_id, frozen, approve, workload):
     assert [row.status for row in detail.observations[:3]] == ['parse_failure', 'scored', 'parse_failure']
     assert len(detail.observations) == 35 and len(seen) == 2
     assert detail.pipeline_usage.inherited_extraction.attempts == 70
+    published_slot = bundle.plan.planned_slots[1]
+    result_path = bundle.path / 'results' / f'{published_slot.observation_id}.json'
+    result_bytes = result_path.read_bytes()
+    result_path.unlink()
+    try:
+        unpublished = read_run(root, experiment_id, frozen.id).observations[1]
+        assert unpublished.result is None
+        assert unpublished.reconciliation.deterministic_processing.status == 'awaiting_publication'
+    finally:
+        result_path.write_bytes(result_bytes)
+
     attempt = bundle.attempts()[0]
     path = bundle.path / 'attempts' / f"{attempt['attempt_id']}.finished.json"
     finish = json.loads(path.read_text())

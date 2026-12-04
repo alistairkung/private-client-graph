@@ -9,6 +9,7 @@ from private_client_graph.research.benchmark_v4_discovery_origin import Discover
 from private_client_graph.research.benchmark_v4_run import VerifiedV4Run, evaluate_retained_run
 from private_client_graph.research.benchmark_v4_operations import benchmark_v4_operations, estimate_at_reference_rate
 from private_client_graph.research.evidence_quality import report_evidence_quality
+from private_client_graph.research.provider import ModelRequest
 from private_client_graph.research.results import ResearchResult
 from private_client_graph.research.run_plan import RunPlan
 from .benchmark_contracts import (
@@ -75,9 +76,12 @@ def attach_benchmark_v4(detail: 'RunDetail', bundle: Bundle) -> None:
             assert template.sources is not None
             observation.parallel_discovery = project_parallel_discovery(
                 origin.worker_attempt_ids[slot.sample_id], worker_attempts, template.sources, None)
+            attempt = own_attempts.get(slot.reconciliation_attempt_id) if slot.reconciliation_attempt_id else None
+            # The canonical replay above verified the retained retrieved request against its receipt.
+            verified_request = (ModelRequest.model_validate(attempt['request'])
+                if bundle.plan.retrieval is not None and attempt is not None and observation.result is None else None)
             observation.reconciliation = project_reconciliation_inspection(bundle.plan, origin, slot,
-                observation.result, own_attempts.get(slot.reconciliation_attempt_id)
-                if slot.reconciliation_attempt_id is not None else None)
+                observation.result, attempt, verified_request=verified_request)
         observation.relationships = condition_relationship_outcomes(condition, outcome.graph,
             observation.result.state if observation.result else None, score_provenance=not consensus)
 

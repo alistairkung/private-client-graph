@@ -11,11 +11,11 @@ from private_client_graph.research.benchmark_v5.case import (
     cancel_case, case_result, case_status, continue_case, dispatch_case, preflight_case, submit_case, verify_case,
 )
 from private_client_graph.research.benchmark_v5.comparison import (
-    ComparisonPlan, ConfigurationChange, freeze_comparison,
+    ComparisonPlan, ConfigurationChange, freeze_comparison, operational_changes,
 )
 from private_client_graph.research.benchmark_v5.contracts import CaseResult, Hypothesis as CaseHypothesis, Limits
 from private_client_graph.research.benchmark_v5.evaluation import (
-    EvaluationRequest, EvaluationResult, cancel_evaluation, continue_evaluation, discover_designs, evaluation_status,
+    EvaluationPlan, EvaluationRequest, EvaluationResult, cancel_evaluation, continue_evaluation, discover_designs, evaluation_status,
     preflight_evaluation, submit_evaluation, verify_evaluation,
 )
 from private_client_graph.research.benchmark_v5.providers import CaseProvider, OpenRouter, Packet, ProviderResponse
@@ -80,6 +80,13 @@ class Study:
             raise CapacityError('The owner cancelled the study')
         if datetime.now(timezone.utc) >= self.deadline:
             raise CapacityError('The study deadline has passed')
+
+    def should_stop_dispatch(self) -> bool:
+        try:
+            self.check_dispatch()
+        except (CapacityError, JournalIntegrityError):
+            return True
+        return False
 
     def commit_round(self, round_plan: RoundPlan) -> dict:
         directory = self._round_dir(round_plan)
@@ -247,19 +254,11 @@ class Study:
                                            after=f'{plan.treatment.id}@{plan.treatment.version}')]
             if requires_parent:
                 changes.append(ConfigurationChange(path='upstream_run', before=None, after=parent))
-            old = read_record(directory / 'baseline-run.json')['usd_ceiling']
-            operational: list[dict] = []
-            if old != str(request.max_usd):
-                operational.append({'path': 'max_usd', 'before': old, 'after': str(request.max_usd)})
-            if judgments != plan.judge_calls:
-                operational.append({'path': 'judge_calls', 'before': plan.judge_calls, 'after': judgments})
-            if donors:
-                operational.append({'path': 'reuse_from', 'before': [],
-                                    'after': [f'{identity}@{native.donor_commitments[identity]}' for identity in donors]})
+            incumbent = EvaluationPlan.model_validate(read_record(self.root / parent / 'v5-binding.json'))
             comparison = freeze_comparison(self.root, ComparisonPlan.model_validate({
                 'incumbent': parent, 'candidate': native, 'intended_treatment': plan.hypothesis.contrast,
                 'comparison_kind': _comparison_kind(plan), 'permitted_differences': changes,
-                'operational_differences': operational,
+                'operational_differences': operational_changes(incumbent, native),
             }))
         if not (directory / f'{label}-run.json').exists():
             self._require_time_for_run(plan.run_seconds)
@@ -273,7 +272,8 @@ class Study:
             self._require_time_for_run(plan.run_seconds)
         result = continue_evaluation(self.root, identity, self._invoke_candidate,
                                      judge=self._invoke_judge if self.judge else None, api_key=self.api_key,
-                                     max_new_graph_attempts=plan.graph_checkpoint_attempts)
+                                     max_new_graph_attempts=plan.graph_checkpoint_attempts,
+                                     parent_should_stop=self.should_stop_dispatch)
         if result.state == 'partial' and not result.execution_stop:
             return None
         return self._retain_completed_run(directory, label, key, result)
@@ -602,6 +602,14 @@ def verify_study(root: Path) -> dict:
             case = cases[row['case_id']]
             decision = {key: row[key] for key in Eligibility.model_fields}
             _verify_eligibility(Eligibility.model_validate(decision), case)
+        for label in ('baseline', 'treatment'):
+            arm_run = path / f'{label}-run.json'
+            arm_result = path / f'{label}-result.json'
+            if not arm_run.exists():
+                continue
+            retained_arm = verify_evaluation(root, read_record(arm_run)['run_id'])
+            if arm_result.exists() and retained_arm.model_dump(mode='json') != read_record(arm_result):
+                raise ValueError('Retained Evaluation arm differs from its native replay')
         result_path = path / 'result.json'
         if result_path.exists():
             retained = read_record(result_path)

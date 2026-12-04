@@ -47,7 +47,8 @@ def test_evaluation_uses_native_runner_and_replays_scores(tmp_path):
     assert verify_evaluation(tmp_path, run) == result
 
 
-def test_authorized_native_run_verifies_semantic_receipts_without_dispatch_on_replay(tmp_path):
+@pytest.mark.parametrize('parent_stopped', [False, True])
+def test_authorized_native_run_verifies_semantic_receipts_without_dispatch_on_replay(tmp_path, parent_stopped):
     import json
     from private_client_graph.research.benchmark_v5.evaluation import (
         EvaluationRequest, continue_evaluation, preflight_evaluation, submit_evaluation, verify_evaluation,
@@ -76,7 +77,11 @@ def test_authorized_native_run_verifies_semantic_receipts_without_dispatch_on_re
     run = submit_evaluation(tmp_path, plan, request_key='run',
                             authority=LiveAuthority(plan_digest=plan.digest, task_cap=2, approval_reference='fixture'))
 
+    stop_dispatch = False
+
     def candidate(_):
+        nonlocal stop_dispatch
+        stop_dispatch = parent_stopped
         return ModelResponse(payload={'relationships': [{'source_name': 'Marta Bell', 'relationship_type': 'trustee_of',
             'target_name': 'Alder Trust', 'source_id': 'deed',
             'supporting_text': 'Marta Bell holds office as trustee of Alder Trust.'}]})
@@ -91,6 +96,16 @@ def test_authorized_native_run_verifies_semantic_receipts_without_dispatch_on_re
                                                                          'citations': []}]}],
             'exact_context_reviews': [],
         })})
+
+    if parent_stopped:
+        from unittest.mock import patch
+
+        with patch('httpx.Client.send', side_effect=AssertionError('Parent stop forbids paid judging')):
+            result = continue_evaluation(tmp_path, run, candidate, api_key='substituted',
+                                         parent_should_stop=lambda: stop_dispatch)
+        assert result.operations['attempts'] == result.operations['graph_attempts'] == 1
+        assert verify_evaluation(tmp_path, run) == result
+        return
 
     result = continue_evaluation(tmp_path, run, candidate, judge)
     assert result.proof_completion == 1.0
@@ -137,7 +152,7 @@ def test_precommitted_comparison_requires_matching_candidate_plan(tmp_path):
 def test_untouched_population_is_invisible_until_owner_release(tmp_path):
     from private_client_graph.research.benchmark_v5.case import admitted_cases, case_result
     from private_client_graph.research.benchmark_v5.providers import OpenRouter
-    from private_client_graph.research.benchmark_v5.snapshot import inspect_snapshot, release_snapshot
+    from private_client_graph.research.benchmark_v5.snapshot import inspect_snapshot, pin_portfolio, release_snapshot
     from private_client_graph.research.benchmark_v5.storage import LiveAuthority
     from private_client_graph.research.live_accounting import initialize_task
 
@@ -169,9 +184,23 @@ def test_untouched_population_is_invisible_until_owner_release(tmp_path):
         inspect_snapshot(tmp_path, snapshot.digest, owner_reference='incorrect')
     with pytest.raises(ValueError, match='owner authorization'):
         release_snapshot(tmp_path, snapshot.digest, owner_reference='incorrect')
+    release = tmp_path / 'v5-releases' / f'{snapshot.digest}.json'
+    release.parent.mkdir()
+    release.write_text('{"cases": ["' + case_id + '"]}')
+    with pytest.raises(ValueError, match='retained untouched Snapshot'):
+        inspect_snapshot(tmp_path, snapshot.digest)
+    with pytest.raises(ValueError, match='retained untouched Snapshot'):
+        admitted_cases(tmp_path)
+    release.unlink()
+
     release_snapshot(tmp_path, snapshot.digest, owner_reference=owner)
     assert [row.case_id for row in admitted_cases(tmp_path)] == [case_id]
     assert verify_snapshot(tmp_path, snapshot.digest) == snapshot
+    assert not pin_portfolio(tmp_path, owner_reference=owner).admissions
+    for reference in (owner, 'incorrect'):
+        with pytest.raises(ValueError, match='Previously released Cases'):
+            publish_snapshot(tmp_path, SnapshotSelection(case_ids=[case_id], rationale='New claim',
+                                                        purpose='untouched'), owner_reference=reference)
 
 
 def test_native_run_authorization_does_not_grant_untouched_result_access(tmp_path, monkeypatch):
@@ -212,6 +241,8 @@ def test_native_run_authorization_does_not_grant_untouched_result_access(tmp_pat
         continue_evaluation(tmp_path, run, lambda _: ModelResponse(payload={'relationships': []}),
                             owner_reference=owner)
     release_snapshot(tmp_path, snapshot.digest, owner_reference=owner)
+    with pytest.raises(ValueError, match='Previously released Cases'):
+        submit_evaluation(tmp_path, run_plan, request_key='post-release', authority=authority, owner_reference=owner)
     open_bundle = Bundle.open
 
     def open_authorized_bundle(path):
