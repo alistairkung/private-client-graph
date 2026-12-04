@@ -3,7 +3,9 @@
 The [Q1–Q8 design](rsi-autonomous-architecture-improvement.md) governs this
 plan. The owner agreed the scientific structure and requested sizing against
 the two existing provider balances. The amounts below are conditional
-planning ceilings. Live authorization remains pending integrated verification.
+planning ceilings. Live authorization remains pending integrated verification. The
+[readiness audit](rsi-integration-readiness.md) gives current branch status,
+feasibility closure and integration dependencies.
 
 ## Resource evidence
 
@@ -22,6 +24,7 @@ rates and lack invoice confirmation.
 | Coordinator progress study reasoning | USD 1.336808 across 24 priced turns | USD 1.336808 settled. |
 | Coordinator progress study Case Generation | USD 2.250238316 across four commissions and 106 attempts | USD 28.210176 settled at attempted slot bounds. Individual provider-reported spend was USD 0.376–0.659. Two failures, one diagnostic-only Case, one cancellation, zero admissions. All four used the extended native envelope. |
 | Ten earlier standalone v5 commissions across profiles | USD 0.308137422 in total | Two admissions. One met all recorded commissioning criteria. These exploratory and feasibility profiles do not establish yield for the proposed study. |
+| Four closed RSI feasibility experiments | USD 0.118606088 estimated across 49 direct DeepSeek attempts | Reported tokens priced at committed peak rates. Includes both rows below. The four separate operations had maximum planned reservations of USD 0.82427904, 4.88540160, 0.110592 and 4.88540160 respectively. |
 | Third RSI pilot, direct coding | USD 0.070185456 estimated at peak rates for 21 attempts | The 30-attempt recovery coding allowance was USD 4.77480960. |
 | Third RSI pilot, direct exact Evaluation | USD 0.001082640 estimated at peak rates for six attempts across two arms | The combined nine-attempt reservation was USD 0.110592. Three Cases delivered in each arm. |
 | Retained paired semantic campaign on a different v4 cohort | USD 0.028270440 estimated for 49 attempts, including one invalid judgment | USD 1.55232 authorized. The observed cost illustrates scale. Novel pair count, receipt reuse and model usage determine RSI's actual cost. |
@@ -158,8 +161,8 @@ qualification rules or report the support shortfall.
 
 ## Verification checkpoint
 
-The isolated integration branch `codex/rsi-integrated-research` at
-`ba4529ac` combines current main, Benchmark v5, Coordinator progress, CPU
+The earlier isolated integration branch `codex/rsi-integrated-research` at
+`ba4529ac` combines main at `20ae9c19`, Benchmark v5, Coordinator progress, CPU
 provisioning, native dispatch, independent test-authority, protected
 canonical graph and capability-admission revisions. Its merge preserves the
 reviewed v4 scoring identity and the independent shared-grant replay check.
