@@ -147,8 +147,9 @@ def preview_study(spec: StudySpec) -> StudyPlan:
             'operations': (*plan.operations, 'rsi_live_implementation'),
             'rsi_runtime': runtime_commitments(),
         })
-        if not (implementation_budget(spec.rsi_implementation.attempts) + plan.interpretation).fits(spec.budget):
-            raise ValueError('Study capacity must cover the RSI implementation and protected interpretation')
+        selection = Budget(attempts=1, usd=plan.route.reservation)
+        if not (implementation_budget(spec.rsi_implementation.attempts) + selection + plan.interpretation).fits(spec.budget):
+            raise ValueError('Study capacity must cover the RSI implementation, tool selection and protected interpretation')
     if not plan.interpretation.fits(spec.budget) or spec.attempts <= spec.interpretation_turns:
         raise ValueError('The grant must cover interpretation and at least one research action')
     return plan

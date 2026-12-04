@@ -193,3 +193,12 @@ def test_mismatched_parent_tree_cannot_reach_rsi_dispatch(tmp_path):
     assert outcome['status'] == 'rejected'
     assert 'approved parent tree' in outcome['reason']
     assert not (directory / RSI_IMPLEMENTATION).exists()
+
+
+def test_preflight_reserves_tool_selection_beyond_implementation_and_interpretation(tmp_path):
+    grant = _owner_grant(tmp_path)
+    implementation_and_interpretation = grant.attempts + 2
+    with pytest.raises(ValueError, match='tool selection and protected interpretation'):
+        approval(tmp_path / 'shortfall', rsi_implementation=grant, attempts=implementation_and_interpretation)
+    plan = approval(tmp_path / 'exact-fit', rsi_implementation=grant, attempts=implementation_and_interpretation + 1)
+    assert plan.spec.attempts == grant.attempts + plan.spec.interpretation_turns + 1
