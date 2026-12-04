@@ -87,6 +87,8 @@ class ProvisionedPackageProfile(Contract):
     wheel_bytes: int = Field(ge=0)
     installed_bytes: int = Field(ge=0)
     build_seconds: int = Field(ge=0)
+    recipe_sha256: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
+    image_bytes: int | None = Field(default=None, gt=0, exclude_if=lambda value: value is None)
     model_assets: tuple[str, ...] = ()
     local_services: tuple[str, ...] = ()
 

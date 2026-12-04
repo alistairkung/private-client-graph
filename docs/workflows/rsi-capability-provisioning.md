@@ -15,21 +15,22 @@ runtime. The initial selections cover:
 - lexical retrieval and graphs: `bm25s`, `rank-bm25`, `networkx`;
 - vector and numerical work: `numpy`, `scipy`, `scikit-learn`, `faiss-cpu`;
 - local vector storage client: `qdrant-client`;
-- CPU inference and model tooling: `onnxruntime`, `tokenizers`, `transformers`.
+- Model tooling includes `tokenizers` and `transformers`.
 
-Chroma and Sentence Transformers remain catalogue candidates for a later
-resource-reviewed profile; this initial finite package policy does not admit
-them. Inference libraries alone do not provision model weights.
+Chroma and Sentence Transformers remain candidates for a later profile.
+ONNX Runtime 1.21.0 is excluded because its `coloredlogs` dependency ships
+an executable `.pth` startup hook. Model weights require a separate profile.
 
 Catalogue entries are independent of any particular candidate architecture.
-They are not recommendations or a statement that a package is required. The
-request must pin an admitted version. The complete transitive closure is locked
-to compatible Linux wheels and each wheel is verified against its SHA-256 hash. Packages outside the finite catalogue and version ranges fail closed.
+The finite catalogue approves exact versions of directly requested packages.
+The resolver selects transitive dependencies from the same PyPI index and
+locks the complete closure to exact versions with SHA-256 hashes.
 
-The first profile supports Linux x86_64 and arm64, Python 3.11, and PyPI as its
-only configured package index. Binary wheels only are allowed; source archives,
-VCS references, direct URL requirements, extra indexes, and arbitrary index
-configuration are refused. A candidate may not install packages itself.
+The first profile requires an approved RSI runtime image with CPython 3.11
+under `/opt/venv`, `uv` on its executable path, and glibc 2.28 or later
+on Linux x86_64 or arm64. The resolver accepts compatible binary wheels
+from PyPI and rejects source archives, VCS references, direct URL
+requirements, additional indexes and executable `.pth` hooks.
 
 ## Trusted API
 
@@ -49,14 +50,16 @@ container's external egress policy to permit only PyPI index metadata and
 The resolver strips inherited package-manager configuration and credentials.
 Its commands use exact requested pins, emit a full hash lock, download binary
 artifacts only, and reject dependency lock entries that are not pinned and
-hashed. The returned wheelhouse is verified before it is published.
+hashed. The returned wheelhouse is checked against compressed byte and package
+limits before reading wheel metadata. The verifier also caps archive members
+and the amount of metadata it decompresses per wheel.
 
 The trusted operation retains `request.json`, `requirements.txt`, `build.json`,
-the verified `wheelhouse/`, the Docker build context, `image.iid`, and final
-`profile.json` under the owner-selected output directory. Five OCI labels bind
-the request, dependency lock, base image, candidate commit and candidate tree
-to the built image. Evaluation verifies all five labels and recomputes every
-file hash before admission.
+the verified `wheelhouse/`, `Dockerfile`, `image.iid`, and final
+`profile.json` under the owner-selected output directory. OCI labels bind the
+request, dependency lock, base image, candidate commit, candidate tree and
+recipe manifest to the built image. The manifest commits to the Dockerfile,
+the pinned base reference and the selected wheel artifacts.
 
 `verify_wheelhouse` rechecks that the directory contains exactly the committed
 wheel filenames, bytes, sizes, and hashes. `install_offline` accepts only that
@@ -79,7 +82,10 @@ limit is exceeded. Never extend an authorization by silently raising a quota.
 `ProvisionedPackageProfile` commits to the candidate Git commit and tree, the
 canonical request digest, canonical requirements lock digest, every wheel's
 source/name/version/file/size/hash, the immutable base and derived image
-digests, and wheel, installed-size and build-time accounting. Its `digest`
+digests, and the retained recipe digest. It records compressed wheel bytes,
+installed overlay bytes, wall-clock build time rounded up to whole seconds,
+and Docker's reported total image size in bytes, including inherited layers.
+The image store quota governs disk consumption. The receipt's `digest`
 property is a canonical JSON SHA-256 commitment for registry admission. A
 registry must recompute and check that digest, verify candidate lineage, and
 record the profile receipt with Evaluation before running the candidate.
@@ -109,10 +115,8 @@ candidate package pins
 The coding and evaluation containers do not receive package credentials, a
 registry credential, model cache credentials, or general network access. The
 package index is fixed by trusted code; it cannot be overridden by candidate
-configuration. Evaluation must bind the profile receipt and image digest to the
-candidate identity, and record provisioning time, downloaded bytes, installed
-bytes, image size, and any later model inference/resource use in the trusted
-execution record.
+configuration. The trusted registry retains the provisioning measurements
+and Evaluation records the profile and image commitments with the candidate.
 
 ## Owner command and protected evaluation
 
@@ -127,9 +131,17 @@ python -m private_client_graph.rsi.profile_cli build --request REQUEST.json --ou
 
 Pass the owner publication directory to
 `register_provisioned_implementation()`. The registry checks the build
-recipe, request, lock, wheel bytes and image labels before testing the sealed
-candidate in the derived sandbox. It records both the profile and the
-independent test receipt commitments. A recorded comparison with a changed
+recipe, request, lock, wheel bytes, retained image ID, compatible base layers,
+image size and OCI labels before testing the sealed candidate in the derived
+sandbox. It checks the owner's build-time and installed-overlay measurements
+against the authorized limits and independently measures the retained wheels and
+Docker's reported total image size. Previously built publications with the
+original labels retain their receipt identity and can be admitted with a
+complete retained recipe.
+Each distinct test result is retained by digest, including failures, so an
+owner can retry the same profile. Admission records the passing test receipt
+and its package profile. A same-image child inherits these runtime commitments
+after passing its own implementation tests. A recorded comparison with a changed
 runtime requires explicit `allow_profile_change=True` and returns both
 image commitments. The frozen live lane retains its original image.
 

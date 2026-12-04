@@ -1,4 +1,5 @@
 """Owner-controlled admission of sealed Git objects into candidate execution."""
+import json
 from pathlib import Path
 from time import monotonic
 
@@ -31,7 +32,9 @@ def register_implementation(repository: Path, registry: Path, receipts: Path, at
         raise ValueError('Candidate must retain the parent execution image for a matched comparison')
     admission = Admission(candidate=result.candidate, parent=result.parent,
                           tree=_git_tree(repository, result.candidate),
-                          image=result.image, implementation_attempt=attempt)
+                          image=result.image, implementation_attempt=attempt,
+                          package_profile_sha256=parent.package_profile_sha256,
+                          package_profile_test_sha256=parent.package_profile_test_sha256)
     _verify_git(repository, admission)
     write_json_once(private_root(registry) / f'{result.candidate}.json', admission.model_dump(mode='json'))
     return admission
@@ -40,9 +43,9 @@ def register_implementation(repository: Path, registry: Path, receipts: Path, at
 def register_provisioned_implementation(repository: Path, registry: Path, receipts: Path, attempt: str,
                                         publication: Path, *, seconds: int = 120) -> Admission:
     """Validate and test a sealed implementation with its trusted package profile."""
-    profile = read_profile(publication)
     if not 0 < seconds <= 600:
         raise ValueError('Package-profile test time requires a finite owner bound')
+    profile = read_profile(publication)
     result = _sealed_attempt(repository, receipts, attempt)
     base = read_admission(repository, registry, result.parent)
     tree = _git_tree(repository, result.candidate)
@@ -51,23 +54,30 @@ def register_provisioned_implementation(repository: Path, registry: Path, receip
             or profile.base_image != result.image or profile.base_image != base.image):
         raise ValueError('The package profile must bind the eligible sealed candidate, tree and parent runtime')
 
-    image = resolve_image(f'sha256:{profile.image}')
     root = private_root(registry)
     deadline = monotonic() + seconds
-    with isolated(repository, result.candidate, image) as sandbox:
+    with isolated(repository, result.candidate, f'sha256:{profile.image}') as sandbox:
         tests = sandbox.run('uv', 'run', '--locked', '--offline', 'pytest', deadline=deadline)
     test_receipt = tests.model_dump(mode='json')
     test_digest = value_digest(test_receipt)
-    write_json_once(root / 'profile-tests' / f'{profile.digest}.json', test_receipt)
+    _write_content_receipt(root / 'profile-tests' / profile.digest / f'{test_digest}.json', test_receipt)
     if tests.exit_code != 0:
         raise ValueError('The sealed candidate failed offline tests with the package profile')
     admission = Admission(candidate=result.candidate, parent=result.parent, tree=tree, image=profile.image,
                           implementation_attempt=attempt, package_profile_sha256=profile.digest,
                           package_profile_test_sha256=test_digest)
     _verify_git(repository, admission)
-    write_json_once(root / 'profiles' / f'{profile.digest}.json', profile.model_dump(mode='json'))
+    _write_content_receipt(root / 'profiles' / f'{profile.digest}.json', profile.model_dump(mode='json'))
     write_json_once(root / f'{admission.candidate}.json', admission.model_dump(mode='json'))
     return admission
+
+
+def _write_content_receipt(path: Path, receipt: dict) -> None:
+    try:
+        write_json_once(path, receipt)
+    except FileExistsError:
+        if json.loads(path.read_bytes()) != receipt:
+            raise ValueError('Retained content-addressed receipt differs from its commitment') from None
 
 
 def _sealed_attempt(repository: Path, receipts: Path, attempt: str) -> ImplementationResult:
@@ -94,21 +104,54 @@ def read_admission(repository: Path, registry: Path, commit: str) -> Admission:
 
     identity = TypeAdapter(Commit).validate_python(commit)
     registry = private_root(registry)
+    admission = _read_registered(repository, registry, identity)
+    if admission.package_profile_sha256 is not None:
+        _verify_registered_profile(repository, registry, admission)
+    elif admission.package_profile_test_sha256 is not None:
+        raise ValueError('A package profile is required for its retained tests')
+    return admission
+
+
+def _read_registered(repository: Path, registry: Path, identity: str) -> Admission:
     admission = Admission.model_validate_json((registry / f'{identity}.json').read_bytes())
     if admission.candidate != identity:
         raise ValueError('Registered identity differs from the requested commit')
     _verify_git(repository, admission)
-    if admission.package_profile_sha256 is not None:
-        path = registry / 'profiles' / f'{admission.package_profile_sha256}.json'
-        profile = ProvisionedPackageProfile.model_validate_json(path.read_bytes())
-        tests_path = registry / 'profile-tests' / f'{profile.digest}.json'
-        tests = ProcessResult.model_validate_json(tests_path.read_bytes())
-        if (profile.digest != admission.package_profile_sha256 or profile.image != admission.image
-                or profile.candidate_commit != admission.candidate or profile.candidate_tree != admission.tree):
-            raise ValueError('The retained package profile differs from candidate admission')
-        if tests.exit_code != 0 or value_digest(tests.model_dump(mode='json')) != admission.package_profile_test_sha256:
-            raise ValueError('The retained tests differ from package-profile candidate admission')
     return admission
+
+
+def _verify_registered_profile(repository: Path, registry: Path, admission: Admission) -> None:
+    path = registry / 'profiles' / f'{admission.package_profile_sha256}.json'
+    profile = ProvisionedPackageProfile.model_validate_json(path.read_bytes())
+    if profile.digest != admission.package_profile_sha256 or profile.image != admission.image:
+        raise ValueError('The retained package profile differs from candidate admission')
+    owner = admission
+    if profile.candidate_commit != admission.candidate:
+        if admission.parent is None:
+            raise ValueError('An inherited package profile requires an admitted parent')
+        parent = _read_registered(repository, registry, admission.parent)
+        owner = _read_registered(repository, registry, profile.candidate_commit)
+        ancestor = git(repository, 'merge-base', owner.candidate, parent.candidate).decode().strip()
+        if (ancestor != owner.candidate or _runtime_identity(parent) != _runtime_identity(admission)
+                or _runtime_identity(owner) != _runtime_identity(admission)):
+            raise ValueError('The inherited package profile differs from the admitted lineage')
+    if owner.tree != profile.candidate_tree:
+        raise ValueError('The retained package profile differs from candidate admission')
+    test_digest = admission.package_profile_test_sha256
+    if test_digest is None:
+        raise ValueError('A package profile requires its retained tests')
+    tests_dir = registry / 'profile-tests'
+    try:
+        test_receipt = (tests_dir / profile.digest / f'{test_digest}.json').read_bytes()
+    except FileNotFoundError:
+        test_receipt = (tests_dir / f'{profile.digest}.json').read_bytes()
+    tests = ProcessResult.model_validate_json(test_receipt)
+    if tests.exit_code != 0 or value_digest(tests.model_dump(mode='json')) != test_digest:
+        raise ValueError('The retained tests differ from package-profile candidate admission')
+
+
+def _runtime_identity(admission: Admission) -> tuple[str, str | None, str | None]:
+    return admission.image, admission.package_profile_sha256, admission.package_profile_test_sha256
 
 
 def _verify_git(repository: Path, admission: Admission) -> None:

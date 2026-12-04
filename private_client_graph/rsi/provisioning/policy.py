@@ -13,7 +13,6 @@ CPU_PACKAGES: dict[str, frozenset[str]] = {
     'bm25s': frozenset({'0.3.17'}),
     'faiss-cpu': frozenset({'1.10.0'}),
     'networkx': frozenset({'3.4.2'}),
-    'onnxruntime': frozenset({'1.21.0'}),
     'numpy': frozenset({'2.2.6'}),
     'qdrant-client': frozenset({'1.14.2'}),
     'rank-bm25': frozenset({'0.2.2'}),

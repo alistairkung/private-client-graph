@@ -1,5 +1,7 @@
 from hashlib import sha256
+import json
 from pathlib import Path
+from subprocess import CompletedProcess
 from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
@@ -54,6 +56,8 @@ def test_admission_requires_curated_exact_versions_and_cpu_package_profile():
         resolve_profile(_request(packages=(PackageSelection(name='networkx', version='3.5'),)))
     with pytest.raises(ValueError, match='not in the approved'):
         resolve_profile(_request(packages=(PackageSelection(name='totally-new-lib', version='1.0'),)))
+    with pytest.raises(ValueError, match='not in the approved'):
+        resolve_profile(_request(packages=(PackageSelection(name='onnxruntime', version='1.21.0'),)))
     with pytest.raises(ValueError, match='Model assets'):
         resolve_profile(_request(model_assets=('sentence-transformers/all-MiniLM-L6-v2',)))
     with pytest.raises(ValueError, match='Local services'):
@@ -121,6 +125,23 @@ def test_resolver_rejects_unhashed_or_url_requirements(tmp_path: Path):
         resolve_and_download(_request(), wheelhouse, runner=runner)
 
 
+def test_resolver_checks_compressed_bytes_before_parsing_wheel(tmp_path: Path):
+    wheelhouse = tmp_path / 'wheels'
+    wheel = wheelhouse / 'networkx-3.4.2-py3-none-any.whl'
+    payload = b'compressed byte limit comes before ZIP parsing'
+    lock = f'networkx==3.4.2 --hash=sha256:{sha256(payload).hexdigest()}\n'
+
+    def runner(command, **kwargs):
+        if 'compile' in command:
+            Path(command[command.index('--output-file') + 1]).write_text(lock)
+        else:
+            wheel.write_bytes(payload)
+        return CompletedProcess(command, 0)
+
+    with pytest.raises(ValueError, match='authorized byte limit'):
+        resolve_and_download(_request(resources=ResourceLimits(wheel_bytes=1)), wheelhouse, runner=runner)
+
+
 def test_wheelhouse_verification_rejects_hash_size_and_extra_file_changes(tmp_path: Path):
     wheelhouse = tmp_path / 'wheels'
     wheelhouse.mkdir()
@@ -137,6 +158,19 @@ def test_wheelhouse_verification_rejects_hash_size_and_extra_file_changes(tmp_pa
     (wheelhouse / 'unlisted.txt').write_text('must not be installed')
     with pytest.raises(ValueError, match='unlisted'):
         verify_wheelhouse(wheelhouse, (artifact,), ResourceLimits())
+
+
+def test_wheelhouse_rejects_a_case_distinct_extra_entry(tmp_path: Path):
+    wheel = tmp_path / 'networkx-3.4.2-py3-none-any.whl'
+    payload = _wheel(wheel)
+    other = tmp_path / wheel.name.upper()
+    try:
+        with other.open('xb') as duplicate:
+            duplicate.write(payload)
+    except FileExistsError:
+        pytest.skip('The test filesystem is case insensitive')
+    with pytest.raises(ValueError, match='unlisted'):
+        verify_wheelhouse(tmp_path, (_artifact(wheel),), ResourceLimits())
 
 
 def test_offline_install_invokes_hash_verification_and_network_disabled_uv(tmp_path: Path):
@@ -230,7 +264,10 @@ def test_owner_build_publication_is_canonical_private_and_label_bound(tmp_path: 
         'org.private-client-graph.rsi.base-image': 'c' * 64,
         'org.private-client-graph.rsi.candidate-commit': 'a' * 40,
         'org.private-client-graph.rsi.candidate-tree': 'b' * 40,
+        'org.private-client-graph.rsi.recipe-sha256': sha256(Path(build_input.manifest).read_bytes()).hexdigest(),
     }
+    assert json.loads(Path(build_input.manifest).read_bytes())['dockerfile_sha256'] == sha256(
+        (publication / 'Dockerfile').read_bytes()).hexdigest()
     assert verify_wheelhouse(Path(build_input.wheelhouse), (artifact,),
                              ResourceLimits()) == artifact.size_bytes
 
@@ -242,7 +279,42 @@ def test_owner_build_publication_is_canonical_private_and_label_bound(tmp_path: 
     assert 'digest' not in path.read_text()
 
 
-def test_resolution_and_image_build_share_one_wall_deadline(tmp_path: Path, monkeypatch):
+@pytest.mark.parametrize(('limit', 'value', 'message'), [
+    ('_MAX_WHEEL_MEMBERS', 1, 'archive member limit'),
+    ('_MAX_METADATA_ENTRY_BYTES', 1, 'metadata exceeds'),
+    ('_MAX_WHEEL_METADATA_BYTES', 1, 'metadata exceeds'),
+])
+def test_owner_publication_applies_metadata_inspection_limits(tmp_path: Path, monkeypatch, limit, value, message):
+    source = tmp_path / 'wheels'
+    source.mkdir()
+    wheel = source / 'networkx-3.4.2-py3-none-any.whl'
+    _wheel(wheel)
+    artifact = _artifact(wheel)
+    resolved = ResolvedWheels(f'networkx==3.4.2 --hash=sha256:{artifact.sha256}\n'.encode(), (artifact,), source)
+    monkeypatch.setattr(provisioning, limit, value)
+
+    with pytest.raises(ValueError, match=message):
+        publish_build_input(_request(), resolved, tmp_path / 'profile', base_image='c' * 64,
+                            base_image_reference='pcg-rsi@sha256:' + 'f' * 64)
+
+
+def test_image_inspection_resolves_docker_before_sanitizing_environment(monkeypatch):
+    monkeypatch.setattr(provisioning.shutil, 'which', lambda name: '/owner/bin/docker')
+
+    def runner(command, **kwargs):
+        assert command[0] == '/owner/bin/docker'
+        assert kwargs['env']['PATH'].split(':')[0] == '/owner/bin'
+        return CompletedProcess(command, 0, stdout=json.dumps({
+            'Os': 'linux', 'Architecture': 'arm64', 'Id': 'sha256:' + 'c' * 64,
+            'RootFS': {'Layers': ['sha256:' + 'a' * 64]}, 'Config': {'Labels': {}}, 'Size': 1000,
+        }))
+
+    assert provisioning._inspect_image('docker', 'sha256:' + 'c' * 64, runner=runner).size_bytes == 1000
+
+
+@pytest.mark.parametrize('time_expires_during_final_verification', [False, True])
+def test_resolution_and_image_build_share_one_wall_deadline(
+        tmp_path: Path, monkeypatch, time_expires_during_final_verification):
     source = tmp_path / 'networkx-3.4.2-py3-none-any.whl'
     expected_bytes = _wheel(source)
     digest = sha256(expected_bytes).hexdigest()
@@ -253,6 +325,16 @@ def test_resolution_and_image_build_share_one_wall_deadline(tmp_path: Path, monk
     monkeypatch.setattr(provisioning.shutil, 'which', lambda program: f'/trusted/{program}')
     calls: list[tuple[list[str], dict]] = []
     image_labels: dict[str, str] = {}
+    publication = tmp_path / 'profile'
+    verify_artifacts = provisioning._verify_resolved_artifacts
+
+    def verify(request, resolved):
+        wheel_bytes = verify_artifacts(request, resolved)
+        if time_expires_during_final_verification and resolved.wheelhouse.parent == publication:
+            now[0] += 2.1
+        return wheel_bytes
+
+    monkeypatch.setattr(provisioning, '_verify_resolved_artifacts', verify)
 
     class Result:
         returncode = 0
@@ -264,7 +346,10 @@ def test_resolution_and_image_build_share_one_wall_deadline(tmp_path: Path, monk
         calls.append((command, kwargs))
         result = Result()
         if 'image' in command and command[-1].startswith('pcg-rsi@'):
-            result.stdout = f"linux|arm64|sha256:{'c' * 64}"
+            result.stdout = json.dumps({
+                'Os': 'linux', 'Architecture': 'arm64', 'Id': 'sha256:' + 'c' * 64,
+                'RootFS': {'Layers': ['sha256:' + 'a' * 64]}, 'Config': {'Labels': {}}, 'Size': 1000,
+            })
             now[0] += 1
         elif 'compile' in command:
             Path(command[command.index('--output-file') + 1]).write_bytes(lock)
@@ -281,19 +366,30 @@ def test_resolution_and_image_build_share_one_wall_deadline(tmp_path: Path, monk
             Path(command[command.index('--iidfile') + 1]).write_text(f"sha256:{'d' * 64}")
             now[0] += 2
         elif 'image' in command:
-            import json
-            result.stdout = json.dumps(image_labels)
+            result.stdout = json.dumps({
+                'Os': 'linux', 'Architecture': 'arm64', 'Id': 'sha256:' + 'd' * 64,
+                'RootFS': {'Layers': ['sha256:' + 'a' * 64, 'sha256:' + 'b' * 64]},
+                'Config': {'Labels': image_labels}, 'Size': 1200,
+            })
             now[0] += 1
         else:
             result.stdout = '123 /opt/rsi-deps'
             now[0] += 1
         return result
 
-    profile = provisioning.provision_profile(
-        request, tmp_path / 'profile',
-        base_image_reference='pcg-rsi@sha256:' + 'c' * 64,
-        runner=runner,
-    )
+    def provision():
+        return provisioning.provision_profile(request, publication, runner=runner,
+                                              base_image_reference='pcg-rsi@sha256:' + 'f' * 64)
+
+    if time_expires_during_final_verification:
+        with pytest.raises(TimeoutError, match='authorized time limit'):
+            provision()
+        assert not (publication / 'profile.json').exists()
+        return
+
+    profile = provision()
     build_call = next(kwargs for command, kwargs in calls if 'build' in command)
     assert build_call['timeout'] == 6
     assert profile.build_seconds == 8
+    assert profile.installed_bytes == 123
+    assert profile.image_bytes == 1200

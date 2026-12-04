@@ -1,22 +1,28 @@
 """Trusted package resolver and wheel downloader for supported Linux CPU profiles."""
 
+from dataclasses import dataclass
 from hashlib import sha256
 import json
-from pathlib import Path
-from pathlib import PurePosixPath
+from math import ceil
+from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
-from zipfile import ZipFile
 from time import monotonic
 from uuid import uuid4
+from zipfile import ZipFile, ZipInfo
 
+from .artifacts import normalize_package_name, verify_wheelhouse, wheel_sha256
 from .contracts import (Artifact, PackageBuildInput, PackageProfileRequest,
                         ProvisionedPackageProfile, ResourceLimits)
-from .artifacts import verify_wheelhouse
 from .policy import PACKAGE_SOURCE, request_digest, resolve_profile
 
+_LABEL_PREFIX = 'org.private-client-graph.rsi.'
+_RECIPE_LABEL = _LABEL_PREFIX + 'recipe-sha256'
+_MAX_WHEEL_MEMBERS = 20_000
+_MAX_METADATA_ENTRY_BYTES = 1024**2
+_MAX_WHEEL_METADATA_BYTES = 4 * 1024**2
 _LOCKED_REQUIREMENT = re.compile(
     r'^([A-Za-z0-9_.-]+)==([A-Za-z0-9][A-Za-z0-9.!+_-]*)'
     r'(?P<hashes>(?:\s+--hash=sha256:[a-f0-9]{64})+)$')
@@ -41,6 +47,15 @@ class ResolvedWheels:
         self.lockfile_sha256 = sha256(lockfile).hexdigest()
 
 
+@dataclass(frozen=True)
+class _ImageInfo:
+    identity: str
+    architecture: str
+    layers: tuple[str, ...]
+    labels: dict[str, str]
+    size_bytes: int
+
+
 def publish_build_input(request: PackageProfileRequest, resolved: ResolvedWheels,
                         directory: Path, *, base_image: str,
                         base_image_reference: str) -> PackageBuildInput:
@@ -48,11 +63,7 @@ def publish_build_input(request: PackageProfileRequest, resolved: ResolvedWheels
     resolve_profile(request)
     if not re.fullmatch(r'[a-f0-9]{64}', base_image):
         raise ValueError('Base image must be an immutable SHA-256 digest')
-    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9./_:-]*@sha256:[a-f0-9]{64}',
-                        base_image_reference):
-        raise ValueError('Base image reference must be pinned by an OCI SHA-256 digest')
-    if sha256(resolved.lockfile).hexdigest() != resolved.lockfile_sha256:
-        raise ValueError('Dependency lockfile changed after resolution')
+    _validate_immutable_reference(base_image_reference)
     _verify_resolved_artifacts(request, resolved)
     directory.mkdir(parents=True, exist_ok=False, mode=0o700)
     directory.chmod(0o700)
@@ -64,6 +75,9 @@ def publish_build_input(request: PackageProfileRequest, resolved: ResolvedWheels
     request_file.write_bytes(_canonical_json(request.model_dump(mode='json')))
     lockfile.write_bytes(resolved.lockfile)
     request_sha256 = request_digest(request)
+    labels = _recipe_labels(request, request_sha256, resolved.lockfile_sha256, base_image)
+    dockerfile = _derived_dockerfile(base_image_reference, labels).encode()
+    (directory / 'Dockerfile').write_bytes(dockerfile)
     document = {
         'candidate_commit': request.candidate_commit,
         'candidate_tree': request.candidate_tree,
@@ -71,17 +85,13 @@ def publish_build_input(request: PackageProfileRequest, resolved: ResolvedWheels
         'lockfile_sha256': resolved.lockfile_sha256,
         'base_image': base_image,
         'base_image_reference': base_image_reference,
+        'dockerfile_sha256': sha256(dockerfile).hexdigest(),
         'artifacts': [artifact.model_dump(mode='json') for artifact in resolved.artifacts],
     }
-    manifest.write_bytes(_canonical_json(document))
+    recipe = _canonical_json(document)
+    manifest.write_bytes(recipe)
     _restrict_directory_tree(directory)
-    labels = {
-        'org.private-client-graph.rsi.request-sha256': request_sha256,
-        'org.private-client-graph.rsi.lock-sha256': resolved.lockfile_sha256,
-        'org.private-client-graph.rsi.base-image': base_image,
-        'org.private-client-graph.rsi.candidate-commit': request.candidate_commit,
-        'org.private-client-graph.rsi.candidate-tree': request.candidate_tree,
-    }
+    labels[_RECIPE_LABEL] = sha256(recipe).hexdigest()
     return PackageBuildInput(
         request_file=str(request_file), lockfile=str(lockfile), wheelhouse=str(wheelhouse),
         manifest=str(manifest), request_sha256=request_sha256,
@@ -112,92 +122,122 @@ def provision_profile(request: PackageProfileRequest, directory: Path, *,
     """
     started = monotonic()
     deadline = started + request.resources.build_seconds
+    resolve_profile(request)
     _validate_immutable_reference(base_image_reference)
     if directory.exists() or directory.is_symlink():
         raise ValueError('Profile publication directory already exists')
     directory.parent.mkdir(parents=True, exist_ok=True)
-    docker_executable = shutil.which(docker) if '/' not in docker else docker
-    if docker_executable is None:
-        raise RuntimeError('Trusted Docker CLI is required for image provisioning')
-    architecture, base_image = _inspect_base_image(
+    docker_executable = _docker_path(docker)
+    base = _inspect_image(
         docker_executable, base_image_reference, runner=runner,
         timeout=_remaining_seconds(deadline))
     if resolved is None:
         wheelhouse = directory.parent / f'{directory.name}.wheelhouse'
         if wheelhouse.exists() or wheelhouse.is_symlink():
             raise ValueError('Provisioning wheelhouse path already exists')
-        resolved = resolve_and_download(request, wheelhouse, architecture=architecture,
+        resolved = resolve_and_download(request, wheelhouse, architecture=base.architecture,
                                         runner=runner, deadline=deadline)
-    else:
-        _verify_resolved_artifacts(request, resolved)
     build_input = publish_build_input(request, resolved, directory,
-                                      base_image=base_image,
+                                      base_image=base.identity,
                                       base_image_reference=base_image_reference)
-    context = directory
+    image = _build_image(docker_executable, directory, build_input, deadline, runner=runner)
+    derived = _inspect_image(docker_executable, image, runner=runner,
+                             timeout=_remaining_seconds(deadline))
+    _verify_derived_image(base, derived, image, build_input.labels)
+    installed_bytes = _measure_overlay(docker_executable, image, runner=runner,
+                                       timeout=_remaining_seconds(deadline))
+    published = ResolvedWheels(Path(build_input.lockfile).read_bytes(), resolved.artifacts,
+                               Path(build_input.wheelhouse))
+    if published.lockfile_sha256 != build_input.lockfile_sha256:
+        raise ValueError('Published dependency lock changed during the build')
+    profile = seal_profile(request, published, base_image=base.identity, image=derived.identity,
+                           installed_bytes=installed_bytes, build_seconds=0,
+                           recipe_sha256=build_input.labels[_RECIPE_LABEL],
+                           image_bytes=derived.size_bytes)
+    # Include verification of the retained wheel bytes in the measured build time.
+    elapsed = ceil(request.resources.build_seconds - _remaining_seconds(deadline))
+    profile = profile.model_copy(update={'build_seconds': elapsed})
+    write_profile_receipt(profile, directory)
+    return profile
+
+
+def _build_image(docker: str, directory: Path, build_input: PackageBuildInput,
+                 deadline: float, *, runner) -> str:
     dockerfile = directory / 'Dockerfile'
-    dockerfile.write_text(_derived_dockerfile(build_input), encoding='utf-8')
-    _restrict_directory_tree(context)
-    image_tag = f'rsi-profile:{request_digest(request)[:16]}-{uuid4().hex[:8]}'
+    image_tag = f'rsi-profile:{build_input.request_sha256[:16]}-{uuid4().hex[:8]}'
     iidfile = directory / 'image.iid'
-    command = [docker_executable, 'build', '--network=none', '--quiet',
+    command = [docker, 'build', '--network=none', '--quiet',
                '--pull=false', '--resource=memory=1g', '--resource=cpu-quota=100000',
                '--iidfile', str(iidfile), '--tag', image_tag]
     for key, value in sorted(build_input.labels.items()):
         command.extend(('--label', f'{key}={value}'))
-    command.extend(('-f', str(dockerfile), str(context)))
+    command.extend(('-f', str(dockerfile), str(directory)))
     with TemporaryDirectory(prefix='rsi-buildx-', dir=directory.parent) as buildx_root:
         Path(buildx_root).chmod(0o700)
-        docker_environment = _trusted_environment((docker_executable,))
+        docker_environment = _trusted_environment((docker,))
         docker_environment['BUILDX_CONFIG'] = buildx_root
         _run(runner, command, docker_environment, _remaining_seconds(deadline))
     image = iidfile.read_text(encoding='utf-8').strip()
     if not re.fullmatch(r'sha256:[a-f0-9]{64}', image):
         raise RuntimeError('Docker builder did not return an immutable image ID')
-    image_digest = image.removeprefix('sha256:')
-    _verify_image_labels(docker_executable, image, build_input.labels, runner=runner,
-                         timeout=_remaining_seconds(deadline))
-    installed_bytes = _measure_overlay(docker_executable, image, runner=runner,
-                                       timeout=_remaining_seconds(deadline))
-    _remaining_seconds(deadline)
-    if installed_bytes > request.resources.installed_bytes:
-        raise ValueError('Installed packages exceed the authorized byte limit')
-    profile = seal_profile(request, resolved, base_image=base_image,
-                           image=image_digest, installed_bytes=installed_bytes,
-                           build_seconds=int(monotonic() - started))
-    write_profile_receipt(profile, directory)
-    return profile
+    iidfile.chmod(0o600)
+    return image
 
 
-def _validate_immutable_reference(reference: str) -> None:
-    if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9./_:-]*@sha256:[a-f0-9]{64}', reference):
+def _validate_immutable_reference(reference: object) -> str:
+    if not isinstance(reference, str) or not re.fullmatch(
+            r'[A-Za-z0-9][A-Za-z0-9./_:-]*@sha256:[a-f0-9]{64}', reference):
         raise ValueError('Base image reference must be pinned by an OCI SHA-256 digest')
+    return reference
 
 
-def _inspect_base_image(docker: str, reference: str, *, runner=subprocess.run,
-                        timeout: int = 20) -> tuple[str, str]:
-    result = runner([docker, 'image', 'inspect', '--format',
-                     '{{.Os}}|{{.Architecture}}|{{.Id}}', reference],
+def _docker_path(docker: str) -> str:
+    executable = shutil.which(docker) if '/' not in docker else docker
+    if executable is None:
+        raise RuntimeError('Trusted Docker CLI is required for image provisioning')
+    return str(Path(executable).absolute())
+
+
+def _inspect_image(docker: str, reference: str, *, runner=subprocess.run,
+                   timeout: float = 10) -> _ImageInfo:
+    docker = _docker_path(docker)
+    result = runner([docker, 'image', 'inspect', '--format', '{{json .}}', reference],
                     check=False, capture_output=True, text=True, timeout=timeout,
                     env=_trusted_environment((docker,)))
     if result.returncode:
-        raise RuntimeError('Pinned base image is not available in the trusted image store')
-    values = result.stdout.strip().split('|')
-    if len(values) != 3 or values[0] != 'linux':
-        raise ValueError('Base image must be a Linux runtime image')
-    architecture = {'amd64': 'x86_64', 'arm64': 'aarch64'}.get(values[1])
+        raise RuntimeError('Pinned image is not available in the trusted image store')
+    values = json.loads(result.stdout)
+    if values.get('Os') != 'linux':
+        raise ValueError('Package profiles require a Linux runtime image')
+    architecture = {'amd64': 'x86_64', 'arm64': 'aarch64'}.get(values.get('Architecture'))
     if architecture is None:
         raise ValueError('Base image CPU architecture is not supported')
-    image_id = values[2]
+    image_id = values.get('Id', '')
     if not re.fullmatch(r'sha256:[a-f0-9]{64}', image_id):
-        raise ValueError('Docker did not report an immutable base image identity')
-    return architecture, image_id.removeprefix('sha256:')
+        raise ValueError('Docker did not report an immutable image identity')
+    layers = tuple(values['RootFS']['Layers'] or ())
+    size_bytes = values.get('Size')
+    if type(size_bytes) is not int or size_bytes <= 0:
+        raise ValueError('Docker did not report an image size')
+    return _ImageInfo(image_id.removeprefix('sha256:'), architecture, layers,
+                      values['Config']['Labels'] or {}, size_bytes)
 
 
-def _derived_dockerfile(build_input: PackageBuildInput) -> str:
-    labels = '\n'.join(f'LABEL {key}="{value}"' for key, value
-                       in sorted(build_input.labels.items()))
+def _recipe_labels(request: PackageProfileRequest, request_sha256: str,
+                   lockfile_sha256: str, base_image: str) -> dict[str, str]:
+    return {_LABEL_PREFIX + key: value for key, value in {
+        'request-sha256': request_sha256,
+        'lock-sha256': lockfile_sha256,
+        'base-image': base_image,
+        'candidate-commit': request.candidate_commit,
+        'candidate-tree': request.candidate_tree,
+    }.items()}
+
+
+def _derived_dockerfile(base_image_reference: str, labels: dict[str, str]) -> str:
+    label_lines = '\n'.join(f'LABEL {key}="{value}"' for key, value in sorted(labels.items()))
     return (
-        f'FROM {build_input.base_image_reference}\n'
+        f'FROM {base_image_reference}\n'
         'USER root\n'
         'RUN --mount=type=bind,source=wheelhouse,target=/tmp/rsi-wheelhouse,ro '
         '--mount=type=bind,source=requirements.txt,target=/tmp/rsi-requirements.txt,ro '
@@ -206,24 +246,21 @@ def _derived_dockerfile(build_input: PackageBuildInput) -> str:
         '--requirements /tmp/rsi-requirements.txt '
         '&& printf \'import sys; sys.path.insert(1, "/opt/rsi-deps")\\n\' '
         '> /opt/venv/lib/python3.11/site-packages/rsi-profile-deps.pth\n'
-        f'{labels}\n'
+        f'{label_lines}\n'
         'USER 10001:10001\n'
     )
 
 
-def _verify_image_labels(docker: str, image: str, expected: dict[str, str], *, runner,
-                         timeout: int = 20) -> None:
-    result = runner([docker, 'image', 'inspect', '--format', '{{json .Config.Labels}}', image],
-                    check=False, capture_output=True, text=True, timeout=timeout,
-                    env=_trusted_environment((docker,)))
-    if result.returncode:
-        raise RuntimeError('Cannot inspect derived image labels')
-    labels = json.loads(result.stdout)
-    if any(labels.get(key) != value for key, value in expected.items()):
-        raise ValueError('Derived image labels do not match the provisioned request')
+def _verify_derived_image(base: _ImageInfo, derived: _ImageInfo, image: str,
+                          labels: dict[str, str]) -> None:
+    if (f'sha256:{derived.identity}' != image or derived.architecture != base.architecture
+            or not base.layers or derived.layers[:-1] != base.layers
+            or derived.labels.get(_RECIPE_LABEL) != labels.get(_RECIPE_LABEL)
+            or any(derived.labels.get(key) != value for key, value in labels.items())):
+        raise ValueError('The immutable OCI image does not match the owner package publication')
 
 
-def _measure_overlay(docker: str, image: str, *, runner, timeout: int = 30) -> int:
+def _measure_overlay(docker: str, image: str, *, runner, timeout: float = 30) -> int:
     result = runner([docker, 'run', '--rm', '--network=none', '--read-only',
                      '--entrypoint', '/usr/bin/du', image, '-sb', '/opt/rsi-deps'],
                     check=False, capture_output=True, text=True, timeout=timeout,
@@ -253,19 +290,15 @@ def _restrict_directory_tree(root: Path) -> None:
 
 def seal_profile(request: PackageProfileRequest, resolved: ResolvedWheels,
                  *, base_image: str, image: str, installed_bytes: int,
-                 build_seconds: int) -> ProvisionedPackageProfile:
+                 build_seconds: int, recipe_sha256: str | None = None,
+                 image_bytes: int | None = None) -> ProvisionedPackageProfile:
     """Bind the resolved environment and accounting to the candidate source."""
     resolve_profile(request)
     if installed_bytes > request.resources.installed_bytes:
         raise ValueError('Installed packages exceed the authorized byte limit')
     if build_seconds > request.resources.build_seconds:
         raise ValueError('Profile build exceeded the authorized time limit')
-    wheel_bytes = sum(artifact.size_bytes for artifact in resolved.artifacts)
-    if wheel_bytes > request.resources.wheel_bytes:
-        raise ValueError('Wheelhouse exceeds the authorized byte limit')
-    if sha256(resolved.lockfile).hexdigest() != resolved.lockfile_sha256:
-        raise ValueError('Dependency lockfile changed after resolution')
-    _verify_resolved_artifacts(request, resolved)
+    wheel_bytes = _verify_resolved_artifacts(request, resolved)
     return ProvisionedPackageProfile(
         candidate_commit=request.candidate_commit,
         candidate_tree=request.candidate_tree,
@@ -277,6 +310,8 @@ def seal_profile(request: PackageProfileRequest, resolved: ResolvedWheels,
         wheel_bytes=wheel_bytes,
         installed_bytes=installed_bytes,
         build_seconds=build_seconds,
+        recipe_sha256=recipe_sha256,
+        image_bytes=image_bytes,
         model_assets=request.model_assets,
         local_services=request.local_services,
     )
@@ -343,8 +378,10 @@ def resolve_and_download(request: PackageProfileRequest, wheelhouse: Path, *,
             '--index-url', PACKAGE_SOURCE, '--dest', str(wheelhouse),
             '--requirement', str(requirements_lock),
         ], environment, _remaining_seconds(deadline))
+    wheels = _downloaded_wheels(wheelhouse, request.resources)
+    expected_hashes = {digest for allowed in hashes.values() for digest in allowed}
     artifacts = tuple(sorted(
-        (_artifact(path, hashes) for path in wheelhouse.iterdir()),
+        (_artifact(path, hashes, expected_hashes) for path in wheels),
         key=lambda artifact: (artifact.name, artifact.version, artifact.filename),
     ))
     if not artifacts:
@@ -353,7 +390,7 @@ def resolve_and_download(request: PackageProfileRequest, wheelhouse: Path, *,
     return ResolvedWheels(lockfile, artifacts, wheelhouse)
 
 
-def _run(runner, command: list[str], environment: dict[str, str], timeout: int) -> None:
+def _run(runner, command: list[str], environment: dict[str, str], timeout: float) -> None:
     result = runner(command, check=False, capture_output=True, text=True,
                     timeout=timeout, env=environment)
     if result.returncode:
@@ -361,10 +398,10 @@ def _run(runner, command: list[str], environment: dict[str, str], timeout: int) 
         raise RuntimeError(f'Trusted dependency operation failed: {command[0]}: {detail}')
 
 
-def _remaining_seconds(deadline: float) -> int:
-    remaining = int(deadline - monotonic())
-    if remaining < 1:
-        raise TimeoutError('Dependency resolution exceeded the authorized time limit')
+def _remaining_seconds(deadline: float) -> float:
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise TimeoutError('Package provisioning exceeded the authorized time limit')
     return remaining
 
 
@@ -394,24 +431,24 @@ def _record_hash_entry(hashes: dict[tuple[str, str], frozenset[str]], pending: s
         raise ValueError('Resolver emitted an unsupported or unhashed requirement line')
     name, version = match.group(1), match.group(2)
     values = frozenset(re.findall(r'--hash=sha256:([a-f0-9]{64})', match.group('hashes')))
-    key = (_normalize(name), version)
+    key = (normalize_package_name(name), version)
     if key in hashes:
         raise ValueError('Resolver emitted duplicate package lock entries')
     hashes[key] = values
 
 
 def _verify_resolved_artifacts(request: PackageProfileRequest,
-                               resolved: ResolvedWheels) -> None:
+                               resolved: ResolvedWheels) -> int:
     """Check that every requested pin and lock entry has exactly one wheel."""
     if sha256(resolved.lockfile).hexdigest() != resolved.lockfile_sha256:
         raise ValueError('Dependency lockfile changed after resolution')
     locked_hashes = _parse_hash_lock(resolved.lockfile)
-    requested = {(_normalize(item.name), item.version) for item in request.packages}
+    requested = {(normalize_package_name(item.name), item.version) for item in request.packages}
     if not requested.issubset(locked_hashes):
         raise ValueError('Resolved lock does not contain every requested package pin')
     artifacts: dict[tuple[str, str], Artifact] = {}
     for artifact in resolved.artifacts:
-        key = (_normalize(artifact.name), artifact.version)
+        key = (normalize_package_name(artifact.name), artifact.version)
         if key in artifacts:
             raise ValueError('Resolved profile contains duplicate package wheels')
         package_hashes = locked_hashes.get(key)
@@ -420,7 +457,12 @@ def _verify_resolved_artifacts(request: PackageProfileRequest,
         artifacts[key] = artifact
     if set(artifacts) != set(locked_hashes):
         raise ValueError('Resolved profile does not include one wheel for every locked package')
-    verify_wheelhouse(resolved.wheelhouse, resolved.artifacts, request.resources)
+    wheel_bytes = verify_wheelhouse(resolved.wheelhouse, resolved.artifacts, request.resources)
+    for key, artifact in artifacts.items():
+        name, version = _wheel_package(resolved.wheelhouse / artifact.filename)
+        if (normalize_package_name(name), version) != key:
+            raise ValueError('Wheel distribution metadata differs from the selected package')
+    return wheel_bytes
 
 
 def _canonical_hash_lock(hashes: dict[tuple[str, str], frozenset[str]]) -> bytes:
@@ -431,33 +473,58 @@ def _canonical_hash_lock(hashes: dict[tuple[str, str], frozenset[str]]) -> bytes
     return ('\n'.join(lines) + '\n').encode()
 
 
-def _artifact(path: Path, hashes: dict[tuple[str, str], frozenset[str]]) -> Artifact:
-    if not path.is_file() or path.is_symlink() or path.suffix != '.whl':
+def _downloaded_wheels(wheelhouse: Path, limits: ResourceLimits) -> tuple[Path, ...]:
+    wheels = tuple(wheelhouse.iterdir())
+    if len(wheels) > limits.package_count:
+        raise ValueError('Resolved package count exceeds the authorized profile limit')
+    if any(not path.is_file() or path.is_symlink() or path.suffix != '.whl' for path in wheels):
         raise ValueError('Package resolver returned a non-wheel artifact')
+    if sum(path.stat().st_size for path in wheels) > limits.wheel_bytes:
+        raise ValueError('Wheelhouse exceeds the authorized byte limit')
+    return wheels
+
+
+def _artifact(path: Path, hashes: dict[tuple[str, str], frozenset[str]],
+              expected_hashes: set[str]) -> Artifact:
+    digest = wheel_sha256(path)
+    if digest not in expected_hashes:
+        raise ValueError('Downloaded wheel is not present in the generated hash lock')
+    name, version = _wheel_package(path)
+    key = (normalize_package_name(name), version)
+    if digest not in hashes.get(key, ()):
+        raise ValueError('Downloaded wheel is not present in the generated hash lock')
+    return Artifact(name=key[0], version=version, filename=path.name, sha256=digest,
+                    size_bytes=path.stat().st_size, source=PACKAGE_SOURCE)
+
+
+def _wheel_package(path: Path) -> tuple[str, str]:
     with ZipFile(path) as wheel:
-        members = wheel.namelist()
-        if any(PurePosixPath(member).is_absolute()
-               or '..' in PurePosixPath(member).parts for member in members):
+        members = wheel.infolist()
+        if len(members) > _MAX_WHEEL_MEMBERS:
+            raise ValueError('Wheel exceeds the archive member limit')
+        if any(PurePosixPath(member.filename).is_absolute()
+               or '..' in PurePosixPath(member.filename).parts for member in members):
             raise ValueError('Wheel contains an unsafe archive path')
-        metadata_paths = [name for name in members if name.endswith('.dist-info/METADATA')]
-        if len(metadata_paths) != 1:
+        metadata = [member for member in members if member.filename.endswith('.dist-info/METADATA')]
+        if len(metadata) != 1:
             raise ValueError('Wheel has invalid distribution metadata')
-        metadata = wheel.read(metadata_paths[0]).decode('utf-8')
-        executable_path_files = [name for name in members if name.endswith('.pth')]
-        for path_file in executable_path_files:
-            contents = wheel.read(path_file).decode('utf-8')
+        path_files = [member for member in members if member.filename.endswith('.pth')]
+        inspected = [*metadata, *path_files]
+        if (any(member.file_size > _MAX_METADATA_ENTRY_BYTES for member in inspected)
+                or sum(member.file_size for member in inspected) > _MAX_WHEEL_METADATA_BYTES):
+            raise ValueError('Wheel metadata exceeds the inspection byte limit')
+        distribution = _read_wheel_text(wheel, metadata[0])
+        for path_file in path_files:
+            contents = _read_wheel_text(wheel, path_file)
             if any(line.lstrip().startswith('import ') or line.lstrip().startswith('import\t')
                    for line in contents.splitlines()):
                 raise ValueError('Wheel contains executable .pth startup code')
-    name = _field(metadata, 'Name')
-    version = _field(metadata, 'Version')
-    key = (_normalize(name), version)
-    digest = sha256(path.read_bytes()).hexdigest()
-    if key not in hashes or digest not in hashes[key]:
-        raise ValueError('Downloaded wheel is not present in the generated hash lock')
-    return Artifact(name=name.lower().replace('_', '-').replace('.', '-'),
-                    version=version, filename=path.name, sha256=digest,
-                    size_bytes=path.stat().st_size, source=PACKAGE_SOURCE)
+    return _field(distribution, 'Name'), _field(distribution, 'Version')
+
+
+def _read_wheel_text(wheel: ZipFile, member: ZipInfo) -> str:
+    with wheel.open(member) as entry:
+        return entry.read(member.file_size + 1).decode('utf-8')
 
 
 def _field(metadata: str, name: str) -> str:
@@ -467,7 +534,3 @@ def _field(metadata: str, name: str) -> str:
     if len(matches) != 1 or not matches[0]:
         raise ValueError(f'Wheel metadata must contain one {name} field')
     return matches[0]
-
-
-def _normalize(name: str) -> str:
-    return re.sub(r'[-_.]+', '-', name).lower()

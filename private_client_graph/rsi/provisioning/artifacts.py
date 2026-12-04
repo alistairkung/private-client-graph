@@ -1,6 +1,6 @@
 """Validation and offline installation of trusted, resolved wheel artifacts."""
 
-from hashlib import sha256
+from hashlib import file_digest
 from pathlib import Path, PurePosixPath
 import shutil
 import re
@@ -19,7 +19,11 @@ def verify_wheelhouse(wheelhouse: Path, artifacts: tuple[Artifact, ...],
         raise ValueError('Wheelhouse must be a real directory')
     if len(artifacts) > limits.package_count:
         raise ValueError('Resolved package count exceeds the authorized profile limit')
-    expected: set[str] = set()
+    expected = {artifact.filename for artifact in artifacts}
+    if len({name.lower() for name in expected}) != len(artifacts):
+        raise ValueError('Wheel filenames must be unique')
+    if {entry.name for entry in wheelhouse.iterdir()} != expected:
+        raise ValueError('Wheelhouse is missing wheels or contains unlisted artifacts')
     total = 0
     for artifact in artifacts:
         if not _WHEEL_NAME.fullmatch(artifact.filename):
@@ -29,24 +33,24 @@ def verify_wheelhouse(wheelhouse: Path, artifacts: tuple[Artifact, ...],
             raise ValueError('Artifact filenames must be simple wheel basenames')
         if artifact.source != 'https://pypi.org/simple/':
             raise ValueError('Artifact source is not the approved package index')
-        key = artifact.filename.lower()
-        if key in expected:
-            raise ValueError('Wheel filenames must be unique')
-        expected.add(key)
         path = wheelhouse / artifact.filename
         if not path.is_file() or path.is_symlink():
             raise ValueError(f'Wheel is missing or not a regular file: {artifact.filename}')
-        digest = sha256(path.read_bytes()).hexdigest()
         size = path.stat().st_size
-        if digest != artifact.sha256 or size != artifact.size_bytes:
+        if size != artifact.size_bytes:
             raise ValueError(f'Wheel hash or size mismatch: {artifact.filename}')
         total += size
         if total > limits.wheel_bytes:
             raise ValueError('Wheelhouse exceeds the authorized byte limit')
-    actual = {entry.name.lower() for entry in wheelhouse.iterdir()}
-    if actual != expected:
-        raise ValueError('Wheelhouse contains unlisted artifacts or non-wheel files')
+    for artifact in artifacts:
+        if wheel_sha256(wheelhouse / artifact.filename) != artifact.sha256:
+            raise ValueError(f'Wheel hash or size mismatch: {artifact.filename}')
     return total
+
+
+def wheel_sha256(path: Path) -> str:
+    with path.open('rb') as wheel:
+        return file_digest(wheel, 'sha256').hexdigest()
 
 
 def install_offline(wheelhouse: Path, requirements: Path, destination: Path,
