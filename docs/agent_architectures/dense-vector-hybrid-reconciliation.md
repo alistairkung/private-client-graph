@@ -1,6 +1,6 @@
 # Dense vector retrieval for Hybrid Reconciliation
 
-**Draft.** Q1 through Q3 are agreed. Q4 is open. Implementation and paid execution each require approval.
+**Draft.** Q1 through Q4 are agreed. Q5 is open. Implementation and paid execution each require approval.
 
 ## Research question
 
@@ -64,7 +64,7 @@ Preserve the existing empty outcomes. A valid query with an empty corpus yields 
 
 ## Q4 · Embedding custody and replay
 
-**Proposed.** Keep compact, versioned dense receipts and require exact rederivation in the bound CPU runtime. Retain verified model and tokenizer assets and the reproducible runtime once per commitment. Rebuild vectors and rankings from the verified Source and worker artifacts. Keep vector matrices and detailed rankings ephemeral.
+**Agreed.** Keep compact, versioned dense receipts and require exact rederivation in the bound CPU runtime. Retain verified model and tokenizer assets and the reproducible runtime once per commitment. Rebuild vectors and rankings from the verified Source and worker artifacts. Keep vector matrices and detailed rankings ephemeral.
 
 | Commitment | Contents |
 | --- | --- |
@@ -74,11 +74,11 @@ Preserve the existing empty outcomes. A valid query with an empty corpus yields 
 
 Start with deterministic sequential ONNX CPU execution, one intra-op and inter-op thread, `ORT_ENABLE_ALL` and single-threaded numeric kernels. Process passages in frozen Source and offset order and queries in dense ID order. Use separate batches of eight, right-padded to each batch's longest input, with the final partial batch in place. A warm cache may reuse a matrix for the same bound runtime, exact ordered inputs and batch layout. Independent exact verification rederives from the frozen inputs.
 
-Before a live proposal can be authorized, reproduce the complete frozen roster's receipt commitments in a fresh provider-free process on the intended Workbench runtime. Verify again through the existing pre-reservation and replay paths. An exact check includes every vector row, score, rank, span and request commitment, even when two derivations happen to render the same excerpt request. Cross-platform numeric checks report differences and rank compatibility for diagnostics. Historical inspection can verify and display sealed receipts, intervals and recorded outcomes without claiming exact rederivation or granting execution authority. [Receipt verification](../../private_client_graph/research/retrieval_run.py#L125) · [Workbench pre-reservation checks](../../private_client_graph/research/reasoned_reconciliation.py#L153) · [Research artifact authority](../adr/0010-keep-research-artifacts-authoritative.md)
+Before live authorization, bit-for-bit rederivation of the complete frozen roster must succeed in a fresh provider-free process on the intended Workbench runtime. Verify again through the existing pre-reservation and replay paths. An exact check includes every vector row, score, rank, span and request commitment, even when two derivations happen to render the same excerpt request. Report cross-platform numeric differences and rank compatibility as diagnostics. The bitwise requirement applies to the bound runtime. Historical inspection can verify and display sealed receipts, intervals and recorded outcomes without claiming exact rederivation or granting execution authority. [Receipt verification](../../private_client_graph/research/retrieval_run.py#L125) · [Workbench pre-reservation checks](../../private_client_graph/research/reasoned_reconciliation.py#L153) · [Research artifact authority](../adr/0010-keep-research-artifacts-authoritative.md)
 
 Historical BM25 receipts retain their original model serialization, query and ranking digests and exact verifier. The current v1 binding hashes `uv.lock` and the verifier's source files, so shipping dense dependencies or changing shared code can make the current runtime incompatible with old Runs. Retain the original bound BM25 replay environment. Route historical exact inspection through the matching verifier. Continue to read sealed projections through their verified historical reader and identify when exact replay is unavailable. Exercise history list, detail and comparison surfaces as part of compatibility checks. [BM25 binding](../../private_client_graph/research/retrieval_run.py#L27) · [Exact historical evaluation](../../private_client_graph/research/benchmark_v4_run.py#L92) · [Sealed leaderboard reader](../../private_client_graph/workbench/architecture_baseline_api.py#L305)
 
-If a trusted runtime cannot pass exact rederivation, hold the treatment before approval. A separately reviewed fallback could retain one authoritative, condition-scoped pooled vector table derived and sealed by the trusted encoder before approval. Bind each row to its role, exact input identity, order, dtype, dimensions, model, encoding and producing runtime. Require independently verified provenance and exact score, rank, assembly and request rederivation from those bytes. That contract would verify replay from retained vectors and disclose that embedding generation could not be rederived. Its adoption requires a separate decision.
+If exact rederivation proves infeasible, hold the treatment before approval. Authoritative vector tables require a separately approved fallback contract. A fallback could retain one condition-scoped pooled vector table derived and sealed by the trusted encoder before approval. Bind each row to its role, exact input identity, order, dtype, dimensions, model, encoding and producing runtime. Require independently verified provenance and exact score, rank, assembly and request rederivation from those bytes. That contract would verify replay from retained vectors and disclose that embedding generation could not be rederived. Its adoption requires a separate decision.
 
 ### Provider-free replay probe
 
