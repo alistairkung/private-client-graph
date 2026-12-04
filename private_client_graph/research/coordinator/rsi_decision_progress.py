@@ -69,7 +69,7 @@ def decision_window(inherited: Sequence[dict], outcomes: Sequence[dict], ceiling
                             stagnation=ceiling, completion=_COMPLETION_CALLS)
     mode = limits.mode(progress, used=used, needs_decision=progress.drift >= 2,
                        completion_only=completion_only)
-    focused = (*_DECISION, 'record_research')
+    focused: tuple[str, ...] = (*_DECISION, 'record_research')
     if used == _EXPLORATION_CALLS and progress.drift < 2:
         focused += ('inspect_continuation',)
     return DecisionWindow(mode, actions_for(mode, _TOOLS, {'decide': focused, 'close': _DECISION}),

@@ -146,15 +146,32 @@ class UntestedRound(Contract):
         return self
 
 
+class TeamAllowance(Contract):
+    direction: int = Field(ge=2, le=3)
+    analysis: int = Field(ge=3, le=6)
+    design: int = Field(ge=3, le=6)
+    selection: int = Field(ge=3, le=5)
+
+    def calls(self, phase: str) -> int:
+        return getattr(self, phase)
+
+    @property
+    def total(self) -> int:
+        return self.direction + self.analysis + self.design + self.selection
+
+
 class DecisionContinuation(Contract):
     """Authorize one next-intervention decision and pin the preceding study evidence."""
     history_sha256: Digest
     reasoning_calls: int = Field(gt=0, le=24)
 
     progress_profile: Literal['protected-decision-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
+    team: TeamAllowance | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def protected_completion(self):
+        if self.team and (not self.progress_profile or self.team.total != self.reasoning_calls):
+            raise ValueError('The research team requires a progress-aware grant with a fixed sum of role allowances')
         if self.progress_profile and self.reasoning_calls < 6:
             raise ValueError('Progress-aware RSI needs at least six requests for exploration and protected closure')
         return self

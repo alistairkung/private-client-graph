@@ -241,6 +241,10 @@ def _work(study: Study, reason: CaseProvider) -> None:
         else:
             previous = _execute_turn(study, directory, reason, previous)
             put_record(receipt, previous)
+        if previous.get('status') == 'team_exhausted':
+            _terminal(study, 'progress_limit', f"The {previous['team_phase']} phase exhausted its protected allowance without a valid handoff.")
+        if previous.get('status') == 'accepted' and (previous.get('result') or {}).get('team_decline'):
+            _terminal(study, 'no_useful_action', previous['result']['interpretation'])
         if previous.get('status') == 'accepted' and (previous.get('result') or {}).get('research_decision'):
             if (state / 'recursive-decision.json').exists():
                 _terminal(study, 'decision_recorded', 'The Coordinator selected one next intervention using the completed comparison.')
@@ -249,9 +253,14 @@ def _work(study: Study, reason: CaseProvider) -> None:
 
 def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous: dict) -> dict:
     notebook = Notebook(study.directory)
+    policy = study.plan.spec.rsi_study
+    decision = policy.live.decision_continuation if policy and policy.live else None
+    if decision and decision.team:
+        from .rsi_team import execute_team_turn
+
+        return execute_team_turn(study, directory, reason, previous, notebook)
     state = study_status(study.root)
     route = study.plan.route
-    policy = study.plan.spec.rsi_study
     fixed = policy is not None and policy.live is not None and route.provider == DIRECT_PROVIDER
     progress = notebook.fixed_progress
     focus = progress.focus if fixed else notebook.stalled >= _EXPLORATION_TURNS
@@ -594,7 +603,7 @@ def _definition(name: str, *, rsi: bool = False, references: Mapping[str, str] |
 def _decode(response: ProviderResponse, names: tuple[str, ...], *, rsi: bool = False,
             references: Mapping[str, str] | None = None,
             fixed_terms: FixedRoundTerms | None = None,
-            verify_reference: VerifyReference | None = None, corrective_feedback: bool = False
+            verify_reference: VerifyReference | None = None, corrective_feedback: bool = False, extra_tools: Mapping[str, type[Contract]] | None = None
             ) -> tuple[str, Contract]:
     calls = response.tool_calls
     complete = response.finish_reason in (None, 'stop', 'tool_calls')
@@ -618,7 +627,7 @@ def _decode(response: ProviderResponse, names: tuple[str, ...], *, rsi: bool = F
     if error:
         raise ToolValidationError(name, field='arguments', code='invalid_json',
                                   message='Tool arguments require a JSON object with unique keys')
-    contract, _ = _tool(name, rsi=rsi)
+    contract = extra_tools[name] if extra_tools is not None else _tool(name, rsi=rsi)[0]
     try:
         action = contract.model_validate(arguments)
         if isinstance(action, RsiRoundArguments):

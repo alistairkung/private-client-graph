@@ -253,7 +253,7 @@ def _comparison_reads(notebook: Notebook, completed: str) -> list[int]:
 
 
 def record_next_decision(study: 'Study', directory: Path, notebook: Notebook,
-                         action: RoundPlan | SelectRetainedIntervention) -> dict:
+                         action: RoundPlan | SelectRetainedIntervention, *, team_decision: dict | None = None) -> dict:
     live = study.plan.spec.rsi_study
     if live is None or live.live is None or live.live.decision_continuation is None:
         raise ValueError('The owner did not authorize a next-intervention checkpoint')
@@ -280,6 +280,8 @@ def record_next_decision(study: 'Study', directory: Path, notebook: Notebook,
               'supporting_comparison_turns': reads, 'decision_turn': int(directory.name)}
     if live.live.decision_continuation.progress_profile:
         record['inherited_comparison_turns'] = inherited_reads
+    if team_decision is not None:
+        record['team_decision'] = team_decision
     put_record(study.directory / 'recursive-decision.json', record)
     return record
 
@@ -297,6 +299,10 @@ def verify_decision(root: Path, directory: Path, owner: StudyPlan) -> dict | Non
     continuation = live.decision_continuation
     assert continuation is not None and live.baseline_recovery is not None
     history = decision_history(live.baseline_recovery.source_root, continuation)
+    if continuation.team:
+        from .rsi_team import verify_team
+
+        return verify_team(root, directory, owner, history)
     path = directory / 'recursive-decision.json'
     if not path.exists():
         terminal_path = directory / 'terminal.json'
