@@ -126,6 +126,7 @@ class Journal:
         self.kind = kind
         self.staged_completion = staged_completion
         self.completion_routes: tuple[ModelRoute, ...] = ()
+        self.draft_completion_routes: tuple[ModelRoute, ...] = ()
         start = directory / 'execution-start.json'
         if not self.replay and self.provider is not None and not start.exists():
             put_record(start, {'started': time.time()})
@@ -215,7 +216,14 @@ class Journal:
             put_record(ledger / 'v5-readiness' / f'{identity}.json',
                        {'case_id': self.directory.name, 'calls': count})
 
+    def require_time(self, seconds: int) -> None:
+        if self.started is not None and time.time() - self.started + seconds > self.limits.seconds:
+            raise BudgetExceeded('Insufficient time for protected Case completion')
+
     def attempt(self, slot: str, packet: Packet) -> ProviderResponse:
+        return self.attempt_preserving(slot, packet, ())
+
+    def attempt_preserving(self, slot: str, packet: Packet, preserve: tuple[ModelRoute, ...]) -> ProviderResponse:
         directory = self.directory / 'attempts'
         start_path = directory / f'{slot}.start.json'
         outcome = directory / f'{slot}.result.json'
@@ -251,7 +259,7 @@ class Journal:
                     raise Cancelled('Case execution was cancelled')
                 if self.started is not None and time.time() - self.started >= self.limits.seconds:
                     raise BudgetExceeded('Case execution time limit reached')
-                self._require_attempt_capacity(packet)
+                self._require_attempt_capacity(packet, preserve)
             except (Cancelled, BudgetExceeded) as error:
                 put_record(stopped, {'kind': 'cancelled' if isinstance(error, Cancelled) else 'limits',
                                      'reason': str(error), 'request_digest': value_digest(request)})
@@ -290,13 +298,17 @@ class Journal:
         self._retain_live_completion(slot, start, outcome)
         return self._retained_response(outcome)
 
-    def _require_attempt_capacity(self, packet: Packet) -> None:
+    def _require_attempt_capacity(self, packet: Packet, preserve: tuple[ModelRoute, ...]) -> None:
         # Drafting and extension may only use the capacity left after independent qualification.
         protected = self.completion_routes if packet.stage in {'design', 'author', 'reflect', 'extension'} else ()
-        routes = (packet.route, *protected)
+        pre_freeze = self.draft_completion_routes and not (self.directory / 'sources-0.json').exists()
+        draft = self.draft_completion_routes if pre_freeze and packet.stage in {'design', 'author'} else ()
+        routes = (packet.route, *protected, *draft, *preserve)
         self.require_capacity(len(routes), sum((route.reservation for route in routes), Decimal(0)),
                               input_tokens=sum(route.input_limit for route in routes),
                               output_tokens=sum(route.output_limit for route in routes))
+        if pre_freeze and protected:
+            self.require_time(sum(route.timeout_seconds for route in routes))
 
     def _shared_halt(self) -> Path:
         return Path(read_task(self.directory.parent.parent)['ledger']) / 'v5-tool-integrity-stop.json'

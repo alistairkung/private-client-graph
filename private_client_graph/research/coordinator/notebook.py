@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from private_client_graph.research.benchmark_v5.storage import read_record
+from private_client_graph.research.progress import Progress
 from private_client_graph.research.retained_inputs import value_digest
 
 from .context import bounded
@@ -75,17 +76,16 @@ class Notebook:
     def __init__(self, directory: Path):
         self.reads: dict[str, dict] = {}
         self.entries: dict[int, dict] = {}
-        self.stalled = 0
         self.rejections: list[dict] = []
         self.fixed_progress = FixedProgress()
-        advances = set()
+        progress = Progress()
         for path in sorted((directory / 'turns').glob('*/outcome.json')):
             turn = int(path.parent.name)
             outcome = read_record(path)
-            self.stalled += 1
             if outcome.get('status') == 'rejected':
                 self.rejections.append({'turn': turn, 'reason': outcome['reason'][:300]})
             if outcome.get('status') != 'accepted':
+                progress.record()
                 self.fixed_progress.record(outcome, advanced=False)
                 continue
             tool, result = outcome['tool'], outcome['result']
@@ -97,14 +97,10 @@ class Notebook:
                 self.entries[turn] = entry
             if tool == 'record_research':
                 self.entries[turn] = {'turn': turn, 'tool': tool, 'research_note': result}
-            advanced = False
-            if tool in _ADVANCES:
-                identity = value_digest([tool, arguments, result])
-                if identity not in advances:
-                    advances.add(identity)
-                    self.stalled = 0
-                    advanced = _fixed_advance(tool, result)
-            self.fixed_progress.record(outcome, advanced=advanced)
+            keys = (value_digest([tool, arguments, result]),) if tool in _ADVANCES else ()
+            advanced = progress.record(keys)
+            self.fixed_progress.record(outcome, advanced=advanced and _fixed_advance(tool, result))
+        self.stalled = progress.stalled
 
     @staticmethod
     def read_key(tool: str, arguments: dict) -> str:

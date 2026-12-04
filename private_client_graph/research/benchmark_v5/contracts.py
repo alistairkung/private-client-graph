@@ -221,12 +221,32 @@ class ReflectionExecution(Contract):
     max_inspections: int = Field(default=3, ge=1, le=3)
 
 
+class ReflectionProgressPolicy(Contract):
+    version: Literal['pcg-reflection-progress-v1'] = 'pcg-reflection-progress-v1'
+    discretionary_turns: int = Field(ge=0)
+    stagnation_turns: int = Field(ge=1)
+    completion_turns: int = Field(ge=1)
+
+
 class ConstructionReflection(Contract):
     version: Literal['pcg-v5-construction-reflection-v1'] = 'pcg-v5-construction-reflection-v1'
     findings: Literal['pcg-v5-reflection-findings-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     draft_turns: int = Field(default=6, ge=1, le=8)
     draft_repairs: int = Field(default=2, ge=0, le=2)
     execution: ReflectionExecution | None = Field(default=None, exclude_if=lambda value: value is None)
+    progress: ReflectionProgressPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode='after')
+    def bounded_progress(self):
+        if self.progress:
+            if not self.execution or not self.findings:
+                raise ValueError('Progress-aware reflection requires native execution and tracked findings')
+            if self.progress.discretionary_turns + self.progress.completion_turns > self.draft_turns:
+                raise ValueError('Discretionary and completion turns must fit the draft turn ceiling')
+            if self.progress.stagnation_turns > self.draft_turns:
+                raise ValueError('The stagnation threshold must fit the draft turn ceiling')
+        return self
+
 
 
 class CoordinationPolicy(Contract):
@@ -251,6 +271,7 @@ class CaseRequest(Contract):
     limits: Limits = Field(default_factory=Limits)
     visibility: Literal['development', 'untouched'] = 'development'
     coordination: CoordinationPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
+    reflection_draft: 'ReflectionDraft | None' = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class SourceBrief(Contract):
@@ -321,6 +342,24 @@ def _plan_error(path: tuple[str | int, ...], value: str | date, code: str, messa
 class DocumentaryText(Contract):
     title: Text
     text: Text
+
+
+class DraftSource(DocumentaryText):
+    id: Key
+
+
+class ReflectionDraft(Contract):
+    version: Literal['pcg-v5-matched-reflection-draft-v1'] = 'pcg-v5-matched-reflection-draft-v1'
+    matter: MatterPlan
+    sources: tuple[DraftSource, ...]
+
+    @model_validator(mode='after')
+    def bound_sources(self):
+        if [source.id for source in self.sources] != [brief.id for brief in self.matter.sources]:
+            raise ValueError('Supply the exact ordered Sources of the synthetic reflection draft')
+        if any(not source.title.strip() or not source.text.strip() for source in self.sources):
+            raise ValueError('Matched draft Sources need a title and documentary text')
+        return self
 
 
 class Alternative(Contract):
