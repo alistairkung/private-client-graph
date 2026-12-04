@@ -166,7 +166,7 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
     const evaluationAllowsCost = !unified || summary?.state === "complete" ||
       (versioned && (summary?.state === "complete_with_failures" || summary?.state === "pending"));
     const costReady = published && complete && evaluationAllowsCost;
-    const partial = costReady && !cost ? run.partial_pipeline_cost : undefined;
+    const partial = complete && !cost ? run.partial_pipeline_cost : undefined;
     return {
       id: run.id,
       lifecycle: runStatusLabel(run, summary?.state),

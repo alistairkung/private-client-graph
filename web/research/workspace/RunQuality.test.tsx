@@ -529,11 +529,12 @@ it("reports partial cost coverage separately from complete cost points", async (
     upper_bound: null, basis: "reference_rate",
   };
   const sealed = qualityRun("sealed", quality, { live: true, unpriced: 1 });
+  sealed.plan.preview.evidence_call_maximum = 0;
   sealed.partial_pipeline_cost = {
     known_subtotal: 0.181305906, currency: "USD", unpriced_attempts: 1, unknown_usage_attempts: 1,
     upper_bound: 0.503251506, basis: "sealed_graph_reference_rate",
   };
-  readSummary.mockImplementation(async (id) => scoreSummary(id, 0.62, "complete"));
+  readSummary.mockImplementation(async (id) => scoreSummary(id, 0.62, id === sealed.id ? "pending" : "complete"));
   const runs = [complete, bounded, open, sealed];
   render(<RunChart workspace={{ name: "Synthetic comparison", run_ids: runs.map(({ id }) => id) } as WorkspaceDetail}
     runs={runs} selected={complete.id} select={vi.fn()} />);
