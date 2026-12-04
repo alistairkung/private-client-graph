@@ -229,6 +229,9 @@ def test_v4_local_catalog_and_default_frozen_workbench_plan(tmp_path, monkeypatc
         ('parallel-discovery', 'Parallel Discovery'),
         ('reasoned-reconciliation', 'Reasoned Reconciliation'),
         ('hybrid-reconciliation', 'Hybrid Reconciliation'),
+        ('bm25-hybrid-reconciliation', 'BM25 Hybrid Reconciliation'),
+        ('dense-hybrid-reconciliation', 'Dense Hybrid Reconciliation'),
+        ('lexical-dense-hybrid-reconciliation', 'Lexical–Dense Hybrid Reconciliation'),
         ('parallel-discovery-reflector', 'Parallel Discovery + Reflector'),
         ('parallel-discovery-reflector-evidence-recovery', 'Parallel Discovery + Reflector + Evidence Recovery'),
         ('parallel-discovery-reflector-evidence-completeness', 'Parallel Discovery + Reflector + Evidence Completeness'),
@@ -476,6 +479,7 @@ def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_
     monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
     monkeypatch.setattr(benchmark_v4, 'load_workload', lambda _: workload)
     monkeypatch.setattr(workbench, 'load_workload', lambda _: workload)
+    monkeypatch.setattr('private_client_graph.research.semantic_evidence.reporting.load_workload', lambda _: workload)
     initialize_task(tmp_path, 'Substituted boundary test')
     draft = workbench.default_benchmark_draft(tmp_path)
     experiment = create_experiment(tmp_path, CreateExperiment(request_id='new', name='Tests'), initial_draft=draft)
@@ -531,6 +535,7 @@ def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_
     research_cli(['inspect', str(bundle.path)])
     cli_json = json.loads(capsys.readouterr().out)
     assert cli_json['quality'] == retained.quality.model_dump(mode='json')
+    assert cli_json['canonical_evaluation']['state'] == 'pending'
     assert 'joint_only_targets' not in cli_json
     research_cli(['inspect', str(bundle.path), '--include-proof-members'])
     private_json = json.loads(capsys.readouterr().out)
@@ -541,6 +546,28 @@ def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_
     research_cli(['summarize', str(bundle.path)])
     assert json.loads(capsys.readouterr().out) == cli_json
     assert not (bundle.path / 'summary.json').exists()
+
+    research_cli(['benchmark-cost-result', str(bundle.path), '--substituted-provider'])
+    cost_result = json.loads(capsys.readouterr().out)
+    assert cost_result['run_id'] == first.id
+    assert cost_result['provider'] == 'substituted'
+    assert cost_result['qualified_f1'] == retained.benchmark_v4.qualified.f1
+    assert cost_result['cost']['estimated_cost'] is None
+    assert cost_result['cost']['unpriced_attempts'] == 35
+    assert 'configuration' not in cost_result
+    assert 'observations' not in cost_result
+
+    from private_client_graph.research.artifacts import write_json_once
+    from private_client_graph.workbench.benchmark_cost import read_ci_cost_results
+
+    handoff = tmp_path / 'ci-benchmark-cost'
+    handoff.mkdir(mode=0o700)
+    path = handoff / f'{first.id}.json'
+    write_json_once(path, cost_result)
+    assert [result.model_dump(mode='json') for result in read_ci_cost_results(tmp_path)] == [cost_result]
+    path.rename(handoff / f'{second.id}.json')
+    with pytest.raises(ValueError, match='filename differs from its Run ID'):
+        read_ci_cost_results(tmp_path)
 
     assert 'attempts' not in summarize(bundle)['operations']
     assert read_run(tmp_path, identity, first.id).benchmark_v4 == retained.benchmark_v4
@@ -827,7 +854,8 @@ def _full_evidence_fixture(template):
     return replace(template, qualified=tuple(qualified), inputs=(*inputs, template.inputs[-1])), predictions
 
 
-@pytest.mark.parametrize('judge_mode', ['exact', 'equivalent', 'invalid', 'legacy_limit', 'failed', 'interrupt', 'over_limit', 'parallel'])
+@pytest.mark.parametrize('judge_mode', ['exact', 'equivalent', 'invalid', 'legacy_limit', 'failed', 'interrupt', 'over_limit',
+                                      'parallel', 'budget', 'dense', 'lexical_dense'])
 def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
         tmp_path, monkeypatch, workload, judge_mode, capsys):
     from private_client_graph.research import benchmark_v4_operations, provider
@@ -838,7 +866,8 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
     from private_client_graph.workbench.execution_contracts import Command, LiveApproval
     from private_client_graph.workbench.planning import live_budget
 
-    parallel = judge_mode == 'parallel'
+    dense = judge_mode in ('dense', 'lexical_dense')
+    parallel = judge_mode == 'parallel' or dense
     discovery_attempts = 70 if parallel else 35
     workload, predictions = _full_evidence_fixture(workload)
     monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(tmp_path))
@@ -849,23 +878,30 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
     monkeypatch.setattr(assessment, 'load_workload', lambda _: workload)
     monkeypatch.setattr('private_client_graph.research.semantic_evidence.reporting.load_workload', lambda _: workload)
     previous_prompt_digest = '8543833a9a172737e2d18800588b831efbf72b102cca56b60b62e0601e35ba47'
-    if judge_mode == 'legacy_limit':
+    if judge_mode in ('legacy_limit', 'interrupt'):
         # Simulate a Run frozen before the judge contract changed.
         from private_client_graph.workbench import run_planning
         evidence_stage = run_planning._evidence_stage
-        monkeypatch.setattr(run_planning, '_evidence_stage', lambda *args: evidence_stage(*args).model_copy(update={
-            'scorer': LEGACY_EVIDENCE_CONTRACT, 'judge_calls': JUDGE_CALL_LIMIT,
-            'prompt_sha256': previous_prompt_digest, 'reliability_policy': None,
-        }))
+        legacy = {'derivation_version': None, 'judge_context_tokens': None}
+        if judge_mode == 'legacy_limit':
+            legacy.update(scorer=LEGACY_EVIDENCE_CONTRACT, judge_calls=JUDGE_CALL_LIMIT,
+                          prompt_sha256=previous_prompt_digest, reliability_policy=None)
+        monkeypatch.setattr(run_planning, '_evidence_stage',
+                            lambda *args: evidence_stage(*args).model_copy(update=legacy))
     if judge_mode == 'over_limit':
         envelope = assessment._input_envelope
         monkeypatch.setattr(assessment, '_input_envelope',
             lambda prompt, item: 12_001 if item.packet.relationship[0] == 'Parent 0' else envelope(prompt, item))
     initialize_task(tmp_path, 'Unified evaluation on substituted providers')
     draft = workbench.default_benchmark_draft(tmp_path)
+    if judge_mode == 'budget':
+        draft = RunDraft(configuration=RunConfiguration.model_validate({
+            **draft.configuration.model_dump(), 'judge_attempt_limit': 1,
+        }))
     if parallel:
         configuration = RunConfiguration.model_validate({
             **draft.configuration.model_dump(), 'agent_design_id': 'parallel-discovery',
+            **({'evaluation_mode': 'exact_only'} if dense else {}),
         })
         draft = RunDraft(configuration=configuration)
     workspace = create_experiment(tmp_path, CreateExperiment(request_id='new', name='Unified'), initial_draft=draft)
@@ -879,7 +915,27 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
         events.append((state, message, invocation))
         event(bundle, state, message, invocation)
 
+    reconciliations = []
+
     def extract(request, **_):
+        if dense and request.stage == 'reconciliation':
+            from collections import defaultdict
+
+            packet = request.retrieved_reconciliation
+            assert packet is not None and packet.documentary_context.kind == 'retrieved_excerpts'
+            reconciliations.append(request)
+            claims = defaultdict(list)
+            for rows in packet.workers.values():
+                for item in rows.candidates:
+                    candidate = item.candidate
+                    claims[(candidate.source_name, candidate.relationship_type, candidate.target_name)].append(item)
+            relationships = [{'relationship': {'source_name': source, 'relationship_type': kind,
+                              'target_name': target}, 'anchor': rows[0].reference,
+                              'evidence_refs': sorted({row.evidence_reference for row in rows if row.evidence_reference}),
+                              'rationale': 'The verified documentary statements support this relationship.'}
+                             for (source, kind, target), rows in claims.items()]
+            return ModelResponse(payload={'relationships': relationships}, returned_model=request.settings.model,
+                                 usage=TokenUsage(input_tokens=100, cached_tokens=0, output_tokens=20))
         extraction_calls.append(request)
         if len(request.sources) == 65:
             result = _consensus()
@@ -921,6 +977,12 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
             assert '1,000 characters' not in _system
         if judge_mode in ('invalid', 'legacy_limit') and packet['relationship'][0] == 'Parent 0':
             judgment['decisions'][0]['reason'] = 'x' * (401 if judge_mode == 'legacy_limit' else 1_001)
+        if dense and len(judge_calls) == 1:
+            decision = judgment['decisions'][0]
+            decision.update(verdict='Not Equivalent', reason='The excerpt omits the material event.',
+                material_differences=['The material event is missing.'])
+            for occurrence in decision['occurrences']:
+                occurrence['basis'] = 'insufficient'
         return ModelResponse(returned_model='deepseek-v4-pro',
             raw_response={'content': json.dumps(judgment), 'response_metadata': {'finish_reason': 'stop'}},
             usage=provider.TokenUsage(input_tokens=200, cached_tokens=0, output_tokens=40))
@@ -984,7 +1046,172 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
 
         monkeypatch.setattr(worker, '_evaluate_evidence', check_pending_bounds)
 
+    if judge_mode == 'budget':
+        from private_client_graph.research.cli import main
+        main(['plan-benchmark', str(tmp_path), workspace.id, '--request-id', 'first', '--expected-revision', '0'])
+        cli_result = json.loads(capsys.readouterr().out)
+        assert cli_result['preview']['proposal']['evaluation_mode'] == 'semantic'
+        assert cli_result['preview']['judge_maximum_usd'] == '1.39468032'
     first = create_and_approve('first')
+    if dense:
+        import numpy as np
+        from private_client_graph.research import dense_execution, dense_run, dense_verification
+        from private_client_graph.research.benchmark_v4_discovery_origin import verify_discovery_origin
+        from private_client_graph.research.dense_encoder import EncodedRows, EncoderStartup
+        from private_client_graph.research.live_accounting import read_run_authorization
+        from private_client_graph.workbench.workspace_contracts import DraftUpdate
+        from private_client_graph.workbench.workspaces import save_draft
+
+        class FixtureEncoder:
+            environment = {'fixture': 'substituted-local-encoder'}
+            startup = EncoderStartup(0, 0, 0)
+
+            def token_lengths(self, texts):
+                return tuple(len(text.split()) + 2 for text in texts)
+
+            def encode(self, texts):
+                rows = np.zeros((len(texts), 384), dtype=np.float32)
+                rows[:, 0] = 1
+                return EncodedRows(rows, 0, 0)
+
+        encoder = FixtureEncoder()
+        if judge_mode == 'lexical_dense':
+            from private_client_graph.research import lexical_dense_execution, lexical_dense_run, lexical_dense_verification
+
+            design_id = 'lexical-dense-hybrid-reconciliation'
+            retrieval_run = lexical_dense_run
+            verify_condition = lexical_dense_run.verify_lexical_dense_condition
+            execution_module = lexical_dense_execution
+            verification = lexical_dense_verification
+            replay = verification.replay_lexical_dense_run
+            fresh = 'require_fresh_lexical_dense_replay'
+        else:
+            design_id = 'dense-hybrid-reconciliation'
+            retrieval_run = dense_run
+            verify_condition = dense_run.verify_dense_condition
+            execution_module = dense_execution
+            verification = dense_verification
+            replay = verification.replay_dense_run
+            fresh = 'require_fresh_dense_replay'
+        monkeypatch.setattr(retrieval_run, 'trusted_encoder', lambda: encoder)
+        monkeypatch.setattr(execution_module, 'trusted_encoder', lambda: encoder)
+        # Substitute process isolation, retaining the complete exact replay and approval checks.
+        monkeypatch.setattr(verification, 'load_workload', lambda _: workload)
+        monkeypatch.setattr(verification, fresh, replay)
+        run_launched()
+        assert len(extraction_calls) == 70 and not judge_calls
+        par = read_run(tmp_path, workspace.id, first.id)
+        assert par.lifecycle == 'complete'
+        proposal = draft.configuration.model_dump()
+        revision = 0
+        for arm in ('A', 'B'):
+            if arm == 'B':
+                saved = save_draft(tmp_path, workspace.id, DraftUpdate(request_id='new-parent-B',
+                    expected_revision=revision, configuration=RunConfiguration.model_validate(proposal)))
+                revision = saved.revision
+                first = create_and_approve('parent-B', revision)
+                run_launched()
+            configuration = RunConfiguration.model_validate({**proposal, 'agent_design_id': design_id,
+                'input_mode': 'saved', 'retained_experiment_id': workspace.id, 'retained_run_id': first.id,
+                'evaluation_mode': 'semantic', 'judge_attempt_limit': 3 if arm == 'A' else 0})
+            saved = save_draft(tmp_path, workspace.id, DraftUpdate(request_id=f'dense-draft-{arm}',
+                expected_revision=revision, configuration=configuration))
+            revision = saved.revision
+            if judge_mode == 'lexical_dense' and arm == 'A':
+                from private_client_graph.workbench.run_planning import preview_run
+
+                preview_timing = {}
+                preview_run(configuration, tmp_path, retrieval_profile=preview_timing)
+                assert preview_timing['phase'] == 'preview' and preview_timing['matrix_builds'] == 35
+            frozen = create_and_approve(f'dense-{arm}', revision)
+            bundle = Bundle.open(tmp_path / frozen.id)
+            assert len(bundle.plan.retrieval.conditions) == 35
+            assert bundle.plan.maximum_attempts == frozen.preview.reconciliation_call_maximum == 35
+            manifest = json.loads((bundle.path / 'manifest.json').read_text())
+            assert manifest['plan']['retrieval']['conditions']['v4_u8']['receipt']['embeddings_sha256']
+            grant = read_run_authorization(bundle, f'approve-dense-{arm}')
+            assert grant['graph_attempt_cap'] == 35
+            assert grant['judge_attempt_cap'] == (3 if arm == 'A' else 0)
+            assert grant['replay_gate_digest'] == verification.replay_commitment(bundle, bundle.plan.retrieval)
+            if arm == 'A':
+                assert not reconciliations
+                retrieval = bundle.plan.retrieval
+                origin = verify_discovery_origin(bundle, workload)
+                condition = 'v4_u8'
+                row = retrieval.conditions[condition]
+                receipt = row.receipt.model_copy(update={'embeddings_sha256': '0' * 64})
+                forged = row.model_copy(update={'receipt': receipt, 'receipt_sha256': receipt.digest})
+                altered = retrieval.model_copy(update={'conditions': {**retrieval.conditions, condition: forged}})
+                with pytest.raises(ValueError, match='differs from independent derivation'):
+                    verify_condition(altered, bundle.path.name, condition,
+                        origin.lineage.conditions[condition], origin.packets[f'{condition}_fresh_01'], bundle.plan.settings)
+            run_launched()
+            report = report_run(tmp_path, frozen.id)
+            assert report['state'] == 'complete'
+            assert report['operations']['reserved_attempts'] == (3 if arm == 'A' else 0)
+            assert len(judge_calls) == 3
+            detail = read_run(tmp_path, workspace.id, frozen.id)
+            assert len(detail.observations) == 35 and detail.lifecycle == 'complete'
+            assert detail.benchmark_v4.consensus.inputs == 1
+            if judge_mode == 'lexical_dense' and arm == 'A':
+                from private_client_graph.research.digests import value_digest
+                from private_client_graph.research.retrieval_diagnostics import diagnose_condition
+
+                report = diagnose_condition(bundle, workload, 'v4_u8')
+                assert report['rankings']
+                ranks = [(row['query_id'], [(hit['interval'], hit['score']) for hit in row['hits']])
+                         for row in report['rankings']]
+                assert value_digest(ranks) == report['receipt']['rankings_sha256']
+        assert len(extraction_calls) == 140 and len(reconciliations) == 70
+        if judge_mode == 'lexical_dense':
+            from private_client_graph.research.live_accounting import task_state
+
+            tampered = create_and_approve('tampered-after-approval', revision)
+            bundle = Bundle.open(tmp_path / tampered.id)
+            task_before = task_state(bundle.task_ledger)
+            encode = encoder.encode
+
+            def changed_rows(texts):
+                rows = encode(texts)
+                rows.vectors[:, 0] = 0
+                rows.vectors[:, 1] = 1
+                return rows
+
+            # Preserve agent, package and runtime identity. Replace native results at worker dispatch.
+            with monkeypatch.context() as scoped:
+                scoped.setattr(encoder, 'encode', changed_rows)
+                run_launched()
+            assert events[-1][0] == 'failed'
+            assert bundle.attempt_count == 0 and task_state(bundle.task_ledger) == task_before
+            assert len(extraction_calls) == 140 and len(reconciliations) == 70 and len(judge_calls) == 3
+        if judge_mode == 'dense':
+            import shlex
+            import sys
+            from private_client_graph.workbench.run_inspection import read_available_runs
+
+            monkeypatch.setattr(encoder, 'environment', {'fixture': 'different-runtime'})
+            monkeypatch.delenv('PCG_HISTORICAL_RETRIEVAL_CHECKOUT', raising=False)
+            monkeypatch.delenv('PCG_HISTORICAL_RETRIEVAL_PYTHON', raising=False)
+            with pytest.raises(ValueError, match='Exact historical retrieval replay is unavailable'):
+                read_run(tmp_path, workspace.id, frozen.id)
+            assert first.id in {run.id for run in read_available_runs(tmp_path, workspace.id)}
+
+            # Substitute only the external archived verifier process.
+            legacy_detail = tmp_path / 'legacy-detail.json'
+            legacy_detail.write_text(detail.model_dump_json())
+            interpreter = tmp_path / 'legacy-python'
+            probe = 'import os; assert "DEEPSEEK_API_KEY" not in os.environ'
+            interpreter.write_text(
+                f'#!/bin/sh\n{shlex.quote(sys.executable)} -c {shlex.quote(probe)} || exit 2\n'
+                f'exec cat {shlex.quote(str(legacy_detail))}\n')
+            interpreter.chmod(0o700)
+            monkeypatch.setenv('PCG_HISTORICAL_RETRIEVAL_CHECKOUT', str(tmp_path))
+            monkeypatch.setenv('PCG_HISTORICAL_RETRIEVAL_PYTHON', str(interpreter))
+            legacy = read_run(tmp_path, workspace.id, frozen.id)
+            assert legacy.id == frozen.id
+            assert legacy.benchmark_v4 == detail.benchmark_v4
+            assert legacy.artifact_digest == detail.artifact_digest
+        return
     if judge_mode == 'interrupt':
         with pytest.raises(KeyboardInterrupt):
             run_launched()
@@ -1002,6 +1229,32 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
     result = report_run(tmp_path, first.id)
     detail = read_run(tmp_path, workspace.id, first.id)
     assert len(extraction_calls) == len(detail.attempts) == discovery_attempts
+    if judge_mode == 'budget':
+        assert first.preview.evidence_call_maximum == 1
+        assert result['evaluator']['prompt_sha256'] == 'cc36c5937a6a77dfe17d7b28e4f05771998e25f69bd4733e407e72959c1a5f1b'
+        assert first.preview.judge_maximum_usd == '1.39468032'
+        assert first.preview.graph_maximum_usd == '11.268096'
+        assert not judge_calls
+        assert detail.benchmark_v4.state == 'complete'
+        assert result['state'] == 'pending'
+        assert 'requires 3' in result['evaluation_hold']['reason']
+        assert result['score_bounds']['proof_completion']['determinate'] is False
+        assert live_budget(tmp_path).used == discovery_attempts
+        from decimal import Decimal
+        from private_client_graph.research.semantic_evidence.store import entry, initialize, task_root
+
+        initialize(tmp_path)
+        directory = entry(tmp_path, first.id, supplementary=True, reliability=True)
+        directory.parent.mkdir(mode=0o700)
+        rates = Decimal('1.32'), Decimal('3.96')
+        digest = assessment.prepare_overflow(tmp_path / first.id, directory, task_root=task_root(tmp_path),
+                                             task_call_ceiling=3, max_usd=Decimal('4.18404096'), rates=rates)
+        assessment.execute(directory, approved_digest=digest, approval_reference='fixture approval',
+                           verified_rates=rates, api_key='substituted-provider')
+        assert len(extraction_calls) == discovery_attempts and len(judge_calls) == 3
+        assert live_budget(tmp_path).used == discovery_attempts
+        assert report_run(tmp_path, first.id)['state'] == 'complete'
+        return
     assert len(judge_calls) == {'exact': 0, 'over_limit': 2, 'legacy_limit': 2}.get(judge_mode, 3)
     assert live_budget(tmp_path).used == discovery_attempts + len(judge_calls)
     assert len(list((tmp_path / first.id / 'authorizations').glob('*.json'))) == 1
@@ -1170,7 +1423,7 @@ def test_hybrid_registry_pins_the_refined_contract_and_has_its_own_entry_point()
 
 
 @pytest.mark.parametrize('design_id', [
-    'reasoned-reconciliation', 'hybrid-reconciliation', 'parallel-discovery-reflector',
+    'reasoned-reconciliation', 'hybrid-reconciliation', 'parallel-discovery-reflector', 'bm25-hybrid-reconciliation',
 ])
 def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tmp_path, monkeypatch, workload,
                                                                            design_id):
@@ -1244,6 +1497,9 @@ def test_retained_review_replays_parent_and_publishes_only_verified_decisions(tm
     if design_id == 'parallel-discovery-reflector':
         _check_reflection_workflow(tmp_path, workspace.id, parent_detail, child, approved(child, 'approve-child'),
                                    workload, 2)
+        return
+    if design_id == 'bm25-hybrid-reconciliation':
+        _check_bm25_workbench_run(tmp_path, workspace.id, child, approved, workload)
         return
     assert child.preview.reconciliation_call_maximum == 34
     assert child.preview.extraction_call_maximum == child.preview.resolution_call_maximum == 0
@@ -1609,8 +1865,8 @@ def _check_recovery_workflow(root, experiment_id, reflector, reflected_bundle, w
     draft = save_draft(root, experiment_id, DraftUpdate(request_id='recovery-draft',
         expected_revision=workspace.draft.revision, configuration=proposal))
     run = freeze_run(root, experiment_id, FreezeRun(request_id='recovery', expected_revision=draft.revision))
-    assert run.preview.total_call_maximum == 4
-    assert run.preview.evidence_call_maximum == 0
+    assert run.preview.total_call_maximum == 4 + PAIR_JUDGE_CALL_LIMIT
+    assert run.preview.evidence_call_maximum == PAIR_JUDGE_CALL_LIMIT
     bundle, _ = open_executable(root, run.id)
     assert bundle.plan.benchmark_design().label.version == 3
     for field, tampered in (('prompts', {'recovery_reassessment': 'Changed prompt'}),
@@ -1787,8 +2043,9 @@ def _check_completeness_workflow(root, experiment_id, reflector, workload):
     draft = save_draft(root, experiment_id, DraftUpdate(request_id='completeness-draft',
         expected_revision=workspace.draft.revision, configuration=proposal))
     run = freeze_run(root, experiment_id, FreezeRun(request_id='completeness', expected_revision=draft.revision))
-    assert run.preview.completeness_call_maximum == run.preview.total_call_maximum == 10
-    assert run.preview.evidence_call_maximum == 0
+    assert run.preview.completeness_call_maximum == 10
+    assert run.preview.total_call_maximum == 10 + PAIR_JUDGE_CALL_LIMIT
+    assert run.preview.evidence_call_maximum == PAIR_JUDGE_CALL_LIMIT
     assert run.preview.extraction_call_maximum == run.preview.resolution_call_maximum == 0
     bundle, _ = open_executable(root, run.id)
     origin = load_completeness_origin(root, experiment_id, reflector.id, workload,
@@ -1920,3 +2177,102 @@ def _check_completeness_workflow(root, experiment_id, reflector, workload):
     assert fallback.completeness.published_indices == []
     assert fallback.state == control.observations[2].result.state
     assert fallback.graph == control.observations[2].result.graph
+
+
+def _check_bm25_workbench_run(root, experiment_id, frozen, approve, workload):
+    from private_client_graph.research.live_accounting import read_run_authorization
+    from private_client_graph.research.retrieval_run import inspect_retrieval
+    from private_client_graph.workbench.planning import open_executable
+
+    unopened, _ = open_executable(root, frozen.id)
+    with pytest.raises(ValueError, match='approval is required'):
+        execute(unopened, live=True, provider=lambda _: pytest.fail('Unapproved dispatch'))
+    assert unopened.attempt_count == 0
+    assert frozen.preview.reconciliation_call_maximum == 34
+    assert frozen.preview.total_call_maximum == 34 + PAIR_JUDGE_CALL_LIMIT
+    assert frozen.preview.evidence_call_maximum == PAIR_JUDGE_CALL_LIMIT
+    assert frozen.preview.extraction_call_maximum == 0
+    assert float(frozen.preview.graph_maximum_usd) == 10.9461504
+    assert frozen.preview.agent_token_limits == (1_048_576, 8192)
+    bundle = approve(frozen, 'approve-bm25')
+    grant = read_run_authorization(bundle, 'approve-bm25')
+    assert grant['graph_usd_ceiling'] == '10.9461504'
+    assert (grant['graph_provider_context_tokens'], grant['graph_output_tokens']) == (1_048_576, 8192)
+    key = f'{frozen.id}-approve-bm25.json'
+    shared = bundle.task_ledger / 'authorizations' / key
+    local = bundle.path / 'authorizations' / 'approve-bm25.json'
+    for path in (shared, local):
+        path.write_text(json.dumps({**grant, 'graph_usd_ceiling': '999.00'}))
+    with pytest.raises(ValueError, match='graph or semantic ceiling'):
+        execute(bundle, live=True, provider=lambda _: pytest.fail('Altered grant must not dispatch'))
+    assert bundle.attempt_count == 0
+    for path in (shared, local):
+        path.write_text(json.dumps(grant))
+    assert bundle.plan.evidence_stage.judge_calls == PAIR_JUDGE_CALL_LIMIT
+    assert len(bundle.plan.retrieval.conditions) == 35
+    first = inspect_retrieval(bundle, workload, bundle.plan.inputs[1].sample_id)
+    assert first.trace is not None and first.receipt.admits_attempt
+    assert first.receipt.input_envelope < 200_000
+    request = first.prepared.request.model_dump(mode='json')
+    with pytest.raises(ValueError, match='outside the frozen reconciliation inventory'):
+        bundle.reserve('unexpected-reconciliation', request)
+    slot = bundle.plan.planned_slots[1]
+    with pytest.raises(ValueError, match='differs from the frozen reconciliation request'):
+        bundle.reserve(slot.reconciliation_attempt_id, request, commitment={'request_digest': 'substituted'})
+    assert bundle.attempt_count == 0
+
+    changed_price = root / 'updated-peak-pricing.json'
+    changed_price.write_text(bundle.plan.pricing.model_copy(update={'input_per_million': 0.31}).model_dump_json())
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv('PCG_BENCHMARK_V4_PRICING_FILE', str(changed_price))
+        with pytest.raises(ValueError, match='Current pricing differs'):
+            open_executable(root, frozen.id)
+    seen = []
+
+    def reconcile(request):
+        packet = request.retrieved_reconciliation
+        assert packet.documentary_context.kind == 'retrieved_excerpts'
+        assert request.reconciliation is None and request.hybrid_reconciliation
+        row = next(row for worker in packet.workers.values() for row in worker.candidates
+                   if row.candidate.source_name != row.candidate.target_name)
+        seen.append(request)
+        reference = row.evidence_reference if len(seen) == 1 else 'retrieved-passage-1'
+        return ModelResponse(usage=TokenUsage(input_tokens=200_000, cached_tokens=0, output_tokens=10),
+            payload={'relationships': [{'relationship':row.candidate.model_dump(exclude={'source_id', 'supporting_text'}),
+                'anchor': row.reference, 'evidence_refs': [reference], 'rationale': 'Fixture documentary reasoning.'}]})
+
+    execute(bundle, live=True, provider=reconcile, max_new_attempts=2)
+    detail = read_run(root, experiment_id, frozen.id)
+    assert [row.status for row in detail.observations[:3]] == ['parse_failure', 'scored', 'parse_failure']
+    assert len(detail.observations) == 35 and len(seen) == 2
+    assert detail.pipeline_usage.inherited_extraction.attempts == 70
+    published_slot = bundle.plan.planned_slots[1]
+    result_path = bundle.path / 'results' / f'{published_slot.observation_id}.json'
+    result_bytes = result_path.read_bytes()
+    result_path.unlink()
+    try:
+        unpublished = read_run(root, experiment_id, frozen.id).observations[1]
+        assert unpublished.result is None
+        assert unpublished.reconciliation.deterministic_processing.status == 'awaiting_publication'
+    finally:
+        result_path.write_bytes(result_bytes)
+
+    attempt = bundle.attempts()[0]
+    path = bundle.path / 'attempts' / f"{attempt['attempt_id']}.finished.json"
+    finish = json.loads(path.read_text())
+    path.write_text(json.dumps({**finish, 'commitment': {'request_digest': 'substituted'}}))
+    with pytest.raises(ValueError, match='commitment'):
+        evaluate_retained_run(bundle, workload, attempts=bundle.attempts())
+
+    path.write_text(json.dumps(finish))
+
+    def exceed_context(request):
+        response = reconcile(request)
+        return response.model_copy(update={'usage': TokenUsage(input_tokens=1_048_571, output_tokens=6)})
+
+    stopped = execute(bundle, live=True, provider=exceed_context, max_new_attempts=1)
+    assert 'approved provider limits' in stopped['stop_reason']
+    assert bundle.attempt_count == 3
+    with pytest.raises(ValueError, match='Reported provider usage exceeds'):
+        execute(bundle, live=True, provider=lambda _: pytest.fail('Usage breach cannot dispatch'))
+    assert bundle.attempt_count == 3

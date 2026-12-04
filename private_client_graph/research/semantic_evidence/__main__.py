@@ -8,7 +8,7 @@ from pathlib import Path
 
 from private_client_graph.research.evidence_stage import RELIABILITY_POLICY
 
-from .assessment import MAX_USD, PRICING, execute, open_plan, prepare, upper_cost, frozen_rates
+from .assessment import MAX_USD, PRICING, execute, open_plan, prepare, prepare_overflow, upper_cost, frozen_rates
 from .comparison import compare_reports
 from .reporting import report, report_run
 from .store import entry, initialize, require, task_root
@@ -20,6 +20,7 @@ def main() -> None:
     plan = commands.add_parser('plan', help='Freeze a Workbench Run assessment offline')
     plan.add_argument('artifact_root', type=Path)
     plan.add_argument('run_id')
+    plan.add_argument('--overflow', action='store_true', help='Freeze additional authority for an existing inventory hold')
     plan.add_argument('--reuse-from', action='append', default=[], metavar='RUN_ID')
     plan.add_argument('--historical-plan-sha256', help='Import the sealed v1 inputs and preserve their judge prompt')
     plan.add_argument('--peak-rates', nargs=2, type=Decimal, metavar=('INPUT', 'OUTPUT'), required=True)
@@ -77,9 +78,16 @@ def _plan(args: argparse.Namespace) -> None:
         'output_per_million': float(output_rate), 'retrieved_at': datetime.now(timezone.utc).date().isoformat()})
     donors = [require(root, run_id, supplementary=True) for run_id in args.reuse_from]
     directory.parent.mkdir(mode=0o700, exist_ok=True)
-    digest = prepare(root / args.run_id, directory, task_root=task_root(root), task_call_ceiling=args.task_call_ceiling,
-                     donors=donors, pricing=pricing, max_usd=args.usd_ceiling,
-                     historical_plan_sha256=args.historical_plan_sha256, reliability_policy=RELIABILITY_POLICY)
+    if args.overflow:
+        if args.reuse_from or args.historical_plan_sha256:
+            raise ValueError('A held inventory already commits its donors and reference')
+        digest = prepare_overflow(root / args.run_id, directory, task_root=task_root(root),
+                                  task_call_ceiling=args.task_call_ceiling, max_usd=args.usd_ceiling,
+                                  rates=(input_rate, output_rate))
+    else:
+        digest = prepare(root / args.run_id, directory, task_root=task_root(root), task_call_ceiling=args.task_call_ceiling,
+                         donors=donors, pricing=pricing, max_usd=args.usd_ceiling,
+                         historical_plan_sha256=args.historical_plan_sha256, reliability_policy=RELIABILITY_POLICY)
     plan, _, _ = open_plan(directory)
     print(json.dumps({'directory': str(directory), 'plan_sha256': digest, 'maximum_paid_attempts': plan.max_calls,
         'reused_judgments': len(plan.reused), 'usd_ceiling': str(plan.max_usd),

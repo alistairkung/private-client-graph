@@ -128,12 +128,17 @@ class SemanticExactContextReview(CandidatePair):
 class SemanticPairAssessment(CandidatePair):
     id: str
     exact_context: bool
-    status: SemanticStatus
+    status: Literal[SemanticStatus, 'recovered_presentation_length', 'recovered_exact_context_non_scoring']
     request_sha256: str | None = None
     error: str | None = None
     invalid_response: str | None = None
     provider: SemanticProvider | None = None
     reuse: SemanticReuse | None = None
+
+    carried_failure: SemanticReuse | None = Field(default=None, exclude_if=lambda value: value is None,
+                                                json_schema_extra={'x-typescript-optional': True})
+    recovery: dict[str, Any] | None = Field(default=None, exclude_if=lambda value: value is None,
+                                           json_schema_extra={'x-typescript-optional': True})
 
 
 class SemanticTarget(BaseModel):
@@ -177,6 +182,13 @@ class ProofPopulation(BaseModel):
     unrecovered_formal_targets: int
 
 
+class EvaluationHold(BaseModel):
+    required_attempts: int
+    approved_attempts: int
+    required_maximum_usd: str
+    reason: str
+
+
 class SemanticRunSummary(BaseModel):
     run_id: str
     plan_sha256: str | None
@@ -187,6 +199,8 @@ class SemanticRunSummary(BaseModel):
     operations: SemanticOperations | None
     proof_population: ProofPopulation | None = Field(default=None, json_schema_extra={'x-typescript-optional': True})
     reliability_policy: Literal['semantic-evidence-reliability-v1'] | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    evaluation_hold: EvaluationHold | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     score_bounds: SemanticScoreBounds | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
@@ -231,6 +245,15 @@ class SemanticTransition(BaseModel):
     changed_members: list[SemanticMemberChange]
 
 
+class SealedSemanticProjection(BaseModel):
+    left_bounds: SemanticScoreBounds
+    right_bounds: SemanticScoreBounds
+    left_state: EvaluationState
+    right_state: EvaluationState
+    paired_bounds: SemanticScoreBounds
+    paired_report_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+
+
 class SemanticComparison(BaseModel):
     methodology: str
     scope_note: str
@@ -245,6 +268,8 @@ class SemanticComparison(BaseModel):
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     paired_bounds: SemanticScoreBounds | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    sealed_projection: SealedSemanticProjection | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     campaign_stop: str | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
 
@@ -252,11 +277,20 @@ class SemanticComparison(BaseModel):
 _AssessmentProjection = TypeVar('_AssessmentProjection', bound=SemanticRunSummary)
 
 
+def _report_for_workbench(root: Path, run_id: str, *, supplementary: bool, legacy_pair: bool) -> dict:
+    if not supplementary and not legacy_pair:
+        from .hybrid_study import find_hybrid_semantic
+        hybrid = find_hybrid_semantic(root, run_id)
+        if hybrid is not None:
+            return hybrid
+    return report_run(root, run_id, supplementary=supplementary, legacy_pair=legacy_pair)
+
+
 def _read_assessment(root: Path, run_id: str, projection: type[_AssessmentProjection], *,
                      supplementary: bool, legacy_pair_v2: bool) -> _AssessmentProjection:
     _check_selection(supplementary, legacy_pair_v2)
     try:
-        return projection.model_validate(report_run(root, run_id, supplementary=supplementary,
+        return projection.model_validate(_report_for_workbench(root, run_id, supplementary=supplementary,
                                                     legacy_pair=legacy_pair_v2))
     except (ValueError, OSError, KeyError):
         raise HTTPException(409, 'The retained PCG Evaluation could not be verified.') from None
@@ -282,12 +316,17 @@ def mount_semantic_evidence(app: FastAPI, root: Path, prefix: str) -> None:
     @app.get(f'{prefix}/semantic-evidence/comparison', response_model=SemanticComparison)
     def comparison(left: str, right: str, supplementary: bool = False,
                    legacy_pair_v2: bool = False) -> SemanticComparison:
+        from .lexical_dense_leaderboard import read_sealed_semantic_comparison
+
         _check_selection(supplementary, legacy_pair_v2)
         if left == right:
             raise HTTPException(422, 'Select two distinct Benchmark v4 Runs.')
         try:
-            return SemanticComparison.model_validate(compare_reports(
-                *(report_run(root, run_id, supplementary=supplementary, legacy_pair=legacy_pair_v2)
-                  for run_id in (left, right))))
+            compared = compare_reports(
+                *(_report_for_workbench(root, run_id, supplementary=supplementary, legacy_pair=legacy_pair_v2)
+                  for run_id in (left, right)))
+            if not compared['comparable'] and not supplementary:
+                compared['sealed_projection'] = read_sealed_semantic_comparison(left, right)
+            return SemanticComparison.model_validate(compared)
         except (ValueError, OSError, KeyError):
             raise HTTPException(409, 'PCG Evaluation comparison requires verified Runs with the same frozen target and scoring scope.') from None

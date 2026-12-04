@@ -9,6 +9,7 @@ from private_client_graph.extraction.final_supported_relationships import (
 from private_client_graph.extraction.parallel_discovery import WorkerRole
 from private_client_graph.extraction.reasoned_reconciliation import ReconciliationPacket
 from private_client_graph.research.benchmark_v4_discovery_origin import DiscoveryOrigin
+from private_client_graph.research.provider import ModelRequest
 from private_client_graph.research.reconciliation_replay import build_reconciliation_result
 from private_client_graph.research.results import ReconciliationAudit, ResearchResult
 from private_client_graph.research.run_plan import ObservationSlot, RunPlan
@@ -54,9 +55,10 @@ class ReconciliationInspection(ReconciliationAudit):
 
 
 def project_reconciliation_inspection(plan: RunPlan, origin: DiscoveryOrigin, slot: ObservationSlot,
-                                      result: ResearchResult | None, attempt: dict | None) -> ReconciliationInspection:
+                                      result: ResearchResult | None, attempt: dict | None, *,
+                                      verified_request: ModelRequest | None = None) -> ReconciliationInspection:
     retained = result is not None
-    result = result or build_reconciliation_result(plan, origin, slot, attempt)
+    result = result or build_reconciliation_result(plan, origin, slot, attempt, verified_request=verified_request)
     audit = result.reconciliation if result else None
     audit = audit or ReconciliationAudit(status='not_attempted', attempt_id=slot.reconciliation_attempt_id)
     packet = origin.packets.get(slot.sample_id)
@@ -76,7 +78,7 @@ def project_reconciliation_inspection(plan: RunPlan, origin: DiscoveryOrigin, sl
                 role=ref.role, item_reference=ref.input_reference, attempt_id=attempt_ids[ref.role],
                 quotation_index=ref.quotation_index) for ref in item.occurrences]) for item in packet.evidence]
     return ReconciliationInspection(**audit.model_dump(), inputs=inputs, evidence=evidence, raw_response=raw,
-        deterministic_processing=_hybrid_processing(packet, audit, retained) if plan.is_hybrid_reconciliation else None)
+        deterministic_processing=_hybrid_processing(packet, audit, retained) if plan.uses_final_supported_response else None)
 
 
 def _hybrid_processing(packet: ReconciliationPacket | None, audit: ReconciliationAudit,

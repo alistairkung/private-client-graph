@@ -60,8 +60,9 @@ def require_frozen_plan(bundle: Bundle, workload: BenchmarkWorkload) -> RunPlan:
                     or plan.agent_design.prompt_hashes.get(role) != digest):
                 raise ValueError('Parallel Discovery worker prompt differs from the frozen Run')
         if plan.is_reconciliation:
-            prompt = reconciliation_prompt(hybrid=plan.is_hybrid_reconciliation,
-                                           commitment=plan.agent_design.prompt_hashes['reconciliation'])
+            prompt = reconciliation_prompt(hybrid=plan.uses_final_supported_response,
+                                           commitment=plan.agent_design.prompt_hashes['reconciliation'],
+                                           retrieved=plan.is_retrieved_reconciliation)
             if (provenance['prompts'].get('reconciliation') != prompt
                     or prompts.get('reconciliation') != checksum(prompt.encode())):
                 raise ValueError('Reconciliation prompt differs from the frozen Run')
@@ -89,8 +90,20 @@ def graph_stage_complete(bundle: Bundle) -> bool:
 
 
 def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
-                          attempts: Sequence[dict]) -> VerifiedV4Run:
+                          attempts: Sequence[dict], execution_locked: bool = False) -> VerifiedV4Run:
+    if isinstance(bundle.plan, RunPlan) and bundle.plan.retrieval is not None and not execution_locked:
+        from .live_accounting import retained_run_attempts
+
+        with bundle.execution_lock(read_only=True):
+            snapshot, reasons = retained_run_attempts(bundle)
+            if reasons:
+                raise ValueError('Retrieved reconciliation has incomplete attempt custody')
+            return evaluate_retained_run(bundle, workload, attempts=snapshot, execution_locked=True)
     plan = require_frozen_plan(bundle, workload)
+    if plan.retrieval is not None:
+        from .retrieval_execution import verify_registered_binding
+
+        verify_registered_binding(plan.retrieval)
     origin: ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | RecoveryOrigin | CompletenessOrigin | None
     if plan.is_completeness:
         origin = verify_completeness_origin(bundle, workload)
@@ -128,7 +141,10 @@ def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
         elif isinstance(origin, DiscoveryOrigin):
             attempt = (_take_attempt(bundle, retained, slot.reconciliation_attempt_id, verified_invocations)
                        if slot.reconciliation_attempt_id is not None else None)
-            prediction = _retained_reconciliation(plan, origin, slot, result, attempt, active)
+            request = None
+            if plan.retrieval is not None:
+                request = _verify_retrieved_request(bundle, plan, origin, template.sample_id, slot, attempt)
+            prediction = _retained_reconciliation(plan, origin, slot, result, attempt, active, verified_request=request)
         elif slot.worker_attempt_ids is not None:
             worker_attempts = {}
             for role, worker_attempt_id in slot.worker_attempt_ids.items():
@@ -214,18 +230,36 @@ def _retained_recovery(bundle: Bundle, plan: RunPlan, origin: RecoveryOrigin, sl
     return result.sourced_extraction if result is not None else None
 
 
+def _verify_retrieved_request(bundle: Bundle, plan: RunPlan, origin: DiscoveryOrigin, condition_id: str,
+                              slot: ObservationSlot, attempt: dict | None) -> ModelRequest | None:
+    from .retrieval_execution import verify_registered_condition
+    from .retrieval_run import attempt_commitment, verify_treatment_attempt
+
+    assert plan.retrieval is not None and plan.run_id is not None
+    prepared = verify_registered_condition(plan.retrieval, plan.run_id, condition_id,
+        origin.lineage.conditions[condition_id], origin.packets.get(slot.sample_id), plan.settings)
+    if attempt is not None:
+        if prepared is None or slot.reconciliation_attempt_id is None:
+            raise ValueError('A retrieved reconciliation attempt has no verified request')
+        verify_treatment_attempt(bundle, slot.reconciliation_attempt_id, attempt, prepared.request,
+                                 attempt_commitment(plan.retrieval.conditions[condition_id]))
+    return prepared.request if prepared is not None else None
+
+
 def _retained_reconciliation(plan: RunPlan, origin: DiscoveryOrigin, slot: ObservationSlot,
                              result: ResearchResult | None, attempt: Mapping[str, Any] | None,
-                             active: str | None) -> Prediction | None:
+                             active: str | None, *, verified_request: ModelRequest | None = None) -> Prediction | None:
     from .reconciliation_replay import build_reconciliation_result
 
-    expected = build_reconciliation_result(plan, origin, slot, attempt)
+    expected = build_reconciliation_result(plan, origin, slot, attempt, verified_request=verified_request)
     if result is not None:
         fields = {'graph_seconds', 'downstream_seconds'}
         if expected is None or expected.model_dump(exclude=fields) != result.model_dump(exclude=fields):
             raise ValueError('Retained reconciliation result differs from its sealed attempt')
     if slot.sample_id in origin.unavailable:
         return origin.unavailable[slot.sample_id]
+    if expected is not None and expected.error_type == 'ReconciliationRequestEnvelopeOverflow':
+        return UnavailablePrediction('validation_failure', expected.error_type)
     if expected is None or attempt is None:
         return None
     if attempt['status'] != 'completed':

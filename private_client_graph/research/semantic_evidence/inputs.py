@@ -111,20 +111,30 @@ class AssessmentInputs(Contract):
 
 
 def extract_inputs(run_directory: Path, workload: BenchmarkWorkload, *,
-                   version: EvidenceContract = PAIR_EVIDENCE_CONTRACT) -> AssessmentInputs:
+                   version: EvidenceContract = PAIR_EVIDENCE_CONTRACT, execution_locked: bool = False) -> AssessmentInputs:
     """Verify the committed Run before freezing its qualified formal targets."""
-    manifest_sha256 = checksum((run_directory / 'manifest.json').read_bytes())
+    from private_client_graph.research.retained_graph_plan import RetainedGraphPlan
+
     bundle = Bundle.open(run_directory)
+    if isinstance(bundle.plan, RetainedGraphPlan) and bundle.plan.evidence_stage:
+        from private_client_graph.research.hybrid_benchmark_v4 import replay_evaluation
+        return replay_evaluation(bundle, workload, execution_locked=execution_locked).child_evidence
     if getattr(bundle.plan, 'run_id', None) != run_directory.name:
         raise ValueError('Expected the original identified Benchmark v4 Run directory')
     attempts, authority_reasons = retained_run_attempts(bundle)
     if authority_reasons:
         raise ValueError('Retained Run attempt authority could not be verified')
-    retained = evaluate_retained_run(bundle, workload, attempts=attempts)
+    retained = evaluate_retained_run(bundle, workload, attempts=attempts, execution_locked=execution_locked)
+    return verified_assessment_inputs(run_directory, workload, retained, version=version)
+
+
+def verified_assessment_inputs(run_directory: Path, workload: BenchmarkWorkload, retained: VerifiedV4Run, *,
+                               version: EvidenceContract = PAIR_EVIDENCE_CONTRACT) -> AssessmentInputs:
+    """Apply the canonical pair input projection after graph replay and verification."""
     if retained.evaluation.summary.state != 'complete':
         raise ValueError('Semantic Evidence requires a complete Benchmark v4 Run')
     return AssessmentInputs(
-        extractor_run=run_directory.name, extractor_manifest_sha256=manifest_sha256,
+        extractor_run=run_directory.name, extractor_manifest_sha256=checksum((run_directory / 'manifest.json').read_bytes()),
         evidence_quality=report_evidence_quality(retained.evaluation.qualified, workload.qualified, retained.results,
             mixed=retained.evaluation.summary).quality,
         targets=tuple(_retained_targets(workload, retained, version)),
@@ -133,8 +143,10 @@ def extract_inputs(run_directory: Path, workload: BenchmarkWorkload, *,
 
 def verify_run_manifest(run_directory: Path, inputs: AssessmentInputs) -> None:
     raw = (run_directory / 'manifest.json').read_bytes()
+    plan = json.loads(raw)['plan']
+    identity = run_directory.name if plan.get('plan_version') == 5 and plan.get('evidence_stage') else plan.get('run_id')
     if (checksum(raw) != inputs.extractor_manifest_sha256 or inputs.extractor_run != run_directory.name
-            or json.loads(raw)['plan']['run_id'] != inputs.extractor_run):
+            or identity != inputs.extractor_run):
         raise ValueError('Semantic Evidence is bound to a different Benchmark v4 Run manifest')
 
 

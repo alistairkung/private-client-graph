@@ -60,15 +60,29 @@ export function ReviewSummary({
             <dt>Verified parent Run</dt>
             <dd><code>{configuration.retained_run_id}</code></dd>
           </>}
+          {preview.graph_request_input_limit_bytes != null && <><dt>Graph request envelope</dt>
+            <dd>{preview.graph_request_input_limit_bytes.toLocaleString()} bytes</dd></>}
+          {configuration.evaluation_mode && <>
+            <dt>Evaluation</dt><dd>{configuration.evaluation_mode === "semantic" ? "Canonical semantic evaluation" : "Exact-only diagnostic"}</dd>
+          </>}
+          {preview.graph_maximum_usd != null && <>
+            <dt>Graph authorization ceiling</dt>
+            <dd>{preview.matrix_call_maximum} attempts · USD {preview.graph_maximum_usd}</dd>
+          </>}
+          {preview.judge_maximum_usd != null && <>
+            <dt>Semantic authorization ceiling</dt>
+            <dd>{preview.evidence_call_maximum} attempts · USD {preview.judge_maximum_usd}</dd>
+          </>}
           {preview.evidence_call_maximum != null && <>
             <dt>Whole Run limit</dt>
             <dd>{preview.total_call_maximum} calls · USD ${(Math.ceil((preview.maximum_cost_usd ?? 0) * 100) / 100).toFixed(2)} estimated maximum</dd>
             <dt>Task allowance</dt>
             <dd>{preview.task_paid_usage} used · cap {preview.task_paid_allowance} → {configuration.task_call_cap}</dd>
-            <dt>Per-call token ceilings</dt>
-            <dd>Agent input/output {preview.agent_token_limits?.join(" / ")}{preview.evidence_token_limits && ` · Judge input/output ${preview.evidence_token_limits.join(" / ")}`}</dd>
+            {preview.judge_provider_context_tokens && <><dt>Provider limits</dt>
+              <dd>Graph context/output {preview.agent_token_limits?.join(" / ")} · Judge context/output{" "}
+                {preview.judge_provider_context_tokens} / {preview.evidence_token_limits?.[1]}</dd></>}
           </>}
-          {recovery && <><dt>Original unresolved flags</dt><dd>{preview.recovery_flag_count} · Exact-only evaluation</dd></>}
+          {recovery && <><dt>Original unresolved flags</dt><dd>{preview.recovery_flag_count}</dd></>}
           <dt>Provider attempt maxima</dt>
           <dd>{preview.extraction_call_maximum} extraction · {stageAttempts}
             {preview.evidence_call_maximum != null && ` · ${preview.evidence_call_maximum} evidence judge`}

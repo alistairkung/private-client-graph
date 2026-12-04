@@ -16,6 +16,9 @@ def substitute(request, **kwargs):
 
 
 provider.invoke_deepseek = substitute
+if os.getenv('PCG_BROWSER_BENCHMARK') == '1':
+    from benchmark_live_browser_fixture import substitute_benchmark_provider
+    substitute_benchmark_provider(substitute)
 root, identity, invocation, inherited_lock, parent = sys.argv[1:]
 try:
     run(Path(root), identity, invocation, int(parent))

@@ -5,7 +5,9 @@ from typing import Literal
 from private_client_graph.evaluation import _edge
 from private_client_graph.models.evaluation_result import SemanticEdge
 from private_client_graph.research.agent_designs import (
-    EVIDENCE_COMPLETENESS, EVIDENCE_RECOVERY, HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_REFLECTOR, REASONED_RECONCILIATION,
+    DENSE_HYBRID_RECONCILIATION, EVIDENCE_COMPLETENESS, EVIDENCE_RECOVERY, HYBRID_RECONCILIATION,
+    LEXICAL_DENSE_HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_REFLECTOR, REASONED_RECONCILIATION,
+    RETRIEVED_HYBRID_RECONCILIATION,
 )
 
 from .contracts import RelationshipOutcome
@@ -80,7 +82,16 @@ def _compare_paired_review(left: RunDetail, right: RunDetail, *,
 def _paired_origin(baseline: RunDetail, child: RunDetail, *,
                    review: Literal['reconciliation', 'reflection', 'recovery', 'completeness']) -> str | None:
     if (baseline.experiment_id != child.experiment_id or baseline.agent_design is None
-            or child.agent_design is None or child.pipeline_usage is None):
+            or child.agent_design is None):
+        return None
+    if child.hybrid_research is not None:
+        expected_review = {'hybrid-pruning': 'reflection', 'hybrid-evidence-completeness': 'completeness'}
+        if (baseline.agent_design.id == HYBRID_RECONCILIATION
+                and baseline.id == child.hybrid_research.parent_run_id
+                and expected_review.get(child.agent_design.id) == review):
+            return baseline.id
+        return None
+    if child.pipeline_usage is None:
         return None
     origin = child.pipeline_usage.origin_run_id
     if review in ('recovery', 'completeness'):
@@ -95,10 +106,19 @@ def _paired_origin(baseline: RunDetail, child: RunDetail, *,
             return origin
         return None
     if (baseline.agent_design.id == PARALLEL_DISCOVERY and baseline.id == origin
-            and child.agent_design.id in (REASONED_RECONCILIATION, HYBRID_RECONCILIATION)):
+            and child.agent_design.id in (REASONED_RECONCILIATION, HYBRID_RECONCILIATION, RETRIEVED_HYBRID_RECONCILIATION)):
         return origin
     if (origin and baseline.agent_design.id == REASONED_RECONCILIATION and child.agent_design.id == HYBRID_RECONCILIATION
             and baseline.pipeline_usage is not None and baseline.pipeline_usage.origin_run_id == origin):
+        return origin
+    retrieval_controls = {
+        RETRIEVED_HYBRID_RECONCILIATION: (HYBRID_RECONCILIATION,),
+        DENSE_HYBRID_RECONCILIATION: (HYBRID_RECONCILIATION, RETRIEVED_HYBRID_RECONCILIATION),
+        LEXICAL_DENSE_HYBRID_RECONCILIATION: (HYBRID_RECONCILIATION, RETRIEVED_HYBRID_RECONCILIATION,
+                                             DENSE_HYBRID_RECONCILIATION),
+    }
+    if (origin and baseline.pipeline_usage is not None and baseline.pipeline_usage.origin_run_id == origin
+            and baseline.agent_design.id in retrieval_controls.get(child.agent_design.id, ())):
         return origin
     return None
 

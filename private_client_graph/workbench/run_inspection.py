@@ -69,6 +69,14 @@ class ReferenceCostEstimate(BaseModel):
     retrieved_at: str
 
 
+class HybridResearchFindings(BaseModel):
+    parent_run_id: str
+    arm: int
+    canary_safety: str
+    documentary_quality: str
+    progression: str
+
+
 class RunDetail(BaseModel):
     api_version: Literal['2'] = '2'
     id: str
@@ -96,8 +104,23 @@ class RunDetail(BaseModel):
     authorized_invocations: list[str]
     attempts: list[dict[str, Any]]
     pricing: dict[str, Any] | None = None
+    hybrid_research: HybridResearchFindings | None = Field(default=None, exclude_if=lambda value: value is None,
+        json_schema_extra={'x-typescript-optional': True})
     agent_design: AgentDesignLabel | None = Field(default=None, exclude_if=lambda value: value is None,
         json_schema_extra={'x-typescript-optional': True})
+
+
+def read_available_runs(root: Path, experiment_id: str) -> list[RunDetail]:
+    from .historical_retrieval import HistoricalReplayUnavailable
+
+    runs = []
+    for identity in read_experiment(root, experiment_id).run_ids:
+        try:
+            runs.append(read_run(root, experiment_id, identity))
+        except HistoricalReplayUnavailable:
+            # The individual Run read explains the unavailable runtime and links to its sealed evaluation.
+            continue
+    return runs
 
 
 def read_run(root: Path, experiment_id: str, identity: str) -> RunDetail:
@@ -109,6 +132,9 @@ def read_run(root: Path, experiment_id: str, identity: str) -> RunDetail:
         from .workspaces import read_record
         membership = read_record(membership_path)
         if membership.get('read_only_import'):
+            if membership.get('import_kind') == 'hybrid-research':
+                from .hybrid_study import read_imported_hybrid
+                return read_imported_hybrid(root, experiment_id, identity, membership)
             from .benchmark_v3_import import read_imported_run
             return read_imported_run(root, experiment_id, identity)
     path = root / identity
@@ -117,6 +143,12 @@ def read_run(root: Path, experiment_id: str, identity: str) -> RunDetail:
     if not isinstance(bundle.plan, RunPlan) or bundle.plan.experiment_id != experiment_id:
         raise ValueError('Run membership does not match its frozen plan')
     _verify_execution_binding(path)
+    if bundle.plan.retrieval is not None:
+        from .historical_retrieval import read_historical_run
+
+        historical = read_historical_run(bundle, experiment_id, digest)
+        if historical is not None:
+            return historical
     frozen = FrozenPlan.model_validate_json((path / 'execution.json').read_text())
     if frozen.id != identity or bundle.plan.run_id != identity or frozen.task_id != bundle.plan.task_id:
         raise ValueError('Frozen Run identity mismatch')

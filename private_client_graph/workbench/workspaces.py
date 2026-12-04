@@ -94,6 +94,9 @@ def run_is_archived(root: Path, experiment_id: str, run_id: str) -> bool:
 def save_draft(root: Path, identity: str, command: DraftUpdate, *, copied_from: str | None = None) -> RunDraft:
     """Publish one revision while the caller holds the workspace command lock."""
     path = experiment_path(root, identity)
+    workspace = read_experiment(root, identity)
+    if workspace.read_only_import:
+        raise ValueError('Imported Benchmarks are read-only')
     payload = {'command': command.model_dump(mode='json'), 'copied_from': copied_from}
     for record in (path / 'drafts').glob('*.json'):
         previous = read_record(record)
@@ -101,7 +104,7 @@ def save_draft(root: Path, identity: str, command: DraftUpdate, *, copied_from: 
             if any(previous[key] != value for key, value in payload.items()):
                 raise ValueError('Idempotency key was already used for another draft command')
             return RunDraft.model_validate(previous['draft'])
-    current = read_experiment(root, identity).draft
+    current = workspace.draft
     if command.expected_revision != current.revision:
         raise ValueError('Draft revision changed; review the current draft')
     configuration = command.configuration

@@ -10,7 +10,9 @@ from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from benchmark_v3.evaluation_protocol import Outcome
-from private_client_graph.research.agent_designs import get_agent_design
+from private_client_graph.research.agent_designs import (
+    HYBRID_RECONCILIATION, RETRIEVED_HYBRID_RECONCILIATION, get_agent_design,
+)
 from private_client_graph.research.artifacts import (
     benchmark_v4_scoring_digest, benchmark_v4_scoring_identity, checksum,
 )
@@ -19,12 +21,17 @@ from private_client_graph.research.benchmark_v4_operations import BenchmarkV4Ope
 from private_client_graph.research.benchmark_v4_scoring import DeliveredGraphMetrics
 from private_client_graph.research.evidence_stage import PAIR_EVIDENCE_CONTRACT, RELIABILITY_POLICY
 from private_client_graph.research.provider import TokenUsage
-from private_client_graph.research.semantic_evidence.judging import judge_prompt_for_commitment
+from private_client_graph.research.semantic_evidence.judging import (
+    BENCHMARK_COMPARISON_PROMPT_SHA256, judge_prompt_for_commitment,
+)
 from private_client_graph.workbench.semantic_evidence_api import SemanticScoreBounds
 
 BASELINE_ENV = 'PCG_BENCHMARK_V4_ARCHITECTURE_BASELINE'
+CHARACTERIZATION_ENV = 'PCG_BENCHMARK_V4_BM25_CHARACTERIZATION'
+DENSE_CHARACTERIZATION_ENV = 'PCG_BENCHMARK_V4_DENSE_CHARACTERIZATION'
+LEXICAL_DENSE_CHARACTERIZATION_ENV = 'PCG_BENCHMARK_V4_LEXICAL_DENSE_CHARACTERIZATION'
 BASELINE_PATH = '/api/research/v2/benchmark-v4/architecture-baseline'
-APPROVED_PROMPT_SHA256 = 'cc36c5937a6a77dfe17d7b28e4f05771998e25f69bd4733e407e72959c1a5f1b'
+APPROVED_PROMPT_SHA256 = BENCHMARK_COMPARISON_PROMPT_SHA256
 # The sealed comparison predates later selectable designs and design versions.
 BASELINE_DESIGNS = (
     ('extractor-v1', 1), ('extractor-v2', 2), ('extractor-v1-generative-resolver', 1),
@@ -242,6 +249,99 @@ class ArchitectureBaseline(BaseModel):
     comparisons: list[ArchitectureComparison]
 
 
+class BM25Characterization(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    graph_report_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+    state: Literal['pending_judgments', 'settled_with_bounds', 'complete']
+    progression: Literal['failed']
+
+
+class RetrievalAvailabilityTransition(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    comparator: Literal['Full-context Hybrid', 'BM25', 'Dense']
+    newly_unavailable: list[str]
+    newly_available: list[str]
+
+
+class RetrievalTimingObservation(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    phase: Literal['freeze', 'independent_roster_replay', 'execution_roster_replay', 'pre_dispatch_verification']
+    wall_seconds: float = Field(ge=0, allow_inf_nan=False)
+    matrix_builds: int = Field(ge=0)
+    matrix_reuses: int = Field(ge=0)
+
+
+class RetrievedProofCoverage(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    proof_targets: int = Field(ge=0)
+    excerpts_complete: int = Field(ge=0)
+    worker_quotations_complete: int = Field(ge=0)
+    combined_complete: int = Field(ge=0)
+    u8_retrieved_reference_quotes: int = Field(ge=0)
+
+    @model_validator(mode='after')
+    def complete_routes_are_bounded(self) -> 'RetrievedProofCoverage':
+        if not max(self.excerpts_complete, self.worker_quotations_complete) <= self.combined_complete <= self.proof_targets:
+            raise ValueError('Complete proof routes do not reconcile to their target population')
+        return self
+
+
+class DenseRunInspection(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    run_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+    experiment_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+    availability: tuple[RetrievalAvailabilityTransition, RetrievalAvailabilityTransition]
+    local_retrieval: list[RetrievalTimingObservation]
+    proof_coverage: RetrievedProofCoverage
+
+
+class DenseCharacterization(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    paired_report_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+    progression: Literal['passed', 'failed', 'inconclusive']
+    failed_gates: list[str]
+    inconclusive_gates: list[str]
+    runs: tuple[DenseRunInspection, DenseRunInspection]
+
+
+class LexicalDenseTimingObservation(RetrievalTimingObservation):
+    peak_process_mib: float = Field(ge=0, allow_inf_nan=False)
+
+
+class LexicalDenseRunInspection(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    run_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+    experiment_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+    availability: tuple[RetrievalAvailabilityTransition, RetrievalAvailabilityTransition, RetrievalAvailabilityTransition]
+    local_retrieval: list[LexicalDenseTimingObservation]
+    proof_coverage: RetrievedProofCoverage
+
+
+class LexicalDenseCharacterization(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    paired_report_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+    progression: Literal['passed', 'failed', 'inconclusive']
+    failed_gates: list[str]
+    inconclusive_gates: list[str]
+    runs: tuple[LexicalDenseRunInspection, LexicalDenseRunInspection]
+
+
+class ArchitectureLeaderboard(ArchitectureBaseline):
+    characterization: BM25Characterization | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    dense_characterization: DenseCharacterization | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    lexical_dense_characterization: LexicalDenseCharacterization | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+
+
+class _CharacterizationCapsule(BM25Characterization):
+    baseline_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+    rows: tuple[ArchitectureBaselineRow, ArchitectureBaselineRow]
+    comparisons: list[ArchitectureComparison]
+    baseline_semantic_updates: dict[str, ArchitectureSemantic] = Field(default_factory=dict)
+
+
 class _CampaignAuthority(BaseModel):
     model_config = ConfigDict(extra='forbid')
     approval: str = Field(min_length=1)
@@ -252,10 +352,11 @@ class _CampaignAuthority(BaseModel):
 
 def read_architecture_baseline(directory: Path) -> ArchitectureBaseline:
     """Verify and read one operator-selected, sealed consolidated report."""
-    if not directory.is_absolute() or directory.is_symlink() or directory.resolve() != directory:
-        raise ValueError('Architecture baseline capsule path must be absolute and canonical')
-    if not directory.is_dir() or directory.stat().st_mode & 0o077:
-        raise ValueError('Architecture baseline capsule must be a private directory')
+    return _read_sealed_baseline(directory)[0]
+
+
+def _read_sealed_baseline(directory: Path) -> tuple[ArchitectureBaseline, str]:
+    _require_private_directory(directory)
 
     results_path = _private_file(directory, 'consolidated-results.json')
     seal_path = _private_file(directory, 'consolidated-results-sha256.json')
@@ -274,19 +375,137 @@ def read_architecture_baseline(directory: Path) -> ArchitectureBaseline:
 
     _verify_campaign_authority(report, authority)
     _verify_report_compatibility(report)
-    return report
+    return report, sealed_digest
+
+
+def read_architecture_leaderboard(baseline_directory: Path,
+                                  characterization_directory: Path | None,
+                                  dense_directory: Path | None = None,
+                                  lexical_dense_directory: Path | None = None, *,
+                                  expected_dense_projection_sha256: str | None = None) -> ArchitectureLeaderboard:
+    if (lexical_dense_directory is not None or expected_dense_projection_sha256 is not None) and dense_directory is None:
+        raise ValueError('Lexical–dense characterization requires the sealed dense comparison')
+    baseline, digest = _read_sealed_baseline(baseline_directory)
+    if characterization_directory is None:
+        if dense_directory is not None:
+            raise ValueError('Dense characterization requires the sealed BM25 comparison')
+        return ArchitectureLeaderboard.model_validate(baseline.model_dump())
+    _require_private_directory(characterization_directory)
+    raw = _private_file(characterization_directory, 'projection.json').read_bytes()
+    seal = json.loads(_private_file(characterization_directory, 'projection-sha256.json').read_bytes())
+    if seal != checksum(raw):
+        raise ValueError('BM25 characterization projection seal does not match')
+    capsule = _CharacterizationCapsule.model_validate_json(raw)
+    if capsule.baseline_sha256 != digest:
+        raise ValueError('BM25 characterization does not reference the verified architecture baseline')
+    leaderboard = _extend_leaderboard(baseline, capsule)
+    if dense_directory is not None:
+        from .dense_leaderboard import append_dense_characterization
+
+        if lexical_dense_directory is not None:
+            from .lexical_dense_leaderboard import DENSE_PROJECTION_SHA256, append_lexical_dense_characterization
+
+            leaderboard = append_dense_characterization(leaderboard, dense_directory, bm25_projection_sha256=seal,
+                                                        expected_projection_sha256=DENSE_PROJECTION_SHA256)
+            return append_lexical_dense_characterization(leaderboard, lexical_dense_directory,
+                                                        dense_projection_sha256=DENSE_PROJECTION_SHA256)
+        return append_dense_characterization(leaderboard, dense_directory, bm25_projection_sha256=seal,
+                                             expected_projection_sha256=expected_dense_projection_sha256)
+    return leaderboard
+
+
+def _extend_leaderboard(baseline: ArchitectureBaseline, capsule: _CharacterizationCapsule) -> ArchitectureLeaderboard:
+    original = {row.run_id: row for row in baseline.rows}
+    controls = {row.arm: row for row in baseline.rows if row.architecture == HYBRID_RECONCILIATION}
+    incoming = {row.arm: row for row in capsule.rows}
+    design = get_agent_design(RETRIEVED_HYBRID_RECONCILIATION).label
+    if (set(incoming) != {'A', 'B'} or len({row.run_id for row in capsule.rows}) != 2
+            or any(row.run_id in original or (row.architecture, row.version, row.label)
+                   != (design.id, design.version, design.name) for row in capsule.rows)):
+        raise ValueError('BM25 characterization requires two distinct registered Run rows')
+    for arm, row in incoming.items():
+        expected = {matter.matter: matter.conditions for matter in controls[arm].matters}
+        actual = {matter.matter: matter.conditions for matter in row.matters}
+        if row.qualified_graph.inputs != 34 or len(row.matters) != len(expected) or actual != expected:
+            raise ValueError('BM25 characterization must use the same Matter and Condition scope as its control')
+    for run_id, revised in capsule.baseline_semantic_updates.items():
+        if run_id not in original:
+            raise ValueError('A semantic update must identify an original baseline Run')
+        _verify_refined_bounds(original[run_id].semantic, revised)
+    rows = [row.model_copy(update={'semantic': capsule.baseline_semantic_updates[row.run_id]})
+            if row.run_id in capsule.baseline_semantic_updates else row for row in baseline.rows]
+    rows += list(capsule.rows)
+    comparisons = _leaderboard_comparisons(baseline, capsule, controls, incoming)
+    pending = any(row.semantic.state not in ('complete', 'complete_with_failures') for row in rows)
+    bounded = any(not bound['determinate'] for row in rows
+                  for bound in row.semantic.score_bounds.model_dump().values())
+    state = 'pending_judgments' if pending else 'settled_with_bounds' if bounded else 'complete'
+    if capsule.state != state:
+        raise ValueError('Characterization status differs from the settled state of its headline scores')
+    status = BM25Characterization(graph_report_sha256=capsule.graph_report_sha256, state=capsule.state,
+                                  progression=capsule.progression)
+    return ArchitectureLeaderboard(state=baseline.state, evaluation=baseline.evaluation, roster=baseline.roster,
+                                    campaign=baseline.campaign, rows=rows, comparisons=comparisons,
+                                    characterization=status)
+
+
+def _verify_refined_bounds(previous: ArchitectureSemantic, revised: ArchitectureSemantic) -> None:
+    for name in SemanticScoreBounds.model_fields:
+        before = getattr(previous.score_bounds, name)
+        after = getattr(revised.score_bounds, name)
+        if before.lower is None or before.upper is None:
+            continue
+        if after.lower is None or after.upper is None or after.lower < before.lower or after.upper > before.upper:
+            raise ValueError('A refined score must stay within the sealed baseline bounds')
+
+
+def _leaderboard_comparisons(baseline: ArchitectureBaseline, capsule: _CharacterizationCapsule,
+                             controls: dict[Literal['A', 'B'], ArchitectureBaselineRow],
+                             incoming: dict[Literal['A', 'B'], ArchitectureBaselineRow]) -> list[ArchitectureComparison]:
+    def key(row: ArchitectureComparison) -> tuple[str, str, str, str]:
+        return (row.arm, row.architecture, row.left_run_id, row.right_run_id)
+
+    original = {key(row): row for row in baseline.comparisons}
+    updated = {key(row): row for row in capsule.comparisons}
+    bm25 = {(arm, row.architecture, controls[arm].run_id, row.run_id) for arm, row in incoming.items()}
+    affected = {identity for identity, row in original.items()
+                if {row.left_run_id, row.right_run_id} & capsule.baseline_semantic_updates.keys()}
+    if (len(updated) != len(capsule.comparisons) or set(updated) != bm25 | affected
+            or any(not updated[identity].shared_upstream for identity in bm25)
+            or any(updated[identity].shared_upstream != original[identity].shared_upstream for identity in affected)):
+        raise ValueError('BM25 characterization comparisons must bind each same-arm control and refreshed baseline pair')
+    return [updated.get(identity, row) for identity, row in original.items()] + [
+        updated[identity] for identity in sorted(bm25)]
+
+
+def configured_architecture_leaderboard() -> ArchitectureLeaderboard | None:
+    directory = os.getenv(BASELINE_ENV)
+    if not directory:
+        return None
+    characterization = os.getenv(CHARACTERIZATION_ENV)
+    dense = os.getenv(DENSE_CHARACTERIZATION_ENV)
+    lexical_dense = os.getenv(LEXICAL_DENSE_CHARACTERIZATION_ENV)
+    return read_architecture_leaderboard(Path(directory), Path(characterization) if characterization else None,
+        Path(dense) if dense else None, Path(lexical_dense) if lexical_dense else None)
 
 
 def mount_architecture_baseline(app: FastAPI) -> None:
-    @app.get(BASELINE_PATH, response_model=ArchitectureBaseline)
-    def architecture_baseline() -> ArchitectureBaseline:
-        directory = os.getenv(BASELINE_ENV)
-        if not directory:
-            raise HTTPException(404, 'Architecture baseline is not configured.')
+    @app.get(BASELINE_PATH, response_model=ArchitectureLeaderboard)
+    def architecture_baseline() -> ArchitectureLeaderboard:
         try:
-            return read_architecture_baseline(Path(directory))
+            leaderboard = configured_architecture_leaderboard()
         except (OSError, ValueError):
             raise HTTPException(409, 'Architecture baseline failed commitment verification.') from None
+        if leaderboard is None:
+            raise HTTPException(404, 'Architecture baseline is not configured.')
+        return leaderboard
+
+
+def _require_private_directory(directory: Path) -> None:
+    if not directory.is_absolute() or directory.is_symlink() or directory.resolve() != directory:
+        raise ValueError('Architecture capsule path must be absolute and canonical')
+    if not directory.is_dir() or directory.stat().st_mode & 0o077:
+        raise ValueError('Architecture capsule must be a private directory')
 
 
 def _private_file(directory: Path, name: str) -> Path:

@@ -3,7 +3,7 @@ import { percentMetric } from "../../src/shared/research/presentation";
 import { ScoreLoading } from "../../src/shared/research/ScoreLoading";
 import type {
   BenchmarkRun, BenchmarkV4Comparison, DeliveredGraphMetrics, RunDetail, SemanticOperations, SemanticOutcome, SemanticRunSummary, SemanticSummary,
-  SemanticTransition, SemanticScoreBounds, SemanticScoreBound,
+  SealedSemanticProjection, SemanticTransition, SemanticScoreBounds, SemanticScoreBound,
 } from "../shared/contracts";
 import { ReadState } from "../shared/presentation";
 import { useRead } from "../shared/useRead";
@@ -18,7 +18,7 @@ import "./semantic-evidence.css";
 
 const stateLabels = {
   exact_only: "Exact-only baseline · evidence equivalence pending",
-  pending: "Exact-only baseline · evidence equivalence pending or interrupted",
+  pending: "Canonical semantic evaluation pending",
   complete: "Evidence equivalence evaluation complete",
   complete_with_failures: "Evidence equivalence evaluation finished with failures",
 };
@@ -66,13 +66,15 @@ export function PCGEvaluation({ run, runNumber, scope, assessment, actions }: {
     : error ? (summary ? "Refresh delayed. Showing the last verified evaluation." : "Evaluation unavailable")
     : summary ? (summary.state === "complete" ? "" : stateLabels[summary.state])
     : "Loading evaluation";
-  const status = unified ? unifiedStatus(run, publication, assessment) : standardStatus;
+  const diagnostic = run.plan?.preview?.proposal.evaluation_mode === "exact_only";
+  const status = diagnostic ? "Exact-only diagnostic" : unified ? unifiedStatus(run, publication, assessment) : standardStatus;
 
   if (!run.benchmark_v4 && run.benchmark) return <ProtocolEvaluation benchmark={run.benchmark} runNumber={runNumber} />;
 
   return (
     <EvaluationPanel runNumber={runNumber} busy={waiting}>
       <div className="evaluation-toolbar">
+        {run.plan?.preview?.proposal.evaluation_mode && complete && <p className="evaluation-state">Graph generation complete</p>}
         {status && <p role="status" className="evaluation-state">{status}</p>}
         <EvaluationControls scope={scope} actions={actions} />
       </div>
@@ -88,6 +90,12 @@ export function PCGEvaluation({ run, runNumber, scope, assessment, actions }: {
 }
 
 function unifiedStatus(run: RunDetail, publication: ScorePublication, assessment?: AssessmentRead) {
+  const summary = assessment?.summary;
+  if (summary?.evaluation_hold) return summary.evaluation_hold.reason;
+  if (summary?.campaign_stop) return summary.campaign_stop;
+  if (summary?.state === "pending") return "Canonical semantic evaluation pending · conservative bounds";
+  if (run.plan?.preview?.proposal.evaluation_mode === "semantic" && summary?.state === "complete")
+    return "Canonical semantic evaluation complete";
   if (awaitingRunScores(run.lifecycle)) return "";
   if (publication === "loading") return "Loading published evaluation";
   if (assessment?.error) {
@@ -191,7 +199,8 @@ function evaluationMetrics(
 }
 
 function adjustmentBasis(state: SemanticRunSummary["state"]) {
-  return state === "exact_only" || state === "pending" ? "Exact-only" : "Exact and equivalent";
+  if (state === "pending") return "Canonical evaluation pending";
+  return state === "exact_only" ? "Exact-only diagnostic" : "Exact and equivalent";
 }
 
 function EvaluationCards({ run, evaluation, waiting, scope, published, showAll }: {
@@ -203,7 +212,8 @@ function EvaluationCards({ run, evaluation, waiting, scope, published, showAll }
   showAll: boolean;
 }) {
   const evidenceGraph = evaluation?.graph_f1;
-  const graph = published ? scopedGraph(scope, run.benchmark_v4, run.quality, evidenceGraph) : undefined;
+  const graphVerified = published || (run.plan?.preview.proposal.evaluation_mode && run.benchmark_v4?.state === "complete");
+  const graph = graphVerified ? scopedGraph(scope, run.benchmark_v4, run.quality, evidenceGraph) : undefined;
   const [graphMetric, adjustedMetric, ...evidence] = evaluationMetrics(scope, graph, evaluation, published ? run : undefined);
   const supporting = evidence.filter(metric => metric.rate !== null || waiting || showAll);
   const qualifiedMissingEdges = run.benchmark?.cohort.expected_edges_without_graph;
@@ -349,11 +359,19 @@ export function PCGEvaluationComparison({ left, right, scope, benchmark }: {
   const { data, error, retry } = useRead(load);
   if (!data) return <ReadState error={error} retry={retry} />;
   const rows = all ? data.transitions : data.transitions.filter(changed);
+  const sealed = data.sealed_projection;
+  const comparisonLeft = sealed ? { ...data.left, state: sealed.left_state } : data.left;
+  const comparisonRight = sealed ? { ...data.right, state: sealed.right_state } : data.right;
   return (
     <>
-      <EvaluationComparisonTable left={data.left} right={data.right} comparable={data.comparable}
-        pairedBounds={data.paired_bounds} scope={scope} benchmark={benchmark} />
-      {!data.comparable && <p>{data.evaluator === null
+      {sealed && <p role="status">This comparison uses the verified sealed canonical scores. Individual quotation diagnostics retain their original assessment contracts.</p>}
+      <EvaluationComparisonTable left={comparisonLeft} right={comparisonRight} comparable={data.comparable || !!sealed}
+        pairedBounds={sealed?.paired_bounds ?? data.paired_bounds} sealed={sealed} scope={scope} benchmark={benchmark} />
+      {[comparisonLeft, comparisonRight].map((side, index) => (
+        <p key={side.run_id}>{index ? "Selected Run" : "Comparison Run"} · {stateLabels[side.state]}
+          {side.evaluation_hold && ` · ${side.evaluation_hold.reason}`}</p>
+      ))}
+      {!data.comparable && !sealed && <p>{data.evaluator === null
         ? "These Runs have different evidence-judge commitments. Their evidence scores are descriptive and evidence metric changes are unavailable."
         : "Published evidence scores are descriptive while either assessment has warnings. Evidence metric changes require compatible, complete assessments."}</p>}
       <button className="secondary" onClick={retry}>Refresh comparison</button>
@@ -398,9 +416,10 @@ export function PCGEvaluationComparison({ left, right, scope, benchmark }: {
   );
 }
 
-function EvaluationComparisonTable({ left, right, comparable, pairedBounds, scope, benchmark }: {
+function EvaluationComparisonTable({ left, right, comparable, pairedBounds, sealed, scope, benchmark }: {
   left: SemanticRunSummary; right: SemanticRunSummary; comparable: boolean;
   pairedBounds?: SemanticScoreBounds | null;
+  sealed?: SealedSemanticProjection | null;
   scope: GraphScope; benchmark: BenchmarkV4Comparison;
 }) {
   const leftGraph = scopedGraph(scope, benchmark.left, benchmark.left_quality, left.graph_f1);
@@ -418,12 +437,18 @@ function EvaluationComparisonTable({ left, right, comparable, pairedBounds, scop
         </tr></thead>
         <tbody>{evaluationMetrics(scope, rightGraph, right).map((metric, index) => {
           const before = comparisonMetrics[index];
+          const key = pairedMetricKeys[index];
+          const sealedBounds = key && sealed ? [sealed.left_bounds[key], sealed.right_bounds[key]] : undefined;
           return (
             <tr key={metric.label}>
               <th scope="row">{metric.label}</th>
-              {[before, metric].map(({ rate, basis }, side) => (
-                <td key={side}><strong>{percentMetric(rate)}</strong><small>{basis}</small></td>
-              ))}
+              {[before, metric].map(({ rate, basis, bound }, side) => {
+                const score = sealedBounds?.[side] ?? bound;
+                return <td key={side}>
+                  <strong>{score ? scoreBoundLabel(score) : percentMetric(rate)}</strong>
+                  <small>{sealedBounds ? "Sealed canonical evaluation" : basis}</small>
+                </td>;
+              })}
               <td>{pairedMetricDelta(index, pairedBounds, before.rate, metric.rate, comparable)}</td>
             </tr>
           );

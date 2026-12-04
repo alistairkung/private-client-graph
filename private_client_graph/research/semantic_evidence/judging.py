@@ -117,6 +117,7 @@ qualifications or contradictions, otherwise []. Flag reasons and citations are 1
 Exact credit is automatic. No extra pairs, occurrences or reviews.
 """
 SYSTEM_PROMPT = _COMPACT_SYSTEM_PROMPT
+BENCHMARK_COMPARISON_PROMPT_SHA256 = checksum(_EXPANDED_SYSTEM_PROMPT.encode())
 _REASON_LIMITS = {
     _PREVIOUS_SYSTEM_PROMPT: 400,
     _EXPANDED_SYSTEM_PROMPT: 1_000,

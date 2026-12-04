@@ -2,12 +2,15 @@
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 import json
+from typing import Protocol
+import unicodedata
 
 from private_client_graph.extraction.evidence_recovery import RecoverySearchPlan
 from private_client_graph.extraction.recovery_search import RecoverySearchRecord, scan_recovery_sources, verify_recovery_spans
 from private_client_graph.models.source import Source
 
 from .digests import value_digest
+from .source_passages import SourceInterval
 
 
 @dataclass(frozen=True)
@@ -61,3 +64,38 @@ def _verify(record: RecoverySearchRecord, plan: RecoverySearchPlan, sources: Seq
         raise ValueError('Retrieved passages belong to a different relationship')
     verify_recovery_spans(record, sources)
     return record
+
+
+LexicalTokenizer = Callable[[str], tuple[str, ...]]
+LEXICAL_TOKENIZER_VERSION = 'documentary-lexical-v1'
+
+
+@dataclass(frozen=True)
+class RankedPassage:
+    interval: SourceInterval
+    score: float
+
+
+class PassageIndex(Protocol):
+    def rank(self, query: Sequence[str]) -> tuple[RankedPassage, ...]: ...
+
+
+@dataclass(frozen=True)
+class RankedRetrievalTool:
+    version: str
+    index: Callable[[Sequence[Source], Sequence[SourceInterval], LexicalTokenizer], PassageIndex]
+
+
+def lexical_tokens(text: str) -> tuple[str, ...]:
+    terms = []
+    current: list[str] = []
+    for character in unicodedata.normalize('NFKC', text).casefold():
+        category = unicodedata.category(character)[0]
+        if category in ('L', 'N') or (category == 'M' and current):
+            current.append(character)
+        elif current:
+            terms.append(''.join(current))
+            current.clear()
+    if current:
+        terms.append(''.join(current))
+    return tuple(terms)

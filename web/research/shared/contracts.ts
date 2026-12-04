@@ -92,6 +92,18 @@ export type ArchitectureJudgeOperations = {
   bound_usd: string;
 };
 
+export type ArchitectureLeaderboard = {
+  state: "incomplete" | "complete";
+  evaluation: ArchitectureBaselineEvaluation;
+  roster: ArchitectureBaselineRoster;
+  rows: Array<ArchitectureBaselineRow>;
+  campaign: ArchitectureBaselineCampaign;
+  comparisons: Array<ArchitectureComparison>;
+  characterization?: BM25Characterization | null;
+  dense_characterization?: DenseCharacterization | null;
+  lexical_dense_characterization?: LexicalDenseCharacterization | null;
+};
+
 export type ArchitectureMatterObservation = {
   matter: string;
   conditions: number;
@@ -153,6 +165,12 @@ export type AttributionFailure = {
   supporting_text: string;
 };
 
+export type BM25Characterization = {
+  graph_report_sha256: string;
+  state: "pending_judgments" | "settled_with_bounds" | "complete";
+  progression: "failed";
+};
+
 export type Baseline = {
   exact_outcome: "complete" | "incomplete" | "missing_relationship" | "unavailable_graph";
   best_exact_pair_coverage: number;
@@ -194,6 +212,20 @@ export type BenchmarkConditionDelta = {
   condition: string;
   left_outcome: string;
   right_outcome: string;
+};
+
+export type BenchmarkCostResult = {
+  schema_version: 1;
+  run_id: string;
+  artifact_sha256: string;
+  scope_sha256: string;
+  scoring_sha256: string | null;
+  design: AgentDesignLabel;
+  qualified_f1: number;
+  graphs_published: number;
+  qualified_conditions: number;
+  provider: "recorded_usage" | "substituted";
+  cost: BenchmarkStageUsage;
 };
 
 export type BenchmarkDefinition = {
@@ -546,6 +578,22 @@ export type DeliveredGraphMetrics = {
   outcomes: Record<string, number>;
 };
 
+export type DenseCharacterization = {
+  paired_report_sha256: string;
+  progression: "passed" | "failed" | "inconclusive";
+  failed_gates: Array<string>;
+  inconclusive_gates: Array<string>;
+  runs: [DenseRunInspection, DenseRunInspection];
+};
+
+export type DenseRunInspection = {
+  run_id: string;
+  experiment_id: string;
+  availability: [RetrievalAvailabilityTransition, RetrievalAvailabilityTransition];
+  local_retrieval: Array<RetrievalTimingObservation>;
+  proof_coverage: RetrievedProofCoverage;
+};
+
 export type DeterministicProcessingInspection = {
   status: "not_run" | "validation_failed" | "construction_failed" | "awaiting_publication" | "constructed";
   failure_detail: string | null;
@@ -599,6 +647,13 @@ export type Entity = {
   id: string;
   type: "person" | "trust";
   name: string;
+};
+
+export type EvaluationHold = {
+  required_attempts: number;
+  approved_attempts: number;
+  required_maximum_usd: string;
+  reason: string;
 };
 
 export type EvaluationInput = {
@@ -795,6 +850,29 @@ export type HistoryPage = {
   limit: number;
 };
 
+export type HybridResearchFindings = {
+  parent_run_id: string;
+  arm: number;
+  canary_safety: string;
+  documentary_quality: string;
+  progression: string;
+};
+
+export type HybridStudy = {
+  experiment_id: string;
+  rows: Array<HybridStudyRow>;
+};
+
+export type HybridStudyRow = {
+  run_id: string;
+  name: string;
+  findings: HybridResearchFindings;
+  graph_f1: number;
+  graphs_published: number;
+  semantic: SemanticScoreBounds;
+  u8_f1: number | null;
+};
+
 export type HypothesisRef = {
   hypothesis_id: string;
   revision: number;
@@ -861,6 +939,30 @@ export type LegacyStudyDetail = {
   detail: ExperimentDetail;
 };
 
+export type LexicalDenseCharacterization = {
+  paired_report_sha256: string;
+  progression: "passed" | "failed" | "inconclusive";
+  failed_gates: Array<string>;
+  inconclusive_gates: Array<string>;
+  runs: [LexicalDenseRunInspection, LexicalDenseRunInspection];
+};
+
+export type LexicalDenseRunInspection = {
+  run_id: string;
+  experiment_id: string;
+  availability: [RetrievalAvailabilityTransition, RetrievalAvailabilityTransition, RetrievalAvailabilityTransition];
+  local_retrieval: Array<LexicalDenseTimingObservation>;
+  proof_coverage: RetrievedProofCoverage;
+};
+
+export type LexicalDenseTimingObservation = {
+  phase: "freeze" | "independent_roster_replay" | "execution_roster_replay" | "pre_dispatch_verification";
+  wall_seconds: number;
+  matrix_builds: number;
+  matrix_reuses: number;
+  peak_process_mib: number;
+};
+
 export type LiveApproval = {
   request_id: string;
   plan_digest: string;
@@ -870,6 +972,8 @@ export type LiveApproval = {
   expected_task_cap: number;
   task_cap: number;
   continuation: boolean;
+  hybrid_phase?: "canary" | "remainder" | null;
+  hybrid_remainder_binding_sha256?: string | null;
 };
 
 export type Metrics = {
@@ -1012,6 +1116,10 @@ export type Preview = {
   evidence_judge_model?: string | null;
   evidence_call_maximum?: number | null;
   total_call_maximum?: number | null;
+  graph_request_input_limit_bytes?: number | null;
+  graph_maximum_usd?: string | null;
+  judge_maximum_usd?: string | null;
+  judge_provider_context_tokens?: number | null;
   maximum_cost_usd?: number | null;
   agent_token_limits?: [number, number] | null;
   evidence_token_limits?: [number, number] | null;
@@ -1058,6 +1166,9 @@ export type ProofTarget = {
 export type Proposal = {
   input_ids: Array<string>;
   benchmark_v4_sha256?: string | null;
+  evaluation_mode?: "semantic" | "exact_only" | null;
+  judge_attempt_limit?: number | null;
+  judge_prompt_sha256?: string | null;
   agent_design_id?: string | null;
   agent_design_version?: 3 | null;
   completeness_mode?: "search" | "full_context" | null;
@@ -1101,7 +1212,7 @@ export type ReconciledRelationship = {
 };
 
 export type ReconciliationAudit = {
-  status: "worker_admission_failure" | "completed" | "provider_error" | "parse_error" | "decision_error" | "graph_error" | "uncertain" | "not_attempted";
+  status: "worker_admission_failure" | "completed" | "provider_error" | "parse_error" | "decision_error" | "graph_error" | "uncertain" | "not_attempted" | "request_envelope_overflow";
   attempt_id: string | null;
   receipt_sha256: string | null;
   failure_detail: string | null;
@@ -1191,7 +1302,7 @@ export type ReconciliationInputInspection = {
 };
 
 export type ReconciliationInspection = {
-  status: "worker_admission_failure" | "completed" | "provider_error" | "parse_error" | "decision_error" | "graph_error" | "uncertain" | "not_attempted";
+  status: "worker_admission_failure" | "completed" | "provider_error" | "parse_error" | "decision_error" | "graph_error" | "uncertain" | "not_attempted" | "request_envelope_overflow";
   attempt_id: string | null;
   receipt_sha256: string | null;
   failure_detail: string | null;
@@ -1479,6 +1590,27 @@ export type ResearchResult = {
   recovery?: RecoveryAudit | null;
 };
 
+export type RetrievalAvailabilityTransition = {
+  comparator: "Full-context Hybrid" | "BM25" | "Dense";
+  newly_unavailable: Array<string>;
+  newly_available: Array<string>;
+};
+
+export type RetrievalTimingObservation = {
+  phase: "freeze" | "independent_roster_replay" | "execution_roster_replay" | "pre_dispatch_verification";
+  wall_seconds: number;
+  matrix_builds: number;
+  matrix_reuses: number;
+};
+
+export type RetrievedProofCoverage = {
+  proof_targets: number;
+  excerpts_complete: number;
+  worker_quotations_complete: number;
+  combined_complete: number;
+  u8_retrieved_reference_quotes: number;
+};
+
 export type RunAggregate = {
   version: "observation_micro_f1_v1";
   tp: number;
@@ -1518,6 +1650,9 @@ export type RunComparison = {
 export type RunConfiguration = {
   input_ids: Array<string>;
   benchmark_v4_sha256?: string | null;
+  evaluation_mode?: "semantic" | "exact_only" | null;
+  judge_attempt_limit?: number | null;
+  judge_prompt_sha256?: string | null;
   agent_design_id?: string | null;
   agent_design_version?: 3 | null;
   completeness_mode?: "search" | "full_context" | null;
@@ -1568,6 +1703,7 @@ export type RunDetail = {
   authorized_invocations: Array<string>;
   attempts: Array<Record<string, unknown>>;
   pricing: Record<string, unknown> | null;
+  hybrid_research?: HybridResearchFindings | null;
   agent_design?: AgentDesignLabel | null;
 };
 
@@ -1663,6 +1799,15 @@ export type ScopeInput = {
   repetitions: number;
 };
 
+export type SealedSemanticProjection = {
+  left_bounds: SemanticScoreBounds;
+  right_bounds: SemanticScoreBounds;
+  left_state: "exact_only" | "pending" | "complete" | "complete_with_failures";
+  right_state: "exact_only" | "pending" | "complete" | "complete_with_failures";
+  paired_bounds: SemanticScoreBounds;
+  paired_report_sha256: string;
+};
+
 export type SemanticComparison = {
   methodology: string;
   scope_note: string;
@@ -1675,6 +1820,7 @@ export type SemanticComparison = {
   transitions: Array<SemanticTransition>;
   reliability_policy?: "semantic-evidence-reliability-v1" | null;
   paired_bounds?: SemanticScoreBounds | null;
+  sealed_projection?: SealedSemanticProjection | null;
   campaign_stop?: string | null;
 };
 
@@ -1703,6 +1849,7 @@ export type SemanticEvidenceReport = {
   operations: SemanticOperations | null;
   proof_population: ProofPopulation | null;
   reliability_policy?: "semantic-evidence-reliability-v1" | null;
+  evaluation_hold?: EvaluationHold | null;
   score_bounds?: SemanticScoreBounds | null;
   warnings?: Array<SemanticReliabilityWarning> | null;
   campaign_stop?: string | null;
@@ -1760,12 +1907,14 @@ export type SemanticPairAssessment = {
   quotation_id: string;
   id: string;
   exact_context: boolean;
-  status: "judged" | "invalid_judgment" | "request_over_limit" | "deterministic_delivery_failure" | "no_eligible_comparison" | "unattempted" | "awaiting_receipt" | "interrupted" | "provider_failed";
+  status: "judged" | "invalid_judgment" | "request_over_limit" | "deterministic_delivery_failure" | "no_eligible_comparison" | "unattempted" | "awaiting_receipt" | "interrupted" | "provider_failed" | "recovered_presentation_length" | "recovered_exact_context_non_scoring";
   request_sha256: string | null;
   error: string | null;
   invalid_response: string | null;
   provider: SemanticProvider | null;
   reuse: SemanticReuse | null;
+  carried_failure?: SemanticReuse | null;
+  recovery?: Record<string, unknown> | null;
 };
 
 export type SemanticProvider = {
@@ -1815,6 +1964,7 @@ export type SemanticRunSummary = {
   operations: SemanticOperations | null;
   proof_population?: ProofPopulation | null;
   reliability_policy?: "semantic-evidence-reliability-v1" | null;
+  evaluation_hold?: EvaluationHold | null;
   score_bounds?: SemanticScoreBounds | null;
   warnings?: Array<SemanticReliabilityWarning> | null;
   campaign_stop?: string | null;

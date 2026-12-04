@@ -15,7 +15,7 @@ import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
 import { CasePicker } from "./CasePicker";
 import { AgentDesignSelect } from "./AgentDesignSelect";
-import { benchmarkConfiguration, compatibleExtractionRuns, retainedOriginLabel, usesCompleteness, usesReflectorOrigin, usesRetainedWorkers } from "./run-configuration";
+import { benchmarkConfiguration, compatibleExtractionRuns, usesLocalEmbeddingRetrieval, retainedOriginLabel, usesCompleteness, usesReflectorOrigin, usesRetainedWorkers } from "./run-configuration";
 import { authorizeReviewedRun, freezeDraft, getRun, previewDraft, saveDraft } from "./api";
 import "../configuration/configuration.css";
 
@@ -61,6 +61,7 @@ export function DraftEditor({
   const origins = compatibleExtractionRuns(extractorRuns, design, capabilities.live_task?.task_id, benchmark);
   const designAvailable = designs.some(item => item.id === design?.id);
   const reconciliation = usesRetainedWorkers(design);
+  const localEmbeddings = usesLocalEmbeddingRetrieval(design);
   const recovery = usesReflectorOrigin(design);
   const completeness = usesCompleteness(design);
   const originLabel = retainedOriginLabel(design);
@@ -68,7 +69,8 @@ export function DraftEditor({
     ? !origins.some(origin => origin.id === configuration.retained_run_id)
     : !configuration.retained_run_id;
   const needsOrigin = !!(isBenchmark && design?.reuse_extraction_from && originMissing);
-  const blockedByDesign = isBenchmark && (!designAvailable || needsOrigin);
+  const needsJudgeAllowance = isBenchmark && localEmbeddings && configuration.judge_attempt_limit == null;
+  const blockedByDesign = isBenchmark && (!designAvailable || needsOrigin || needsJudgeAllowance);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
   const [freezeError, setFreezeError] = useState("");
@@ -103,6 +105,11 @@ export function DraftEditor({
     setError("");
     setState("Checking draft…");
     if (blockedByDesign) {
+      if (needsJudgeAllowance && !needsOrigin) {
+        setState("Choose a semantic judgment allowance");
+        saving(false);
+        return;
+      }
       setState(needsOrigin ? `Select a ${recovery ? "verified Exact-Edge v2 origin" : reconciliation ? "verified Parallel Discovery origin" : "verified extraction origin"}` : "Choose an available Agent Design");
       saving(false);
       return;
@@ -147,7 +154,7 @@ export function DraftEditor({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [configuration, id, blockedByDesign, needsOrigin, reconciliation, recovery, retry]); // saved is a notification, not an input to persistence.
+  }, [configuration, id, blockedByDesign, needsJudgeAllowance, needsOrigin, reconciliation, recovery, retry]); // saved is a notification, not an input to persistence.
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (state !== "Saved") {
@@ -172,6 +179,11 @@ export function DraftEditor({
     const settings = usesReconciliation || usesReflectorOrigin(selected) ? undefined : origin?.plan.preview.proposal;
     update({
       agent_design_id: selected.id,
+      ...(usesLocalEmbeddingRetrieval(selected) ? {
+        evaluation_mode: "semantic",
+        judge_prompt_sha256: undefined,
+        ...(selected.id === configuration.agent_design_id ? {} : { judge_attempt_limit: undefined }),
+      } : {}),
       completeness_mode: usesCompleteness(selected) ? configuration.completeness_mode ?? "search" : undefined,
       completeness_input_ids: selected.id === configuration.agent_design_id ? configuration.completeness_input_ids : undefined,
       input_mode: selected.reuse_extraction_from ? "saved" : "fresh",
@@ -192,6 +204,7 @@ export function DraftEditor({
       update({
         ...(isBenchmark ? {
           benchmark_v4_sha256: null,
+          evaluation_mode: undefined, judge_attempt_limit: undefined, judge_prompt_sha256: undefined,
           agent_design_id: undefined,
           completeness_mode: undefined,
           completeness_input_ids: undefined,
@@ -262,12 +275,12 @@ export function DraftEditor({
         request_id: freezeId.current,
         expected_revision: revision.current,
       });
-      if (unified) {
+      if (unified && !localEmbeddings) {
         await authorizeReviewedRun(id, result, preview, freezeId.current);
       }
       freezeId.current = crypto.randomUUID();
       setReview(null);
-      frozen(result.id, unified);
+      frozen(result.id, unified && !localEmbeddings);
     } catch (error) {
       setFreezeError((error as Error).message);
     } finally {
@@ -287,15 +300,16 @@ export function DraftEditor({
     {freezeError && <p role="alert">Could not submit the Run. {freezeError}</p>}
     <ReviewSummary preview={preview} />
   </>;
+  const startOnFreeze = unified && !localEmbeddings;
   const freezeButton = <button type="button" disabled={busy} onClick={() => void freeze()}>
-    {working ? unified ? "Starting…" : "Freezing…" : unified ? "Authorize and Run" : "Freeze Run"}
+    {working ? startOnFreeze ? "Starting…" : "Freezing…" : startOnFreeze ? "Authorize and Run" : "Freeze Run"}
   </button>;
-  const freezeNote = completeness
-    ? "One approval covers all Evidence Completeness attempts. Exact-only evaluation."
-    : recovery
-    ? "One approval covers recovery planning and conditional reassessment. No new evidence judge calls."
+  const freezeNote = localEmbeddings
+    ? "Freeze the Run first to review its exact plan and combined approval."
+    : configuration.evaluation_mode === "exact_only"
+    ? "One approval covers graph generation for this exact-only diagnostic."
     : unified
-    ? "One approval covers the Agent Design and the evidence assessment."
+    ? "One approval covers the Agent Design and canonical semantic evaluation."
     : "Freezing saves the configuration for this Run. You start execution separately.";
   const configurationFields = (
     <div className="draft-configuration" hidden={!!nextRunDialog && reviewing}>
@@ -320,6 +334,24 @@ export function DraftEditor({
             const next = designs.find(item => item.id === identity);
             if (next) selectDesign(next);
           }} />
+          <label>
+            Benchmark evaluation
+            <select value={localEmbeddings ? "semantic" : configuration.evaluation_mode ?? "semantic"} disabled={busy || localEmbeddings}
+              onChange={event => {
+                const evaluation_mode = event.target.value === "exact_only" ? "exact_only" : "semantic";
+                update(evaluation_mode === "exact_only"
+                  ? { evaluation_mode, judge_attempt_limit: undefined, judge_prompt_sha256: undefined }
+                  : { evaluation_mode });
+              }}>
+              <option value="semantic">Canonical semantic evaluation</option>
+              {!localEmbeddings && <option value="exact_only">Exact-only diagnostic</option>}
+            </select>
+          </label>
+          {configuration.evaluation_mode !== "exact_only" && <label>
+            Maximum semantic judgment attempts
+            <input type="number" min={0} max={10000} disabled={busy} value={configuration.judge_attempt_limit ?? (localEmbeddings ? "" : 192)}
+              onChange={event => update({ judge_attempt_limit: event.target.value === "" ? undefined : Number(event.target.value) })} />
+          </label>}
           {designAvailable && design?.reuse_extraction_from && (origins.length > 0 ? (
             <label>
               {originLabel}

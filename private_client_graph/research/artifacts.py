@@ -108,6 +108,9 @@ _RECOVERY_SCORING_DIGEST = 'fbadf9743e15a732badef55ee0cb5f543c4b33ea68bbac79927b
 _COMPLETENESS_SCORING_DIGEST = '5bc0a790951d382eacec75800809c6a2b6df23eac9f9c6c907753fa2a028ec0e'
 _COMPOSABLE_EXECUTION_SCORING_DIGEST = '1465cfdc67b9fc6cbea69e4ea1a1501f10cfdc20222d9f28c3ec8e5bab3e88a0'
 _SHARED_PRUNING_SCORING_DIGEST = '3a10afb571ea80a15bd0e96b260cde93f8b87713731a83ac460c6c212d15830e'
+_RETRIEVED_HYBRID_SCORING_DIGEST = '54b426b03769a0a7709ca11a336c5d01f62dd3d148ff2634c6edb1cc6bcdd2c4'
+_RETRIEVED_HYBRID_PROVIDER_LIMIT_DIGEST = 'be84c2e4bab72b4789009edb017326e43fc7cc815a7f84dc086235741f56cd25'
+_DENSE_HYBRID_SCORING_DIGEST = '58262b4e9089c89a4d76538e1ccbefc426263603ef8f839a2f42b968f15206d9'
 
 
 def benchmark_v4_scoring_identity(digest: str) -> str:
@@ -117,7 +120,8 @@ def benchmark_v4_scoring_identity(digest: str) -> str:
                   _REASONED_RECONCILIATION_SCORING_DIGEST, _HYBRID_RECONCILIATION_SCORING_DIGEST,
                   _RELIABILITY_SPRINT_SCORING_DIGEST, _REFLECTOR_SCORING_DIGEST, _EXACT_EDGE_REFLECTOR_SCORING_DIGEST,
                   _NO_ECHO_PILOT_SCORING_DIGEST, _RECOVERY_SCORING_DIGEST, _COMPLETENESS_SCORING_DIGEST,
-                  _COMPOSABLE_EXECUTION_SCORING_DIGEST, _SHARED_PRUNING_SCORING_DIGEST):
+                  _COMPOSABLE_EXECUTION_SCORING_DIGEST, _SHARED_PRUNING_SCORING_DIGEST, _RETRIEVED_HYBRID_SCORING_DIGEST,
+                  _RETRIEVED_HYBRID_PROVIDER_LIMIT_DIGEST, _DENSE_HYBRID_SCORING_DIGEST):
         return _LEGACY_V4_SCORING_DIGEST
     return digest
 
@@ -230,7 +234,7 @@ class Bundle:
             hashes = manifest['provenance']['prompt_hashes']
             if any(hashes.get(stage) != digest for stage, digest in self.plan.agent_design.prompt_hashes.items()):
                 raise ValueError('Frozen prompts do not match the Agent Design commitment')
-            if self.plan.is_hybrid_reconciliation:
+            if self.plan.uses_final_supported_response:
                 from private_client_graph.extraction.final_supported_relationships import FinalSupportedResponse
                 from .retained_inputs import value_digest
 
@@ -261,13 +265,13 @@ class Bundle:
 
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256 and plan.agent_design is None:
             plan = plan.model_copy(update={'agent_design': plan.benchmark_design().commit()})
-        if (isinstance(plan, RunPlan) and plan.is_hybrid_reconciliation
+        if (isinstance(plan, RunPlan) and plan.uses_final_supported_response
                 and plan.agent_design != plan.benchmark_design().commit()):
             raise ValueError('New Hybrid Runs require the current prompt commitment')
         if (isinstance(plan, RunPlan) and plan.is_evidence_recovery
                 and not executable_recovery_contract(plan.agent_design)):
             raise ValueError('New Evidence Recovery Runs require the current planning contract')
-        reconciliation = (reconciliation_prompt(hybrid=plan.is_hybrid_reconciliation)
+        reconciliation = (reconciliation_prompt(hybrid=plan.uses_final_supported_response, retrieved=plan.is_retrieved_reconciliation)
                           if isinstance(plan, RunPlan) and plan.is_reconciliation else None)
         reflection = None
         if isinstance(plan, RunPlan) and plan.is_reflection:
@@ -284,7 +288,7 @@ class Bundle:
         if isinstance(plan, RunPlan) and plan.benchmark_v4_sha256:
             manifest['provenance']['extractor_version'] = plan.extractor_version
             manifest['provenance']['benchmark_v4_scoring_sha256'] = benchmark_v4_scoring_digest()
-            if plan.is_hybrid_reconciliation or plan.is_reflection:
+            if plan.uses_final_supported_response or plan.is_reflection:
                 manifest['provenance']['response_schema_sha256'] = plan.benchmark_design().response_schema_sha256
             if plan.is_evidence_recovery:
                 manifest['provenance'].update(_recovery_provenance(plan))
@@ -431,6 +435,9 @@ class Bundle:
             raise ValueError('Cannot finish an unreserved attempt')
         write_json_once(self.path / 'attempts' / f'{attempt_id}.finished.json',
                         {**observation, 'attempt_id': attempt_id, 'finished_at': utc_now()})
+        if isinstance(self.plan, (RunPlan, RetainedGraphPlan)) and not attempt_id.startswith('evidence-'):
+            from .live_accounting import require_graph_usage_within_approval
+            require_graph_usage_within_approval(self.plan, observation)
 
     def attempts(self) -> list[dict[str, Any]]:
         attempts = []
