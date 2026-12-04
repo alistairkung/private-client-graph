@@ -25,17 +25,22 @@ class DecisionWindow:
     used: int
     ceiling: int
 
-    def context(self, inherited: list[dict]) -> dict:
+    def context(self, inherited: list[dict], notebook: Notebook) -> dict:
+        current = [{**entry, 'observation': bounded(entry['observation'], 550)}
+                   for entry in list(notebook.reads.values())[-5:]]
+        notes = [entry['research_note'] for entry in notebook.entries.values() if 'research_note' in entry]
+        questions = notes[-1]['remaining_gaps'] if notes else [
+            'What can the completed comparison establish, and what remains uncertain?',
+            'How does the result change the case for the available alternatives?',
+        ]
         return {
             'mode': self.mode, 'attempts_remaining': max(0, self.ceiling - self.used),
             'protected_completion_attempts': min(_COMPLETION_CALLS, max(0, self.ceiling - self.used)),
             'unproductive_turns': self.progress.drift, 'consecutive_corrections': self.progress.corrections,
             'acquired_evidence': [bounded(record, 1000) for record in inherited],
             'outstanding_decision': 'Select a retained untested intervention, propose a falsifiable comparison, or explain why none is informative and feasible.',
-            'open_questions': [
-                'What can the completed comparison establish, and what remains uncertain?',
-                'How does the result change the case for the available alternatives?',
-            ],
+            'checkpoint_evidence': current,
+            'open_questions': bounded(questions, 700),
         }
 
     @property

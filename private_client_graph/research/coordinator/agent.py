@@ -350,7 +350,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                         window = decision_window(inherited, notebook.outcomes, decision.reasoning_calls,
                                                  completion_only=not can_continue)
                         names, feedback, closing = window.tools, window.feedback, window.mode == 'close'
-                        decision_progress = {'decision_checkpoint': window.context(inherited)}
+                        decision_progress = {'decision_checkpoint': window.context(inherited, notebook)}
                     else:
                         names = _legacy_decision_menu(names)
                         feedback = (
