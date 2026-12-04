@@ -1,22 +1,26 @@
 """Owner grant and resource commitments on the existing research task ledger."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 from typing import Literal
 
-from pydantic import AwareDatetime, Field
+from pydantic import AwareDatetime, Field, model_validator
 
-from private_client_graph.research.benchmark_v5.case import preflight_case
-from private_client_graph.research.benchmark_v5.contracts import CaseRequest, Contract, Key, Text
+from private_client_graph.research.benchmark_v5.case import CasePlan, preflight_case
+from private_client_graph.research.benchmark_v5.contracts import CaseRequest, Contract, Key, Limits, Text
 from private_client_graph.research.benchmark_v5.providers import ModelRoute, construction_route
 from private_client_graph.research.benchmark_v5.storage import (
-    JournalIntegrityError, LiveAuthority, private_root, put_record, read_record,
+    Journal, JournalIntegrityError, LiveAuthority, private_root, put_record, read_record,
 )
+from private_client_graph.research.benchmark_v5.workflow import planned_capacity, require_path_capacity
 from private_client_graph.research.artifacts import checksum
 from private_client_graph.research.live_accounting import initialize_task, read_task, task_lock, task_state
 from private_client_graph.research.retained_inputs import value_digest
+
+from .history import inspect_retained_history
 
 
 REPOSITORY = Path(__file__).resolve().parents[3]
@@ -46,6 +50,7 @@ class HistoricalRun(Contract):
     scope: str = Field(pattern=r'^[a-f0-9]{64}$')
     revision: str = Field(pattern=r'^[a-f0-9]{40}$')
     artifact: str = Field(pattern=r'^[a-f0-9]{64}$')
+    custody: Path | None = None
 
 
 class StudySpec(Contract):
@@ -53,8 +58,10 @@ class StudySpec(Contract):
     desired_cases: int = Field(gt=0, le=100)
     attempts: int = Field(gt=0, le=10_000)
     max_usd: Decimal = Field(gt=0)
-    deadline: AwareDatetime
+    deadline: AwareDatetime | None = None
+    dispatch_window_seconds: int | None = Field(default=None, gt=0)
     case_policy: CaseRequest
+    extended_case_limits: Limits | None = None
     approved_history: tuple[HistoricalRun, ...] = ()
     max_active_children: int = Field(default=1, ge=1, le=1)
     interpretation_turns: int = Field(default=2, ge=1)
@@ -65,9 +72,20 @@ class StudySpec(Contract):
         Design(id='extractor-v1', version=1), Design(id='extractor-v2', version=2),
     )
 
+    @model_validator(mode='after')
+    def check_window(self):
+        if (self.deadline is None) == (self.dispatch_window_seconds is None):
+            raise ValueError('Choose one absolute deadline or an authorization-relative dispatch window')
+        return self
+
     @property
     def budget(self) -> Budget:
         return Budget(attempts=self.attempts, usd=self.max_usd)
+
+
+class CasePathCapacity(Budget):
+    input_tokens: int
+    output_tokens: int
 
 
 class StudyPlan(Contract):
@@ -76,6 +94,9 @@ class StudyPlan(Contract):
     revision: str
     code: dict[str, str]
     case_policy_digest: str
+    case_path: CasePathCapacity
+    extended_case_policy_digest: str | None = None
+    extended_case_path: CasePathCapacity | None = None
     route: ModelRoute
     operations: tuple[str, ...] = ('development_commission', 'paired_evaluation', 'coordinator_reasoning')
 
@@ -92,39 +113,98 @@ class StudyPlan(Contract):
 def preview_study(spec: StudySpec) -> StudyPlan:
     if spec.case_policy.visibility != 'development':
         raise ValueError('A Coordinator grant is limited to development Cases and results')
-    if any(not run.root.is_absolute() for run in spec.approved_history):
+    if any(not run.root.is_absolute() or (run.custody is not None and not run.custody.is_absolute())
+           for run in spec.approved_history):
         raise ValueError('Approved historical Run roots must be absolute')
     if len({run.label for run in spec.approved_history}) != len(spec.approved_history):
         raise ValueError('Approved historical Run labels must be unique')
+    standard = preflight_case(spec.case_policy)
+    # Native defaults depend on whether a route field was supplied. Freeze the resolved policy.
+    spec = spec.model_copy(update={'case_policy': standard.request})
+    extended = None
+    if spec.extended_case_limits is not None:
+        _verify_extended_limits(spec.case_policy.limits, spec.extended_case_limits)
+        extended = preflight_case(spec.case_policy.model_copy(update={'limits': spec.extended_case_limits}))
+    for reference in spec.approved_history:
+        inspect_retained_history(reference)
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=REPOSITORY, text=True).strip()
     files = sorted(Path(__file__).parent.glob('*.py'))
     plan = StudyPlan(spec=spec, revision=revision,
                      code={path.name: checksum(path.read_bytes()) for path in files},
-                     case_policy_digest=preflight_case(spec.case_policy).digest,
+                     case_policy_digest=standard.digest, case_path=_case_path_capacity(standard),
+                     extended_case_policy_digest=extended.digest if extended else None,
+                     extended_case_path=_case_path_capacity(extended) if extended else None,
                      route=construction_route().model_copy(update={'input_limit': 65536}))
     if not plan.interpretation.fits(spec.budget) or spec.attempts <= spec.interpretation_turns:
         raise ValueError('The grant must cover interpretation and at least one research action')
     return plan
 
 
+def _case_path_capacity(plan: CasePlan) -> CasePathCapacity:
+    request = plan.request
+    with TemporaryDirectory(prefix='pcg-case-path-') as directory:
+        journal = Journal(Path(directory), request.limits, None)
+        require_path_capacity(request, journal)
+        routes = planned_capacity(request.qualification, journal, request)
+    return CasePathCapacity(attempts=len(routes), usd=sum((route.reservation for route in routes), Decimal(0)),
+                            input_tokens=sum(route.input_limit for route in routes),
+                            output_tokens=sum(route.output_limit for route in routes))
+
+
+def _verify_extended_limits(standard: Limits, extended: Limits) -> None:
+    capacity_fields = {'attempts', 'max_usd', 'seconds', 'total_input_tokens', 'total_output_tokens', 'tool_execution'}
+    if standard.model_dump(exclude=capacity_fields) != extended.model_dump(exclude=capacity_fields):
+        raise ValueError('An extended Case allowance must preserve the approved native policies')
+    for field in capacity_fields - {'tool_execution'}:
+        before, after = getattr(standard, field), getattr(extended, field)
+        if (before is None and after is not None) or (before is not None and (after is None or after < before)):
+            raise ValueError('An extended Case allowance must preserve or increase each finite capacity')
+    before_tools, after_tools = standard.tool_execution, extended.tool_execution
+    if before_tools is None or after_tools is None:
+        if before_tools != after_tools:
+            raise ValueError('An extended allowance must preserve native remediation policy')
+        return
+    identity = {'version', 'stages', 'reviewer_reconsideration'}
+    if before_tools.model_dump(include=identity) != after_tools.model_dump(include=identity):
+        raise ValueError('An extended allowance must preserve the approved tool and reviewer policy')
+    for stage in before_tools.stages:
+        before = before_tools.limits_for(stage).model_dump()
+        after = after_tools.limits_for(stage).model_dump()
+        if any(after[field] < value for field, value in before.items()):
+            raise ValueError('An extended allowance cannot reduce a corrective-stage limit')
+
+
+def _resolved_deadline(spec: StudySpec, authorized_at: datetime) -> datetime:
+    if spec.deadline is not None:
+        return spec.deadline
+    assert spec.dispatch_window_seconds is not None
+    return authorized_at + timedelta(seconds=spec.dispatch_window_seconds)
+
+
 def authorize_study(root: Path, spec: StudySpec, *, approved_digest: str, approval_reference: str) -> StudyPlan:
     plan = preview_study(spec)
     if approved_digest != plan.digest or not approval_reference.strip():
         raise ValueError('Owner approval must bind the exact Coordinator plan')
-    if spec.deadline <= datetime.now(timezone.utc):
-        raise ValueError('The study deadline has passed')
     root = private_root(root)
     if not (root / 'live-task.json').exists():
         initialize_task(root, 'Benchmark v5 Research Coordinator')
     ledger = study_ledger(root)
     with task_lock(ledger):
         grant = ledger / 'coordinator' / 'grant.json'
-        if not grant.exists() and (
-            any((ledger / 'authorizations').glob('*.json')) or any((ledger / 'reservations').glob('*.json'))
-        ):
+        if grant.exists():
+            retained_plan, retained_approval = open_grant(root)
+            if retained_plan != plan or retained_approval != approval_reference:
+                raise ValueError('The retained owner grant cannot be replaced')
+            return plan
+        if any((ledger / 'authorizations').glob('*.json')) or any((ledger / 'reservations').glob('*.json')):
             raise ValueError('A Coordinator grant requires a fresh task ledger')
+        authorized_at = datetime.now(timezone.utc)
+        deadline = _resolved_deadline(spec, authorized_at)
+        if deadline <= authorized_at:
+            raise ValueError('The study deadline has passed')
         put_record(grant, {'plan': plan.model_dump(mode='json'), 'digest': plan.digest,
-                           'approval_reference': approval_reference})
+                           'approval_reference': approval_reference, 'authorized_at': authorized_at.isoformat(),
+                           'dispatch_deadline': deadline.isoformat()})
     return plan
 
 
@@ -133,11 +213,26 @@ def study_ledger(root: Path) -> Path:
 
 
 def open_grant(root: Path) -> tuple[StudyPlan, str]:
-    record = read_record(study_ledger(root) / 'coordinator' / 'grant.json')
+    record = _grant_record(root)
     plan = StudyPlan.model_validate(record['plan'])
     if record['digest'] != plan.digest:
         raise ValueError('Retained study grant differs from its approved commitment')
+    if 'authorized_at' in record:
+        authorized_at = datetime.fromisoformat(record['authorized_at'])
+        if _resolved_deadline(plan.spec, authorized_at) != datetime.fromisoformat(record['dispatch_deadline']):
+            raise JournalIntegrityError('The dispatch window differs from the retained grant')
     return plan, record['approval_reference']
+
+
+def _grant_record(root: Path) -> dict:
+    return read_record(study_ledger(root) / 'coordinator' / 'grant.json')
+
+
+def dispatch_deadline(root: Path, plan: StudyPlan) -> datetime:
+    record = _grant_record(root)
+    if plan.spec.deadline is not None:
+        return plan.spec.deadline
+    return datetime.fromisoformat(record['dispatch_deadline'])
 
 
 class CapacityError(ValueError):
@@ -158,7 +253,7 @@ def reserve_capacity(root: Path, key: str, digest: str, bound: Budget, *,
     plan, approval = open_grant(root)
     ledger = study_ledger(root)
     with task_lock(ledger):
-        if datetime.now(timezone.utc) >= plan.spec.deadline:
+        if datetime.now(timezone.utc) >= dispatch_deadline(root, plan):
             raise CapacityError('The study deadline has passed')
         if (ledger / 'coordinator' / 'cancel.json').exists():
             raise CapacityError('The owner cancelled the study')

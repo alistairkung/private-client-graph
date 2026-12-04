@@ -2,6 +2,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import json
 
+import pytest
+
 from private_client_graph.research.benchmark_v5.providers import OpenRouter, ProviderResponse
 from private_client_graph.research.coordinator.agent import run_study
 from private_client_graph.research.coordinator.authority import StudySpec, authorize_study, preview_study
@@ -288,3 +290,195 @@ def test_preservation_grant_requires_graph_delivery_and_evidence_guards(tmp_path
     state = run_study(root, reason=reason, case_provider=no_dispatch, candidate=no_dispatch)
     assert state['rounds'] == []
     assert state['budget']['attempts_used'] == 2
+
+
+@pytest.mark.parametrize('study_attempts, admitted_attempt_limit', [(100, 52), (50, 40)])
+def test_owner_window_and_extended_case_allowance_are_bound_once(tmp_path, study_attempts, admitted_attempt_limit):
+    from datetime import datetime
+    from private_client_graph.research.benchmark_v5.storage import read_record
+    from private_client_graph.research.coordinator.authority import study_ledger
+
+    root = tmp_path / 'study'
+    policy = request()
+    plan = approval(root, attempts=study_attempts, deadline=None, dispatch_window_seconds=28_800,
+                    extended_case_limits=policy.limits.model_copy(update={'attempts': 52, 'max_usd': Decimal('7')}))
+    actions = [
+        call('commit_round', **round_plan()),
+        call('commission', round_id='first', cohort='target', slot='one', brief='An operative appointment.',
+             extended_resources=True, resource_rationale='Allow the independently verified repair path enough headroom.'),
+    ]
+    if study_attempts == 50:
+        actions.append(call('commission', round_id='first', cohort='target', slot='one',
+                            brief='An operative appointment.'))
+    actions.extend([
+        call('await_case', round_id='first', slot='one'),
+        call('close_round', round_id='first', rationale='Resource-envelope rehearsal.'),
+        call('finish', reason='no_useful_action', interpretation='The qualified Case used approved headroom.'),
+    ])
+
+    def unexpected(_):
+        raise AssertionError('This rehearsal does not evaluate a design.')
+
+    replies = iter(actions)
+
+    def reason(packet):
+        if study_attempts == 50 and packet.payload['last_tool_result'].get('status') == 'rejected':
+            assert packet.payload['last_tool_result']['reason'] == (
+                'Insufficient grant capacity for this operation and protected work')
+        return next(replies)
+
+    state = run_study(root, reason=reason, case_provider=RecordedCaseTransport(), candidate=unexpected)
+    grant_path = study_ledger(root) / 'coordinator' / 'grant.json'
+    original = read_record(grant_path)
+    authorize_study(root, plan.spec, approved_digest=plan.digest, approval_reference='fixture-owner')
+    assert read_record(grant_path) == original
+    assert (datetime.fromisoformat(original['dispatch_deadline']) -
+            datetime.fromisoformat(original['authorized_at'])).total_seconds() == 28_800
+    assert state['terminal']['reason'] == 'no_useful_action'
+    case_id = state['round_progress']['first']['commissioning'][0]['case_id']
+    submission = read_record(root / 'v5-cases' / case_id / 'submission.json')
+    assert submission['plan']['request']['limits']['attempts'] == admitted_attempt_limit
+    assert submission['authority']['task_cap'] == study_attempts
+    assert verify_study(root)['rounds']['first']['commissioning']['cases'][0]['disposition'] == 'admitted'
+
+
+def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, monkeypatch):
+    from argparse import Namespace
+    from types import SimpleNamespace
+
+    import httpx2
+    import yaml
+
+    from private_client_graph.research.coordinator.__main__ import _dispatch
+    from private_client_graph.research.coordinator.authority import REPOSITORY
+    from test_benchmark_v5_objective_case import utility
+    from test_semantic_evidence import _judgment
+
+    root = tmp_path / 'study'
+    spec = StudySpec.model_validate(yaml.safe_load(
+        (REPOSITORY / 'research/protocols/benchmark-v5-first-coordinator-study.yml').read_text()))
+    preview = preview_study(spec)
+    assert preview.case_path.attempts == 202
+    assert preview.extended_case_path.attempts == 242
+    authorize_study(root, spec, approved_digest=preview.digest, approval_reference='fixture-owner')
+
+    plan = round_plan() | {'judge_calls': 1, 'guardrails': {
+        'maximum_true_positive_removals': 0, 'maximum_new_unavailable': 0,
+        'evidence': {'metric': 'proof_completion', 'minimum_delta': 0},
+    }}
+    plan['hypothesis']['mechanism'] = 'PRIVATE RESEARCH MECHANISM: operative appointments.'
+    actions = iter([
+        call('commit_round', **plan),
+        call('commission', round_id='first', cohort='target', slot='one', brief='PRIVATE STUDY BRIEF',
+             extended_resources=True, resource_rationale='Protect an independently confirmed rewrite.'),
+        call('await_case', round_id='first', slot='one'),
+        call('assess_case', round_id='first', slot='one', eligible=True, rationale='The deed states the role.',
+             evidence=[{'source_id': 'deed', 'quote': 'Marta Bell is trustee of Alder Trust.'}]),
+        call('evaluate', round_id='first'),
+        call('finish', reason='no_useful_action', interpretation='The fixture reached only one development history.'),
+    ])
+    stages = []
+    graph_stages = []
+    baseline = DocumentaryProvider()
+    alternate_quote = 'Marta Bell was appointed to serve as trustee of Alder Trust.'
+
+    def case_reply(body, wire):
+        data = wire['documentary_input']
+        if 'tools' in body:
+            names = {tool['function']['name'] for tool in body['tools']}
+            assert body['reasoning']['effort'] == 'high'
+            if 'commit_round' in names:
+                last = data['last_tool_result']
+                if last.get('status') == 'rejected':
+                    pytest.fail(last['reason'])
+                return next(actions)
+            if stages.count('draft_repair') == 0 and 'repair_draft' in names:
+                stages.append('draft_repair')
+                return call('repair_draft', rationale='Correct an unfinished signature.',
+                            findings=[{'source_id': 'deed', 'reason': 'Unfinished signature.'}], briefs=[])
+            stages.append('accept')
+            return call('accept', rationale='The record is complete.')
+        schema = body['response_format'].get('json_schema', {})
+        stage = schema['name'].removeprefix('pcg_case_') if schema else wire['required_json_schema']['title']
+        stages.append(stage)
+        if stage == 'author':
+            wording = ('Signed [name].' if stages.count('author') == 1 else
+                       f'Marta Bell is trustee of Alder Trust. {alternate_quote}')
+            return ProviderResponse(output={'title': 'Appointment', 'text': wording})
+        if stage == 'review':
+            assert set(data) == {'sources', 'cutoff', 'ontology'}
+            assert '[name]' not in str(data) and 'PRIVATE' not in str(data)
+        if stage == 'adjudicate':
+            assert body['provider']['only'] == ['google-ai-studio']
+            reply = baseline(SimpleNamespace(stage=stage, payload=data))
+            reply.output['rulings'][0]['single_source_check'] = 'complete_no_alternative'
+            return reply
+        if stage == 'SearchTerms':
+            return ProviderResponse(output={'terms': ['Marta Bell']})
+        if stage == 'BenchmarkUtility':
+            return utility()
+        return baseline(SimpleNamespace(stage=stage, payload=data))
+
+    def route_openrouter(url, **kwargs):
+        body = kwargs['json']
+        assert kwargs['headers']['Authorization'] == 'Bearer fixture-router'
+        assert not body['provider']['allow_fallbacks']
+        response = case_reply(body, json.loads(body['messages'][1]['content']))
+        message = {'content': json.dumps(response.output)}
+        finish = 'stop'
+        if response.tool_calls:
+            finish = 'tool_calls'
+            message = {'tool_calls': response.tool_calls}
+        return httpx2.Response(200, request=httpx2.Request('POST', url), json={
+            'model': body['model'], 'provider': body['provider']['only'][0],
+            'choices': [{'finish_reason': finish, 'message': message}],
+            'usage': {'prompt_tokens': 300, 'completion_tokens': 60, 'cost': '0.001'},
+        })
+
+    def route_deepseek(_client, request, **_kwargs):
+        body = json.loads(request.content)
+        assert 'PRIVATE RESEARCH MECHANISM' not in str(body)
+        assert 'PRIVATE STUDY BRIEF' not in str(body)
+        user = body['messages'][1]['content']
+        if body['model'] == 'deepseek-v4-pro':
+            graph_stages.append('evidence_judge')
+            finish = 'stop'
+            message = {'role': 'assistant', 'content': json.dumps(_judgment(json.loads(user)))}
+        elif body.get('tools'):
+            graph_stages.append('discovery')
+            reply = discover(SimpleNamespace(stage='graph_worker')).payload
+            reply['relationships'][0]['supporting_text'] = alternate_quote
+            tool = body['tools'][0]['function']['name']
+            finish = 'tool_calls'
+            message = {'role': 'assistant', 'content': '', 'tool_calls': [
+                {'id': 'worker-tool', 'type': 'function',
+                 'function': {'name': tool, 'arguments': json.dumps(reply)}}]}
+        else:
+            graph_stages.append('reflection')
+            finish = 'stop'
+            message = {'role': 'assistant', 'content': '{"decisions":[]}'}
+        return httpx2.Response(200, request=request, json={
+            'id': 'fixture-completion', 'model': body['model'], 'object': 'chat.completion', 'created': 1,
+            'choices': [{'index': 0, 'finish_reason': finish, 'message': message}],
+            'usage': {'prompt_tokens': 300, 'completion_tokens': 60, 'total_tokens': 360},
+        })
+
+    monkeypatch.setenv('OPENROUTER_API_KEY', 'fixture-router')
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'fixture-deepseek')
+    monkeypatch.setattr(httpx2, 'post', route_openrouter)
+    monkeypatch.setattr(httpx2.Client, 'send', route_deepseek)
+    monkeypatch.setattr('private_client_graph.research.coordinator.__main__._clean_checkout', lambda: None)
+    status = _dispatch(Namespace(action='run', root=root))
+    assert status['terminal']['reason'] == 'no_useful_action', status
+    assert stages.count('author') == 2 and stages.count('review') == 5
+    assert {'draft_repair', 'adjudicate', 'BenchmarkUtility'} <= set(stages)
+    assert graph_stages.count('discovery') == 2 and graph_stages.count('reflection') == 1, graph_stages
+    assert graph_stages.count('evidence_judge') == 1
+    verified = _dispatch(Namespace(action='verify', root=root))['rounds']['first']
+    assert verified['guardrails'] == {
+        'true_positive_removals': 'pass', 'new_unavailable': 'pass', 'evidence': 'inconclusive'}
+    comparison = verified['comparison']
+    assert comparison['right']['operations']['upstream_run_id'] == verified['baseline']
+    assert comparison['evidence_classification'] == 'descriptive_unequal_assessment'
+    assert 'proof_completion' not in comparison['deltas']
+    assert any(item['path'] == 'reuse_from' for item in comparison['operational_differences'])

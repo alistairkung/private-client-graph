@@ -50,7 +50,14 @@ experimental eligibility are distinct. Check actual qualified Sources and cite d
 for eligibility. Use independent documentary controls when necessary and a shared snapshot across
 the designs. A retained review uses its own sealed parent. Inspect canonical results and paired
 bounds before interpreting. Distinguish delivery failures from scientific deficiencies and
-unresolved adjudication from sampling or model variability. A credible refutation is valuable.
+unresolved adjudication from sampling or model variability. When the incumbent spends Evidence
+judge attempts, native comparison uses its settled judgments for overlapping pairs, or uses
+zero new treatment judge attempts if the incumbent assessment cannot be reused. Honor the
+native comparison's withheld formal Evidence claims. A credible refutation is valuable.
+
+A justified commission can request the owner's extended native resource envelope. Choose it before
+submission when the documentary work warrants extra recovery capacity. A submitted Case retains its
+exact plan while it continues. All child reservations share the same study grant.
 
 With a failed Case or a capability limitation, record the preferred and achievable experiments,
 their implications and any justified tool improvement. Replan within the mandate; defer a hypothesis
@@ -143,8 +150,10 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     packet = Packet(stage='coordinate', prompt=_PROMPT, route=route, output_schema={},
                     payload={'research_objective': study.plan.spec.objective,
                              'desired_independent_cases': study.plan.spec.desired_cases,
-                             'dispatch_deadline': study.plan.spec.deadline.isoformat(),
+                             'dispatch_deadline': study.deadline.isoformat(),
                              'approved_case_limits': study.plan.spec.case_policy.limits.model_dump(mode='json'),
+                             'extended_case_limits': (study.plan.spec.extended_case_limits.model_dump(mode='json')
+                                                      if study.plan.spec.extended_case_limits else None),
                              'require_preservation': study.plan.spec.require_preservation,
                              'permitted_designs': [row for row in discover_designs() if (
                                  row['design']['id'], row['design']['version']) in {

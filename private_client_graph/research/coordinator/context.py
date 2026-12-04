@@ -9,17 +9,18 @@ from pydantic import Field
 from private_client_graph.research.benchmark_v5.case import case_result
 from private_client_graph.research.benchmark_v5.contracts import Contract, Key
 from private_client_graph.research.benchmark_v5.storage import put_record, read_record
-from private_client_graph.workbench.run_inspection import read_run
 
 from .authority import REPOSITORY
 from .contracts import InspectDocument, RoundRef, Slot
+from .history import inspect_retained_history
 from .study import Study
 
 
 BRIEF = (
     'README.md', 'GLOSSARY.md', 'docs/agent_architectures/README.md', 'docs/workflows/agent-designs.md',
     'docs/evaluation-methodology.md', 'docs/workflows/benchmark-v5.md',
-    'docs/agent_architectures/parallel-discovery-reflector.md', 'docs/agent_architectures/reflector-no-echo-ablation.md',
+    'docs/agent_architectures/parallel-discovery.md', 'docs/agent_architectures/parallel-discovery-reflector.md',
+    'docs/agent_architectures/reflector-no-echo-ablation.md',
     'docs/agent_architectures/hybrid-child-experiments.md',
     'research/results/benchmark-v4-semantic-reliability/supplementary-results.md',
 )
@@ -40,7 +41,7 @@ def brief(study: Study) -> dict:
         for name in BRIEF:
             text = _repository_text(study, name)
             references[name] = text[:1100]
-        history = [run.model_dump(mode='json', exclude={'root'}) for run in study.plan.spec.approved_history]
+        history = [run.model_dump(mode='json', exclude={'root', 'custody'}) for run in study.plan.spec.approved_history]
         put_record(path, {'revision': study.plan.revision, 'references': references, 'approved_history': history})
     return read_record(path)
 
@@ -105,21 +106,7 @@ def inspect_history(study: Study, action: HistoryQuery) -> dict:
     approved = next((run for run in study.plan.spec.approved_history if run.label == action.label), None)
     if approved is None:
         raise ValueError('Choose an owner-approved Benchmark v4 development Run')
-    if not approved.root.is_dir() or approved.root.is_symlink() or approved.root.stat().st_mode & 0o077:
-        raise ValueError('Approved historical artifacts require an existing owner-only root')
-    detail = read_run(approved.root, approved.experiment_id, approved.run_id)
-    if (detail.benchmark_v4 is None or detail.benchmark is None
-        or detail.benchmark.scope_identity != approved.scope
-        or detail.artifact_digest != approved.artifact
-        or detail.provenance.get('git_sha') != approved.revision):
-        raise ValueError('Historical Run does not match the owner-approved v4 artifact and scope')
-    result = approved.model_dump(mode='json', exclude={'root'})
-    if not action.condition:
-        return {**result, 'summary': detail.benchmark_v4.model_dump(mode='json'),
-                'conditions': [item.condition for item in detail.benchmark.observations]}
-    row = next((observation.benchmark for observation in detail.observations if observation.benchmark
-                and observation.benchmark.condition == action.condition), None)
-    if row is None:
-        raise ValueError('Choose a Condition in the approved historical Run')
-    return {**result, 'condition': row.condition, 'outcome': row.outcome, 'failure': row.failure_detail,
-            'diagnostic': bounded(row.model_dump(mode='json', exclude={'expected', 'parsed_prediction'}), 7000)}
+    result = inspect_retained_history(approved, action.condition)
+    if 'diagnostic' in result:
+        result['diagnostic'] = bounded(result['diagnostic'], 7000)
+    return result

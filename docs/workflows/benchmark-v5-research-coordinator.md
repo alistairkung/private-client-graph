@@ -30,37 +30,57 @@ has its own custody.
 | Independent, qualified, study-eligible histories | 6 |
 | Total paid provider attempts | 600 |
 | Total reserved expenditure | USD 180 at committed rates |
-| Dispatch deadline | 8 hours from the proposed start, resolved to an absolute UTC deadline at approval |
+| Dispatch deadline | 8 hours from owner authorization, with the resulting UTC deadline retained in the grant |
 | Active paid child workflows | 1, with native bounded qualification parallelism |
 | Protected interpretation capacity | 4 Coordinator turns |
 
-Six histories gives the Coordinator room to replicate a contrast across
-independent documentary histories in a small development study.
-The planning estimate allows up to twelve Case commissions with per-Case
-ceilings of 36 attempts and USD 6, plus 64 frontier turns including the four
-protected for interpretation. Evaluating six admitted histories requires
-12 Discovery worker attempts and at most six Reflector attempts. A planning
-allowance of 24 Evidence judgments per arm leaves up to 48 judgment attempts
-within the estimate. These planning allocations total at most 562 attempts.
-They give the Coordinator room for commissioning attrition, qualification
-recovery and follow-up within the grant. Actual evaluator and Case preflights
-determine capacity. Unavailable or indeterminate Evidence outcomes remain
-visible if the matched assessment cannot settle within its budget.
+Six is the target for qualified, independent histories eligible for the study.
+The Coordinator manages attrition and allocation within the study grant.
+[First study profile](../../research/protocols/benchmark-v5-first-coordinator-study.yml)
 
-Use the registered GPT-5.5 frontier route with high reasoning for the
-Coordinator. The pinned route reserves up to USD 1.277952 per turn for 65,536
-input and 24,576 completion tokens. Sixty-four turns, twelve USD 6 Case
-ceilings and two evaluation arms at the committed graph and Evidence rates
-fit within the proposed USD 180 ceiling. The headroom is budget capacity.
-Actual provider receipts and unresolved charges are retained separately.
+The native Case profile uses objective-driven frontier construction and
+pre-freeze reflection. It enables stage-specific corrections, one draft
+repair, bounded same-history repair, reauthoring or extension when warranted,
+and independent qualification with five blind reviewer seats and Gemini
+Evidence adjudication. Both approved resource envelopes retain this same
+scientific policy.
+
+| Full native Case path | Attempts reserved | USD reserved | Native window |
+| --- | ---: | ---: | ---: |
+| Standard | 202 | 85.082112 | 2 hours |
+| Extended, with a retained commissioning rationale | 242 | 107.016192 | 4 hours |
+
+These are full-path contingency reservations. The shared study ledger releases
+unused capacity when each Case settles. The Coordinator can select the
+extended envelope before submitting a justified commission and continue a
+submitted Case using its exact native plan. Serial commissioning protects the
+next required control path, both evaluation arms and interpretation. More
+controls may be commissioned in sequence as capacity settles. The requested
+six histories may remain out of reach if commissions use much of the envelope
+or independent qualification fails.
+
+The Coordinator uses the registered GPT-5.5 frontier route with high
+reasoning. Its committed ceiling is USD 1.277952 for a reasoning turn with
+65,536 input and 24,576 completion tokens. At each action, native preflight
+establishes the current Case or evaluation reservation. Provider receipts and
+unresolved charges remain available in the retained records.
 [V5 route and reservation policies](benchmark-v5-native-construction.md) ·
 [V5 evaluation authorization](benchmark-v5.md#snapshot-and-evaluation)
 
-The approved checkout and provider-free fixture suite must pass before live
-authorization. Fresh-case completion rates, portfolio independence and
-provider route availability still need live evidence. The historical
-retained continuation exercised one development history.
-[Benchmark v5 implementation and limitations](https://github.com/alistairkung/private-client-graph/pull/255)
+Fresh-case completion rates, portfolio independence and live route availability
+still need evidence. The retained benchmark continuation covered one
+development history. The fresh-case profile is exercised with simulated
+responses through the production transports.
+[Benchmark v5 implementation](https://github.com/alistairkung/private-client-graph/pull/255)
+
+The task ledger admits each semantic Evidence pair once. If the parent has
+paid judgments, its settled assessment supplies receipts for matching
+treatment packets. If its assessment is unavailable as a donor, the
+treatment proceeds without new paid judgments. Native comparison records
+either operational difference and withholds formal Evidence deltas under
+unequal assessment. The report retains individual Evidence outcomes and
+states when this limits the comparison. Graph comparisons still use the
+sealed parent and the same snapshot.
 
 ### Acceptance criteria
 
@@ -86,38 +106,11 @@ retained continuation exercised one development history.
 
 ## Operator interface
 
-Provide a private artifact root and a YAML grant specification. Resolve the
-deadline and review the exact digest before retaining owner authorization.
-
-```yaml
-objective: >-
-  Determine under what documentary circumstances exact-edge reflection removes
-  unsupported relationships while preserving supported relationships, Evidence
-  quality and graph delivery relative to the sealed Parallel Discovery parent.
-desired_cases: 6
-attempts: 600
-max_usd: "180"
-deadline: "<owner-supplied ISO 8601 UTC deadline>"
-interpretation_turns: 4
-require_preservation: true
-permitted_designs:
-  - {id: parallel-discovery, version: 1}
-  - {id: parallel-discovery-reflector, version: 2}
-case_policy:
-  limits: {attempts: 36, max_usd: "6", seconds: 2700, parallelism: 5}
-  qualification:
-    search_followup: true
-    adjudicator: {model: google/gemini-3.8-flash, provider: google-ai-studio, family: google}
-    seats:
-      - {id: r1}
-      - {id: r2}
-      - id: r3
-        route: {model: openai/gpt-5-mini, provider: openai, family: openai}
-      - id: r4
-        route: {model: openai/gpt-5-mini, provider: openai, family: openai}
-      - id: r5
-        route: {model: anthropic/claude-haiku-4.5, provider: anthropic, family: anthropic}
-```
+Provide a private artifact root and a YAML grant specification. The
+[checked-in profile](../../research/protocols/benchmark-v5-first-coordinator-study.yml)
+supplies the first study limits. Add the approved historical references to
+the private specification and review the digest. The eight-hour dispatch
+window begins with separate owner authorization and survives a worker restart.
 
 ```sh
 uv run --locked python -m private_client_graph.research.coordinator --root "$STUDY_ROOT" preflight study.yml
@@ -136,11 +129,12 @@ response remains charged.
 
 The initial brief reads pinned repository documentation and the registered
 design catalogue. Optional `approved_history` entries in the owner-approved
-grant provide named, read-only v4 Workbench Run inspections. Each entry
-carries its private root, Experiment and Run IDs, repository revision,
-benchmark scope identity and artifact digest. The Coordinator uses the
-approved label to inspect individual Conditions. The Workbench may require
-its existing private Benchmark v4 custody to reconstruct an approved Run.
+grant provide named, read-only inspections of settled v4 Runs. Each entry
+binds its private root, Experiment and Run IDs, repository revision, qualified
+benchmark scope, and artifact digest. It can also identify the native private
+reference custody. The Coordinator can inspect the canonical qualified results
+and per-Condition diagnostics by label. Archival reads use the retained Run
+and its original lineage.
 
 The provider-free integration exercises the native Coordinator tools, Case
 qualification, snapshot selection, the retained Reflector comparison,

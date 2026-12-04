@@ -13,7 +13,7 @@ from private_client_graph.research.benchmark_v5.case import (
 from private_client_graph.research.benchmark_v5.comparison import (
     ComparisonPlan, ConfigurationChange, freeze_comparison,
 )
-from private_client_graph.research.benchmark_v5.contracts import CaseResult, Hypothesis as CaseHypothesis
+from private_client_graph.research.benchmark_v5.contracts import CaseResult, Hypothesis as CaseHypothesis, Limits
 from private_client_graph.research.benchmark_v5.evaluation import (
     EvaluationRequest, EvaluationResult, cancel_evaluation, continue_evaluation, discover_designs, evaluation_status,
     preflight_evaluation, submit_evaluation, verify_evaluation,
@@ -31,7 +31,7 @@ from private_client_graph.research.execution import Provider
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.research.semantic_evidence.assessment import Judge
 
-from .authority import (Budget, CapacityError, Design, available, open_grant, reserve_capacity,
+from .authority import (Budget, CapacityError, Design, available, dispatch_deadline, open_grant, reserve_capacity,
                         settle_capacity, study_ledger, verify_capacity)
 from .contracts import CloseRound, Commission, Eligibility, RoundPlan, RoundRef, RunRef, Slot
 from .outcomes import round_result, round_summary
@@ -65,6 +65,7 @@ class Study:
         self.root = root.resolve()
         self.directory = study_directory(self.root)
         self.plan, _ = open_grant(self.root)
+        self.deadline = dispatch_deadline(self.root, self.plan)
         self.executor = executor
         self.case_provider = _CaseBoundary(case_provider, self.check_dispatch)
         self.candidate = candidate
@@ -77,7 +78,7 @@ class Study:
             raise JournalIntegrityError('Native Case Generation recorded a shared integrity stop')
         if (self.directory / 'cancel.json').exists():
             raise CapacityError('The owner cancelled the study')
-        if datetime.now(timezone.utc) >= self.plan.spec.deadline:
+        if datetime.now(timezone.utc) >= self.deadline:
             raise CapacityError('The study deadline has passed')
 
     def commit_round(self, round_plan: RoundPlan) -> dict:
@@ -126,12 +127,13 @@ class Study:
         key = self._operation_key(action.round_id, f'case-{action.slot}')
         needed = self._paired_budget(round_plan) + self.plan.interpretation
         needed += self._protected_controls(round_plan, eligibility, cohort.name)
-        authority = reserve_capacity(self.root, key, case_plan.digest, _case_budget(case_plan.request.limits),
-                                     protected=needed, kind='case')
+        bound = _case_budget(case_plan.request.limits)
+        authority = reserve_capacity(self.root, key, case_plan.digest, bound, protected=needed, kind='case')
         identity = submit_case(self.root, case_plan, request_key=key, authority=authority)
         put_record(path, {'case_id': identity, 'request': action.model_dump(mode='json'), 'operation': key})
         self.pending[identity] = dispatch_case(self.root, identity, self.case_provider, executor=self.executor)
-        return {'case_id': identity, 'slot': action.slot, 'state': 'submitted'}
+        return {'case_id': identity, 'slot': action.slot, 'state': 'submitted',
+                'reserved': bound.model_dump(mode='json')}
 
     def case_progress(self, action: Slot) -> dict:
         record = self._case(action)
@@ -225,11 +227,12 @@ class Study:
             return read_record(result_path)
         design = plan.baseline if label == 'baseline' else plan.treatment
         case_count = len(inspect_snapshot(self.root, snapshot).roster)
-        arm_budget = _arm_budget(design, case_count, plan.judge_calls)
+        judgments, donors = _assessment_policy(directory, plan.judge_calls, parent)
+        arm_budget = _arm_budget(design, case_count, judgments)
         requires_parent = _design_row(design)['upstream'] is not None
         request = EvaluationRequest(snapshot=snapshot, design=design.id, design_version=design.version,
                                     execution_mode='live', max_usd=arm_budget.usd, task_cap=self.plan.spec.attempts,
-                                    seconds=plan.run_seconds, judge_calls=plan.judge_calls,
+                                    seconds=plan.run_seconds, judge_calls=judgments, reuse_from=donors,
                                     upstream_run_id=parent if requires_parent else None)
         native = preflight_evaluation(self.root, request)
         key = self._operation_key(plan.round_id, label)
@@ -244,8 +247,14 @@ class Study:
             if requires_parent:
                 changes.append(ConfigurationChange(path='upstream_run', before=None, after=parent))
             old = read_record(directory / 'baseline-run.json')['usd_ceiling']
-            operational = [] if old == str(request.max_usd) else [
-                {'path': 'max_usd', 'before': old, 'after': str(request.max_usd)}]
+            operational: list[dict] = []
+            if old != str(request.max_usd):
+                operational.append({'path': 'max_usd', 'before': old, 'after': str(request.max_usd)})
+            if judgments != plan.judge_calls:
+                operational.append({'path': 'judge_calls', 'before': plan.judge_calls, 'after': judgments})
+            if donors:
+                operational.append({'path': 'reuse_from', 'before': [],
+                                    'after': [f'{identity}@{native.donor_commitments[identity]}' for identity in donors]})
             comparison = freeze_comparison(self.root, ComparisonPlan.model_validate({
                 'incumbent': parent, 'candidate': native, 'intended_treatment': plan.hypothesis.contrast,
                 'comparison_kind': _comparison_kind(plan), 'permitted_differences': changes,
@@ -269,7 +278,7 @@ class Study:
         return self._retain_completed_run(directory, label, key, result)
 
     def _require_time_for_run(self, seconds: int) -> None:
-        remaining = (self.plan.spec.deadline - datetime.now(timezone.utc)).total_seconds()
+        remaining = (self.deadline - datetime.now(timezone.utc)).total_seconds()
         if remaining < seconds + 1:
             raise CapacityError('The native Run window exceeds the remaining study deadline')
 
@@ -342,8 +351,14 @@ class Study:
         hypothesis = CaseHypothesis(question=plan.hypothesis.contrast, capability=plan.hypothesis.mechanism,
                                     expected_observation=plan.hypothesis.prediction,
                                     disconfirming_observation=plan.hypothesis.disconfirmation)
+        limits = self.plan.spec.case_policy.limits
+        if action.extended_resources:
+            if self.plan.spec.extended_case_limits is None:
+                raise ValueError('The owner grant has no extended Case envelope')
+            limits = self.plan.spec.extended_case_limits
         return preflight_case(self.plan.spec.case_policy.model_copy(update={
             'hypothesis': hypothesis, 'documentary_brief': action.brief, 'objective': action.objective,
+            'limits': limits,
         }))
 
     def _freeze_snapshot(self, directory: Path, plan: RoundPlan) -> str:
@@ -408,12 +423,13 @@ class Study:
             plan.treatment, _allocation(plan), plan.judge_calls)
 
     def _protected_controls(self, plan: RoundPlan, decisions: list[dict], commissioning: str) -> Budget:
-        count = 0
-        for group in plan.cohorts:
-            if group.control:
-                eligible = sum(row['eligible'] and row['cohort'] == group.name for row in decisions)
-                count += max(0, group.minimum - eligible - (group.name == commissioning))
-        return _case_budget(self.plan.spec.case_policy.limits, count)
+        controls = [group for group in plan.cohorts if group.control]
+        if any(group.name == commissioning for group in controls):
+            return Budget()
+        outstanding = any(sum(row['eligible'] and row['cohort'] == group.name for row in decisions) < group.minimum
+                          for group in controls)
+        # Work is serial. Protect the next control path and recalculate after its settled Case.
+        return _case_budget(self.plan.spec.case_policy.limits) if outstanding else Budget()
 
     @staticmethod
     def _require_unsealed(directory: Path) -> None:
@@ -421,8 +437,8 @@ class Study:
             raise ValueError('The round is already sealed or closed')
 
 
-def _case_budget(limits, count: int = 1) -> Budget:
-    return Budget(attempts=count * limits.attempts, usd=count * limits.max_usd)
+def _case_budget(limits: Limits) -> Budget:
+    return Budget(attempts=limits.attempts, usd=limits.max_usd)
 
 
 def _allocation(plan: RoundPlan) -> int:
@@ -434,6 +450,19 @@ def _design_row(design: Design) -> dict:
         if (row['design']['id'], row['design']['version']) == (design.id, design.version) and row['supported_on_v5']:
             return row
     raise ValueError(f'{design.id} v{design.version} is unavailable for native v5 Evaluation')
+
+
+def _assessment_policy(directory: Path, judge_calls: int, parent: str | None) -> tuple[int, tuple[str, ...]]:
+    if not parent or not judge_calls:
+        return judge_calls, ()
+    result = read_record(directory / 'baseline-result.json')
+    operations = result['operations']
+    if operations['attempts'] == operations['graph_attempts']:
+        return judge_calls, ()
+    # The shared task allows one dispatch per semantic pair. A settled parent can donate its receipts.
+    if result['state'] == 'complete' and result['evidence_state'] in ('complete', 'complete_with_failures'):
+        return judge_calls, (parent,)
+    return 0, ()
 
 
 def _evaluation_budget(graph: int, judges: int) -> Budget:

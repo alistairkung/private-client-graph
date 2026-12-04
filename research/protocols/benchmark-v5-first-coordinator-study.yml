@@ -1,0 +1,69 @@
+# Development study template. The owner binds the private historical Run allowlist in the frozen commitment.
+objective: >-
+  Determine under what documentary circumstances Exact-Edge Reflector v2 removes unsupported relationships
+  while preserving supported relationships, Evidence quality and graph delivery compared with its own
+  sealed Parallel Discovery v1 parent.
+desired_cases: 6
+attempts: 600
+max_usd: '180'
+dispatch_window_seconds: 28800
+interpretation_turns: 4
+require_preservation: true
+permitted_designs:
+  - {id: parallel-discovery, version: 1}
+  - {id: parallel-discovery-reflector, version: 2}
+case_policy:
+  visibility: development
+  qualification:
+    max_sources: 5
+    designer: {model: openai/gpt-5.5, provider: openai, family: openai, output_limit: 24576, timeout_seconds: 240}
+    adjudicator: {model: google/gemini-3.8-flash, provider: google-ai-studio, family: google}
+    search_followup: true
+    threshold: 3
+    seats:
+      - {id: r1}
+      - {id: r2}
+      - {id: r3, route: {model: openai/gpt-5-mini, provider: openai, family: openai, output_limit: 8192}}
+      - {id: r4, route: {model: openai/gpt-5-mini, provider: openai, family: openai, output_limit: 8192}}
+      - {id: r5, route: {model: anthropic/claude-haiku-4.5, provider: anthropic, family: anthropic, output_limit: 8192}}
+  coordination:
+    decisions_per_revision: 10
+    allow_source_extension: true
+    allow_documentary_reauthoring: true
+    reflection: {draft_turns: 6, draft_repairs: 1}
+  limits:
+    attempts: 202
+    max_usd: '85.082112'
+    total_input_tokens: 13238272
+    total_output_tokens: 2244608
+    seconds: 7200
+    parallelism: 5
+    repairs: 1
+    input_context: {}
+    native_construction: true
+    construction_handoff: pcg-v5-construction-handoff-v1
+    tool_execution:
+      stages: [design, author, review]
+      reviewer_reconsideration: true
+      stage_limits:
+        design: {model_turns: 10, tool_actions: 10, input_tokens: 655360, output_tokens: 245760, seconds: 1800}
+        author: {model_turns: 3, tool_actions: 3, input_tokens: 196608, output_tokens: 12288, seconds: 900}
+        review: {model_turns: 8, tool_actions: 8, input_tokens: 524288, output_tokens: 65536, seconds: 1200}
+extended_case_limits:
+  attempts: 242
+  max_usd: '107.016192'
+  total_input_tokens: 15859712
+  total_output_tokens: 2613248
+  seconds: 14400
+  parallelism: 5
+  repairs: 1
+  input_context: {}
+  native_construction: true
+  construction_handoff: pcg-v5-construction-handoff-v1
+  tool_execution:
+    stages: [design, author, review]
+    reviewer_reconsideration: true
+    stage_limits:
+      design: {model_turns: 20, tool_actions: 20, input_tokens: 1310720, output_tokens: 491520, seconds: 3000}
+      author: {model_turns: 5, tool_actions: 5, input_tokens: 327680, output_tokens: 20480, seconds: 1500}
+      review: {model_turns: 8, tool_actions: 8, input_tokens: 524288, output_tokens: 65536, seconds: 1200}

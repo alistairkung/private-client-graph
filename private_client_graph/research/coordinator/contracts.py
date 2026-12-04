@@ -106,6 +106,14 @@ class Commission(Slot):
     cohort: Key
     brief: Text
     objective: Literal['relationship_coverage', 'negative_control'] = 'relationship_coverage'
+    extended_resources: bool = False
+    resource_rationale: str = ''
+
+    @model_validator(mode='after')
+    def justify_headroom(self):
+        if self.extended_resources and not self.resource_rationale.strip():
+            raise ValueError('Explain why the extended Case resource envelope is justified')
+        return self
 
 
 class Eligibility(Slot):
