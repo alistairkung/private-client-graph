@@ -38,8 +38,26 @@ try:
 except (OSError, ValueError):
     sys.exit(78)
 if view == 'detail':
-    from private_client_graph.workbench.run_inspection import read_run
-    print(read_run(root, experiment, run_id).model_dump_json())
+    from types import SimpleNamespace
+    from private_client_graph.workbench import run_inspection
+    from private_client_graph.workbench.workspaces import experiment_path, read_record, run_is_archived
+
+    def selected_experiment(request_root, identity):
+        if request_root != root or identity != experiment:
+            raise ValueError('Historical reads are scoped to one verified Run')
+        path = experiment_path(root, identity)
+        workspace = read_record(path / 'workspace.json')
+        membership = read_record(path / 'runs' / f'{run_id}.json')
+        if (workspace['schema_version'] != 1 or workspace['id'] != identity
+                or membership['experiment_id'] != identity or membership['run_id'] != run_id
+                or run_is_archived(root, identity, run_id)):
+            raise ValueError('Historical Run membership differs from the selected workspace')
+        return SimpleNamespace(run_ids=[run_id])
+
+    # The current Workbench validates the full workspace. The archived reader only needs membership;
+    # its old draft parser cannot recognise newer Agent Designs in the append-only draft history.
+    run_inspection.read_experiment = selected_experiment
+    print(run_inspection.read_run(root, experiment, run_id).model_dump_json())
 elif view == 'diagnostics':
     from private_client_graph.research.benchmark_v4 import configured_custody, load_workload
     from private_client_graph.research.retrieval_diagnostics import diagnose_condition

@@ -1,6 +1,8 @@
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 from private_client_graph.workbench.historical_retrieval import _read_original
 
 
@@ -21,12 +23,31 @@ def test_original_reader_accepts_pre_dense_bm25_verifier(tmp_path, monkeypatch):
         'def verify_retrieval_binding(plan):\n'
         '    assert plan == "sealed"\n')
     (package / 'workbench/artifacts.py').write_text('def artifact_digest(path):\n    return path.name\n')
+    (package / 'workbench/workspaces.py').write_text(
+        'import json\n'
+        'def experiment_path(root, identity):\n'
+        '    return root / "experiments" / identity\n'
+        'def read_record(path):\n'
+        '    return json.loads(path.read_text())\n'
+        'def run_is_archived(root, experiment, run_id):\n'
+        '    return False\n')
     (package / 'workbench/run_inspection.py').write_text(
         'from types import SimpleNamespace\n'
+        'def read_experiment(root, experiment):\n'
+        '    raise ValueError("A newer Agent Design is unavailable in this checkout")\n'
         'def read_run(root, experiment, run_id):\n'
+        '    assert run_id in read_experiment(root, experiment).run_ids\n'
         '    return SimpleNamespace(model_dump_json=lambda: run_id)\n')
     monkeypatch.setenv('PCG_HISTORICAL_RETRIEVAL_CHECKOUT', str(checkout))
     monkeypatch.setenv('PCG_HISTORICAL_RETRIEVAL_PYTHON', sys.executable)
 
     bundle = SimpleNamespace(path=tmp_path / 'runs' / 'sealed')
+    workspace = bundle.path.parent / 'experiments' / 'experiment'
+    (workspace / 'runs').mkdir(parents=True)
+    (workspace / 'workspace.json').write_text('{"schema_version":1,"id":"experiment"}')
+    membership = workspace / 'runs/sealed.json'
+    membership.write_text('{"run_id":"sealed","experiment_id":"experiment"}')
     assert _read_original(bundle, 'detail', 'experiment').strip() == 'sealed'
+    membership.write_text('{"run_id":"different","experiment_id":"experiment"}')
+    with pytest.raises(ValueError, match='Historical retrieval integrity verification failed'):
+        _read_original(bundle, 'detail', 'experiment')
