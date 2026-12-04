@@ -13,18 +13,23 @@ import pytest
 from private_client_graph.models import SourcedExtractionResult
 from private_client_graph.research.artifacts import checksum
 from private_client_graph.research.benchmark_v5.evaluation import run_authorized_evaluation
+from private_client_graph.research.benchmark_v5.protected_rsi import BaselineRecovery, read_rsi_publication
 from private_client_graph.research.benchmark_v5.providers import ProviderResponse
 from private_client_graph.research.benchmark_v5.snapshot import SnapshotSelection, publish_snapshot
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError
 from private_client_graph.research.coordinator import (
     __main__ as cli, rsi_contracts, rsi_live_fixed, rsi_live_graphs,
 )
-from private_client_graph.research.coordinator.authority import ProviderLimits
+from private_client_graph.research.coordinator.authority import (
+    ProviderLimits, authorize_study, available, provider_available, preview_study,
+)
 from private_client_graph.research.coordinator.contracts import CloseRound
 from private_client_graph.research.coordinator.deepseek_reasoning import DIRECT_PROFILE
 from private_client_graph.research.coordinator.rsi_contracts import LiveFixedPolicy, RsiStudyPolicy, StandingRequirements
 from private_client_graph.research.coordinator.study import Study, study_directory, study_status, verify_study
+from private_client_graph.research.provider import _truncated_json_response
 from private_client_graph.research.retained_inputs import value_digest
+from private_client_graph.research.semantic_evidence.assessment import open_plan
 from private_client_graph.rsi.execution import Exchange, Observation
 
 from test_benchmark_v5_fixed_development import BENEFICIARY, ROUTES, v4_archive
@@ -473,3 +478,136 @@ def _candidate_rows():
         trustee | {'source_id': ROUTES[0][1][0], 'supporting_text': ROUTES[0][1][1]},
         beneficiary | {'source_id': BENEFICIARY[0], 'supporting_text': BENEFICIARY[1]},
     ]
+
+
+def test_production_recovery_reuses_baseline_and_continues_after_metered_truncation(
+        tmp_path, monkeypatch, v4_archive):
+    old_root, new_root = tmp_path / 'original', tmp_path / 'replacement'
+    custody, _, _ = v4_archive
+    selection = SnapshotSelection(v4_development=('v4_a0',), rationale='Same original-qualified roster')
+    snapshot = publish_snapshot(old_root, selection, v4_custody=custody)
+    assert publish_snapshot(new_root, selection, v4_custody=custody) == snapshot
+    template = _owner_grant(tmp_path)
+    baseline = template.request.parent
+    monkeypatch.setattr(rsi_contracts, 'HACKATHON_BASELINE', baseline)
+    acceptance = tmp_path / 'acceptance.json'
+    acceptance.write_text(json.dumps({key: test.model_dump(mode='json')
+                                      for key, test in template.test_authority.acceptance.items()}))
+    acceptance.chmod(0o600)
+    env_file = tmp_path / 'trusted.env'
+    env_file.write_text('DEEPSEEK_API_KEY=substituted-deepseek\n')
+    env_file.chmod(0o600)
+    monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
+    _stubs(monkeypatch)
+    monkeypatch.setattr(cli, '_clean_checkout', lambda: None)
+    live = LiveFixedPolicy(acceptance_file=acceptance, acceptance_sha256=checksum(acceptance.read_bytes()),
+                           judge_calls_per_architecture=8, evaluation_seconds=60, max_rounds=2)
+    policy = RsiStudyPolicy(mode='fixed', fixed_snapshot=snapshot.digest, repository=template.repository,
+        baseline=baseline, baseline_tree=template.parent_tree, image=template.image,
+        regression_tests=3, implementation_attempts=2, live=live,
+        standing=StandingRequirements(graph_f1=0, evidence_adjusted_f1=0, maximum_unavailable=0))
+    original = _authorization(old_root, policy, reasoning_profile=DIRECT_PROFILE, max_usd='35',
+        deadline=None, dispatch_window_seconds=900, provider_limits=ProviderLimits(deepseek=35))
+    experiment = intervention_plan() | {'run_seconds': 60, 'judge_calls': 8}
+    actions = iter([call('commit_round', **experiment),
+                    call('close_round', round_id='first', rationale='The recovery checkpoint is verified.'),
+                    call('finish', reason='no_useful_action', interpretation='The substituted checkpoint is complete.')])
+    graph_calls, judge_requests, reasoning_calls = [], [], []
+    old_stage = True
+
+    def deepseek(request):
+        body = json.loads(request.content)
+        if body.get('reasoning_effort') == 'high':
+            assert not old_stage
+            payload = json.loads(body['messages'][-1]['content'])['documentary_input']
+            result = payload['study_status']['rsi']['fixed_baseline']
+            assert result['state'] == 'complete'
+            assert str(old_root) not in str(body) and recovery.source_assessment not in str(body)
+            reply = next(actions)
+            key = f'coordinator-{len(reasoning_calls)}'
+            reasoning_calls.append(reply.tool_calls[0]['function']['name'])
+            frames = _reasoning_frames({'id': key, 'model': body['model'],
+                'choices': [{'finish_reason': 'tool_calls', 'message': {'reasoning_content': 'Fixture',
+                    'tool_calls': [dict(reply.tool_calls[0], id=key)]}}],
+                'usage': {'prompt_tokens': 100, 'completion_tokens': 20}})
+            return httpx.Response(200, content=b''.join(frames), headers={'content-type': 'text/event-stream'})
+        if body.get('response_format') == {'type': 'json_object'}:
+            packet = json.loads(body['messages'][1]['content'])
+            judge_requests.append(packet)
+            response = _response(packet)
+            if len(judge_requests) == (2 if old_stage else 3):
+                completion = response.json()
+                completion['choices'][0]['finish_reason'] = 'length'
+                return httpx.Response(200, json=completion)
+            return response
+        return httpx.Response(200, json={'model': body['model'], 'choices': [],
+                              'usage': {'prompt_tokens': 20, 'completion_tokens': 10}})
+
+    def graph(repository, runtime, sources, model, limit, deadline, completion):
+        graph_calls.append(runtime.candidate)
+        body = {'model': model, 'messages': [{'role': 'user', 'content': 'Bound documentary input.'}]}
+        reply = completion(body)
+        rows = _candidate_rows()
+        rows.append(rows[0] | {'source_id': 'appointment', 'supporting_text': 'Marta Bell accepted'})
+        return Observation(sources_sha256=value_digest([source.model_dump(mode='json') for source in sources]),
+            prediction=SourcedExtractionResult.model_validate({'relationships': rows}), outcome='scored',
+            exchanges=(Exchange(request=body, response=reply, disposition='substituted'),))
+
+    def legacy_transport(error, api_key):
+        if old_stage:
+            raise error
+        return _truncated_json_response(error, api_key)
+
+    monkeypatch.setattr('private_client_graph.research.provider._truncated_json_response', legacy_transport)
+    monkeypatch.setattr(cli.httpx, 'HTTPTransport', lambda **_: httpx.MockTransport(deepseek))
+    monkeypatch.setattr(rsi_live_graphs, 'execute', graph)
+    old_status = cli._dispatch(Namespace(action='run', root=old_root, env_file=env_file))
+    assert old_status['terminal']['reason'] == 'baseline_evaluation_failed'
+    assert 'Unclassified local client' in old_status['terminal']['interpretation']
+    assert len(graph_calls) == 1 and len(judge_requests) == 2 and not reasoning_calls
+    old_replay = verify_study(old_root)
+    run = old_replay['fixed_baseline']['run_id']
+    assessment, digest, _ = open_plan(old_root / 'v5-evidence' / run)
+    assert len(assessment.payable) > 2
+    original_directory = study_directory(old_root)
+    terminal = original_directory / 'terminal.json'
+    graph_path = original_directory / 'fixed-baseline' / 'baseline-run.json'
+    recovery = BaselineRecovery(source_root=old_root, destination_root=new_root,
+        source_grant=original.digest, source_run=run, source_publication=json.loads(graph_path.read_text())['publication'],
+        source_assessment=digest, source_result=checksum((old_root / run / 'v5-report.json').read_bytes()),
+        source_terminal=checksum(terminal.read_bytes()), reused_judgments=1, payable_judgments=len(assessment.payable) - 1)
+    original_balance = available(old_root, original)
+    replacement_policy = policy.model_copy(update={'live': live.model_copy(update={'baseline_recovery': recovery})})
+    spec = original.spec.model_copy(update={'rsi_study': replacement_policy, 'dispatch_window_seconds': 800,
+        'attempts': original_balance.attempts, 'max_usd': original_balance.usd,
+        'provider_limits': provider_available(old_root, original)})
+
+    with pytest.raises(JournalIntegrityError, match='separate owner-only source'):
+        authorize_study(old_root, spec, approved_digest=preview_study(spec).digest, approval_reference='fixture')
+    bad = spec.model_copy(update={'max_usd': original_balance.usd + Decimal('0.01')})
+    with pytest.raises(JournalIntegrityError, match='unused original study authority'):
+        authorize_study(new_root, bad, approved_digest=preview_study(bad).digest, approval_reference='fixture')
+    authorize_study(new_root, spec, approved_digest=preview_study(spec).digest, approval_reference='fixture')
+    with pytest.raises(ValueError, match='cancelled or closed'):
+        run_authorized_evaluation(old_root, run, 'substituted-deepseek')
+    old_stage = False
+
+    status = cli._dispatch(Namespace(action='run', root=new_root, env_file=env_file))
+    assert status['terminal']['reason'] == 'no_useful_action', status
+    assert reasoning_calls == ['commit_round', 'close_round', 'finish']
+    assert graph_calls == [baseline]
+    assert len(judge_requests) == 2 + recovery.payable_judgments
+    assert judge_requests[1] == judge_requests[2] and judge_requests[0] not in judge_requests[2:]
+    result = verify_study(new_root)
+    new_baseline = result['fixed_baseline']
+    assert new_baseline['graph_f1'] == old_replay['fixed_baseline']['graph_f1']
+    assert new_baseline['evidence_state'] == 'complete_with_failures'
+    assert new_baseline['operations']['attempts'] == recovery.payable_judgments
+    binding = new_baseline['operations']['protected_rsi_graph']
+    assert read_rsi_publication(new_root, binding).baseline_recovery == recovery
+    resumed, _, _ = open_plan(new_root / 'v5-evidence' / new_baseline['run_id'])
+    sealed, = resumed.reused.values()
+    assert sealed.origin_run == run and sealed.origin_plan_sha256 == digest
+    assert verify_study(old_root) == old_replay
+    for candidate, trusted in ((new_root, result), (old_root, old_replay)):
+        assert cli._dispatch(Namespace(action='verify', root=candidate)) == trusted

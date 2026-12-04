@@ -58,6 +58,11 @@ def publish_live_arm(root: Path, owner: StudyPlan, pair: ProtectedPair | None, s
         operation=graph_operation(runtime), round_id=round_id, triggering_pair=pair.digest if pair else None,
         cases=tuple(case for case, _ in snapshot.roster),
         calls_per_case=policy.graph_calls_per_case, seconds=seconds)
+    if policy.live is not None and policy.live.baseline_recovery is not None and pair is None:
+        from .rsi_baseline_recovery import publish_recovered_graphs
+
+        check_dispatch()
+        return publish_recovered_graphs(root, owner, binding, snapshot, policy.live.baseline_recovery)
     job = _GraphJob(root, owner, binding)
     job.directory.mkdir(mode=0o700, exist_ok=True)
     with locked(job.directory / '.graph.lock'):

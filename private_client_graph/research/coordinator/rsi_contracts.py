@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 
 from private_client_graph.research.benchmark_v5.contracts import Contract, Key, Text
+from private_client_graph.research.benchmark_v5.protected_rsi import BaselineRecovery
 from private_client_graph.rsi.contracts import Commit, Digest, Disposition, ImplementationRequest
 from private_client_graph.rsi.execution import Observation
 from private_client_graph.rsi.live_authority import allowance
@@ -134,6 +135,7 @@ class LiveFixedPolicy(Contract):
     judge_calls_per_architecture: int = Field(gt=0, le=512)
     evaluation_seconds: int = Field(ge=30, le=3600)
     max_rounds: int = Field(gt=0, le=12)
+    baseline_recovery: BaselineRecovery | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def absolute_acceptance(self):

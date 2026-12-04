@@ -31,12 +31,28 @@ class LiveGraphBinding(Contract):
         return value_digest(self.model_dump(mode='json'))
 
 
+class BaselineRecovery(Contract):
+    """Owner-pinned provenance for a stopped, independently evaluated baseline."""
+
+    source_root: Path
+    destination_root: Path
+    source_grant: Digest
+    source_run: Key
+    source_publication: Digest
+    source_assessment: Digest
+    source_result: Digest
+    source_terminal: Digest
+    reused_judgments: int = Field(gt=0)
+    payable_judgments: int = Field(gt=0)
+
+
 class GraphPublication(Contract):
     admission: Digest
     snapshot: Digest
     observations: dict[Key, Observation] = Field(min_length=1)
     pair: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
     live: LiveGraphBinding | None = Field(default=None, exclude_if=lambda value: value is None)
+    baseline_recovery: BaselineRecovery | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @property
     def digest(self) -> str:
@@ -148,7 +164,11 @@ def _graph_observations(root: Path, publication: GraphPublication, snapshot: Sna
         raise ValueError('Protected RSI graphs require exact development custody or an owner-precommitted fixture pair')
     if set(publication.observations) != {case.case_id for case in cases}:
         raise ValueError('Protected RSI graphs must cover the exact frozen Case roster')
-    if live is not None:
+    if publication.baseline_recovery is not None:
+        from private_client_graph.research.coordinator.rsi_baseline_recovery import verify_recovered_graphs
+
+        verify_recovered_graphs(root, publication, snapshot)
+    elif live is not None:
         from private_client_graph.research.coordinator.rsi_live_graphs import verify_live_graph_receipts
 
         verify_live_graph_receipts(root, publication, snapshot)

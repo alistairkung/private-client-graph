@@ -20,6 +20,10 @@ from .authority import Budget, StudyPlan, graph_budget, reserve_capacity, settle
 from .rsi_live_graphs import LiveGraphTransport, publish_live_arm
 
 
+class BaselineEvaluationError(ValueError):
+    """The completed baseline operation did not produce a usable Evaluation."""
+
+
 def judge_budget(calls: int) -> Budget:
     return Budget(attempts=calls, usd=calls * _maximum(JUDGE_PRICING, JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT))
 

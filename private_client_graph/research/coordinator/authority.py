@@ -266,7 +266,7 @@ def _verify_rsi_study_budget(plan: StudyPlan) -> None:
         calls = policy.live.judge_calls_per_architecture
         semantic = Budget(attempts=calls, usd=calls * _maximum(JUDGE_PRICING, JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT))
         arm = graph_budget(policy.graph_calls_per_case * plan.spec.desired_cases) + semantic
-        required += arm + arm
+        required += (semantic if policy.live.baseline_recovery else arm) + arm
     if (not (required + reasoning).fits(plan.spec.budget)
             or not plan.provider_capacity(deepseek=required, reasoning=reasoning).fits(provider_limits)):
         raise ValueError('RSI study capacity must cover baseline, implementation, Evaluation and protected interpretation')
@@ -327,6 +327,10 @@ def authorize_study(root: Path, spec: StudySpec, *, approved_digest: str, approv
         if (not snapshot.selection.v4_development or len(snapshot.roster) != plan.spec.desired_cases
                 or not snapshot.weight.numerator):
             raise ValueError('Live fixed mode requires the exact qualified Benchmark v4 development roster')
+        if policy.live.baseline_recovery is not None:
+            from .rsi_baseline_recovery import recovery_source
+
+            recovery_source(root, plan, snapshot, policy.live.baseline_recovery)
     if not (root / 'live-task.json').exists():
         initialize_task(root, 'Benchmark v5 Research Coordinator')
     ledger = study_ledger(root)

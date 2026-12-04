@@ -45,7 +45,9 @@ from .rsi_implementation import (
     ImplementationTransport, dispatch_implementation, implementation_active, reconcile_implementation, verify_implementation,
 )
 from .rsi_live_graphs import LiveGraphTransport, reconcile_live_graphs
-from .rsi_live_fixed import architecture_budget, architecture_directory, evaluate_architecture, settle_architecture
+from .rsi_live_fixed import (
+    BaselineEvaluationError, architecture_budget, architecture_directory, evaluate_architecture, settle_architecture,
+)
 from .rsi_operations import active_rsi_jobs, admit_recorded_rsi, cancel_rsi_jobs, verify_rsi_jobs
 from .rsi_rounds import (
     GraphTransport, admitted_runtime, baseline_runtime, evaluate_arm, incumbent, job_key, prepare_implementation,
@@ -329,8 +331,11 @@ class Study:
             put_record(directory / 'baseline-run.json', record)
             put_record(directory / 'baseline-result.json', read_record(cache / 'result.json'))
         report = _verified_fixed_baseline(self.root, self.directory, self.plan)
-        if report['state'] != 'complete' or not any(case['outcome'] == 'scored' for case in report['cases']):
-            raise CapacityError('The independent baseline did not deliver a usable fixed Evaluation')
+        if (report['state'] != 'complete' or report['evidence_state'] not in ('complete', 'complete_with_failures')
+                or not any(case['outcome'] == 'scored' for case in report['cases'])):
+            reason = report['execution_stop'] or 'No usable canonical baseline result'
+            raise BaselineEvaluationError(
+                f"Independent baseline Evaluation {report['state']} (Evidence {report['evidence_state']}): {reason}")
 
     def _evaluate_rsi(self, directory: Path, plan: RoundPlan) -> dict:
         policy = self.plan.spec.rsi_study

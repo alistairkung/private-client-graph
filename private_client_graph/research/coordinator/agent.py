@@ -46,6 +46,7 @@ from .rsi_contracts import (
 from .rsi_implementation import ImplementationTransport, implementation_active, reconcile_implementation
 from .rsi_rounds import GraphTransport, architecture_references
 from .rsi_tooling import FixedRoundTerms, VerifyReference, describe_architectures, resolve_document, resolve_round
+from .rsi_live_fixed import BaselineEvaluationError
 from .rsi_live_graphs import LiveGraphTransport
 from .rsi_diagnostics import DevelopmentFailureRequest, development_failure_packet, development_failure_result
 from .study import Study, cancel_study, implementation_jobs, read_round_plan, study_directory, study_status
@@ -188,8 +189,10 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
                     reconcile_implementation(root, directory, plan, key=key)
             study.initial_fixed_baseline()
             _work(study, reason)
-        except (CapacityError, BudgetExceeded) as error:
+        except (BaselineEvaluationError, CapacityError, BudgetExceeded) as error:
             terminal = _stop_reason(study)
+            if isinstance(error, BaselineEvaluationError) and terminal == 'limits_reached':
+                terminal = 'baseline_evaluation_failed'
             cancel_study(root, owner=False)
             study.reconcile_terminal()
             _terminal(study, terminal, str(error))
