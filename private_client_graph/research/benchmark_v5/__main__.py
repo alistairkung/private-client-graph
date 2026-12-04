@@ -74,6 +74,7 @@ def main(argv=None):
     command = subs.add_parser('publish')
     command.add_argument('selection', type=Path)
     command.add_argument('--owner-reference')
+    command.add_argument('--v4-custody', type=Path)
     for action in ('evaluation-preflight', 'evaluation-submit'):
         command = subs.add_parser(action)
         command.add_argument('request', type=Path)
@@ -127,7 +128,7 @@ def _dispatch(args):
         return {'digest': portfolio.digest, **portfolio.model_dump(mode='json')}
     if args.action == 'publish':
         snapshot = publish_snapshot(root, SnapshotSelection.model_validate(_yaml(args.selection)),
-                                    owner_reference=args.owner_reference)
+                                    owner_reference=args.owner_reference, v4_custody=getattr(args, 'v4_custody', None))
         return {'digest': snapshot.digest, **snapshot.model_dump(mode='json')}
     if args.action in ('evaluation-preflight', 'evaluation-submit', 'evaluation-continue'):
         return _evaluation(args)

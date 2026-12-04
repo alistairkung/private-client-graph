@@ -203,3 +203,89 @@ path. Paid or reused pair judgments require a separately authorized native
 live Evaluation Run. A future RSI graph handoff must bind its trusted graph
 transport separately from semantic judge authority so the resulting Run can
 replay with the correct attempt accounting.
+
+## Provider-free RSI integration
+
+The shared Coordinator accepts an opt-in `rsi_study` policy and distinct
+`provider_limits`. A genuine study's starting commit is
+`718b66243a584b9af931bc4846e289cab2a708ae`. Provider-free tests use a
+separate fixture baseline. The Coordinator can read that sealed starting
+application and its own admitted candidate objects and notebook. The coding
+sandbox receives only its authorized candidate tree and study ancestry.
+Archived human architecture runs stay outside the study projection.
+
+Both modes use the same round, implementation, test, canonical Evaluation,
+notebook, accounting and promotion paths.
+
+- `fixed` uses every Case in one owner-pinned development snapshot. It can
+  accept native v5 development Cases or the original-qualified development
+  subset of Benchmark v4. Its findings are scoped to optimization on the
+  fixed roster.
+- `generated` commissions development Cases through native v5, retains
+  independent qualification and freezes the selected cohort before paired
+  execution. The provider-free test exercises a single successful commission.
+  It supplies no estimate of the live qualification rate.
+
+For v4 development, publish a `SnapshotSelection` with the allowed
+`v4_development` Case IDs and a rationale. Provide the absolute private
+custody directory on first publication with
+`benchmark_v5 publish <selection.yml> --v4-custody <private-directory>`.
+The adapter verifies the frozen qualification register, ordered Sources, and
+approved Evidence alternatives. The report identifies `original_qualification`.
+The selection excludes held-out Cases, architecture results, and historical
+scoring output.
+
+The Coordinator commits an intervention, justified Git parent, comparator,
+acceptance criteria and experimental thresholds. Trusted code prepares
+intervention tests separately, runs the existing OpenCode and independent
+admission path, and binds the exact runtime to both Evaluation arms. A
+hypothesis can be supported while a guardrail blocks intervention success.
+Promotion requires eligible paired incumbent evidence and a recorded
+Coordinator decision. Another admitted parent can be selected in a
+subsequent round, subject to the original baseline lineage. Interrupted
+implementation retains its original reservation and outcome on resume.
+
+The owner-side final fixture reads an untouched snapshot from a separate
+custody root with its own task authority. It seals the verified incumbent
+and original baseline in the exact comparison plan and passes only the
+required Sources to disposable per-Case execution. Final run details stay
+under the owner reference. Release makes the cohort unavailable for a new
+untouched claim. A study with no eligible promotion returns
+`no_eligible_finalist` before final dispatch.
+
+The integrated Python entry point currently requires substituted graph,
+coding and judge transports. The test sequence verifies the Coordinator
+tool loop and ledger with controlled responses. The pinned Docker boundary
+suite verifies the existing candidate sandbox, OpenCode and runtime checks
+separately. A genuine study still requires the live protected graph and
+judge adapters, independently authored acceptance for production research,
+autonomous capability admission under the shared grant, and verification
+of broad regression coverage and documentary exposure for the chosen
+research population.
+
+### Resource preflight
+
+Keep the working ceilings at USD 35 DeepSeek and USD 16 OpenRouter for
+development, with USD 12 on each provider reserved under independent final
+authority. Reconcile balances before seeking live permission.
+
+| Retained native Case profile | Existing outer reservation | Staged first complete path | Staged path and four interpretation turns |
+| --- | ---: | ---: | ---: |
+| Standard | USD 85.082112 | USD 33.607680 | USD 38.719488 |
+| Extended | USD 107.016192 | USD 50.396160 | USD 55.507968 |
+
+Staged validation protects mandatory independent review and Evidence work
+before optional drafting and rechecks required capacity before a revision.
+The shared ledger still reserves the configured outer Case bound before
+dispatch. Verified OpenRouter attempt charges can release unused capacity
+on settlement. Missing or uncertain receipts keep their conservative
+charge. The lower staged path changes admission arithmetic. It provides no
+evidence of improved qualification yield.
+
+Both retained Case profiles exceed the development OpenRouter ceiling
+even at their staged first-path minimums. Fixed mode avoids development
+Case Generation, leaving the final cohort's independent commissioning
+and Evaluation allowances protected. Authorizing a generated study still
+requires a separately verified, scientifically sufficient profile that
+fits the provider ceilings, including the actual final Case commissioning
+bounds. The small native fixture demonstrates control flow only.

@@ -1,5 +1,6 @@
 """Primary single-Matter interface. Retained artifacts own admission and replay."""
 from concurrent.futures import Executor, Future
+from decimal import Decimal
 import fcntl
 from importlib.metadata import version
 from pathlib import Path
@@ -21,8 +22,8 @@ from .providers import PRICE_POLICY, CaseProvider, OpenRouter, ProviderResponse,
 from .qualification import criteria_results, votes
 from .remediation import RemediationFailure
 from .reviewer import REVIEWER_CONTRACT, ReviewerResponse, canonicalize_review
-from .storage import (AttemptFailure, Cancelled, Journal, LiveAuthority, bind_live_authority, case_dir, locked,
-                      private_root, put_record, read_record, retry_slot)
+from .storage import (AttemptFailure, Cancelled, CaseCapacity, Journal, JournalIntegrityError, LiveAuthority,
+                      bind_live_authority, case_dir, locked, private_root, put_record, read_record, retry_slot)
 from .workflow import PROMPTS, case_graph, validate_stage_output
 
 
@@ -90,6 +91,10 @@ def submit_case(root: Path, plan: CasePlan, *, request_key: str,
     if authority and (authority.plan_digest != plan.digest or authority.task_cap <= 0
                       or not authority.approval_reference.strip()):
         raise ValueError('Authorization must bind the exact plan and shared allowance')
+    if authority and (capacity := authority.case_capacity) and (
+            request_key != capacity.operation or plan.request.limits.attempts > capacity.attempts
+            or plan.request.limits.max_usd > capacity.usd):
+        raise ValueError('Case limits or request key differ from the Coordinator capacity commitment')
     if plan.request.visibility == 'untouched' and not authority:
         raise ValueError('Untouched cases require explicit owner authorization')
     identity = value_digest(['pcg-v5-case', TypeAdapter(Key).validate_python(request_key)])[:32]
@@ -130,7 +135,7 @@ def continue_case(root: Path, identity: str, provider: CaseProvider, *,
             raise ValueError('Authorized live execution is required before dispatch')
         if type(provider) is OpenRouter and native_evidence_route(plan.request.qualification.adjudicator):
             provider = CaseOpenRouter(provider._api_key)
-        journal = Journal(directory, plan.request.limits, provider)
+        journal = Journal(directory, plan.request.limits, provider, staged_completion=_staged_completion(directory))
         journal.reconcile_live()
         with SqliteSaver.from_conn_string(str(directory / 'checkpoint.sqlite')) as saver:
             outcome = _execute(root, identity, plan, journal, saver)
@@ -141,7 +146,7 @@ def continue_case(root: Path, identity: str, provider: CaseProvider, *,
 def verify_case(root: Path, identity: str, *, owner_reference: str | None = None) -> CaseResult:
     directory, plan = _load_case(root, identity)
     result = case_result(root, identity, owner_reference=owner_reference)
-    journal = Journal(directory, plan.request.limits, None, replay=True)
+    journal = Journal(directory, plan.request.limits, None, replay=True, staged_completion=_staged_completion(directory))
     journal.reconcile_live()
     if journal.digests() != result.receipt_digests:
         raise ValueError('Case receipt inventory or integrity differs')
@@ -149,6 +154,30 @@ def verify_case(root: Path, identity: str, *, owner_reference: str | None = None
     if replay != result:
         raise ValueError('Case outcome differs from provider-free replay')
     return replay
+
+
+def verified_case_usage(root: Path, identity: str, plan_digest: str, ledger: Path,
+                        capacity: CaseCapacity) -> tuple[int, Decimal]:
+    """Verify the native terminal cost receipts under the caller's shared task lock."""
+    directory = case_dir(root, identity)
+    binding = read_record(directory / 'submission.json')
+    plan = CasePlan.model_validate(binding['plan'])
+    result = CaseResult.model_validate(read_record(directory / 'result.json'))
+    authority = binding['authority']
+    approval = read_record(ledger / 'authorizations' / f'v5-{identity}.json')
+    task_id = read_record(ledger / 'task.json')['task_id']
+    if (plan.digest != plan_digest or binding['plan_digest'] != plan_digest or authority is None
+            or authority['plan_digest'] != plan_digest or authority.get('case_capacity') != capacity.model_dump(mode='json')
+            or plan.request.limits.attempts > capacity.attempts or plan.request.limits.max_usd > capacity.usd
+            or approval != {**authority, 'task_id': task_id, 'kind': 'v5-case'} or result.case_id != identity):
+        raise JournalIntegrityError('Case cost receipts differ from the approved capacity commitment')
+    journal = Journal(directory, plan.request.limits, None, replay=True)
+    if journal.digests() != result.receipt_digests:
+        raise JournalIntegrityError('Case cost receipt inventory or integrity differs')
+    attempts, reserved, charged = journal.verified_provider_usage(ledger)
+    if (attempts, reserved) != (result.attempts, result.reserved_usd):
+        raise JournalIntegrityError('Case accounting differs from the terminal receipt')
+    return attempts, charged
 
 
 def case_result(root: Path, identity: str, *, owner_reference: str | None = None) -> CaseResult:
@@ -203,6 +232,11 @@ def _require_case_visibility(directory: Path, plan: CasePlan, owner_reference: s
 
 def _case_released(root: Path, identity: str) -> bool:
     return any(identity in read_record(path)['cases'] for path in (root / 'v5-releases').glob('*.json'))
+
+
+def _staged_completion(directory: Path) -> bool:
+    authority = read_record(directory / 'submission.json')['authority']
+    return bool(authority and authority.get('staged_completion'))
 
 
 def _runtime_origin() -> dict:

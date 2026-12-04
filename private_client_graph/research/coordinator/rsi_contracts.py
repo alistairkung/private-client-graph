@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import Field, model_validator
 
-from private_client_graph.research.benchmark_v5.contracts import Contract, Key
+from private_client_graph.research.benchmark_v5.contracts import Contract, Key, Text
 from private_client_graph.rsi.contracts import Commit, Digest, Disposition, ImplementationRequest
 from private_client_graph.rsi.execution import Observation
 from private_client_graph.rsi.live_authority import allowance
@@ -104,6 +104,7 @@ class RsiImplementationGrant(Contract):
 
 class RsiImplementationDispatch(Contract):
     stage: Literal['implementation']
+    round_id: Key | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class RsiImplementationOutcome(Contract):
@@ -111,3 +112,59 @@ class RsiImplementationOutcome(Contract):
     implementation: ImplementationAdmission | None
     reserved_attempts: int
     maximum_reserved_usd: Decimal
+
+
+HACKATHON_BASELINE = '718b66243a584b9af931bc4846e289cab2a708ae'
+
+
+class StandingRequirements(Contract):
+    graph_f1: float = Field(ge=0, le=1)
+    evidence_adjusted_f1: float = Field(ge=0, le=1)
+    maximum_unavailable: int = Field(ge=0)
+
+
+class RsiStudyPolicy(Contract):
+    mode: Literal['fixed', 'generated']
+    repository: Path
+    baseline: Commit = HACKATHON_BASELINE
+    baseline_tree: Commit
+    image: Digest
+    regression_tests: int = Field(ge=1)
+    standing: StandingRequirements
+    stopping_condition: Text | None = None
+    implementation_attempts: int = Field(gt=0, le=allowance('coding').calls)
+    implementation_seconds: int = Field(default=120, ge=1, le=600)
+    graph_calls_per_case: int = Field(default=4, ge=1, le=12)
+    fixed_snapshot: Digest | None = None
+    fixture: bool = False
+
+    @model_validator(mode='after')
+    def validate_custody(self):
+        if not self.repository.is_absolute():
+            raise ValueError('RSI requires an absolute owner-side candidate repository')
+        if self.baseline != HACKATHON_BASELINE and not self.fixture:
+            raise ValueError('A genuine RSI study must start at the sealed Hackathon Baseline')
+        if (self.mode == 'fixed') != bool(self.fixed_snapshot):
+            raise ValueError('Only fixed mode requires one owner-pinned development snapshot')
+        return self
+
+
+class Intervention(Contract):
+    specification: Text
+    acceptance: tuple[Text, ...] = Field(min_length=1, max_length=12)
+    parent: Commit | None = None
+    parent_rationale: Text
+    comparator: Literal['parent', 'incumbent'] = 'parent'
+    additional_ancestry: tuple[Commit, ...] = ()
+    uncertainty: Text
+
+
+class PromoteCandidate(Contract):
+    round_id: Key
+    rationale: Text
+
+
+class FixedCase(Contract):
+    case_id: Key
+    source_id: str = ''
+    offset: int = Field(default=0, ge=0)

@@ -10,9 +10,14 @@ from private_client_graph.research.benchmark_v5.case import case_result
 from private_client_graph.research.benchmark_v5.contracts import Contract, Key
 from private_client_graph.research.benchmark_v5.storage import put_record, read_record
 
+from private_client_graph.research.benchmark_v5.snapshot import load_cases
+from private_client_graph.rsi.git_store import git
+
 from .authority import REPOSITORY
 from .contracts import InspectDocument, RoundRef, Slot
 from .history import inspect_retained_history
+from .rsi_contracts import FixedCase
+from .rsi_rounds import admitted_runtime
 from .study import Study
 
 
@@ -24,6 +29,13 @@ BRIEF = (
     'docs/agent_architectures/hybrid-child-experiments.md',
     'research/results/benchmark-v4-semantic-reliability/supplementary-results.md',
 )
+
+_RSI_BRIEF = ('README.md', 'private_client_graph/candidate.py')
+_RSI_CONTEXT = ('Investigate the sealed starting application and this study’s admitted candidates and '
+                'development observations. General package, model and local service requests depend on '
+                'the standing capability policy. Keep independent acceptance and Evaluation outside '
+                'the editable application.')
+
 
 class InspectCase(Slot):
     source_id: str = ''
@@ -37,17 +49,41 @@ class InspectRound(RoundRef):
 def brief(study: Study) -> dict:
     path = study.directory / 'brief.json'
     if not path.exists():
+        policy = study.plan.spec.rsi_study
         references = {}
-        for name in BRIEF:
-            text = _repository_text(study, name)
+        for name in (_RSI_BRIEF if policy is not None else BRIEF):
+            try:
+                text = _repository_text(study, name)
+            except ValueError:
+                if policy is None:
+                    raise
+                continue
             references[name] = text[:1100]
-        history = [run.model_dump(mode='json', exclude={'root', 'custody'}) for run in study.plan.spec.approved_history]
-        put_record(path, {'revision': study.plan.revision, 'references': references, 'approved_history': history})
+        if policy is not None:
+            put_record(path, {'revision': policy.baseline, 'references': references, 'guidance': _RSI_CONTEXT})
+        else:
+            history = [run.model_dump(mode='json', exclude={'root', 'custody'}) for run in study.plan.spec.approved_history]
+            put_record(path, {'revision': study.plan.revision, 'references': references, 'approved_history': history})
     return read_record(path)
 
 
-def _repository_text(study: Study, name: str) -> str:
+def _repository_text(study: Study, name: str, candidate: str | None = None) -> str:
     path = PurePosixPath(name)
+    policy = study.plan.spec.rsi_study
+    if policy is not None:
+        if (not name or name != path.as_posix() or '..' in path.parts
+                or (name != 'README.md' and not name.startswith(('private_client_graph/', 'docs/')))):
+            raise ValueError('Choose a file from the sealed baseline application')
+        revision = policy.baseline
+        if candidate is not None:
+            runtime = admitted_runtime(study.root, study.directory, study.plan, candidate)
+            revision = runtime.candidate
+        try:
+            return git(policy.repository, 'show', f'{revision}:{name}').decode()
+        except (subprocess.CalledProcessError, UnicodeDecodeError):
+            raise ValueError('No text file matches that path in the admitted application') from None
+    if candidate is not None:
+        raise ValueError('This Coordinator grant has no RSI candidate context')
     allowed = ('docs/', 'private_client_graph/', 'research/results/', 'benchmark_v3/planning/')
     if (name != path.as_posix() or len(path.parts) == 0 or '..' in path.parts or
         (name not in {'README.md', 'GLOSSARY.md'} and not name.startswith(allowed))):
@@ -60,9 +96,11 @@ def _repository_text(study: Study, name: str) -> str:
 
 
 def inspect_document(study: Study, action: InspectDocument) -> dict:
-    lines = _repository_text(study, action.path).splitlines()
+    lines = _repository_text(study, action.path, action.candidate).splitlines()
     offset = action.line - 1
-    return {'path': action.path, 'revision': study.plan.revision, 'line': action.line, 'total_lines': len(lines),
+    policy = study.plan.spec.rsi_study
+    revision = (action.candidate or policy.baseline) if policy else study.plan.revision
+    return {'path': action.path, 'revision': revision, 'line': action.line, 'total_lines': len(lines),
             'excerpt': '\n'.join(lines[offset:offset + 55])[:5200]}
 
 
@@ -81,6 +119,22 @@ def inspect_case(study: Study, action: InspectCase) -> dict:
     return {'case_id': case_id, 'setting': admission.setting, 'contribution': admission.contribution,
             'independence': admission.documentary_independence,
             'sources': [{'id': source.id, 'title': source.title} for source in admission.reference.sources]}
+
+
+def inspect_fixed_case(study: Study, action: FixedCase) -> dict:
+    snapshot = study.fixed_snapshot()
+    case = next((case for case in load_cases(study.root, snapshot) if case.case_id == action.case_id), None)
+    if case is None:
+        raise ValueError('Choose a Case in the owner-pinned development roster')
+    sources = case.reference.sources
+    if not action.source_id:
+        return {'case_id': case.case_id, 'setting': case.setting,
+                'sources': [{'id': source.id, 'title': source.title} for source in sources]}
+    source = next((source for source in sources if source.id == action.source_id), None)
+    if source is None:
+        raise ValueError('Choose a Source in the pinned development Case')
+    return {'case_id': case.case_id, 'source_id': source.id,
+            'excerpt': source.text[action.offset:action.offset + 4500]}
 
 
 def inspect_round(study: Study, action: InspectRound) -> dict:

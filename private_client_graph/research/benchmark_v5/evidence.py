@@ -20,10 +20,11 @@ from private_client_graph.research.semantic_evidence.inputs import (
 from private_client_graph.research.semantic_evidence.reporting import report, snapshot_exact_report
 
 from .contracts import Admission
+from .fixed_development import FixedDevelopmentCase
 from .snapshot import Snapshot
 
 
-def assessment_items(case: Admission, attachments: dict[SemanticEdge, set[EvidencePair]],
+def assessment_items(case: Admission | FixedDevelopmentCase, attachments: dict[SemanticEdge, set[EvidencePair]],
                      *, has_graph: bool) -> list[Item]:
     items = []
     for target in case.reference.proofs:

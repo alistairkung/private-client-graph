@@ -1,0 +1,220 @@
+"""RSI-specific custody and lineage within native Coordinator rounds."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from time import monotonic
+
+from private_client_graph.research.benchmark_v5.comparison import ComparisonPlan, ConfigurationChange, freeze_comparison
+from private_client_graph.research.benchmark_v5.evaluation import (
+    EvaluationRequest, EvaluationResult, continue_evaluation, preflight_evaluation, submit_evaluation,
+)
+from private_client_graph.research.benchmark_v5.protected_rsi import (
+    GraphPublication, ProtectedPair, precommit_rsi_pair, publish_rsi_graph, runtime_digest,
+)
+from private_client_graph.research.benchmark_v5.snapshot import Snapshot, load_cases
+from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, put_record, read_record
+from private_client_graph.research.retained_inputs import value_digest
+from private_client_graph.research.semantic_evidence.assessment import Judge
+from private_client_graph.rsi.contracts import ImplementationRequest, Resources
+from private_client_graph.rsi.execution import Admission, Completion, Observation, execute
+from private_client_graph.rsi.git_store import git
+from private_client_graph.rsi.test_authority import TestAuthority
+
+from .authority import RSI_IMPLEMENTATION, Budget, ProviderLimits, StudyPlan, reserve_capacity
+from .contracts import RoundPlan
+from .rsi_contracts import ImplementationAdmission, RsiImplementationGrant, RsiStudyPolicy
+from .rsi_implementation import ImplementationTransport, verify_implementation
+
+
+@dataclass(frozen=True, repr=False)
+class GraphTransport:
+    completion: Completion
+    model: str = 'deepseek-flash'
+
+
+def job_key(round_id: str) -> str:
+    return f'{RSI_IMPLEMENTATION}-{round_id}'
+
+
+def baseline_runtime(policy: RsiStudyPolicy) -> Admission:
+    runtime = Admission(candidate=policy.baseline, parent=None, tree=policy.baseline_tree, image=policy.image)
+    _verify_runtime(policy.repository, runtime)
+    return runtime
+
+
+def _verify_runtime(repository: Path, runtime: Admission) -> None:
+    parents = git(repository, 'rev-list', '--parents', '-n', '1', runtime.candidate).decode().split()
+    expected = [runtime.candidate, runtime.parent] if runtime.parent else [runtime.candidate]
+    tree = git(repository, 'rev-parse', f'{runtime.candidate}^{{tree}}').decode().strip()
+    if parents != expected or tree != runtime.tree:
+        raise JournalIntegrityError('The runtime differs from the exact admitted Git object')
+
+
+def round_lineage(root: Path, directory: Path, owner: StudyPlan, plan: RoundPlan) -> dict:
+    assert plan.intervention is not None and owner.spec.rsi_study is not None
+    policy = owner.spec.rsi_study
+    current = incumbent(directory, policy)
+    parent = plan.intervention.parent or current
+    others = plan.intervention.additional_ancestry
+    if parent in others or len(set(others)) != len(others):
+        raise ValueError('Additional ancestry must name distinct admitted designs besides the Git parent')
+    for candidate in (parent, *others):
+        admitted_runtime(root, directory, owner, candidate)
+    compare = current if plan.intervention.comparator == 'incumbent' else parent
+    return {'incumbent': current, 'parent': parent, 'comparator': compare, 'additional_ancestry': list(others)}
+
+
+def admitted_runtime(root: Path, directory: Path, owner: StudyPlan, candidate: str) -> Admission:
+    policy = owner.spec.rsi_study
+    assert policy is not None
+    if candidate == policy.baseline:
+        return baseline_runtime(policy)
+    for job in sorted(directory.glob(f'{RSI_IMPLEMENTATION}-*')):
+        path = job / 'result.json'
+        if not path.exists():
+            continue
+        implementation = read_record(path)['implementation']
+        if not implementation or implementation['candidate'] != candidate:
+            continue
+        seal = verify_implementation(root, directory, owner, key=job.name).implementation
+        assert seal is not None
+        if seal.disposition != 'passed' or seal.trusted_tests is None:
+            break
+        target = Admission.model_validate(read_record(job / 'trusted-tests.json')['target'])
+        _verify_runtime(policy.repository, target)
+        return target
+    raise ValueError('Choose an independently admitted parent from this study')
+
+
+def prepare_implementation(directory: Path, policy: RsiStudyPolicy, plan: RoundPlan,
+                           transport: ImplementationTransport) -> str:
+    intervention = plan.intervention
+    assert intervention is not None
+    round_dir = directory / 'rounds' / plan.round_id
+    lineage = read_record(round_dir / 'lineage.json')
+    path = directory / job_key(plan.round_id) / 'grant.json'
+    if not path.exists():
+        if transport.acceptance is None:
+            raise ValueError('The independent intervention acceptance compiler is unavailable')
+        parent = lineage['parent']
+        tree = git(policy.repository, 'rev-parse', f'{parent}^{{tree}}').decode().strip()
+        authority = TestAuthority(baseline=policy.baseline, baseline_tree=policy.baseline_tree,
+                                  regression_tests=policy.regression_tests,
+                                  acceptance=transport.acceptance(intervention))
+        request = ImplementationRequest(parent=parent, intervention=intervention.specification,
+            acceptance=intervention.acceptance, model='rsi/deepseek-v4-pro',
+            resources=Resources(seconds=policy.implementation_seconds, substituted_calls=0))
+        grant = RsiImplementationGrant(repository=policy.repository, parent_tree=tree, image=policy.image,
+            request=request, attempts=policy.implementation_attempts, test_authority=authority)
+        put_record(path, grant.model_dump(mode='json'))
+    verify_intervention_grant(path, policy, plan, lineage)
+    return job_key(plan.round_id)
+
+
+def verify_intervention_grant(path: Path, policy: RsiStudyPolicy, plan: RoundPlan, lineage: dict) -> None:
+    intervention = plan.intervention
+    assert intervention is not None
+    grant = RsiImplementationGrant.model_validate(read_record(path))
+    authority = grant.test_authority
+    if (grant.repository != policy.repository or grant.image != policy.image
+            or grant.attempts != policy.implementation_attempts
+            or grant.request.parent != lineage['parent'] or grant.request.intervention != intervention.specification
+            or grant.request.acceptance != intervention.acceptance
+            or grant.request.resources.seconds != policy.implementation_seconds
+            or grant.request.allowed_paths or grant.request.edit_scope is not None
+            or authority is None or authority.baseline != policy.baseline
+            or authority.baseline_tree != policy.baseline_tree or authority.regression_tests != policy.regression_tests
+            or authority.acceptance == 'retry_pilot'):
+        raise JournalIntegrityError('Implementation authority differs from the round and standing policy')
+
+
+def publish_arm(root: Path, receipts: Path, pair: ProtectedPair, snapshot: Snapshot,
+                runtime: Admission, policy: RsiStudyPolicy, transport: GraphTransport, *,
+                seconds: int, owner_reference: str | None = None) -> str:
+    if not policy.fixture:
+        raise ValueError('Protected RSI graph transport currently requires a provider-free fixture grant')
+    _verify_runtime(policy.repository, runtime)
+    deadline = monotonic() + seconds
+    observations = {}
+    for case in load_cases(root, snapshot):
+        path = receipts / f'{case.case_id}.json'
+        sources = list(case.reference.sources)
+        if path.exists():
+            observation = Observation.model_validate(read_record(path))
+        else:
+            if monotonic() >= deadline:
+                raise ValueError('The protected graph arm exceeded its execution window')
+            observation = execute(policy.repository, runtime, sources, transport.model,
+                                  policy.graph_calls_per_case, deadline, transport.completion)
+            put_record(path, observation.model_dump(mode='json'))
+        observations[case.case_id] = observation
+    publication = GraphPublication(admission=runtime_digest(runtime), snapshot=snapshot.digest,
+                                   pair=pair.digest, observations=observations)
+    return publish_rsi_graph(root, publication, approved_digest=publication.digest, owner_reference=owner_reference)
+
+
+def incumbent(directory: Path, policy: RsiStudyPolicy) -> str:
+    current = policy.baseline
+    for path in sorted((directory / 'promotions').glob('*.json')):
+        event = read_record(path)
+        if event['from'] != current:
+            raise JournalIntegrityError('Incumbent promotion lineage is discontinuous')
+        current = event['to']
+    return current
+
+
+def promotion_disposition(policy: RsiStudyPolicy, result: dict, lineage: dict) -> str:
+    if result['intervention_success'] != 'passed' or lineage['comparator'] != lineage['incumbent']:
+        return 'ineligible'
+    report = result['comparison']['right']
+    requirements = policy.standing
+    graph = report['graph_f1']
+    evidence = report['evidence_adjusted_f1']
+    unavailable = sum(case['outcome'] != 'scored' for case in report['cases'])
+    if evidence is None or report['state'] != 'complete':
+        return 'inconclusive'
+    if graph < requirements.graph_f1 or evidence < requirements.evidence_adjusted_f1:
+        return 'ineligible'
+    return 'eligible' if unavailable <= requirements.maximum_unavailable else 'ineligible'
+
+
+def promotion_event(round_id: str, result: dict, lineage: dict, seal: ImplementationAdmission, rationale: str) -> dict:
+    return {'round_id': round_id, 'from': lineage['incumbent'], 'to': seal.candidate,
+            'rationale': rationale, 'evidence': value_digest(result)}
+
+
+def evaluate_arm(root: Path, directory: Path, pair: ProtectedPair, snapshot: Snapshot,
+                 owner: StudyPlan, plan: RoundPlan, label: str, operation: str, *,
+                 required: Budget, judge_bound: Budget, transport: GraphTransport,
+                 judge: Judge, check_dispatch: Callable[[], None]) -> EvaluationResult:
+    policy = owner.spec.rsi_study
+    assert policy is not None
+    check_dispatch()
+    identity = precommit_rsi_pair(root, pair)
+    runtime = pair.baseline if label == 'baseline' else pair.treatment
+    publication = publish_arm(root, directory / 'observations' / label, pair, snapshot, runtime, policy, transport,
+                              seconds=plan.run_seconds)
+    request = EvaluationRequest(snapshot=snapshot.digest, design='extractor-v1', design_version=1,
+                                execution_mode='live', max_usd=judge_bound.usd, task_cap=owner.spec.attempts,
+                                seconds=plan.run_seconds, judge_calls=plan.judge_calls, protected_rsi_graph=publication)
+    native = preflight_evaluation(root, request)
+    comparison = None
+    if label == 'treatment':
+        baseline = read_record(directory / 'baseline-run.json')
+        comparison = freeze_comparison(root, ComparisonPlan(
+            incumbent=baseline['run_id'], candidate=native, intended_treatment=plan.hypothesis.contrast,
+            comparison_kind='complete_architectures',
+            permitted_differences=(ConfigurationChange(path='protected_rsi_graph',
+                                                       before=baseline['publication'], after=publication),)))
+    bound = Budget(attempts=native.run.max_calls, usd=native.maximum_usd)
+    downstream = judge_bound if label == 'baseline' else Budget()
+    protected = required + downstream
+    authority = reserve_capacity(root, operation, native.digest, bound, protected=protected, kind='evaluation',
+        protected_providers=ProviderLimits(openrouter=required.usd, deepseek=downstream.usd))
+    run = submit_evaluation(root, native, request_key=operation, comparison=comparison, authority=authority)
+    put_record(directory / f'{label}-run.json', {'run_id': run, 'operation': operation,
+        'plan_digest': native.digest, 'usd_ceiling': str(request.max_usd), 'comparison': comparison,
+        'pair': identity, 'publication': publication})
+    check_dispatch()
+    return continue_evaluation(root, run, judge=judge)

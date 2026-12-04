@@ -51,7 +51,8 @@ from private_client_graph.research.semantic_evidence.reporting import report as 
 
 from .contracts import Admission, Contract, Key
 from .evidence import assessment_directory, assessment_inputs, assessment_items, assessment_report
-from .protected_rsi import load_rsi_graphs
+from .fixed_development import FixedDevelopmentCase
+from .protected_rsi import load_rsi_graphs, protected_pair, read_rsi_publication
 from .snapshot import Snapshot, inspect_snapshot, load_cases, verify_snapshot
 from .storage import LiveAuthority, locked, private_root, put_record, read_record
 from .upstream import load_upstream, seal_parallel_parent, verify_parallel_publication
@@ -105,7 +106,7 @@ class EvaluationResult(Contract):
     evidence_state: str
     assessment: dict[str, Any]
     execution_stop: str | None = None
-    reference_methodology: Literal['consensus_adjudication'] = 'consensus_adjudication'
+    reference_methodology: Literal['consensus_adjudication', 'original_qualification'] = 'consensus_adjudication'
     cases: tuple[dict[str, Any], ...]
     operations: dict[str, Any]
 
@@ -276,7 +277,7 @@ def submit_evaluation(root: Path, plan: EvaluationPlan, *, request_key: str,
         raise ValueError('Recorded execution cannot receive paid authorization')
     ledger = Path(read_task(root)['ledger']) if live else None
     if plan.run.protected_rsi_graph is not None and ledger is not None:
-        _require_rsi_fixture_task(ledger)
+        _require_rsi_fixture_task(ledger, root, plan, request_key)
     if comparison:
         from .comparison import verify_comparison_candidate
         verify_comparison_candidate(root, comparison, plan, owner_reference=owner_reference)
@@ -378,7 +379,7 @@ def cancel_evaluation(root: Path, identity: str, *, owner_reference: str | None 
 def verify_evaluation(root: Path, identity: str, *, owner_reference: str | None = None) -> EvaluationResult:
     bundle, _, snapshot = _open_verified(root, identity, owner_reference=owner_reference)
     inputs, cases, origin = _verified_graphs(root, bundle, snapshot)
-    result = _report(root, bundle, inputs, cases, origin)
+    result = _report(root, bundle, snapshot, inputs, cases, origin)
     retained = bundle.path / 'v5-report.json'
     if retained.exists() and result.model_dump(mode='json') != read_record(retained):
         raise ValueError('Evaluation differs from provider-free replay')
@@ -424,8 +425,7 @@ def _authorize_native(bundle: Bundle, authority: LiveAuthority) -> None:
     ledger = bundle.task_ledger
     with task_lock(ledger):
         assert isinstance(bundle.plan, RunPlan)
-        if bundle.plan.protected_rsi_graph is not None:
-            _require_rsi_fixture_task(ledger)
+        # submit_evaluation already binds protected fixtures to the exact study hold.
         task = task_state(ledger)
         shared = ledger / 'authorizations' / f'{identity}.json'
         if not shared.exists() and task['used'] + bundle.plan.max_calls > authority.task_cap:
@@ -438,9 +438,23 @@ def _authorize_native(bundle: Bundle, authority: LiveAuthority) -> None:
         put_record(bundle.path / 'authorizations' / f'{invocation}.json', record)
 
 
-def _require_rsi_fixture_task(ledger: Path) -> None:
-    if (ledger / 'coordinator' / 'grant.json').exists():
-        raise ValueError('Protected RSI judges require an isolated fixture task and cannot spend Coordinator capacity')
+def _require_rsi_fixture_task(ledger: Path, root: Path, plan: EvaluationPlan, request_key: str) -> None:
+    directory = ledger / 'coordinator'
+    grant_path = directory / 'grant.json'
+    if not grant_path.exists():
+        return
+    grant = read_record(grant_path)
+    policy = grant['plan']['spec'].get('rsi_study')
+    assert plan.run.protected_rsi_graph is not None
+    publication = read_rsi_publication(root, plan.run.protected_rsi_graph)
+    hold = directory / 'capacity' / f'{TypeAdapter(Key).validate_python(request_key)}.json'
+    retained = read_record(hold) if hold.exists() else {}
+    if (not policy or policy.get('fixture') is not True or protected_pair(root, publication) is None
+            or retained.get('kind') != 'evaluation' or retained.get('grant') != grant['digest']
+            or retained.get('digest') != plan.digest
+            or retained.get('bound', {}).get('attempts') != plan.run.max_calls
+            or Decimal(retained.get('bound', {}).get('usd', '-1')) != plan.maximum_usd):
+        raise ValueError('Unbound protected RSI judges cannot spend Coordinator capacity; use the exact fixture evaluation hold')
 
 
 def run_authorized_evaluation(root: Path, identity: str, api_key: str, *,
@@ -465,7 +479,7 @@ def _supported(design: AgentDesign) -> bool:
     return (design.input_mode == 'fresh' and design.resolver == 'none') or _retained_design(design)
 
 
-def _candidate_input(case: Admission) -> ResearchInput:
+def _candidate_input(case: Admission | FixedDevelopmentCase) -> ResearchInput:
     return ResearchInput(sample_id=f'v5_{case.case_id}', case_id=case.case_id, cohort='authored',
                          source=case.reference.sources[0].text, sources=list(case.reference.sources),
                          truth=GroundTruth(entities=[], relationships=[]),
@@ -499,7 +513,7 @@ def _assess(root: Path, bundle: Bundle, plan: EvaluationPlan, snapshot: Snapshot
                 put_record(bundle.path / 'v5-stop.json', {'reason': str(error)})
     if time() >= deadline and not (bundle.path / 'v5-stop.json').exists():
         put_record(bundle.path / 'v5-stop.json', {'reason': 'Evaluation execution deadline reached'})
-    return _report(root, bundle, inputs, cases, origin)
+    return _report(root, bundle, snapshot, inputs, cases, origin)
 
 
 def _verified_graphs(root: Path, bundle: Bundle, snapshot: Snapshot
@@ -550,12 +564,14 @@ def _verified_graphs(root: Path, bundle: Bundle, snapshot: Snapshot
         actual = _attached_evidence(state) if state is not None else {}
         expected = set(case.reference.graph_edges)
         items.extend(assessment_items(case, actual, has_graph=state is not None))
-        cases.append({'case_id': case.case_id, 'tp': len(expected & actual.keys()),
-                      'fp': sorted(actual.keys() - expected), 'fn': sorted(expected - actual.keys()),
-                      'outcome': 'scored' if state is not None else (result.status if result else 'unattempted'),
-                      'operational_failure': failure,
-                      'reviewer_families': [seat.route.family for seat in case.qualification.seats],
-                      'adjudicator_family': case.qualification.adjudicator.family})
+        row = {'case_id': case.case_id, 'tp': len(expected & actual.keys()),
+               'fp': sorted(actual.keys() - expected), 'fn': sorted(expected - actual.keys()),
+               'outcome': 'scored' if state is not None else (result.status if result else 'unattempted'),
+               'operational_failure': failure}
+        if isinstance(case, Admission):
+            row.update(reviewer_families=[seat.route.family for seat in case.qualification.seats],
+                       adjudicator_family=case.qualification.adjudicator.family)
+        cases.append(row)
     return assessment_inputs(bundle, snapshot, cases, items), cases, origin
 
 
@@ -567,7 +583,7 @@ def _origin_for_retained_run(bundle: Bundle) -> DiscoveryOrigin | ReflectionOrig
     return origin
 
 
-def _report(root: Path, bundle: Bundle, inputs: AssessmentInputs, cases: list[dict[str, Any]],
+def _report(root: Path, bundle: Bundle, snapshot: Snapshot, inputs: AssessmentInputs, cases: list[dict[str, Any]],
             origin: DiscoveryOrigin | ReflectionOrigin | None) -> EvaluationResult:
     assert isinstance(bundle.plan, RunPlan)
     identity = bundle.path.name
@@ -599,6 +615,8 @@ def _report(root: Path, bundle: Bundle, inputs: AssessmentInputs, cases: list[di
     evidence_state = assessment['state']
     if bundle.plan.evidence_stage and not assessment['plan_sha256'] and not stop and run_state != 'cancelled':
         evidence_state = 'pending'
+    methodology: Literal['consensus_adjudication', 'original_qualification'] = (
+        'original_qualification' if snapshot.selection.v4_development else 'consensus_adjudication')
     return EvaluationResult(run_id=identity, snapshot=inputs.evidence_quality.scope_sha256, state=run_state,
         graph_state=graph_state,
         graph_f1=graph.f1, evidence_adjusted_f1=level('evidence_adjusted_f1'), evidence_support=level('evidence_support'),
@@ -606,7 +624,7 @@ def _report(root: Path, bundle: Bundle, inputs: AssessmentInputs, cases: list[di
         true_positive=graph.counts.tp, false_positive=graph.counts.fp, false_negative=graph.counts.fn,
         annotation_numerator=inputs.population.formal_targets, annotation_denominator=inputs.population.expected_relationships,
         incomplete_recovered=adjusted.get('incomplete_recovered_proofs', 0), evidence_state=evidence_state,
-        assessment=assessment, execution_stop=stop, cases=tuple(cases),
+        assessment=assessment, execution_stop=stop, reference_methodology=methodology, cases=tuple(cases),
         operations=_operations(bundle, assessment, origin))
 
 

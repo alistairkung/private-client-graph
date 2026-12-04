@@ -1,4 +1,4 @@
-"""Dispatch one owner-committed RSI implementation against the study ledger."""
+"""Dispatch a committed RSI implementation against the study ledger."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -24,85 +24,127 @@ from private_client_graph.rsi.git_store import _changes, git
 from private_client_graph.rsi.implementation import implement
 from private_client_graph.rsi.live_authority import Phase, runtime_commitments
 from private_client_graph.rsi.scope import scope_problems
-from private_client_graph.rsi.test_authority import TrustedTestReceipt, check_baseline, run_trusted_tests
+from private_client_graph.rsi.test_authority import AcceptanceScenario, TrustedTestReceipt, check_baseline, run_trusted_tests
 
 from .authority import (
-    REPOSITORY, RSI_IMPLEMENTATION, Budget, StudyPlan, implementation_budget, open_grant, reserve_capacity, settle_capacity,
+    REPOSITORY, RSI_IMPLEMENTATION, Budget, ProviderLimits, StudyPlan, implementation_budget, open_grant, reserve_capacity, settle_capacity,
 )
-from .rsi_contracts import ImplementationAdmission, RsiImplementationGrant, RsiImplementationOutcome
+from .rsi_contracts import ImplementationAdmission, Intervention, RsiImplementationGrant, RsiImplementationOutcome
 
 
 @dataclass(frozen=True, repr=False)
 class ImplementationTransport:
     client: httpx.Client
     api_key: str
+    acceptance: Callable[[Intervention], dict[str, AcceptanceScenario]] | None = None
+
+
+@dataclass(frozen=True)
+class ImplementationJob:
+    directory: Path
+    plan: StudyPlan
+    key: str
+    grant: RsiImplementationGrant
+
+    @property
+    def path(self) -> Path:
+        return self.directory / self.key
+
+    @property
+    def commitment(self) -> str:
+        if self.key == RSI_IMPLEMENTATION:
+            return value_digest([self.plan.digest, self.key])
+        return value_digest([self.plan.digest, self.key, self.grant.model_dump(mode='json')])
+
+    @property
+    def purpose(self) -> str:
+        return f'Coordinator RSI implementation {self.commitment}'
+
+    @property
+    def request_record(self) -> dict:
+        return {'stage': 'implementation', 'commitment': self.commitment}
+
+
+def implementation_job(directory: Path, plan: StudyPlan, key: str = RSI_IMPLEMENTATION) -> ImplementationJob:
+    if key == RSI_IMPLEMENTATION:
+        grant = plan.spec.rsi_implementation
+        if grant is None or 'rsi_live_implementation' not in plan.operations:
+            raise ValueError('The owner grant does not authorize live RSI implementation')
+    else:
+        if plan.spec.rsi_study is None or not key.startswith(f'{RSI_IMPLEMENTATION}-'):
+            raise ValueError('The owner grant does not authorize a study intervention')
+        grant = RsiImplementationGrant.model_validate(read_record(directory / key / 'grant.json'))
+    return ImplementationJob(directory, plan, key, grant)
 
 
 def dispatch_implementation(root: Path, directory: Path, plan: StudyPlan, transport: ImplementationTransport,
-                            *, protected: Budget, check_dispatch: Callable[[], None]) -> RsiImplementationOutcome:
-    grant = plan.spec.rsi_implementation
-    if grant is None or 'rsi_live_implementation' not in plan.operations:
-        raise ValueError('The owner grant does not authorize live RSI implementation')
-    job = directory / RSI_IMPLEMENTATION
+                            *, protected: Budget, check_dispatch: Callable[[], None],
+                            key: str = RSI_IMPLEMENTATION,
+                            protected_providers: ProviderLimits | None = None) -> RsiImplementationOutcome:
+    job = implementation_job(directory, plan, key)
     with locked(directory / '.rsi-implementation.lock'):
-        if (job / 'result.json').exists():
-            return verify_implementation(root, directory, plan)
-        if not (job / 'request.json').exists():
-            _launch(root, directory, plan, grant, job, transport, protected, check_dispatch)
-        return _settle(root, directory, plan)
+        if (job.path / 'result.json').exists():
+            return verify_implementation(root, directory, plan, key=key)
+        if not (job.path / 'request.json').exists():
+            _launch(root, job, transport, protected, check_dispatch, protected_providers)
+        return _settle(root, job)
 
 
-def implementation_active(directory: Path) -> bool:
-    job = directory / RSI_IMPLEMENTATION
+def implementation_active(directory: Path, key: str = RSI_IMPLEMENTATION) -> bool:
+    job = directory / key
     return (job / 'request.json').exists() and not (job / 'result.json').exists()
 
 
-def reconcile_implementation(root: Path, directory: Path, plan: StudyPlan) -> None:
+def reconcile_implementation(root: Path, directory: Path, plan: StudyPlan, *, key: str = RSI_IMPLEMENTATION) -> None:
     with locked(directory / '.rsi-implementation.lock'):
-        if implementation_active(directory):
-            _settle(root, directory, plan)
+        if implementation_active(directory, key):
+            _settle(root, implementation_job(directory, plan, key))
 
 
-def verify_implementation(root: Path, directory: Path, plan: StudyPlan) -> RsiImplementationOutcome:
-    job = directory / RSI_IMPLEMENTATION
-    outcome = _verified_outcome(root, directory, plan)
+def verify_implementation(root: Path, directory: Path, plan: StudyPlan, *,
+                          key: str = RSI_IMPLEMENTATION) -> RsiImplementationOutcome:
+    job = implementation_job(directory, plan, key)
+    outcome = _verified_outcome(root, job)
     charge = implementation_budget(outcome.reserved_attempts).model_dump(mode='json')
-    if (read_record(directory / 'settled' / f'{RSI_IMPLEMENTATION}.json') != charge
-            or read_record(job / 'result.json') != outcome.model_dump(mode='json')):
+    if (read_record(directory / 'settled' / f'{job.key}.json') != charge
+            or read_record(job.path / 'result.json') != outcome.model_dump(mode='json')):
         raise JournalIntegrityError('RSI implementation result or settlement differs from its reservations')
     return outcome
 
 
-def _launch(root: Path, directory: Path, plan: StudyPlan, grant: RsiImplementationGrant, job: Path,
-            transport: ImplementationTransport, protected: Budget, check_dispatch: Callable[[], None]) -> None:
+def _launch(root: Path, job: ImplementationJob, transport: ImplementationTransport,
+            protected: Budget, check_dispatch: Callable[[], None],
+            protected_providers: ProviderLimits | None) -> None:
     check_dispatch()
-    if (directory / 'terminal.json').exists():
+    if (job.directory / 'terminal.json').exists():
         raise ValueError('This RSI implementation can no longer be dispatched')
-    _check_inputs(grant, plan)
-    authority = reserve_capacity(root, RSI_IMPLEMENTATION, _commitment(plan), implementation_budget(grant.attempts),
-                                 protected=protected, kind='rsi_implementation')
-    if not (job / 'authority.json').exists():
-        binding = authorize_external_invocation(root, purpose=_purpose(plan), task_cap=authority.task_cap,
+    grant = job.grant
+    _check_inputs(grant, job.plan)
+    authority = reserve_capacity(root, job.key, job.commitment, implementation_budget(grant.attempts),
+                                 protected=protected, kind='rsi_implementation', protected_providers=protected_providers)
+    if not (job.path / 'authority.json').exists():
+        binding = authorize_external_invocation(root, purpose=job.purpose, task_cap=authority.task_cap,
             invocation_cap=grant.attempts, approval_reference=authority.approval_reference)
-        put_record(job / 'authority.json', {'authorization': binding['authorization']})
-    authorization, _ = _verified_authority(root, directory, plan, grant, job)
+        put_record(job.path / 'authority.json', {'authorization': binding['authorization']})
+    authorization, _ = _verified_authority(root, job)
     relay = DeepSeekRelay(transport.client, transport.api_key,
-                         _ImplementationLedger(root, job, authorization, check_dispatch))
-    put_record(job / 'request.json', _request_record(plan))
+                         _ImplementationLedger(root, job.path, authorization, check_dispatch))
+    put_record(job.path / 'request.json', job.request_record)
 
     def complete(body: dict, deadline: float) -> tuple[str, bytes]:
         reply = relay.send('coding', body, deadline=deadline)
         return reply.attempt, reply.payload
 
     check_dispatch()
-    result = implement(grant.repository, job / 'implementation', f'sha256:{grant.image}', grant.request, [], live=complete)
-    _retain_seal(plan, grant, job, result)
+    result = implement(grant.repository, job.path / 'implementation', f'sha256:{grant.image}', grant.request, [],
+                       live=complete)
+    _retain_seal(job, result)
 
 
-def _settle(root: Path, directory: Path, plan: StudyPlan) -> RsiImplementationOutcome:
-    outcome = _verified_outcome(root, directory, plan)
-    settle_capacity(root, RSI_IMPLEMENTATION, implementation_budget(outcome.reserved_attempts))
-    put_record(directory / RSI_IMPLEMENTATION / 'result.json', outcome.model_dump(mode='json'))
+def _settle(root: Path, job: ImplementationJob) -> RsiImplementationOutcome:
+    outcome = _verified_outcome(root, job)
+    settle_capacity(root, job.key, implementation_budget(outcome.reserved_attempts))
+    put_record(job.path / 'result.json', outcome.model_dump(mode='json'))
     return outcome
 
 
@@ -130,40 +172,23 @@ def _check_inputs(grant: RsiImplementationGrant, plan: StudyPlan) -> None:
         raise ValueError('The candidate repository differs from the approved parent tree')
 
 
-def _commitment(plan: StudyPlan) -> str:
-    return value_digest([plan.digest, RSI_IMPLEMENTATION])
-
-
-def _purpose(plan: StudyPlan) -> str:
-    return f'Coordinator RSI implementation {_commitment(plan)}'
-
-
-def _request_record(plan: StudyPlan) -> dict:
-    return {'stage': 'implementation', 'commitment': _commitment(plan)}
-
-
-def _verified_outcome(root: Path, directory: Path, plan: StudyPlan) -> RsiImplementationOutcome:
-    grant = plan.spec.rsi_implementation
-    if grant is None or 'rsi_live_implementation' not in plan.operations:
-        raise JournalIntegrityError('RSI implementation receipts require the original owner grant')
-    job = directory / RSI_IMPLEMENTATION
-    expected = {'grant': plan.digest, 'digest': _commitment(plan), 'kind': 'rsi_implementation',
-                'bound': implementation_budget(grant.attempts).model_dump(mode='json')}
-    hold = read_record(directory / 'capacity' / f'{RSI_IMPLEMENTATION}.json')
-    if read_record(job / 'request.json') != _request_record(plan) or any(hold.get(k) != v for k, v in expected.items()):
+def _verified_outcome(root: Path, job: ImplementationJob) -> RsiImplementationOutcome:
+    expected = {'grant': job.plan.digest, 'digest': job.commitment, 'kind': 'rsi_implementation',
+                'bound': implementation_budget(job.grant.attempts).model_dump(mode='json')}
+    hold = read_record(job.directory / 'capacity' / f'{job.key}.json')
+    if read_record(job.path / 'request.json') != job.request_record or any(hold.get(k) != v for k, v in expected.items()):
         raise JournalIntegrityError('RSI implementation request differs from the shared grant commitment')
-    attempts, completed = _verified_reservations(root, directory, plan, grant, job)
-    seal = job / 'seal.json'
-    admission = _verified_seal(grant, job, completed, _commitment(plan)) if seal.exists() else None
+    attempts, completed = _verified_reservations(root, job)
+    seal = job.path / 'seal.json'
+    admission = _verified_seal(job.grant, job.path, completed, job.commitment) if seal.exists() else None
     return RsiImplementationOutcome(state='sealed' if admission else 'interrupted', implementation=admission,
         reserved_attempts=attempts, maximum_reserved_usd=implementation_budget(attempts).usd)
 
 
-def _verified_reservations(root: Path, directory: Path, plan: StudyPlan, grant: RsiImplementationGrant,
-                           job: Path) -> tuple[int, dict[str, dict]]:
-    authorization, invocation = _verified_authority(root, directory, plan, grant, job)
-    paths = tuple((directory.parent / 'reservations').glob(f'{authorization}-*.json'))
-    if len(paths) > grant.attempts:
+def _verified_reservations(root: Path, job: ImplementationJob) -> tuple[int, dict[str, dict]]:
+    authorization, invocation = _verified_authority(root, job)
+    paths = tuple((job.directory.parent / 'reservations').glob(f'{authorization}-*.json'))
+    if len(paths) > job.grant.attempts:
         raise JournalIntegrityError('RSI coding reservations exceed the approved invocation')
     completed = {}
     reserved_ids = set()
@@ -172,12 +197,12 @@ def _verified_reservations(root: Path, directory: Path, plan: StudyPlan, grant: 
         attempt = reservation['attempt_id']
         if (not isinstance(attempt, str) or re.fullmatch(r'[0-9a-f]{32}', attempt) is None
                 or path.name != f'{authorization}-{attempt}.json' or reservation['authorization'] != authorization
-                or reservation['purpose'] != _purpose(plan)):
+                or reservation['purpose'] != job.purpose):
             raise JournalIntegrityError('RSI reservation differs from the authorized invocation')
         reserved_ids.add(attempt)
         finished = invocation / 'attempts' / f'{attempt}.finished.json'
         if finished.exists():
-            packet = _verify_completion(job, invocation, reservation, read_record(finished))
+            packet = _verify_completion(job.path, invocation, reservation, read_record(finished))
             if packet is not None:
                 completed[attempt] = packet
     local_ids = {path.name.split('.', 1)[0] for path in (invocation / 'attempts').glob('*.json')}
@@ -186,17 +211,16 @@ def _verified_reservations(root: Path, directory: Path, plan: StudyPlan, grant: 
     return len(paths), completed
 
 
-def _verified_authority(root: Path, directory: Path, plan: StudyPlan, grant: RsiImplementationGrant,
-                        job: Path) -> tuple[str, Path]:
-    authorization = read_record(job / 'authority.json')['authorization']
-    if not isinstance(authorization, str) or re.fullmatch(r'external-[0-9a-f]{32}', authorization) is None:
+def _verified_authority(root: Path, job: ImplementationJob) -> tuple[str, Path]:
+    authorization = read_record(job.path / 'authority.json')['authorization']
+    if not isinstance(authorization, str) or re.fullmatch(r'external-[a-f0-9]{32}', authorization) is None:
         raise JournalIntegrityError('Invalid RSI implementation authorization identity')
     _, approval = open_grant(root)
     invocation = root / 'external-invocations' / authorization
-    expected = {'authorization': authorization, 'purpose': _purpose(plan), 'task_cap': plan.spec.attempts,
-                'invocation_cap': grant.attempts, 'approval_reference': approval, 'kind': 'external',
+    expected = {'authorization': authorization, 'purpose': job.purpose, 'task_cap': job.plan.spec.attempts,
+                'invocation_cap': job.grant.attempts, 'approval_reference': approval, 'kind': 'external',
                 'task_id': read_task(root)['task_id']}
-    authority = read_record(directory.parent / 'authorizations' / f'{authorization}.json')
+    authority = read_record(job.directory.parent / 'authorizations' / f'{authorization}.json')
     if (read_record(invocation / 'authorization.json') != authority
             or any(authority.get(key) != value for key, value in expected.items())):
         raise JournalIntegrityError('RSI implementation authority differs from the owner grant')
@@ -224,20 +248,20 @@ def _verify_completion(job: Path, invocation: Path, reservation: dict, finished:
     return packet
 
 
-def _retain_seal(plan: StudyPlan, grant: RsiImplementationGrant, job: Path,
-                 result: ImplementationResult) -> None:
+def _retain_seal(job: ImplementationJob, result: ImplementationResult) -> None:
+    grant = job.grant
     authority = grant.test_authority
     assert authority is not None
     seal = {'attempt': result.attempt}
     if _eligible_for_trusted_tests(result):
-        commitment = _commitment(plan)
+        commitment = job.commitment
         target = _test_target(grant.repository, result)
         tests = run_trusted_tests(grant.repository, authority, commitment, target)
         tests.admitted(authority, commitment, target)
         document = tests.model_dump(mode='json')
-        put_record(job / 'trusted-tests.json', document)
+        put_record(job.path / 'trusted-tests.json', document)
         seal['trusted_tests'] = value_digest(document)
-    put_record(job / 'seal.json', seal)
+    put_record(job.path / 'seal.json', seal)
 
 
 def _eligible_for_trusted_tests(outcome: ImplementationResult) -> bool:

@@ -9,6 +9,7 @@ from private_client_graph.research.semantic_evidence.comparison import compare_r
 
 from .contracts import Contract, Key, Text
 from .evaluation import EvaluationPlan, _open_verified, verify_evaluation
+from .protected_rsi import protected_pair, read_rsi_publication, runtime_digest
 from .storage import locked, private_root, put_record, read_record
 
 
@@ -136,7 +137,9 @@ def _verify_controls(root, plan, *, owner_reference=None):
     _, incumbent, _ = _open_verified(root, plan.incumbent, owner_reference=owner_reference)
     candidate = plan.candidate
     if incumbent.run.protected_rsi_graph is not None or candidate.run.protected_rsi_graph is not None:
-        raise ValueError('Precommitted comparisons require registered native Agent Designs')
+        _verify_protected_pair(root, incumbent.run.protected_rsi_graph, candidate.run.protected_rsi_graph)
+        if plan.comparison_kind != 'complete_architectures':
+            raise ValueError('Protected RSI pairs compare complete sealed architectures')
     if (incumbent.request.snapshot != candidate.request.snapshot
             or incumbent.run.execution_mode != candidate.run.execution_mode):
         raise ValueError('Matched Runs require the exact snapshot and observation origin')
@@ -160,6 +163,18 @@ def _verify_controls(root, plan, *, owner_reference=None):
         if (treatment[0].path == 'design' and (before is None or after is None or before.stages != after.stages)
                 and not (parent_is_incumbent or shared_parent)):
             raise ValueError('Design changes across execution stages require a common parent or complete architecture comparison')
+
+
+def _verify_protected_pair(root: Path, before: str | None, after: str | None) -> None:
+    if before is None or after is None:
+        raise ValueError('Precommitted comparisons require registered native Agent Designs or both protected arms')
+    baseline = read_rsi_publication(root, before)
+    treatment = read_rsi_publication(root, after)
+    pair = protected_pair(root, baseline)
+    if (pair is None or pair != protected_pair(root, treatment)
+            or baseline.admission != runtime_digest(pair.baseline)
+            or treatment.admission != runtime_digest(pair.treatment)):
+        raise ValueError('Protected Evaluation differs from the precommitted paired architectures')
 
 
 def _configuration_changes(incumbent: EvaluationPlan, candidate: EvaluationPlan) -> list[ConfigurationChange]:

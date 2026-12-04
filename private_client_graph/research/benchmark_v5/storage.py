@@ -1,6 +1,7 @@
 """Filesystem authority and retained case provider attempts."""
 import json
 import time
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from decimal import Decimal
@@ -9,7 +10,7 @@ from typing import Any
 
 import fcntl
 import httpx2
-from pydantic import TypeAdapter
+from pydantic import Field, TypeAdapter
 
 from private_client_graph.research.artifacts import BudgetExceeded, checksum, write_json_once
 from private_client_graph.research.live_accounting import read_task, task_lock, task_state
@@ -17,7 +18,7 @@ from private_client_graph.research.retained_inputs import value_digest
 
 from .contracts import Contract, Key, Limits, ModelRoute
 from .providers import (CaseProvider, OpenRouter, Packet, ProviderResponse, RouteObservationError,
-                        context_routes, input_wire_bytes, packet_wire_input, wire_limit)
+                        _verify_observation, context_routes, input_wire_bytes, packet_wire_input, resolve_route, wire_limit)
 
 
 class AttemptFailure(ValueError):
@@ -92,10 +93,18 @@ def put_record(path: Path, value: dict) -> None:
     write_json_once(path, value)
 
 
+class CaseCapacity(Contract):
+    operation: Key
+    attempts: int = Field(gt=0)
+    usd: Decimal = Field(ge=0)
+
+
 class LiveAuthority(Contract):
     plan_digest: str
     task_cap: int
     approval_reference: str
+    staged_completion: bool = Field(default=False, exclude_if=lambda value: not value)
+    case_capacity: CaseCapacity | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def bind_live_authority(root: Path, identity: str, authority: LiveAuthority, *, kind: str) -> None:
@@ -108,12 +117,14 @@ def bind_live_authority(root: Path, identity: str, authority: LiveAuthority, *, 
 
 class Journal:
     def __init__(self, directory: Path, limits: Limits, provider: CaseProvider | None, *,
-                 replay: bool = False, kind: str = 'v5-case'):
+                 replay: bool = False, kind: str = 'v5-case', staged_completion: bool = False):
         self.directory = directory
         self.limits = limits
         self.provider = provider
         self.replay = replay
         self.kind = kind
+        self.staged_completion = staged_completion
+        self.completion_routes: tuple[ModelRoute, ...] = ()
         start = directory / 'execution-start.json'
         if not self.replay and self.provider is not None and not start.exists():
             put_record(start, {'started': time.time()})
@@ -239,8 +250,7 @@ class Journal:
                     raise Cancelled('Case execution was cancelled')
                 if self.started is not None and time.time() - self.started >= self.limits.seconds:
                     raise BudgetExceeded('Case execution time limit reached')
-                self.require_capacity(1, packet.route.reservation, input_tokens=packet.route.input_limit,
-                                      output_tokens=packet.route.output_limit)
+                self._require_attempt_capacity(packet)
             except (Cancelled, BudgetExceeded) as error:
                 put_record(stopped, {'kind': 'cancelled' if isinstance(error, Cancelled) else 'limits',
                                      'reason': str(error), 'request_digest': value_digest(request)})
@@ -275,7 +285,16 @@ class Journal:
             record = {'response': None, 'failure': type(error).__name__}
         record['latency_seconds'] = time.perf_counter() - started
         write_json_once(outcome, record)
+        self._retain_live_completion(slot, start, outcome)
         return self._retained_response(outcome)
+
+    def _require_attempt_capacity(self, packet: Packet) -> None:
+        # Drafting and extension may only use the capacity left after independent qualification.
+        protected = self.completion_routes if packet.stage in {'design', 'author', 'reflect', 'extension'} else ()
+        routes = (packet.route, *protected)
+        self.require_capacity(len(routes), sum((route.reservation for route in routes), Decimal(0)),
+                              input_tokens=sum(route.input_limit for route in routes),
+                              output_tokens=sum(route.output_limit for route in routes))
 
     def _shared_halt(self) -> Path:
         return Path(read_task(self.directory.parent.parent)['ledger']) / 'v5-tool-integrity-stop.json'
@@ -284,13 +303,27 @@ class Journal:
         try:
             return self._response(read_record(outcome))
         except (ProviderAuthorityFailure, RouteCommitmentFailure):
-            if self.limits.tool_execution and isinstance(self.provider, OpenRouter):
+            if isinstance(self.provider, OpenRouter) and (self.limits.tool_execution or self._metered_case()):
                 halt = self._shared_halt()
                 with task_lock(halt.parent):
                     if not halt.exists():
                         put_record(halt, {'case_id': self.directory.name, 'receipt': outcome.name,
                                           'receipt_sha256': checksum(outcome.read_bytes())})
             raise
+
+    def _metered_case(self) -> bool:
+        return bool(read_record(self.directory / 'submission.json')['authority'].get('case_capacity'))
+
+    def _retain_live_completion(self, slot: str, start: dict, outcome: Path) -> None:
+        if not isinstance(self.provider, OpenRouter) or not self._metered_case():
+            return
+        root = self.directory.parent.parent
+        ledger = Path(read_task(root)['ledger'])
+        identity = f'v5-{self.directory.name}'
+        with task_lock(ledger):
+            put_record(ledger / 'v5-case-completions' / f'{identity}-{slot}.json', {
+                'request_digest': start['request_digest'], 'receipt_digest': checksum(outcome.read_bytes()),
+            })
 
     def _reserve_live(self, slot: str, start: dict) -> None:
         if not isinstance(self.provider, OpenRouter):
@@ -307,6 +340,7 @@ class Journal:
             approval = read_record(ledger / 'authorizations' / f'{identity}.json')
             if approval != {**authority, 'task_id': state['task_id'], 'kind': self.kind}:
                 raise JournalIntegrityError('Case authority differs from the task ledger')
+            self._verify_coordinator_hold(ledger, authority)
             halt = self._shared_halt()
             if halt.exists():
                 raise SharedIntegrityStop(checksum(halt.read_bytes()))
@@ -317,6 +351,26 @@ class Journal:
                 raise BudgetExceeded('Shared task cap reached')
             write_json_once(path, {**start, 'authorization': identity, 'attempt_id': slot,
                                    'task_id': state['task_id']})
+
+    def _verify_coordinator_hold(self, ledger: Path, authority: dict) -> None:
+        base = ledger / 'coordinator'
+        grant_file = base / 'grant.json'
+        grant = read_record(grant_file) if grant_file.exists() else None
+        if not grant or grant['plan']['spec'].get('provider_limits') is None:
+            return
+        if not authority.get('case_capacity'):
+            raise JournalIntegrityError('Provider-capped Case dispatch requires a Coordinator hold')
+        capacity = CaseCapacity.model_validate(authority['case_capacity'])
+        hold_file = base / 'capacity' / f'{capacity.operation}.json'
+        hold = read_record(hold_file) if hold_file.exists() else {}
+        identity = value_digest(['pcg-v5-case', capacity.operation])[:32]
+        if (identity != self.directory.name or hold.get('grant') != grant['digest']
+                or hold.get('kind') != 'case' or hold.get('provider') != 'openrouter'
+                or hold.get('digest') != authority['plan_digest']
+                or hold.get('bound') != capacity.model_dump(mode='json', exclude={'operation'})
+                or self.limits.attempts > capacity.attempts or self.limits.max_usd > capacity.usd
+                or (base / 'settled' / hold_file.name).exists()):
+            raise JournalIntegrityError('Case dispatch differs from its active Coordinator hold')
 
     @staticmethod
     def _response(record: dict) -> ProviderResponse:
@@ -336,17 +390,8 @@ class Journal:
             return
         root = self.directory.parent.parent
         ledger = Path(read_task(root)['ledger'])
-        identity = f'v5-{self.directory.name}'
         with task_lock(ledger):
-            paths = sorted((ledger / 'reservations').glob(f'{identity}-*.json'))
-            shared = {}
-            for path in paths:
-                record = read_record(path)
-                slot = record['attempt_id']
-                if (record['authorization'] != identity or path.name != f'{identity}-{slot}.json'
-                        or '/' in slot or record['request_digest'] != value_digest(record['request'])):
-                    raise ValueError('Live case reservation integrity differs')
-                shared[slot] = {key: record[key] for key in ('request', 'request_digest', 'reserved_usd')}
+            shared = self.live_reservations(ledger)
             directory = self.directory / 'attempts'
             for path in directory.glob('*.start.json'):
                 slot = path.name.removesuffix('.start.json')
@@ -358,6 +403,52 @@ class Journal:
                     raise ValueError('Missing case reservation in retained artifacts')
                 if not self.replay:
                     put_record(target, record)
+
+    def live_reservations(self, ledger: Path) -> dict[str, dict]:
+        """Read the Case portion of the shared ledger while its caller holds the task lock."""
+        identity = f'v5-{self.directory.name}'
+        shared = {}
+        for path in sorted((ledger / 'reservations').glob(f'{identity}-*.json')):
+            record = read_record(path)
+            slot = record['attempt_id']
+            if ('/' in slot or record['authorization'] != identity or path.name != f'{identity}-{slot}.json'
+                    or record['request_digest'] != value_digest(record['request'])):
+                raise JournalIntegrityError('Live case reservation integrity differs')
+            shared[slot] = {key: record[key] for key in ('request', 'request_digest', 'reserved_usd')}
+        return shared
+
+    def verified_provider_usage(self, ledger: Path) -> tuple[int, Decimal, Decimal]:
+        """Return attempts, worst-case reservations and verified charges for a terminal live Case."""
+        shared = self.live_reservations(ledger)
+        directory = self.directory / 'attempts'
+        starts = {path.name.removesuffix('.start.json'): read_record(path)
+                  for path in directory.glob('*.start.json')}
+        if starts != shared:
+            raise JournalIntegrityError('Case cost reconciliation requires every shared reservation')
+        ceilings = {}
+        observations = {}
+        identity = f'v5-{self.directory.name}'
+        for slot, start in starts.items():
+            route = Packet.model_validate(start['request']).route
+            if resolve_route(route) != route or route.reservation != Decimal(start['reserved_usd']):
+                raise JournalIntegrityError('Case reservation differs from the approved route envelope')
+            ceilings[slot] = route.reservation
+            confirmation = ledger / 'v5-case-completions' / f'{identity}-{slot}.json'
+            if confirmation.exists():
+                receipt = directory / f'{slot}.result.json'
+                if not receipt.exists() or read_record(confirmation) != {
+                        'request_digest': start['request_digest'], 'receipt_digest': checksum(receipt.read_bytes())}:
+                    raise JournalIntegrityError('Case billing receipt differs from shared custody')
+                observation = _priced_response(receipt, route)
+                if observation is not None:
+                    observations[slot] = observation
+        generation_ids = Counter(response.generation_id for response in observations.values())
+        for slot, response in observations.items():
+            if generation_ids[response.generation_id] == 1:
+                assert response.usd is not None
+                ceilings[slot] = response.usd
+        reserved = sum((Decimal(start['reserved_usd']) for start in starts.values()), Decimal(0))
+        return len(starts), reserved, sum(ceilings.values(), Decimal(0))
 
     def usage(self) -> tuple[int, Decimal, Decimal | None]:
         starts = list((self.directory / 'attempts').glob('*.start.json'))
@@ -372,3 +463,15 @@ class Journal:
 
     def digests(self) -> dict[str, str]:
         return {path.name: checksum(path.read_bytes()) for path in sorted((self.directory / 'attempts').glob('*.json'))}
+
+
+def _priced_response(path: Path, route: ModelRoute) -> ProviderResponse | None:
+    record = read_record(path)
+    if record['failure'] or record['response'] is None:
+        return None
+    response = ProviderResponse.model_validate(record['response'])
+    if (not response.generation_id or response.usd is None
+            or response.prompt_tokens is None or response.completion_tokens is None):
+        return None
+    _verify_observation(route, response)
+    return response

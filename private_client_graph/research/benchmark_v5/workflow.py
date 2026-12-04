@@ -217,6 +217,9 @@ class State(TypedDict, total=False):
 
 
 def case_graph(request: CaseRequest, journal: Journal, checkpointer=None, *, retained=False):
+    if journal.staged_completion:
+        journal.completion_routes = tuple(journal.maximum_input_route(route)
+                                          for route in _completion_routes(request, journal))
     builder = StateGraph(State)
     builder.add_node('design', lambda state: _design(request, journal, state))
     builder.add_node('authors', lambda state: _authors(request, journal, state))
@@ -291,19 +294,34 @@ def _design_input(request: CaseRequest, inventory: list[dict]) -> dict:
 
 
 def _round_routes(profile: Qualification, journal: Journal, *, native_evidence=False) -> list[ModelRoute]:
+    return [*(_author_capacity(profile.author, journal) * profile.max_sources),
+            *_qualification_routes(profile, journal, native_evidence=native_evidence)]
+
+
+def _qualification_routes(profile: Qualification, journal: Journal, *, native_evidence: bool) -> list[ModelRoute]:
     stages: list[tuple[Stage, ModelRoute]] = [
         *(('review', seat.route) for seat in profile.seats),
         ('adjudicate', profile.adjudicator), ('triage', profile.adjudicator),
     ]
     if profile.search_followup:
         stages.append(('search_plan', profile.adjudicator))
-    routes = _author_capacity(profile.author, journal) * profile.max_sources
+    routes: list[ModelRoute] = []
     for stage, route in stages:
         if native_evidence and stage in {'adjudicate', 'triage'}:
             caps = EVIDENCE_POLICY.adjudication if stage == 'adjudicate' else EVIDENCE_POLICY.triage
             routes.extend(route.model_copy(update={'output_limit': cap}) for cap in caps)
         else:
             routes.extend(_task_routes(stage, route, journal))
+    return routes
+
+
+def _completion_routes(request: CaseRequest, journal: Journal) -> list[ModelRoute]:
+    profile = request.qualification
+    routes = _qualification_routes(profile, journal, native_evidence=native_evidence_route(profile.adjudicator))
+    if request.coordination:
+        routes.append(profile.adjudicator.model_copy(update={'output_limit': 8192}))
+        if request.coordination.reflection:
+            routes.append(profile.designer)
     return routes
 
 
@@ -336,6 +354,10 @@ def _task_routes(stage: Stage, route: ModelRoute, journal: Journal) -> list[Mode
 
 def planned_capacity(profile: Qualification, journal: Journal, request: CaseRequest | None = None,
                      *, revision=False, extension=False) -> list[ModelRoute]:
+    if journal.staged_completion:
+        assert request is not None
+        routes = _staged_path(request, journal, revision=revision, extension=extension)
+        return [journal.maximum_input_route(route) for route in routes]
     round_routes = _round_routes(profile, journal, native_evidence=bool(
         request and native_evidence_route(profile.adjudicator)))
     if request and request.coordination:
@@ -355,6 +377,17 @@ def planned_capacity(profile: Qualification, journal: Journal, request: CaseRequ
         routes += [profile.designer] * reflection.draft_turns
         routes += _task_routes('author', profile.author, journal) * profile.max_sources * reflection.draft_repairs
     return [journal.maximum_input_route(route) for route in routes]
+
+
+def _staged_path(request: CaseRequest, journal: Journal, *, revision: bool, extension: bool) -> list[ModelRoute]:
+    profile = request.qualification
+    authors = _author_capacity(profile.author, journal) * profile.max_sources
+    routes = [*authors, *_completion_routes(request, journal)]
+    if revision:
+        return [profile.designer, *routes] if extension else routes
+    design = _task_routes('design', profile.designer, journal)
+    reflection = [profile.designer] if request.coordination and request.coordination.reflection else []
+    return [*design, *routes, *reflection]
 
 
 def require_path_capacity(request: CaseRequest, journal: Journal, *,
