@@ -127,6 +127,15 @@ class InspectDocument(Contract):
     line: int = Field(default=1, ge=1)
 
 
+class NotebookRef(Contract):
+    turn: int = Field(ge=0)
+
+
+class ResearchObservation(Contract):
+    finding: Text
+    turns: tuple[int, ...] = Field(min_length=1, max_length=6)
+
+
 class ResearchNote(Contract):
     topic: Literal['shortlist', 'tool_limitation', 'exploratory_finding', 'checkpoint_decision']
     decision: Text
@@ -136,6 +145,9 @@ class ResearchNote(Contract):
     claim_limit: str = ''
     suggested_improvement: str = ''
     shortlist: tuple[PrioritizedHypothesis, ...] = ()
+    observations: tuple[ResearchObservation, ...] = ()
+    remaining_gaps: tuple[Text, ...] = ()
+    next_action: str = ''
 
 
 class CloseRound(RoundRef):

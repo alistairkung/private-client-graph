@@ -11,7 +11,9 @@ from pydantic import AwareDatetime, Field, model_validator
 
 from private_client_graph.research.benchmark_v5.case import CasePlan, preflight_case
 from private_client_graph.research.benchmark_v5.contracts import CaseRequest, Contract, Key, Limits, Text
-from private_client_graph.research.benchmark_v5.providers import ModelRoute, construction_route
+from private_client_graph.research.benchmark_v5.providers import (
+    ModelRoute, Packet, ProviderResponse, _verify_observation, construction_route,
+)
 from private_client_graph.research.benchmark_v5.storage import (
     Journal, JournalIntegrityError, LiveAuthority, private_root, put_record, read_record,
 )
@@ -278,10 +280,45 @@ def settle_capacity(root: Path, key: str, used: Budget) -> None:
     ledger = study_ledger(root)
     with task_lock(ledger):
         holds = ledger / 'coordinator' / 'capacity'
-        bound = Budget.model_validate(read_record(holds / f'{key}.json')['bound'])
-        if not used.fits(bound):
-            raise JournalIntegrityError('Operation usage exceeds its grant commitment')
+        hold = read_record(holds / f'{key}.json')
+        _verify_settlement(root, ledger, key, hold, used)
         put_record(ledger / 'coordinator' / 'settled' / f'{key}.json', used.model_dump(mode='json'))
+
+
+def reasoning_charge(route: ModelRoute, response: ProviderResponse) -> Budget:
+    cost = route.reservation
+    if response.generation_id and response.usd is not None:
+        _verify_observation(route, response)
+        cost = response.usd
+    return Budget(attempts=1, usd=cost)
+
+
+def _verify_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Budget) -> None:
+    bound = Budget.model_validate(hold['bound'])
+    if not used.fits(bound):
+        raise JournalIntegrityError('Operation usage exceeds its grant commitment')
+    if hold['kind'] != 'reasoning' or used == bound:
+        return
+
+    base = ledger / 'coordinator'
+    authority_file = base / 'reason-authority.json'
+    authority = read_record(authority_file)['authorization'] if authority_file.exists() else None
+    reservation_file = ledger / 'reservations' / f'{authority}-{key}.json'
+    if used == Budget() and not reservation_file.exists():
+        return
+    if authority is None:
+        raise JournalIntegrityError('Reasoning capacity release requires a retained authority')
+    turn = base / 'turns' / key.removeprefix('reason-')
+    request = read_record(turn / 'request.json')
+    response = read_record(turn / 'response.json')
+    reservation = read_record(reservation_file)
+    receipt = read_record(root / 'external-invocations' / authority / 'attempts' / f'{key}.finished.json')
+    packet = Packet.model_validate(request)
+    expected = reasoning_charge(packet.route, ProviderResponse.model_validate(response))
+    if (reservation['authorization'] != authority or reservation['attempt_id'] != key
+            or value_digest(request) != hold['digest'] or value_digest(response) != receipt.get('artifact_sha256')
+            or receipt['outcome'] != 'completed' or used != expected):
+        raise JournalIntegrityError('Reasoning capacity release requires a verified provider cost receipt')
 
 
 def _committed(ledger: Path) -> Budget:
@@ -298,6 +335,10 @@ def verify_capacity(root: Path, plan: StudyPlan, *, terminal: bool) -> None:
     ledger = study_ledger(root)
     with task_lock(ledger):
         _check_reserved_authority(ledger, plan)
+        base = ledger / 'coordinator'
+        for path in (base / 'settled').glob('*.json'):
+            _verify_settlement(root, ledger, path.stem, read_record(base / 'capacity' / path.name),
+                               Budget.model_validate(read_record(path)))
         committed = _committed(ledger)
         task = task_state(ledger)
         if not committed.fits(plan.spec.budget) or task['used'] > committed.attempts:

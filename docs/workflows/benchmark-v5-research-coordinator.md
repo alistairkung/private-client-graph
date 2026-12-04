@@ -104,6 +104,43 @@ sealed parent and the same snapshot.
   and partial findings. Provider-free verification reproduces the native
   comparison and the round verdict from the retained artifacts.
 
+## Progress recovery
+
+The first live study performed 136 inspections of 21 distinct queries and
+commissioned zero Cases. The requests included at most four recent outcomes.
+Many of those outcomes were truncated excerpts. All tool actions were
+accepted and no research notes or study rounds were recorded. Full reasoning
+reservations remained charged and the original protected execution allowance
+began only after the Coordinator committed a round.
+
+New studies reconstruct a notebook from the retained transcript. The model
+sees recent unique observations, research notes and rejected actions with
+stable turn references. It can recall older entries within the approved
+context. Repeating a query returns the existing observation and decision
+feedback. After eight turns without experimental progress, or when the
+discretionary allowance reaches the working reserve, the worker offers
+decision and execution tools. Six further turns without progress shift the
+study to interpretation. An in-flight Case can settle before that decision.
+
+Before the first round, the worker protects a standard Case, conservative
+paired evaluation capacity and final interpretation. As the study advances,
+it protects both precommitted evaluation arms and the next required serial
+commission, including a control while its target Case is active. Each new
+reasoning dispatch reserves its full route ceiling atomically with these
+protections. A completed reasoning attempt can release unused dollars when
+native accounting verifies the matching provider generation and cost
+receipt. Attempts remain charged, and uncertain or unpriced calls keep
+their full reservation. Previous study records keep their original accounting.
+
+The follow-up proposal targets two independent histories, with a ceiling
+of 520 attempts and USD 215 reserved over seven hours from authorization.
+This covers the native standard and extended commissioning paths, paired
+evaluation, and interpretation. The Coordinator chooses the hypotheses,
+cohorts and allocation. The follow-up uses the same Reflector objective
+and exact shared-parent comparison. Treat commissioning and evaluation
+shortfalls as reportable outcomes. Separate approval must bind the new
+preflight digest.
+
 ## Operator interface
 
 Provide a private artifact root and a YAML grant specification. The

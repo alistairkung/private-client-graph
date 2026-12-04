@@ -379,6 +379,7 @@ def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, mo
     ])
     stages = []
     graph_stages = []
+    decisions = []
     baseline = DocumentaryProvider()
     alternate_quote = 'Marta Bell was appointed to serve as trustee of Alder Trust.'
 
@@ -387,8 +388,32 @@ def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, mo
         if 'tools' in body:
             names = {tool['function']['name'] for tool in body['tools']}
             assert body['reasoning']['effort'] == 'high'
-            if 'commit_round' in names:
+            if 'study_status' in data:
                 last = data['last_tool_result']
+                if 'commit_round' not in names:
+                    pytest.fail(f'Coordinator reached interpretation before the fixture advanced: {last}')
+                if not data['study_status']['rounds']:
+                    if 'inspect_document' in names:
+                        page = 'docs/agent_architectures/parallel-discovery.md'
+                        line = 1 if len(decisions) < 3 else 1 + len(decisions)
+                        decisions.append('inspect')
+                        return call('inspect_document', path=page, line=line)
+                    notebook = data['research_notebook']
+                    assert notebook['observations'][0]['turn'] == 0
+                    assert 'Parallel Discovery' in str(notebook['observations'][0]['observation'])
+                    assert data['progress']['protected_execution']['attempts'] >= 202
+                    if len(decisions) == 8:
+                        decisions.append('invalid')
+                        return call('commit_round', **(plan | {
+                            'treatment': {'id': 'extractor-v1', 'version': 1},
+                        }))
+                    if decisions[-1] == 'invalid':
+                        assert last['status'] == 'rejected' and 'permitted' in last['reason']
+                        decisions.append('recorded')
+                        return call('record_research', topic='shortlist', decision='Use the retained Reflector.',
+                                    observations=[{'finding': 'Discovery is the sealed parent.', 'turns': [0]}],
+                                    remaining_gaps=['Check documentary eligibility.'], next_action='Commit the comparison.')
+                    assert notebook['research_notes'][-1]['research_note']['observations'][0]['turns'] == [0]
                 if last.get('status') == 'rejected':
                     pytest.fail(last['reason'])
                 return next(actions)
@@ -430,6 +455,7 @@ def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, mo
             finish = 'tool_calls'
             message = {'tool_calls': response.tool_calls}
         return httpx2.Response(200, request=httpx2.Request('POST', url), json={
+            'id': f'fixture-router-{len(stages)}-{len(decisions)}-{len(graph_stages)}',
             'model': body['model'], 'provider': body['provider']['only'][0],
             'choices': [{'finish_reason': finish, 'message': message}],
             'usage': {'prompt_tokens': 300, 'completion_tokens': 60, 'cost': '0.001'},
@@ -470,6 +496,8 @@ def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, mo
     monkeypatch.setattr('private_client_graph.research.coordinator.__main__._clean_checkout', lambda: None)
     status = _dispatch(Namespace(action='run', root=root))
     assert status['terminal']['reason'] == 'no_useful_action', status
+    assert decisions.count('inspect') == 8
+    assert decisions[-2:] == ['invalid', 'recorded']
     assert stages.count('author') == 2 and stages.count('review') == 5
     assert {'draft_repair', 'adjudicate', 'BenchmarkUtility'} <= set(stages)
     assert graph_stages.count('discovery') == 2 and graph_stages.count('reflection') == 1, graph_stages
@@ -482,3 +510,132 @@ def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, mo
     assert comparison['evidence_classification'] == 'descriptive_unequal_assessment'
     assert 'proof_completion' not in comparison['deltas']
     assert any(item['path'] == 'reuse_from' for item in comparison['operational_differences'])
+
+
+@pytest.mark.parametrize('grant_usd, maximum_reads', [('35', 8), ('14', 3)])
+def test_repeated_inspection_yields_a_funded_commitment(tmp_path, grant_usd, maximum_reads):
+    root = tmp_path / 'study'
+    approval(root, max_usd=grant_usd)
+    reads = 0
+
+    def reason(packet):
+        nonlocal reads
+        tools = {item['function']['name'] for item in packet.tools}
+        status = packet.payload['study_status']
+        if status['rounds']:
+            return call('finish', reason='no_useful_action', interpretation='This fixture stops after commitment.')
+        if 'inspect_document' in tools:
+            reads += 1
+            return call('inspect_document', path='docs/agent_architectures/parallel-discovery.md', line=1)
+        if 'commit_round' in tools:
+            return call('commit_round', **round_plan())
+        return call('finish', reason='no_useful_action', interpretation='The commissioning reserve was lost.')
+
+    def unexpected(_):
+        pytest.fail('This rehearsal stops at precommitment.')
+
+    status = run_study(root, reason=reason, case_provider=unexpected, candidate=unexpected)
+    assert status['rounds'] == ['first']
+    assert 0 < reads <= maximum_reads
+    assert Decimal(status['budget']['usd_remaining']) >= 4
+
+
+@pytest.mark.parametrize('reported_cost, expected_charge', [('0.023', '0.023'), (None, '1.277952')])
+def test_reasoning_releases_only_verified_provider_reported_cost(tmp_path, monkeypatch,
+                                                               reported_cost, expected_charge):
+    import httpx2
+
+    root = tmp_path / 'study'
+    approval(root)
+    terminal = call('finish', reason='no_useful_action', interpretation='No defensible contrast emerged.')
+
+    def send(url, **options):
+        body = options['json']
+        return httpx2.Response(200, request=httpx2.Request('POST', url), json={
+            'id': 'generation-fixture', 'model': body['model'], 'provider': 'OpenAI',
+            'usage': {'prompt_tokens': 100, 'completion_tokens': 20, 'cost': reported_cost},
+            'choices': [{'finish_reason': 'tool_calls', 'message': {'tool_calls': terminal.tool_calls}}],
+        })
+
+    def no_dispatch(_):
+        pytest.fail('Only Coordinator reasoning is authorized in this case.')
+
+    monkeypatch.setattr(httpx2, 'post', send)
+    status = run_study(root, reason=OpenRouter('fixture'), case_provider=no_dispatch, candidate=no_dispatch)
+    assert status['budget']['attempts_used'] == 1
+    assert status['budget']['usd_used'] == expected_charge
+    assert verify_study(root)['status'] == status
+
+
+def test_stubborn_investigation_terminates_with_experimental_capacity_intact(tmp_path):
+    root = tmp_path / 'study'
+    approval(root)
+    offered = []
+
+    def reason(packet):
+        names = {item['function']['name'] for item in packet.tools}
+        offered.append(names)
+        return call('inspect_document', path='docs/agent_architectures/parallel-discovery.md', line=1)
+
+    def no_dispatch(_):
+        pytest.fail('No commissioning or evaluation action was requested.')
+
+    status = run_study(root, reason=reason, case_provider=no_dispatch, candidate=no_dispatch)
+    assert status['terminal']['reason'] == 'no_useful_action'
+    assert status['rounds'] == []
+    assert any('commit_round' in names and 'inspect_document' not in names for names in offered)
+    assert len(offered) < 20
+    assert Decimal(status['budget']['usd_remaining']) >= 4
+    assert verify_study(root)['status'] == status
+
+
+def test_inflight_target_does_not_expose_its_required_control_reserve(tmp_path):
+    root = tmp_path / 'study'
+    approval(root, desired_cases=2, max_usd='35')
+    plan = round_plan()
+    plan['cohorts'].append({'name': 'control', 'eligibility': 'Comparable independently commissioned deed',
+                            'count': 1, 'minimum': 1, 'control': True,
+                            'comparability': 'Same operative act with a separate documentary history.'})
+
+    class IndependentHistories(RecordedCaseTransport):
+        volume = 0
+
+        def __call__(self, packet):
+            result = super().__call__(packet)
+            if packet.stage == 'design':
+                self.volume += 1
+            if packet.stage == 'author':
+                return result.model_copy(update={'output': {**result.output, 'title': f'Volume {self.volume}'}})
+            return result
+
+    actions = [call('commit_round', **plan)]
+    for cohort in ('target', 'control'):
+        actions.extend([
+            call('commission', round_id='first', cohort=cohort, slot=cohort, brief='An operative appointment.'),
+            call('await_case', round_id='first', slot=cohort),
+            call('assess_case', round_id='first', slot=cohort, eligible=True,
+                 rationale='The operative appointment is documented.',
+                 evidence=[{'source_id': 'deed', 'quote': 'Marta Bell is trustee of Alder Trust.'}]),
+        ])
+    actions.extend([
+        call('evaluate', round_id='first'),
+        call('finish', reason='no_useful_action', interpretation='The tested contrast was inconclusive.'),
+    ])
+    replies = iter(actions)
+
+    def reason(packet):
+        last = packet.payload['last_tool_result']
+        if last.get('tool') == 'commission' and last['result']['slot'] == 'target':
+            attempts = packet.payload['progress']['protected_execution']['attempts']
+            if attempts < 46:
+                pytest.fail(f'Expected an intact control and paired Run reserve, saw {attempts} attempts')
+        return next(replies)
+
+    def candidate(packet):
+        return adjudicate(packet) if packet.stage == 'reflection' else discover(packet)
+
+    state = run_study(root, reason=reason, case_provider=IndependentHistories(), candidate=candidate)
+    assert state['terminal']['reason'] == 'no_useful_action'
+    replay = verify_study(root)['rounds']['first']
+    assert set(replay['cohorts']) == {'target', 'control'}
+    assert replay['comparison']['right']['operations']['upstream_run_id'] == replay['baseline']

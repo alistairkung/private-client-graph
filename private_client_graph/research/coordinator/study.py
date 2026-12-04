@@ -99,8 +99,9 @@ class Study:
             raise ValueError('Precommit a semantic judge allowance for a controlled Evidence outcome')
         self._check_designs(round_plan)
         needed = self._paired_budget(round_plan) + self.plan.interpretation
+        needed += _case_budget(self.plan.spec.case_policy.limits)
         if not needed.fits(available(self.root, self.plan)):
-            raise CapacityError('The study cannot protect both evaluation arms and interpretation')
+            raise CapacityError('The study cannot protect commissioning, both evaluation arms and interpretation')
         put_record(path, commitment)
         return {'round_id': round_plan.round_id, 'digest': digest,
                 'protected_evaluation': self._paired_budget(round_plan).model_dump(mode='json')}
@@ -310,7 +311,7 @@ class Study:
     def protected_capacity(self) -> Budget:
         open_rounds = _open_rounds(self.directory)
         if not open_rounds:
-            return Budget()
+            return self._prospective_capacity()
         directory = open_rounds[0]
         plan = read_round_plan(directory)
         selected = directory / 'snapshot.json'
@@ -321,10 +322,41 @@ class Study:
             if not (self.directory / 'capacity' / f'{key}.json').exists():
                 amount += _arm_budget(design, case_count, plan.judge_calls)
         if not selected.exists():
-            pending = _round_pending_cases(directory)
-            commissioning = read_record(directory / 'cases' / f'{pending[0]}.json')['request']['cohort'] if pending else ''
-            amount += self._protected_controls(plan, _records(directory / 'eligibility'), commissioning)
+            amount += self._next_round_case_capacity(directory, plan)
         return amount
+
+    def _next_round_case_capacity(self, directory: Path, plan: RoundPlan) -> Budget:
+        decisions = _records(directory / 'eligibility')
+        pending = _round_pending_cases(directory)
+        if pending:
+            case = read_record(directory / 'cases' / f'{pending[0]}.json')
+            return self._protected_controls(plan, decisions, case['request']['cohort'])
+
+        assessed = {row['case_id'] for row in decisions}
+        admitted = {row['case_id'] for row in _records(directory / 'completed-cases')
+                    if row['disposition'] == 'admitted' and row['case_id'] not in assessed}
+        if admitted:
+            # The Coordinator can assess this admission before reserving another Case.
+            control_names = {cohort.name for cohort in plan.cohorts if cohort.control}
+            if any(row['case_id'] in admitted and row['request']['cohort'] in control_names
+                   for row in _records(directory / 'cases')):
+                return Budget()
+            return self._protected_controls(plan, decisions, '')
+
+        if any(sum(row['eligible'] and row['cohort'] == cohort.name for row in decisions) < cohort.minimum
+               for cohort in plan.cohorts):
+            return _case_budget(self.plan.spec.case_policy.limits)
+        return Budget()
+
+    def _prospective_capacity(self) -> Budget:
+        available_designs = {(row['design']['id'], row['design']['version'])
+                             for row in discover_designs() if row['supported_on_v5']}
+        workers = sorted((get_agent_design(design.id, version=design.version).workers_per_extraction
+                          for design in self.plan.spec.permitted_designs
+                          if (design.id, design.version) in available_designs), reverse=True)
+        histories = self.plan.spec.desired_cases
+        judges = 2 * histories if self.plan.spec.require_preservation else 0
+        return _case_budget(self.plan.spec.case_policy.limits) + _evaluation_budget(sum(workers[:2]) * histories, judges)
 
     def await_active_case(self) -> dict | None:
         for directory in _open_rounds(self.directory):
