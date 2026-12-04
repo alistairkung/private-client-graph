@@ -11,7 +11,10 @@ from typing import Any
 
 from private_client_graph.research.artifacts import BudgetExceeded
 
-from .contracts import ImplementationRequest, ProcessResult
+from .contracts import (
+    CODING_COMPACTION_RESERVE, CODING_CONTEXT, CODING_CONTEXT_INPUT, CODING_OUTPUT,
+    CodingProfile, ImplementationRequest, ProcessResult,
+)
 from .sandbox import OutputLimit, Pipe, Sandbox, write_input
 from .scope import ENTRY
 
@@ -44,14 +47,19 @@ def run_opencode(sandbox: Sandbox, request: ImplementationRequest, fixtures: lis
     stop = Event() if live else None
     with _substitute(sandbox, model, fixtures, request.resources.substituted_calls,
                      run.requests, deadline, live, stop) as port:
-        env = {'OPENCODE_CONFIG_CONTENT': json.dumps(_configuration(port, provider, model))}
+        env = {'OPENCODE_CONFIG_CONTENT': json.dumps(_configuration(port, provider, model, request.coding_profile))}
         _turn(sandbox, request, _prompt(request), run, env, deadline, stop=stop)
         if request.continuation and run.succeeded:
             _turn(sandbox, request, request.continuation, run, env, deadline, session=run.sessions[-1])
     return run
 
 
-def _configuration(port: int, provider: str, model: str) -> dict:
+def _configuration(port: int, provider: str, model: str, profile: CodingProfile | None = None) -> dict:
+    limits = {'context': 32768, 'output': 4096}
+    options: dict[str, Any] = {}
+    if profile:
+        limits = {'context': CODING_CONTEXT, 'input': CODING_CONTEXT_INPUT, 'output': CODING_OUTPUT}
+        options['compaction'] = {'auto': True, 'prune': True, 'reserved': CODING_COMPACTION_RESERVE}
     return {'enabled_providers': [provider], 'share': 'disabled', 'autoupdate': False,
             'agent': {'title': {'disable': True}, 'summary': {'disable': True}},
             'permission': {'*': 'allow', 'webfetch': 'deny', 'websearch': 'deny',
@@ -60,7 +68,7 @@ def _configuration(port: int, provider: str, model: str) -> dict:
             'provider': {provider: {'npm': '@ai-sdk/openai-compatible', 'name': 'Fixture',
                 'options': {'baseURL': f'http://127.0.0.1:{port}/v1', 'apiKey': 'no-credential'},
                 'models': {model: {'name': model, 'tool_call': True,
-                                   'limit': {'context': 32768, 'output': 4096}}}}}}
+                                   'limit': limits}}}}, **options}
 
 
 def _prompt(request: ImplementationRequest) -> str:

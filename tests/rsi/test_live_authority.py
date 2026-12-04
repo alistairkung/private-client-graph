@@ -135,3 +135,27 @@ def test_runtime_change_after_approval_is_rejected_before_dispatch(tmp_path, mon
     with pytest.raises(ValueError, match='approved independent contract or runner code changed'):
         ledger.reserve('coding', _body())
     assert ledger.summary()['attempts'] == 0
+
+
+def test_approved_coding_profile_keeps_a_bounded_tools_and_transcript_envelope():
+    tools = [{'type': 'function', 'function': {'name': f'fixture_{index}', 'description': 'schema' * 500,
+             'parameters': {'type': 'object', 'properties': {}}}} for index in range(5)]
+    packet = {**_body(), 'tools': tools, 'messages': [
+        {'role': 'system', 'content': 'system' * 1600},
+        {'role': 'user', 'content': 'intervention' * 150},
+        {'role': 'assistant', 'content': None, 'reasoning_content': 'unexpected replay reasoning' * 2500,
+         'tool_calls': [{'id': 'call_1', 'type': 'function',
+                        'function': {'name': 'fixture_1', 'arguments': '{}'}}]},
+        {'role': 'tool', 'tool_call_id': 'call_1', 'content': 'source excerpt' * 550},
+    ]}
+    with pytest.raises(BudgetExceeded, match='text and framing envelope'):
+        constrained_request('coding', packet)
+    expanded = constrained_request('coding', packet, 'compacting-v1')
+    assert expanded['tools'] == tools and expanded['max_tokens'] == 8192
+    assert 'reasoning_content' not in expanded['messages'][2]
+    assert expanded['messages'][3] == packet['messages'][3]
+    packet['messages'][-1]['content'] *= 12
+    with pytest.raises(BudgetExceeded, match='serialized bytes plus 4096 framing, limit 96000'):
+        constrained_request('coding', packet, 'compacting-v1')
+    with pytest.raises(BudgetExceeded, match='text and framing envelope'):
+        constrained_request('candidate', {**packet, 'model': 'deepseek-flash'}, 'compacting-v1')
