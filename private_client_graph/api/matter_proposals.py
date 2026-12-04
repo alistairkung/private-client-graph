@@ -38,14 +38,7 @@ async def create_proposal(request: Request, response: Response) -> MatterProposa
     async with proposal_form(request) as form:
         config = request.app.state.proposal_analysis
         if "sources" in form:
-            metadata, source_metadata = _bundle_metadata(form)
-            uploads = form.getlist("pdfs")
-            if len(source_metadata) != len(uploads):
-                raise ProposalFailure("invalid_sources", "Supply one PDF for every listed Source, in the same order.")
-            inputs = []
-            for source, upload in zip(source_metadata, uploads, strict=True):
-                assert isinstance(upload, UploadFile)
-                inputs.append(PdfSourceInput(source, await upload.read(MAX_PDF_BYTES + 1)))
+            metadata, inputs = await bundle_inputs(form)
             proposal = await run_in_threadpool(analyse_proposal_sources, metadata, inputs, config)
         else:
             legacy_metadata = _legacy_metadata(form)
@@ -55,6 +48,18 @@ async def create_proposal(request: Request, response: Response) -> MatterProposa
             proposal = await run_in_threadpool(analyse_proposal, legacy_metadata, pdf, config)
     response.headers["Location"] = f"/api/matter-proposals/{proposal.id}"
     return proposal
+
+
+async def bundle_inputs(form: FormData) -> tuple[MatterIntakeMetadata, list[PdfSourceInput]]:
+    metadata, source_metadata = _bundle_metadata(form)
+    uploads = form.getlist("pdfs")
+    if len(source_metadata) != len(uploads):
+        raise ProposalFailure("invalid_sources", "Supply one PDF for every listed Source, in the same order.")
+    inputs = []
+    for source, upload in zip(source_metadata, uploads, strict=True):
+        assert isinstance(upload, UploadFile)
+        inputs.append(PdfSourceInput(source, await upload.read(MAX_PDF_BYTES + 1)))
+    return metadata, inputs
 
 
 def _bundle_metadata(form: FormData) -> tuple[MatterIntakeMetadata, list[ProposalSourceMetadata]]:

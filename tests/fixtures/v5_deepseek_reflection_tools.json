@@ -1,0 +1,50 @@
+{
+  "five_terms": {
+    "output": {},
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "type": "function",
+        "index": 0,
+        "id": "chatcmpl-tool-8fa0147b0940dc0c",
+        "function": {
+          "name": "search_sources",
+          "arguments": "{\"rationale\": \"Check consistency of \\\"Jane Doe\\\" appearances across all sources to assess the multiple-role concern.\", \"terms\": [\"Jane Doe\", \"Johnathan\", \"$\", \"England\", \"Registrar\"]}"
+        }
+      }
+    ]
+  },
+  "three_inspections": {
+    "output": {},
+    "finish_reason": "tool_calls",
+    "tool_calls": [
+      {
+        "type": "function",
+        "index": 0,
+        "id": "chatcmpl-tool-842589decbda3c84",
+        "function": {
+          "name": "inspect_source",
+          "arguments": "{\"rationale\": \"Examine S2 marriage certificate for details, especially the registrar name and the \\\"certified copy\\\" wording on the same date as the marriage.\", \"source_id\": \"S2\", \"offset\": 0}"
+        }
+      },
+      {
+        "type": "function",
+        "index": 1,
+        "id": "chatcmpl-tool-b6275e7a949838dd",
+        "function": {
+          "name": "inspect_source",
+          "arguments": "{\"rationale\": \"Examine S1 client consultation note for solicitor details, client information, and received documents.\", \"source_id\": \"S1\", \"offset\": 0}"
+        }
+      },
+      {
+        "type": "function",
+        "index": 2,
+        "id": "chatcmpl-tool-9d380906af99308d",
+        "function": {
+          "name": "inspect_source",
+          "arguments": "{\"rationale\": \"Examine S3 trust deed for party details, witness/director names, and trust terms.\", \"source_id\": \"S3\", \"offset\": 0}"
+        }
+      }
+    ]
+  }
+}

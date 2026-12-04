@@ -1,5 +1,11 @@
 export const serviceMessages: Record<string, string> = {
+  dense_queue_full: "Dense analysis is busy. Try again after a job completes.",
+  dense_job_pending: "You already have a Dense analysis in progress.",
+  dense_request_changed: "This intake request already has a different snapshot.",
+  dense_jobs_unavailable: "The Dense analysis job could not be checked.",
   invalid_discovery: "Check your discovery inputs.",
+  workspace_approval_unavailable: "The approved Workspace collection could not be verified. Review the Sources again.",
+  workspace_collection_unverified: "The approved Workspace collection could not be verified. Review the Sources again.",
   workspace_unavailable: "Workspace connection unavailable.",
   unknown_discovery: "Start private discovery again.",
   source_unavailable: "Check the selection and preview again.",

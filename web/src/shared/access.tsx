@@ -12,6 +12,7 @@ import { useLocale } from "./locale";
 
 export interface Access {
   can_write: boolean;
+  dense_intake?: boolean;
   workspace_connection?: boolean;
   workspace_discovery?: boolean;
   sign_in_available: boolean;

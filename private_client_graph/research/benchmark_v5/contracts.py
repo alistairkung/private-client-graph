@@ -214,10 +214,16 @@ class Limits(Contract):
         return self
 
 
+class ReflectionExecution(Contract):
+    version: Literal['pcg-v5-reflection-execution-v1'] = 'pcg-v5-reflection-execution-v1'
+    max_inspections: int = Field(default=3, ge=1, le=3)
+
+
 class ConstructionReflection(Contract):
     version: Literal['pcg-v5-construction-reflection-v1'] = 'pcg-v5-construction-reflection-v1'
     draft_turns: int = Field(default=6, ge=1, le=8)
     draft_repairs: int = Field(default=2, ge=0, le=2)
+    execution: ReflectionExecution | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CoordinationPolicy(Contract):

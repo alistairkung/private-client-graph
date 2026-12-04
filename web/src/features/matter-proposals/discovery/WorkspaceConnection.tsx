@@ -5,6 +5,7 @@ import { RequestFailure } from "../../../shared/api";
 import { Icon } from "../../../shared/Icon";
 import { ErrorNotice } from "../../../shared/Feedback";
 import { action } from "./api";
+import type { Job } from "../DenseJob";
 import { WorkspaceDiscovery } from "./WorkspaceDiscovery";
 
 interface Status {
@@ -16,6 +17,7 @@ interface Status {
   folder: string;
   label_name: string;
   folder_name: string;
+  dense_experiment?: boolean;
 }
 const recovery: Record<string, [string, string]> = {
   cancelled: ["Google access was cancelled.", "Connect again"],
@@ -40,9 +42,11 @@ const recovery: Record<string, [string, string]> = {
 export function WorkspaceConnection({
   active = true,
   onBusy,
+  trackDense,
 }: {
   active?: boolean;
   onBusy: (value: boolean) => void;
+  trackDense?: (job: Job) => void;
 }) {
   const { t } = useLocale();
   const reduced = useReducedMotion();
@@ -255,6 +259,7 @@ export function WorkspaceConnection({
             active={visible}
             onBusy={onBusy}
             scope={status}
+            trackDense={status.dense_experiment ? trackDense : undefined}
             onGrantLoss={ended}
             onStaleSearch={() => {
               setSearch((value) => value + 1);

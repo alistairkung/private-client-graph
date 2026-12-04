@@ -1,4 +1,5 @@
 """Provider-free contracts for the Parallel Discovery merge and worker pair."""
+from hashlib import sha256
 import json
 from pathlib import Path
 from threading import Barrier, Event
@@ -103,6 +104,10 @@ def test_worker_transport_sends_only_identical_ordered_sources_with_distinct_pro
     template = _template()
     sent = []
     empty = _response().payload
+    frozen_prompt_digests = {
+        'graph_worker': '84d4bc09afc8e1debfe077524704596a527f2280ec753b759a6f8d1e32ca2ea2',
+        'evidence_worker': 'e0a507d63908f079b38dd1fd7b4e29cbf188624249364c718fba004093f3e5c6',
+    }
 
     def respond(request):
         body = json.loads(request.content)
@@ -117,14 +122,16 @@ def test_worker_transport_sends_only_identical_ordered_sources_with_distinct_pro
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         for role in WORKER_ROLES:
-            result = invoke_deepseek(worker_request(role, template, ModelSettings()),
-                                     api_key='test-only', http_client=client)
+            request = worker_request(role, template, ModelSettings())
+            assert 'worker_prompt_version' not in request.model_dump(mode='json')
+            result = invoke_deepseek(request, api_key='test-only', http_client=client)
             assert result.payload == empty
 
     assert len(sent) == 2
     for body, role in zip(sent, WORKER_ROLES, strict=True):
         system, user = body['messages']
         assert system == {'role': 'system', 'content': worker_prompt(role)}
+        assert sha256(system['content'].encode()).hexdigest() == frozen_prompt_digests[role]
         assert user['role'] == 'user'
         assert json.loads(user['content']) == [source.model_dump() for source in template.sources]
         assert body['model'] == 'deepseek-flash'

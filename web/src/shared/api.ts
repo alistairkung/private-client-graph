@@ -72,14 +72,12 @@ export const getProposals = () =>
   json<ProposalSummary[]>("/api/matter-proposals");
 export const getReview = (kind: "matters" | "matter-proposals", id: string) =>
   json<ReviewRecord>("/api/" + kind + "/" + encodeURIComponent(id));
-export async function createProposal(
-  input: IntakeInput,
-): Promise<ReviewRecord> {
+export function proposalForm(input: IntakeInput, bundle = false): FormData {
   const body = new FormData();
   body.append("external_reference", input.external_reference);
   body.append("matter_title", input.matter_title);
   body.append("synthetic_confirmation", String(input.synthetic_confirmation));
-  if (input.sources.length === 1) {
+  if (!bundle && input.sources.length === 1) {
     body.append("source_title", input.sources[0].title);
     body.append("pdf", input.sources[0].pdf);
   } else {
@@ -89,6 +87,12 @@ export async function createProposal(
     );
     input.sources.forEach((source) => body.append("pdfs", source.pdf));
   }
+  return body;
+}
+export async function createProposal(
+  input: IntakeInput,
+): Promise<ReviewRecord> {
+  const body = proposalForm(input);
   const response = await request("/api/matter-proposals", {
     method: "POST",
     headers: csrfHeaders(),

@@ -88,14 +88,22 @@ def save_proposal(
     return save_proposal_state(metadata, state)
 
 
-def save_proposal_state(metadata: MatterIntakeMetadata, state: CanonicalState) -> MatterProposalDetail:
+def save_proposal_state(metadata: MatterIntakeMetadata, state: CanonicalState, *,
+                        connection: Connection | None = None) -> MatterProposalDetail:
     """Claim the reference and persist every Source and fact in one transaction."""
     snapshot = _detail({"id": uuid4(), "external_reference": metadata.external_reference,
                         "matter_title": metadata.matter_title}, state.model_copy(deep=True))
-    with _proposal_transaction() as connection:
-        _claim_reference(connection, snapshot)
-        _insert_proposal(connection, snapshot)
+    if connection is None:
+        with _proposal_transaction() as transaction:
+            _save_proposal(transaction, snapshot)
+    else:
+        _save_proposal(connection, snapshot)
     return snapshot
+
+
+def _save_proposal(connection: Connection, snapshot: MatterProposalDetail) -> None:
+    _claim_reference(connection, snapshot)
+    _insert_proposal(connection, snapshot)
 
 
 def discard_proposal(proposal_id: UUID) -> bool:

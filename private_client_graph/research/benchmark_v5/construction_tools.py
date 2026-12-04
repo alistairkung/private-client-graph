@@ -26,9 +26,13 @@ _TOOL_PROMPTS = {
 }
 
 
-def tool_prompt(stage: Literal['coordinate', 'reflect']) -> str:
-    return (_TOOL_PROMPTS[stage] + '\nCall exactly one of the supplied native tools with all required arguments. '
-            'After rejection, use the diagnostics and latest submission to correct the next tool call.')
+def tool_prompt(stage: Literal['coordinate', 'reflect'], *, max_inspections: int | None = None) -> str:
+    if max_inspections is None:
+        return (_TOOL_PROMPTS[stage] + '\nCall exactly one of the supplied native tools with all required arguments. '
+                'After rejection, use the diagnostics and latest submission to correct the next tool call.')
+    return (_TOOL_PROMPTS[stage] + f'\nUse either up to {max_inspections} independent inspect_source calls on this '
+            'same draft or exactly one other supplied tool. Supply all required arguments. A rejected response '
+            'executes no calls. Use the indexed feedback to submit a fresh proposal on the next turn.')
 
 
 class ConstructionFinding(Contract):
@@ -122,42 +126,47 @@ def issue(path: list[str | int], code: str, message: str) -> dict:
 
 def decode_tool(response: ProviderResponse, names: list[str]) -> tuple[dict | None, dict]:
     calls = response.tool_calls
-    failure = None
     if response.finish_reason not in {None, 'tool_calls', 'stop'}:
-        failure = issue([], 'incomplete_response', f'Provider completion ended with {response.finish_reason}')
+        errors = [issue([], 'incomplete_response', f'Provider completion ended with {response.finish_reason}')]
     elif not isinstance(calls, list) or len(calls) != 1:
-        failure = issue(['tool_calls'], 'tool_call_count', 'Return exactly one of the supplied native tool calls')
+        errors = [issue(['tool_calls'], 'tool_call_count', 'Return exactly one of the supplied native tool calls')]
     else:
-        call = calls[0]
-        function = call.get('function') if isinstance(call, dict) and call.get('type') == 'function' else None
-        if not isinstance(function, dict):
-            failure = issue(['tool_calls', 0], 'invalid_function', 'Return a native function tool call')
-        else:
-            name = function.get('name')
-            if name not in names:
-                failure = issue(['tool_calls', 0, 'function', 'name'], 'unavailable_tool',
-                                'Select a tool offered for this phase and authority')
-            else:
-                return _decode_arguments(response, name, function.get('arguments'))
-    return None, rejected_submission(response, [failure])
+        decoded, errors = decode_tool_call(calls[0], names, 0)
+        if decoded is not None:
+            return decoded, {}
+        # Preserve the singleton contract's original argument paths.
+        errors = [{**error, 'path': error['path'][2:]} if error['path'][:3] == ['tool_calls', 0, 'arguments']
+                  else error for error in errors]
+    return None, rejected_submission(response, errors)
 
 
-def _decode_arguments(response: ProviderResponse, name: str, raw: object) -> tuple[dict | None, dict]:
+def decode_tool_call(call: object, names: list[str], index: int, *, strict: bool = False) -> tuple[dict | None, list[dict]]:
+    path: list[str | int] = ['tool_calls', index]
+    function = call.get('function') if isinstance(call, dict) and call.get('type') == 'function' else None
+    if not isinstance(function, dict):
+        return None, [issue(path, 'invalid_function', 'Return a native function tool call')]
+    name = function.get('name')
+    if not isinstance(name, str) or name not in names:
+        return None, [issue([*path, 'function', 'name'], 'unavailable_tool',
+                            'Select a tool offered for this phase and authority')]
+    raw = function.get('arguments')
+    if not isinstance(raw, (str, bytes, bytearray)):
+        return None, [issue([*path, 'arguments'], 'invalid_json', 'Tool arguments must be one JSON object with unique keys')]
     arguments, error = _parse_content(raw, unique_keys=True)
     if error:
-        return None, rejected_submission(response, [
-            issue(['arguments'], error, 'Tool arguments must be one JSON object with unique keys')])
+        return None, [issue([*path, 'arguments'], error, 'Tool arguments must be one JSON object with unique keys')]
     contract, action, _ = TOOLS[name]
     try:
-        decision = contract.model_validate(arguments).model_dump(mode='json')
+        value = contract.model_validate_json(raw, strict=True) if strict else contract.model_validate(arguments)
+        decision = value.model_dump(mode='json')
     except ValidationError as invalid:
-        return None, rejected_submission(response, validation_errors(invalid, ('arguments',)))
+        return None, validation_errors(invalid, ('tool_calls', index, 'arguments'))
     if name == 'inspect_source':
         decision['read'] = {'tool': 'read_source', 'source_id': decision.pop('source_id'),
                             'offset': decision.pop('offset')}
     elif name == 'inspect_assessment':
         decision['assessment_read'] = {'artifact': decision.pop('artifact'), 'index': decision.pop('index')}
-    return {'action': action, **decision}, {}
+    return {'action': action, **decision}, []
 
 
 def unwrap_object(output: dict) -> dict | None:

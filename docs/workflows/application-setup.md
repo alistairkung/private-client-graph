@@ -20,6 +20,7 @@ maintenance window. Follow the [cutover and recovery procedure](canonical-matter
 before activating that release.
 
 - [Protected local development](#protected-local-development)
+- [Local provider-free Dense intake](#local-provider-free-dense-intake)
 - [Lower-level local setup and web checks](#lower-level-local-professional-review-setup)
 - [Railway deployment](#deploy-to-railway)
 - [PostgreSQL initialization and integration tests](#postgresql-initialization-and-integration-tests)
@@ -476,3 +477,36 @@ unknown outcome follow the same rules as PDF intake.
 Configure the private reverse proxy and any external monitoring to omit discovery bodies, OAuth callback query strings and authorization headers from logs and traces. The app uses server memory for active tokens. The private operator must restrict ingress and disable external HTTP/body tracing. Real account provisioning, seeding and live API verification belong to the subsequent pilot.
 
 For the dedicated loopback pilot, follow the [synthetic account, seed and live verification procedure](workspace-pilot.md).
+
+## Local provider-free Dense intake
+
+Use a disposable PostgreSQL database reachable from the host, set `DATABASE_URL`
+and apply `alembic upgrade head`. Build the frontend with `npm ci --prefix web`
+and `npm run build --prefix web`. Install the pinned CPU encoder runtime and
+verify the model assets using the
+[Dense runtime instructions](dense-benchmark-v4.md). Reuse that environment
+without resyncing the optional runtime away.
+
+```sh
+export PCG_GOOGLE_CLIENT_ID=local-development.apps.googleusercontent.com
+export PCG_GOOGLE_CLIENT_SECRET=local-development-google-secret
+export PCG_GOOGLE_SUB_ALLOWLIST=local-development-subject
+export PCG_SESSION_SECRET=local-development-session-secret-at-least-32-characters
+export PCG_TRUSTED_ORIGIN=https://localhost:8443
+export PCG_LOCAL_DENSE=1
+export PCG_LOCAL_DENSE_SUBJECTS=local-development-subject
+export PCG_DENSE_MODEL_DIR=/absolute/path/to/verified-model
+uv run --no-sync python -m local_development.server
+```
+
+Open `https://localhost:8443/app/matter-proposals/new` using the local synthetic
+sign-in. Upload the synthetic parentage or fictional trust PDF fixtures and
+choose **Use experimental analysis**. The local server starts a supervised
+worker on the same machine. Both Discovery workers and Reconciliation use
+deterministic responses while PDF extraction, local embeddings, retrieval,
+PostgreSQL jobs and canonical proposal publication are real. An opaque job ID
+stays in the browser tab on reload. Review the published proposal and its exact
+Source highlighting through the existing review screen.
+
+Use the provider-free launcher only with fictional data and a disposable database.
+The standard deployment entry point excludes the local worker and Dense routes.

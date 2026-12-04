@@ -11,6 +11,7 @@ import { WorkspaceConnection } from "./discovery/WorkspaceConnection";
 import { WorkspaceDiscovery } from "./discovery/WorkspaceDiscovery";
 import { SourceMethod } from "./SourceMethod";
 import { FictionalPrompt } from "./FictionalPrompt";
+import { DenseJobPanel, useDenseJob } from "./DenseJob";
 import {
   forgetSessionState,
   sessionClearedEvent,
@@ -24,6 +25,10 @@ export function Intake() {
   const { t } = useLocale();
   const { access, denial } = useAccess();
   const canWrite = access?.can_write === true;
+  const canUseDense = canWrite && access?.dense_intake === true;
+  const [experimental, setExperimental] = useState(false);
+  const dense = useDenseJob(canUseDense);
+  const denseResult = canUseDense && (dense.pending || dense.job !== undefined);
   const canChooseMethod = canWrite && access?.workspace_discovery === true;
   const [reference, setReference] = useSessionState("intake:reference", "");
   const [title, setTitle] = useSessionState("intake:title", "");
@@ -44,7 +49,7 @@ export function Intake() {
   const [prompt, setPrompt] = useState(false);
   const [dragging, setDragging] = useState(false);
   const reduced = useReducedMotion();
-  const dirty = Boolean(reference || title || sources.length);
+  const dirty = !denseResult && Boolean(reference || title || sources.length);
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -81,6 +86,7 @@ export function Intake() {
     event.preventDefault();
     if (
       busy ||
+      denseResult ||
       !canWrite ||
       !confirmed ||
       !sources.length ||
@@ -91,12 +97,18 @@ export function Intake() {
     setBusy(true);
     setError(undefined);
     try {
-      const proposal = await createProposal({
+      const input = {
         external_reference: reference,
         matter_title: title,
         synthetic_confirmation: confirmed,
         sources,
-      });
+      };
+      if (canUseDense && experimental) {
+        await dense.submit(input);
+        setBusy(false);
+        return;
+      }
+      const proposal = await createProposal(input);
       ["reference", "title", "sources", "confirmed", "error"].forEach((key) =>
         forgetSessionState("intake:" + key),
       );
@@ -131,17 +143,28 @@ export function Intake() {
           </>
         )}
       </div>}
-      {canChooseMethod && (
+      {canChooseMethod && !denseResult && (
         <SourceMethod discover={discover === true} disabled={busy || discoveryBusy} change={setDiscover} />
       )}
-      {canChooseMethod && discover !== undefined && !denial && (
+      {canChooseMethod && !denseResult && discover !== undefined && !denial && (
         <div hidden={!discover}>
           {access.workspace_connection
-            ? <WorkspaceConnection active={discover} onBusy={setDiscoveryBusy} />
+            ? <WorkspaceConnection active={discover} onBusy={setDiscoveryBusy} trackDense={dense.track} />
             : <WorkspaceDiscovery active={discover} onBusy={setDiscoveryBusy} />}
         </div>
       )}
-      {!recoverDiscovery && !(canChooseMethod && discover) && <div className="intake-layout">
+      {denseResult && (
+        <div className="intake-layout">
+          <section className="intake-form" aria-labelledby="dense-job-title">
+            <h2 id="dense-job-title">{t("Experimental analysis")}</h2>
+            <DenseJobPanel state={dense} clearForStandard={() => {
+              dense.clear();
+              setExperimental(false);
+            }} />
+          </section>
+        </div>
+      )}
+      {!denseResult && !recoverDiscovery && !(canChooseMethod && discover) && <div className="intake-layout">
         <form onSubmit={submit} className="intake-form" aria-describedby={!canWrite ? "intake-access" : undefined}>
           <fieldset disabled={busy || !canWrite}>
             <legend>{t("Matter identity")}</legend>
@@ -296,6 +319,17 @@ export function Intake() {
                 )}
               </span>
             </label>
+            {canUseDense && (
+              <label className="consent">
+                <input type="checkbox" checked={experimental}
+                  onChange={(event) => {
+                    setExperimental(event.target.checked);
+                    dense.clear();
+                    setError(undefined);
+                  }} />
+                <span>{t("Use experimental analysis")}</span>
+              </label>
+            )}
           </fieldset>
           {error !== undefined && <ErrorNotice error={error} />}
           <div className="intake-footer">

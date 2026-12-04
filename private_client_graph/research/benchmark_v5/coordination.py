@@ -4,16 +4,18 @@ from typing import Annotated, Literal, get_args
 from pydantic import Field, ValidationError
 
 from private_client_graph.models.source import Source
+from private_client_graph.research.retained_inputs import value_digest
 
 from .artifact_tools import ArtifactTools, ReadSource, RejectedAction
 from .construction_tools import (ConstructionFinding, decode_tool, issue, rejected_submission, submission,
                                  tool_definitions, tool_prompt, unwrap_object, validation_errors)
 from .contracts import (BenchmarkUtility, CaseRequest, Contract, CriterionResult, DisputeReview, Key, MatterPlan,
-                        Reference, SourceBrief, Text)
+                        Reference, ReflectionExecution, SourceBrief, Text)
 from .qualification import criteria_results, exact
-from .providers import ProviderResponse
+from .providers import Packet, ProviderResponse
+from .reflection_execution import decode_reflection, inspect_sources, reflection_rejection
 from .remediation import OutputContractFailure, validate_stage_output
-from .storage import Journal, read_record
+from .storage import Cancelled, Journal, JournalIntegrityError, locked, read_record
 from .workflow import (EvidenceSearch, PhraseHint, State, _ask, _authored_documentary, _design_input,
                        _documentary_input, require_path_capacity, scan_case_sources, stage_packet)
 
@@ -74,31 +76,92 @@ def reflect_draft(request: CaseRequest, journal: Journal, state: State) -> State
     context = {**_construction_context(request, documentary), 'feedback': state.get('draft_feedback', {}),
                'turns_remaining': policy.draft_turns - turn,
                'repairs_remaining': policy.draft_repairs - state.get('draft_revision', 0)}
-    tools = ['inspect_source', 'search_sources', 'accept', 'stop']
-    if context['repairs_remaining'] and context['turns_remaining']:
-        tools.append('repair_draft')
+    if policy.execution:
+        update, feedback = _reflect_with_execution(request, journal, slot, documentary, context, policy.execution)
+        return {'draft_turn': turn, 'draft_feedback': feedback, **update}
+    tools = _draft_tools(context)
     decision, rejection, raw = _decision(request, journal, slot, 'reflect', context, tools)
-    update: State = {'draft_route': 'reflect'}
-    feedback = _rejected('The action does not apply to this draft')
-    if decision:
-        if decision.action in {'inspect', 'investigate'}:
-            feedback = _observe(documentary, decision)
-        elif decision.action == 'accept':
-            feedback, update = {'status': 'accepted'}, {'draft_route': 'freeze'}
-        elif decision.action == 'stop':
-            feedback, update = {'status': 'stopped', 'reason': decision.rationale}, {'draft_route': 'stop'}
-        elif decision.action == 'repair':
-            if context['repairs_remaining'] and context['turns_remaining']:
-                update, feedback = _draft_repair(documentary, decision)
-            else:
-                feedback = _rejected('A draft repair needs a remaining revision and a subsequent reflection turn')
+    if decision is None:
+        update, feedback = {'draft_route': 'reflect'}, rejection
     else:
-        feedback = rejection
-    if decision and feedback['status'] == 'rejected':
-        feedback = _rejected_action(feedback, raw, decision.action)
+        update, feedback = _apply_draft_action(documentary, context, decision)
+        if feedback['status'] == 'rejected':
+            feedback = _rejected_action(feedback, raw, decision.action)
     journal.retain(f'{slot}.decision.json', {'decision': decision.model_dump(mode='json') if decision else None,
                                              'feedback': feedback})
     return {'draft_turn': turn, 'draft_feedback': feedback, **update}
+
+
+def _draft_tools(context: dict) -> list[str]:
+    tools = ['inspect_source', 'search_sources', 'accept', 'stop']
+    if context['repairs_remaining'] and context['turns_remaining']:
+        tools.append('repair_draft')
+    return tools
+
+
+def _apply_draft_action(documentary: State, context: dict, decision: ConstructionDecision) -> tuple[State, dict]:
+    if decision.action in {'inspect', 'investigate'}:
+        return {'draft_route': 'reflect'}, _observe(documentary, decision)
+    if decision.action == 'accept':
+        return {'draft_route': 'freeze'}, {'status': 'accepted'}
+    if decision.action == 'stop':
+        return {'draft_route': 'stop'}, {'status': 'stopped', 'reason': decision.rationale}
+    if decision.action == 'repair':
+        if context['repairs_remaining'] and context['turns_remaining']:
+            return _draft_repair(documentary, decision)
+        return {'draft_route': 'reflect'}, _rejected('A draft repair needs a remaining revision and a subsequent reflection turn')
+    return {'draft_route': 'reflect'}, _rejected('The action does not apply to this draft')
+
+
+def _reflect_with_execution(request: CaseRequest, journal: Journal, slot: str, documentary: State,
+                            context: dict, policy: ReflectionExecution) -> tuple[State, dict]:
+    context = {**context, 'reflection_execution': policy.model_dump(mode='json')}
+    names = _draft_tools(context)
+    packet = _native_packet(request, 'reflect', context, names, max_inspections=policy.max_inspections)
+    response = journal.attempt(slot, packet)
+    following = {**context, 'turns_remaining': max(0, context['turns_remaining'] - 1), 'feedback': {}}
+    follow_up = _native_packet(request, 'reflect', following, _draft_tools(following),
+                               max_inspections=policy.max_inspections)
+    follow_up = follow_up.model_copy(update={'route': journal.maximum_input_route(follow_up.route)})
+
+    # Case cancellation shares this lock. The decision receipt orders local work against that cancellation.
+    with locked(journal.directory / '.dispatch.lock'):
+        record: dict = {'draft_digest': value_digest(documentary['sources']), 'proposed_actions': []}
+        _check_reflection_cancellation(journal, slot, record)
+        decoded, errors = decode_reflection(response, names, policy.max_inspections)
+        update: State = {'draft_route': 'reflect'}
+        feedback: dict = {}
+        record['proposed_actions'] = decoded
+        if decoded and decoded[0]['action'] == 'inspect':
+            reads = [ReadSource.model_validate(decision['read']) for decision in decoded]
+            feedback, errors = inspect_sources(reads, follow_up)
+        elif decoded:
+            decision = ConstructionDecision.model_validate(decoded[0])
+            update, feedback = _apply_draft_action(documentary, context, decision)
+            if feedback['status'] == 'rejected':
+                errors = [_scoped_reflection_error(decision, feedback)]
+        if errors:
+            record['rejection'], feedback = reflection_rejection(response, errors, slot, follow_up)
+        journal.retain(f'{slot}.decision.json', {**record, 'feedback': feedback})
+    return update, feedback
+
+
+def _check_reflection_cancellation(journal: Journal, slot: str, record: dict) -> None:
+    receipt = journal.directory / 'attempts' / f'{slot}.decision.json'
+    cancelled = (journal.directory / 'cancel.json').exists()
+    if receipt.exists():
+        if read_record(receipt)['feedback']['status'] != 'cancelled':
+            return
+        if not cancelled:
+            raise JournalIntegrityError('Cancelled reflection is missing its Case cancellation')
+    if cancelled:
+        journal.retain(receipt.name, {**record, 'feedback': {'status': 'cancelled'}})
+        raise Cancelled('Case execution was cancelled')
+
+
+def _scoped_reflection_error(decision: ConstructionDecision, feedback: dict) -> dict:
+    return {**issue(['tool_calls', 0, 'arguments'], f'{decision.action}_rejected', feedback['reason']),
+            **({'details': feedback['errors']} if 'errors' in feedback else {})}
 
 
 def _construction_context(request: CaseRequest, state: State) -> dict:
@@ -108,12 +171,8 @@ def _construction_context(request: CaseRequest, state: State) -> dict:
 
 def _decision(request: CaseRequest, journal: Journal, slot: str, stage: Literal['reflect', 'coordinate'],
               context: dict, tools: list[str]) -> tuple[ConstructionDecision | None, dict, dict]:
-    packet = stage_packet(stage, context, request.qualification.designer, ConstructionDecision)
-    if request.limits.native_construction:
-        packet = packet.model_copy(update={
-            'tools': tool_definitions(tools), 'output_schema': {}, 'response_mode': 'json_object',
-            'prompt': tool_prompt(stage),
-        })
+    packet = (_native_packet(request, stage, context, tools) if request.limits.native_construction else
+              stage_packet(stage, context, request.qualification.designer, ConstructionDecision))
     response = journal.attempt(slot, packet)
     raw = submission(response)
     if request.limits.native_construction:
@@ -127,6 +186,12 @@ def _decision(request: CaseRequest, journal: Journal, slot: str, stage: Literal[
         details = (validation_errors(error.__cause__) if isinstance(error.__cause__, ValidationError)
                    else [issue([], response.output_error or 'response_contract', str(error))])
         return None, rejected_submission(response, details), raw
+
+
+def _native_packet(request: CaseRequest, stage: Literal['reflect', 'coordinate'], context: dict, tools: list[str],
+                   *, max_inspections: int | None = None) -> Packet:
+    return Packet(stage=stage, route=request.qualification.designer, payload=context, output_schema={},
+                  tools=tool_definitions(tools), prompt=tool_prompt(stage, max_inspections=max_inspections))
 
 
 def _rejected_action(feedback: dict, raw: dict, action: str) -> dict:
