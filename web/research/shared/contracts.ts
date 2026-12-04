@@ -1103,7 +1103,7 @@ export type PartialPipelineCost = {
   unpriced_attempts: number;
   unknown_usage_attempts: number;
   upper_bound: number | null;
-  basis: "frozen_rates" | "reference_rate";
+  basis: "frozen_rates" | "reference_rate" | "sealed_graph_reference_rate";
 };
 
 export type Preview = {

@@ -195,9 +195,12 @@ In the Experiment's **Run history & performance**, choose **Qualified** and
 **Vs Cost**. Select or focus a point to read its Graph F1 and cost. Full pipeline
 estimates use frozen rates and verified usage, including inherited execution and
 semantic calls charged within the Run. The plots position only complete cost
-estimates. **Incomplete pipeline cost estimates** shows the known subtotal,
-the unpriced attempt count and how many of those attempts lack usable usage.
-It identifies frozen or reference rates. A conservative upper bound is shown
+estimates. **Incomplete cost estimates** shows the known subtotal,
+the unpriced attempt count, and the count with missing or invalid usage.
+A uniform input rate can price an attempt with an unknown cache split.
+It identifies frozen or reference rates. Where an original verifier lacks a
+full pipeline subtotal, a configured sealed comparison can supply a separately
+labelled graph-stage estimate. A conservative upper bound is shown
 when every unpriced attempt has a verified billing ceiling on that basis.
 The bound includes the subtotal and is neither an observed cost nor a chart
 coordinate. Historical study cost bounds remain in the canonical leaderboard.

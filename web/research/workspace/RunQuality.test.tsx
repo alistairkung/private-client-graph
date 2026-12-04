@@ -528,11 +528,16 @@ it("reports partial cost coverage separately from complete cost points", async (
     known_subtotal: 0.019, currency: "USD", unpriced_attempts: 1, unknown_usage_attempts: 1,
     upper_bound: null, basis: "reference_rate",
   };
+  const sealed = qualityRun("sealed", quality, { live: true, unpriced: 1 });
+  sealed.partial_pipeline_cost = {
+    known_subtotal: 0.181305906, currency: "USD", unpriced_attempts: 1, unknown_usage_attempts: 1,
+    upper_bound: 0.503251506, basis: "sealed_graph_reference_rate",
+  };
   readSummary.mockImplementation(async (id) => scoreSummary(id, 0.62, "complete"));
-  const runs = [complete, bounded, open];
+  const runs = [complete, bounded, open, sealed];
   render(<RunChart workspace={{ name: "Synthetic comparison", run_ids: runs.map(({ id }) => id) } as WorkspaceDetail}
     runs={runs} selected={complete.id} select={vi.fn()} />);
-  expect(screen.queryByRole("table", { name: "Incomplete pipeline cost estimates" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("table", { name: "Incomplete cost estimates" })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("tab", { name: "Vs Cost" }));
   const graph = within(screen.getByRole("figure", { name: /Combined Graph F1/ }));
   expect(graph.getAllByRole("button")).toHaveLength(1);
@@ -540,10 +545,11 @@ it("reports partial cost coverage separately from complete cost points", async (
   const evidence = within(screen.getByRole("figure", { name: "Evidence-Adjusted F1" }));
   expect(await evidence.findByRole("button", { name: /^Run 1,/ })).toBeVisible();
   expect(evidence.getAllByRole("button")).toHaveLength(1);
-  const table = within(screen.getByRole("table", { name: "Incomplete pipeline cost estimates" }));
+  const table = within(screen.getByRole("table", { name: "Incomplete cost estimates" }));
   const cells = (name: string) => within(table.getByRole("row", { name: new RegExp(name) }))
     .getAllByRole("cell").map(cell => cell.textContent);
   expect(cells("Run 2")).toEqual(["USD 0.0270 · Frozen rates", "2", "1", "USD 0.3501"]);
   expect(cells("Run 3")).toEqual(["USD 0.0190 · Reference rates", "1", "1", "Unavailable"]);
+  expect(cells("Run 4")).toEqual(["USD 0.1813 · Graph stages at sealed reference rates", "1", "1", "USD 0.5033"]);
   expect(table.queryByRole("row", { name: /Run 1/ })).not.toBeInTheDocument();
 });

@@ -1,7 +1,7 @@
 """Read-time Benchmark v4 cost coverage for incomplete provider records."""
 from decimal import Decimal
 from math import isfinite
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, Field
 
@@ -15,6 +15,9 @@ from private_client_graph.research.plan import Pricing
 from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.run_plan import RunPlan
 
+if TYPE_CHECKING:
+    from .run_inspection import RunDetail
+
 
 class PartialPipelineCost(BaseModel):
     known_subtotal: float | None = Field(ge=0)
@@ -22,7 +25,7 @@ class PartialPipelineCost(BaseModel):
     unpriced_attempts: int = Field(gt=0)
     unknown_usage_attempts: int = Field(ge=0)
     upper_bound: float | None = Field(ge=0)
-    basis: Literal['frozen_rates', 'reference_rate']
+    basis: Literal['frozen_rates', 'reference_rate', 'sealed_graph_reference_rate']
 
 
 def describe_partial_pipeline_cost(bundle: Bundle, retained: VerifiedV4Run,
@@ -40,6 +43,36 @@ def describe_partial_pipeline_cost(bundle: Bundle, retained: VerifiedV4Run,
     return repriced if repriced and repriced.known_subtotal is not None else frozen
 
 
+def sealed_partial_graph_cost(detail: 'RunDetail') -> PartialPipelineCost | None:
+    """Keep the sealed graph tariff distinct from whole-pipeline receipts."""
+    from .architecture_baseline_api import configured_architecture_leaderboard
+
+    if detail.benchmark_v4 is None:
+        return None
+    try:
+        board = configured_architecture_leaderboard()
+        row = next((row for row in board.rows if row.run_id == detail.id), None) if board else None
+        if row is None or row.qualified_graph != detail.benchmark_v4.qualified:
+            return None
+        costs = row.operations.reference_rate_cost
+        stages = [costs.incremental] + ([costs.inherited] if costs.inherited is not None else [])
+        unknown = [stage for stage in stages if stage.usage_unknown]
+        if not unknown:
+            return None
+        missing = sum(len(stage.usage_unknown) for stage in unknown)
+        subtotal = sum(Decimal(str(stage.known_estimated_usd)) for stage in stages)
+        bounds = [Decimal(stage.additional_unknown_usage_peak_bound_usd)
+                  for stage in unknown if stage.additional_unknown_usage_peak_bound_usd is not None]
+        upper = subtotal + sum(bounds) if len(bounds) == len(unknown) and all(
+            bound.is_finite() and bound >= 0 for bound in bounds) else None
+        return PartialPipelineCost(known_subtotal=float(subtotal), currency='USD', unpriced_attempts=missing,
+            unknown_usage_attempts=missing, upper_bound=float(upper) if upper is not None else None,
+            basis='sealed_graph_reference_rate')
+    except (ArithmeticError, OSError, ValueError):
+        # The separately configured projection must never block exact Run inspection.
+        return None
+
+
 def _summarize(bundle: Bundle, priced: list[tuple[dict, Pricing | None]], inherited: int, *,
                basis: Literal['frozen_rates', 'reference_rate'] = 'frozen_rates') -> PartialPipelineCost | None:
     known: list[Decimal] = []
@@ -50,12 +83,12 @@ def _summarize(bundle: Bundle, priced: list[tuple[dict, Pricing | None]], inheri
     for index, (row, pricing) in enumerate(priced):
         usage = TokenUsage.model_validate((row.get('response') or {}).get('usage') or {})
         valid_usage = _usage_is_valid(usage)
+        if None in (usage.input_tokens, usage.output_tokens, usage.cached_tokens) or not valid_usage:
+            unknown_usage += 1
         value = estimate_cost(usage, pricing) if valid_usage else None
         if value is not None and isfinite(value) and value >= 0:
             known.append(Decimal(str(value)))
             continue
-        if None in (usage.input_tokens, usage.output_tokens, usage.cached_tokens) or not valid_usage:
-            unknown_usage += 1
         missing.append(_attempt_ceiling(bundle, row, pricing, usage)
                        if valid_usage and index >= inherited and currency == 'USD' else None)
     if not missing:

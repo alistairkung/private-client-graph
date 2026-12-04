@@ -21,7 +21,7 @@ from .family_context import RunFamilyContext
 from .contracts import RelationshipOutcome
 from .evidence import relationship_outcomes
 from .execution_contracts import FrozenPlan
-from .partial_pipeline_cost import PartialPipelineCost
+from .partial_pipeline_cost import PartialPipelineCost, sealed_partial_graph_cost
 from .run_evaluation import evaluate_run, retained_attempts
 from .parallel_discovery_inspection import ParallelDiscoveryInspection
 from .reconciliation_inspection import ReconciliationInspection
@@ -151,6 +151,9 @@ def read_run(root: Path, experiment_id: str, identity: str) -> RunDetail:
 
         historical = read_historical_run(bundle, experiment_id, digest)
         if historical is not None:
+            if (historical.pipeline_usage and historical.pipeline_usage.full_pipeline.unpriced_attempts
+                    and historical.partial_pipeline_cost is None):
+                historical.partial_pipeline_cost = sealed_partial_graph_cost(historical)
             return historical
     frozen = FrozenPlan.model_validate_json((path / 'execution.json').read_text())
     if frozen.id != identity or bundle.plan.run_id != identity or frozen.task_id != bundle.plan.task_id:
