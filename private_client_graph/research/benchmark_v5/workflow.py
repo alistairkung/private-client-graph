@@ -495,7 +495,8 @@ def _adjudicate(request: CaseRequest, journal: Journal, state: State) -> State:
         inputs['search'] = scan_case_sources(search, sources)
     cutoff = date.fromisoformat(state['matter']['cutoff'])
 
-    derive_single_source = bool(request.limits.construction_handoff)
+    # Retained construction keeps its original disposition and uses the separate projection continuation.
+    derive_single_source = bool(request.limits.construction_handoff and not state.get('retained_construction'))
 
     def validated_reference(ruling: Adjudication) -> Reference:
         return qualify(sources, cutoff, reviews, profile.threshold, ruling, derive_single_source=derive_single_source)
