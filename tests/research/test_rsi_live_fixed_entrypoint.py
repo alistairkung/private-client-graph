@@ -10,9 +10,12 @@ import pytest
 
 from private_client_graph.models import SourcedExtractionResult
 from private_client_graph.research.artifacts import checksum
+from private_client_graph.research.benchmark_v5.evaluation import run_authorized_evaluation
 from private_client_graph.research.benchmark_v5.providers import ProviderResponse
 from private_client_graph.research.benchmark_v5.snapshot import SnapshotSelection, publish_snapshot
-from private_client_graph.research.coordinator import __main__ as cli, rsi_contracts, rsi_live_graphs
+from private_client_graph.research.coordinator import (
+    __main__ as cli, rsi_contracts, rsi_live_fixed, rsi_live_graphs,
+)
 from private_client_graph.research.coordinator.rsi_contracts import LiveFixedPolicy, RsiStudyPolicy, StandingRequirements
 from private_client_graph.research.coordinator.study import study_directory, verify_study
 from private_client_graph.research.retained_inputs import value_digest
@@ -25,7 +28,7 @@ from test_research_coordinator import call
 from test_rsi_improvement_study import _authorization, intervention_plan
 
 
-@pytest.mark.parametrize('scenario', ['normal', 'cancel', 'tamper'])
+@pytest.mark.parametrize('scenario', ['normal', 'cancel', 'tamper', 'native_resume'])
 def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted_comparator(
         tmp_path, monkeypatch, v4_archive, scenario):
     root = tmp_path / 'study'
@@ -130,12 +133,40 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
     monkeypatch.setattr(httpx2, 'post', openrouter)
     monkeypatch.setattr(cli.httpx, 'HTTPTransport', lambda **_: httpx.MockTransport(deepseek))
     monkeypatch.setattr(rsi_live_graphs, 'execute', graph)
-    status = cli._dispatch(Namespace(action='run', root=root, env_file=env_file))
+    command = Namespace(action='run', root=root, env_file=env_file)
+    if scenario == 'native_resume':
+        native_continue = rsi_live_fixed.continue_evaluation
+        interrupted = []
+
+        def interrupt_before_judging(run_root, run_id, **kwargs):
+            binding = json.loads((run_root / run_id / 'v5-binding.json').read_text())
+            if binding['request'].get('rsi_pair'):
+                (study_directory(root) / 'cancel.json').write_text('{"reason":"owner_cancelled"}')
+                interrupted.append(run_id)
+                raise KeyboardInterrupt
+            return native_continue(run_root, run_id, **kwargs)
+
+        monkeypatch.setattr(rsi_live_fixed, 'continue_evaluation', interrupt_before_judging)
+        with pytest.raises(KeyboardInterrupt):
+            cli._dispatch(command)
+        run_id, = interrupted
+        assert not (root / run_id / 'v5-cancel.json').exists()
+        before = len(judgments)
+        with pytest.raises(ValueError, match='cancelled or closed'):
+            run_authorized_evaluation(root, run_id, 'substituted-deepseek')
+        assert len(judgments) == before
+        return
+
+    status = cli._dispatch(command)
     if scenario == 'cancel':
         assert status['terminal']['reason'] == 'owner_cancelled', status
         assert len(judgments) == 1
         assert not status['active_children']
         assert not verify_study(root)['rounds']
+        for record_path in (study_directory(root) / 'fixed-evaluations').glob('*/run.json'):
+            record = json.loads(record_path.read_text())
+            with pytest.raises(ValueError, match='cancelled or closed'):
+                run_authorized_evaluation(root, record['run_id'], 'substituted-deepseek')
         assert len(judgments) == 1
         return
     if scenario == 'tamper':

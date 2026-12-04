@@ -515,6 +515,9 @@ def require_live_rsi_judge(bundle: Bundle) -> None:
     if expected != bundle.path.name:
         raise ValueError('Live protected Evaluation differs from its retained request key')
     _require_rsi_fixture_task(bundle.task_ledger, root, plan, request_key)
+    from private_client_graph.research.coordinator.authority import require_open_rsi_dispatch
+
+    require_open_rsi_dispatch(root)
 
 
 def run_authorized_evaluation(root: Path, identity: str, api_key: str, *,

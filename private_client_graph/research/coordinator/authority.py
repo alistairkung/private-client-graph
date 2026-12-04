@@ -353,6 +353,20 @@ class CapacityError(ValueError):
     """The operation is outside the remaining study envelope."""
 
 
+def require_open_rsi_dispatch(root: Path) -> None:
+    plan, _ = open_grant(root)
+    ledger = study_ledger(root)
+    directory = ledger / 'coordinator'
+    if plan.spec.rsi_study is None or plan.spec.rsi_study.live is None:
+        raise JournalIntegrityError('Live protected Evaluation requires the retained live RSI grant')
+    if (ledger / 'v5-tool-integrity-stop.json').exists():
+        raise JournalIntegrityError('Native Case Generation recorded a shared integrity stop')
+    if (directory / 'cancel.json').exists() or (directory / 'terminal.json').exists():
+        raise CapacityError('The RSI study is cancelled or closed')
+    if datetime.now(timezone.utc) >= dispatch_deadline(root, plan):
+        raise CapacityError('The study deadline has passed')
+
+
 def available(root: Path, plan: StudyPlan) -> Budget:
     ledger = study_ledger(root)
     with task_lock(ledger):

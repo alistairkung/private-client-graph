@@ -364,6 +364,11 @@ def _enforce_evaluation_grant(bundle: 'Bundle', grant: dict, records: list[dict]
                               pending: list[tuple[Path, Path, dict]]) -> None:
     from .semantic_evidence.assessment import verify_run_reservation
 
+    if (isinstance(bundle.plan, RunPlan) and bundle.plan.protected_rsi_graph
+            and (bundle.path / 'v5-rsi-capacity.json').is_file()):
+        from .coordinator.authority import require_open_rsi_dispatch
+
+        require_open_rsi_dispatch(bundle.path.parent)
     new = [record for _, _, record in pending]
     already = [row for row in records if row['authorization'] == grant['authorization']]
     graph_count = sum(is_graph_attempt(row) for row in [*already, *new])
