@@ -608,3 +608,6 @@ substituted model responses and provider-free tooling.
 
 Recommend a numerical envelope after integrated verification and receipt
 review. Live spending requires separate owner authorization.
+
+See the [first study implementation and resource plan](rsi-first-study-implementation-plan.md)
+for the balance-constrained proposal and integration sequence.
