@@ -134,3 +134,53 @@ commissioning. The study record retains the additional reasoning and ranking.
 [V3 Research Architect prompt](../../benchmark_v3/instructions/research-architect-v1.md) ·
 [Family B findings](../../benchmark_v3/planning/INITIAL-DEVELOPMENT-FINDINGS.md) ·
 [V5 hypothesis contract](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/private_client_graph/research/benchmark_v5/contracts.py#L30-L34)
+
+## Q4 · Experimental design, controls and Case allocation
+
+Paired Agent Design Runs use the same immutable snapshot. Commission
+independent documentary control cohorts when the hypothesis warrants them. The
+Coordinator derives the adversarial mechanism and the required controls from
+the hypothesis.
+
+### Experimental commitments
+
+Before observing the relevant experimental results, commit:
+
+- The intended adversarial mechanism.
+- Control characteristics and relevant comparability requirements.
+- Cohort eligibility criteria.
+- Planned allocation of independent histories and the minimum scientifically
+  useful contrast.
+- The primary outcome and interpretation criteria.
+
+Verify the intended documentary mechanism and the cohort criteria against each
+Case's qualified record before selecting the snapshot. Case Generation admission
+establishes benchmark eligibility. Experimental eligibility also requires
+evidence that a Case exercises the mechanism or meets the control
+characteristics for its cohort.
+
+### Allocation and strength of claims
+
+Treat the requested benchmark size as a target for independent, qualified
+histories eligible for the study. Protect resources for necessary controls and
+both evaluation arms before expanding the shortlist. Retain commissioning
+shortfalls and assess the achieved contrast against the committed minimum.
+
+Architecture-level pairing holds the snapshot fixed across Runs. Independent
+documentary cohorts support comparisons over the commissioned populations,
+with possible differences between histories limiting causal attribution to the
+documentary mechanism. Stronger same-history claims require appropriately
+verified matched Conditions. V1 commissions standalone Cases through existing
+Case Generation and draws any same-history contrasts from already qualified
+matched Conditions. Exploratory stress Cases can probe a mechanism when a
+defensible control is unavailable, with conclusions limited to the observations.
+
+### Rationale
+
+Benchmark v3 treated a documentary history as the independent unit even when
+it included several matched Conditions. Benchmark v5 Case Generation admits at
+most one Case per request, and the evaluation interface pairs Runs on the same
+snapshot. The v1 design uses those existing capabilities for architecture
+comparisons and independently commissioned documentary cohorts.
+[V3 evaluation protocol](../../benchmark_v3/EVALUATION-PROTOCOL-v1.md#1-units-and-frozen-commitments) ·
+[V5 Case Generation and Evaluation](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/docs/workflows/benchmark-v5.md#snapshot-and-evaluation)
