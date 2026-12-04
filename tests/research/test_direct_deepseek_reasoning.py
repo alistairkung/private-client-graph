@@ -1,11 +1,18 @@
 from decimal import Decimal
+import json
+
+import httpx
 
 import pytest
 
 from private_client_graph.research.benchmark_v5.providers import Packet, ProviderResponse, RouteObservationError
 from private_client_graph.research.benchmark_v5.storage import put_record
+from private_client_graph.research.coordinator.agent import _decode, _definition
 from private_client_graph.research.coordinator.authority import reasoning_charge
-from private_client_graph.research.coordinator.deepseek_reasoning import DIRECT_PROVIDER, DIRECT_ROUTE, with_previous_tool
+from private_client_graph.research.coordinator.deepseek_reasoning import (
+    DIRECT_PROVIDER, DIRECT_ROUTE, DeepSeekReasoning, with_previous_tool,
+)
+from private_client_graph.research.coordinator.deepseek_stream import DeepSeekStreamError
 
 
 def test_direct_reasoning_release_requires_evidenced_cache_hits_and_complete_usage():
@@ -41,3 +48,82 @@ def test_new_conversation_when_complete_history_exceeds_the_bound(tmp_path):
     put_record(prior / 'response.json', reply.model_dump(mode='json'))
     previous = {'status': 'accepted', 'tool': 'inspect_document'}
     assert with_previous_tool(packet, current, previous) == packet
+
+
+class _NetworkFragments(httpx.SyncByteStream):
+    def __init__(self, wire):
+        self.wire = wire
+
+    def __iter__(self):
+        for offset in range(0, len(self.wire), 7):
+            yield self.wire[offset:offset + 7]
+
+
+def _native_events():
+    envelope = {'id': 'generation', 'model': DIRECT_ROUTE.model}
+
+    def delta(fragment, finish=None):
+        return _event({**envelope, 'choices': [{'index': 0, 'delta': fragment, 'finish_reason': finish}]})
+
+    chunks = [
+        b': keep-alive\r\n\r\n',
+        delta({'role': 'assistant', 'reasoning_content': 'Zoë '}),
+        delta({'reasoning_content': '→ continuity', 'content': 'a', 'tool_calls': [
+            {'index': 0, 'id': 'tool-1', 'type': 'function',
+             'function': {'name': 'inspect_notebook', 'arguments': '{"tu'}},
+        ]}),
+        delta({'content': 'b', 'tool_calls': [{'index': 0, 'function': {'arguments': 'rn":0}'}}]}, 'tool_calls'),
+        _event({**envelope, 'choices': [], 'usage': {'prompt_tokens': 100, 'completion_tokens': 20,
+                'completion_tokens_details': {'reasoning_tokens': 15}, 'total_tokens': 120}}),
+        b'data: [DONE]\n\n',
+    ]
+    return chunks
+
+
+def _event(value):
+    return f'data: {json.dumps(value, ensure_ascii=False)}\r\n\r\n'.encode()
+
+
+def _reason_from_wire(wire):
+    packet = Packet(stage='coordinate', prompt='Choose the typed action.', route=DIRECT_ROUTE,
+                    payload={}, tools=(_definition('inspect_notebook'),), output_schema={})
+
+    def respond(request):
+        body = json.loads(request.content)
+        assert body['stream'] is True
+        assert body['stream_options'] == {'include_usage': True}
+        return httpx.Response(200, headers={'content-type': 'text/event-stream; charset=utf-8'},
+                              stream=_NetworkFragments(wire))
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as http:
+        return DeepSeekReasoning(http, 'provider-free')(packet)
+
+
+def test_stream_reconstructs_exact_reasoning_assistant_text_and_native_call():
+    observed = _reason_from_wire(b''.join(_native_events()))
+    assert observed.reasoning_content == 'Zoë → continuity'
+    assert observed.raw_content == 'ab'
+    assert observed.finish_reason == 'tool_calls'
+    assert observed.tool_calls == [{'id': 'tool-1', 'type': 'function',
+                                   'function': {'name': 'inspect_notebook', 'arguments': '{"turn":0}'}}]
+    name, action = _decode(observed, ('inspect_notebook',))
+    assert name == 'inspect_notebook' and action.model_dump() == {'turn': 0}
+    assert observed.reasoning_tokens == 15
+    assert reasoning_charge(DIRECT_ROUTE, observed).usd == Decimal('0.0002112')
+
+
+@pytest.mark.parametrize(('mutate', 'error'), [
+    (lambda events: events[:-1], 'before its terminal event'),
+    (lambda events: events[:-2] + events[-1:], 'verifiable final usage'),
+    (lambda events: [*events[:2], b'data: [{"choices":[]}]\n\n', *events[3:]], 'invalid or failed'),
+    (lambda events: events[:3] + [events[3].replace(b'"index": 0', b'"index": 7')] + events[4:], 'unexpected assistant'),
+    (lambda events: [*events[:-2], events[-2].replace(b'120', b'121'), events[-1]], 'totals do not reconcile'),
+    (lambda events: events[:-1] + [events[-2], events[-1]], 'after final usage'),
+    (lambda events: [*events[:-2], events[-2].replace(b'"generation"', b'"other"'), events[-1]],
+     'changed or malformed an identity'),
+    (lambda events: [*events[:-2], events[-2].replace(b'"generation"', b'null'), events[-1]], 'lacks its completion'),
+    (lambda events: [*events[:2], events[2].replace(b'"tool-1"', b'""'), *events[3:]], 'malformed an identity'),
+])
+def test_stream_refuses_incomplete_or_inconsistent_provider_transcripts(mutate, error):
+    with pytest.raises(DeepSeekStreamError, match=error):
+        _reason_from_wire(b''.join(mutate(_native_events())))

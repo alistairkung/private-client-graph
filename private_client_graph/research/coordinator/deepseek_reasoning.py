@@ -3,6 +3,7 @@
 import json
 from decimal import Decimal
 from pathlib import Path
+from time import monotonic
 from typing import Literal
 
 import httpx
@@ -11,6 +12,8 @@ from private_client_graph.research.benchmark_v5.providers import (
     ModelRoute, Packet, ProviderResponse, RouteObservationError, _parse_content, packet_wire_input, wire_limit,
 )
 from private_client_graph.research.benchmark_v5.storage import read_record
+
+from .deepseek_stream import read_completion
 
 
 DirectReasoningProfile = Literal['deepseek-v4-pro-direct']
@@ -35,25 +38,25 @@ class DeepSeekReasoning:
         body = _body(packet)
         if not direct_input_fits(packet, body):
             raise ValueError('The bounded DeepSeek reasoning context exceeds the approved input envelope')
-        response = self.client.post(_ENDPOINT, json=body, headers={'Authorization': f'Bearer {self._api_key}'},
-                                    timeout=packet.route.timeout_seconds)
-        response.raise_for_status()
-        result = response.json()
-        usage = result.get('usage') or {}
-        choice = (result.get('choices') or [{}])[0]
-        message = choice.get('message') or {}
-        content, calls = message.get('content'), message.get('tool_calls')
+        deadline = monotonic() + packet.route.timeout_seconds
+        headers = {'Authorization': f'Bearer {self._api_key}', 'Accept': 'text/event-stream'}
+        with self.client.stream('POST', _ENDPOINT, json=body, headers=headers,
+                                timeout=packet.route.timeout_seconds, follow_redirects=False) as response:
+            response.raise_for_status()
+            result = read_completion(response, deadline=deadline)
+        usage = result['usage']
+        content, calls = result['content'], result['tool_calls']
         output, error = (({}, None) if packet.tools and not content and calls is not None else
                          _parse_content(content, unique_keys=True))
         observation = ProviderResponse(
             output=output, output_error=error, raw_content=content, tool_calls=calls if packet.tools else None,
             model=result.get('model'), provider=DIRECT_PROVIDER, generation_id=result.get('id'),
-            finish_reason=choice.get('finish_reason'), prompt_tokens=usage.get('prompt_tokens'),
+            finish_reason=result['finish_reason'], prompt_tokens=usage.get('prompt_tokens'),
             completion_tokens=usage.get('completion_tokens'),
             reasoning_tokens=(usage.get('completion_tokens_details') or {}).get('reasoning_tokens'),
             cached_prompt_tokens=usage.get('prompt_cache_hit_tokens'),
             uncached_prompt_tokens=usage.get('prompt_cache_miss_tokens'),
-            reasoning_content=message.get('reasoning_content') if packet.tools else None,
+            reasoning_content=result['reasoning_content'] if packet.tools else None,
         )
         direct_reasoning_cost(packet.route, observation)
         return observation
@@ -126,7 +129,8 @@ def _body(packet: Packet) -> dict:
                           ensure_ascii=False)
     messages.append({'role': 'user', 'content': user})
     body = {'model': packet.route.model, 'messages': messages, 'max_tokens': packet.route.output_limit,
-            'thinking': {'type': 'enabled'}, 'reasoning_effort': 'high'}
+            'thinking': {'type': 'enabled'}, 'reasoning_effort': 'high',
+            'stream': True, 'stream_options': {'include_usage': True}}
     if packet.tools:
         # The standard API accepts tool schemas. The Coordinator still validates the exact typed action locally.
         tools = [{'type': tool['type'], 'function': {key: value for key, value in tool['function'].items()

@@ -36,7 +36,7 @@ from test_rsi_improvement_study import _authorization, intervention_plan
     (profile, scenario)
     for profile in ('gpt-5.5', DIRECT_PROFILE)
     for scenario in ('normal', 'cancel', 'tamper', 'native_resume')
-] + [(DIRECT_PROFILE, 'reason_resume')])
+] + [(DIRECT_PROFILE, scenario) for scenario in ('reason_resume', 'stream_disconnect', 'stream_no_usage', 'stream_cancel')])
 def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted_comparator(
         tmp_path, monkeypatch, v4_archive, scenario, profile):
     root = tmp_path / 'study'
@@ -79,8 +79,11 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
 
     reason_messages = {}
     interrupted_reasoning = []
+    lost_streams = []
     continued_counts = []
-    if direct:
+    if scenario == 'stream_cancel':
+        responses = iter([call('finish', reason='no_useful_action', interpretation='Should not execute.')])
+    elif direct:
         responses = iter([call('commit_round', bogus='schema failure'), *_actions(baseline)])
 
     def reason_reply(body):
@@ -99,6 +102,7 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
             assert body['model'] == 'deepseek-v4-pro'
             assert body['thinking'] == {'type': 'enabled'}
             assert body['reasoning_effort'] == 'high'
+            assert body['stream'] is True and body['stream_options'] == {'include_usage': True}
             if packet.tools:
                 assert body['tool_choice'] == 'auto'
                 assert all('strict' not in tool['function'] for tool in packet.tools)
@@ -142,7 +146,8 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
             usage = {'prompt_tokens': 100, 'completion_tokens': 20, 'prompt_cache_hit_tokens': 60,
                      'prompt_cache_miss_tokens': 40, 'completion_tokens_details': {'reasoning_tokens': 16}}
             if packet.tools and not reason_messages:
-                del usage['completion_tokens']
+                usage.update(prompt_tokens=131072, completion_tokens=32768,
+                             prompt_cache_hit_tokens=0, prompt_cache_miss_tokens=131072)
             if answer.tool_calls:
                 reason_messages[identity] = message['reasoning_content'] = f'PRIVATE-PREVIOUS-REASONING {identity}'
         return {'id': identity, 'model': body['model'], 'provider': 'OpenAI',
@@ -162,12 +167,27 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         data = json.loads(request.content)
         assert request.url.host == 'api.deepseek.com'
         assert request.headers['Authorization'] == 'Bearer substituted-deepseek'
-        if data.get('reasoning_effort') == 'high' and not data.get('stream'):
+        if data.get('reasoning_effort') == 'high':
             assert direct
             if scenario == 'reason_resume' and not interrupted_reasoning:
                 interrupted_reasoning.append(request)
                 raise KeyboardInterrupt
-            return httpx.Response(200, json=reason_reply(data))
+            if scenario in ('stream_disconnect', 'stream_no_usage') and not lost_streams:
+                lost_streams.append(data)
+                premature = {'model': data['model'], 'id': 'abandoned', 'choices': [{'finish_reason': 'tool_calls',
+                             'message': {'tool_calls': [{'id': 'abandoned', 'type': 'function', 'function': {
+                                 'name': 'finish', 'arguments': json.dumps({'reason': 'no_useful_action',
+                                     'interpretation': 'This tool arrived before final receipt.'}),
+                             }}]}}]}
+                frames = _reasoning_frames(premature)
+                if scenario == 'stream_disconnect':
+                    return httpx.Response(200, stream=_DisconnectedStream(b''.join(frames[:2])),
+                                          headers={'content-type': 'text/event-stream'})
+                return httpx.Response(200, content=b''.join(frames), headers={'content-type': 'text/event-stream'})
+            frames = _reasoning_frames(reason_reply(data))
+            stream = (_CancelDuringReasoning(frames, study_directory(root) / 'cancel.json')
+                      if scenario == 'stream_cancel' else httpx.ByteStream(b''.join(frames)))
+            return httpx.Response(200, stream=stream, headers={'content-type': 'text/event-stream'})
         assert 'PRIVATE-PREVIOUS-REASONING' not in str(data)
         packet = {'model': data['model'], 'choices': [],
                   'usage': {'prompt_tokens': 100, 'completion_tokens': 20}}
@@ -229,6 +249,11 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         assert not (pending / 'response.json').exists()
 
     status = cli._dispatch(command)
+    if scenario == 'stream_cancel':
+        assert status['terminal']['reason'] == 'owner_cancelled', status
+        assert timeline == ['graph', 'coordinate']
+        assert not verify_study(root)['rounds']
+        return
     if scenario == 'cancel':
         assert status['terminal']['reason'] == 'owner_cancelled', status
         assert len(judgments) == 1
@@ -272,7 +297,8 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         reason_keys = sorted((ledger / 'capacity').glob('reason-*.json'))
         assert reason_keys
         conservative = {'reason-000000'}
-        if scenario == 'reason_resume':
+        uncertain_first = scenario in ('reason_resume', 'stream_disconnect', 'stream_no_usage', 'stream_cancel')
+        if uncertain_first:
             conservative.add('reason-000001')
             assert not requests[0].with_name('response.json').exists()
             assert json.loads(requests[0].with_name('outcome.json').read_text())['status'] == 'provider_attempt_unavailable'
@@ -283,12 +309,56 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
             settlement = json.loads((ledger / 'settled' / hold.name).read_text())
             expected = bound if hold.stem in conservative else Decimal('0.00013464')
             assert Decimal(settlement['usd']) == expected
-        first_received = 1 if scenario == 'reason_resume' else 0
+        first_received = int(uncertain_first)
         response = requests[first_received].with_name('response.json')
         retained = json.loads(response.read_text())
         response.write_text(json.dumps(retained | {'reasoning_content': 'tampered'}))
         with pytest.raises(JournalIntegrityError, match='verified provider cost receipt'):
             cli._dispatch(Namespace(action='verify', root=root))
+
+
+class _DisconnectedStream(httpx.SyncByteStream):
+    def __init__(self, first_frame):
+        self.first_frame = first_frame
+
+    def __iter__(self):
+        yield self.first_frame
+        raise httpx.RemoteProtocolError('Provider closed the response before terminal usage')
+
+
+class _CancelDuringReasoning(httpx.SyncByteStream):
+    def __init__(self, frames, cancellation):
+        self.frames = frames
+        self.cancellation = cancellation
+
+    def __iter__(self):
+        yield from self.frames[:2]
+        self.cancellation.write_text('{"reason":"owner_cancelled"}')
+        yield from self.frames[2:]
+
+
+def _reasoning_frames(result):
+    envelope = {'id': result['id'], 'model': result['model']}
+    choice, = result['choices']
+    message = choice['message']
+    initial = {key: value for key, value in message.items() if key != 'tool_calls'}
+    remaining = []
+    if 'tool_calls' in message:
+        initial['tool_calls'] = []
+        for index, call in enumerate(message['tool_calls']):
+            function = call['function']
+            arguments = function['arguments']
+            split = len(arguments) // 2
+            initial['tool_calls'].append({**call, 'index': index, 'function': {
+                'name': function['name'], 'arguments': arguments[:split]}})
+            remaining.append({'index': index, 'function': {'arguments': arguments[split:]}})
+    frames = [{**envelope, 'choices': [{'index': 0, 'delta': initial, 'finish_reason': None}]},
+              {**envelope, 'choices': [{'index': 0, 'delta': {'tool_calls': remaining},
+                                       'finish_reason': choice['finish_reason']}]}]
+    if 'usage' in result:
+        frames.append({**envelope, 'choices': [], 'usage': result['usage']})
+    return [b': keep-alive\r\n\r\n', *(f'data: {json.dumps(frame)}\n\n'.encode() for frame in frames),
+            b'data: [DONE]\n\n']
 
 
 def _actions(baseline):
