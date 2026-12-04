@@ -1,6 +1,6 @@
 # Dense vector retrieval for Hybrid Reconciliation
 
-**Draft.** Q1 is agreed. Q2 is open. Implementation and paid execution each require approval.
+**Draft.** Q1 and Q2 are agreed. Q3 is open. Implementation and paid execution each require approval.
 
 ## Research question
 
@@ -31,10 +31,17 @@ Before dispatch, verify the model and tokenizer digests, reference tokenization,
 
 ## Q2 · Query encoding and overlength handling
 
-**Proposed.** Version the encoding as `bge-documentary-encoding-v1`. Derive dense text from the same admitted origins and ordered parts that currently enter lexical normalization. An endpoint query contains the two name strings in Hybrid relationship-key order. The finding query contains those names plus the verbatim text of each distinct registered quotation in the existing sorted quotation-reference order. Join the parts with one line feed and prepend `Represent this sentence for searching relevant passages: `. A passage uses the original Source slice with an empty prefix. Reference strings present in those bodies remain in the text. Source IDs, titles, relationship types, finding kinds and worker identifiers add no encoded text.
+**Agreed.** Version the encoding as `bge-documentary-encoding-v1`. Derive dense text from the same admitted origins and ordered parts that currently enter lexical normalization. An endpoint query contains the two name strings in Hybrid relationship-key order. The finding query contains those names plus the verbatim text of each distinct registered quotation in the existing sorted quotation-reference order. Join the parts with one line feed and prepend `Represent this sentence for searching relevant passages: `. A passage uses the original Source slice with an empty prefix. Reference strings present in those bodies remain in the text. Source IDs, titles, relationship types, finding kinds and worker identifiers add no encoded text.
 
 Group dense queries by exact rendered input and retain every origin, including origins shared across relationship keys. Use the existing canonical research digest over the ordered pair of encoding version and exact rendered input for the dense query ID. Keep the legacy `DocumentaryQuery` projection and digest framing. The BM25 query ID remains the digest of its sorted lexical term set.
 
-Preflight the complete set of passages and queries before authorization. Count tokens with truncation disabled, including the query instruction and special tokens. A count over 512 blocks the proposed treatment freeze with an inventory of affected Condition and input identifiers and token counts. This preserves the complete roster and chunk boundaries and makes any future windowing rule an explicit treatment change.
+Preflight the complete set of passages and queries before authorization. Count tokens with truncation disabled, including the query instruction and special tokens. A count over 512 blocks the treatment freeze with a complete inventory of affected Condition and input identifiers and token counts. Only inputs that fit are eligible for the agreed full-text encoding. Truncation, query splitting and embedding-only passage windowing would require a new treatment.
 
 A tokenizer-only check over verified retained inputs found a maximum of 388 tokens across 351 frozen passages. Arm A had 460 unique dense queries from 30 packets and a maximum of 265 tokens. Arm B had 414 unique queries from 28 packets and a maximum of 268 tokens. All 1,685 origins were retained. Across the two arms, 16 lexical query groups contained multiple distinct rendered dense inputs. Every input fit the proposed limit. Synthetic boundary probes produced counts of exactly 512 and 513 on both the query and passage sides. The check used frozen Sources and the verified worker packet only.
+
+### Required regression coverage
+
+- Accept exactly 512 tokens and reject 513 for both passages and queries. Count the query instruction and special tokens and verify that preflight reports every overlength input before authorization.
+- Keep distinct dense texts separate when their normalized BM25 term set and historical BM25 query ID coincide.
+- On exact dense deduplication, retain every endpoint and finding origin, including different relationship keys, workers, registered quotations and Source references.
+- Verify deterministic dense query IDs and orders across repeated derivation. Bind the encoding version and exact rendered input and preserve the historical BM25 projection and digest framing.
