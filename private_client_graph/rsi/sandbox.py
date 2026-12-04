@@ -41,14 +41,18 @@ class Pipe:
             raise OutputLimit('Sandbox output ceiling reached')
         return data
 
-    def line(self) -> bytes:
+    def line(self, max_bytes: int | None = None) -> bytes:
         while b'\n' not in self.buffer:
+            if max_bytes is not None and len(self.buffer) >= max_bytes:
+                raise OutputLimit('Sandbox frame ceiling reached')
             data = self.read()
             if not data:
                 line, self.buffer = self.buffer, b''
                 return line
             self.buffer += data
         line, _, self.buffer = self.buffer.partition(b'\n')
+        if max_bytes is not None and len(line) + 1 > max_bytes:
+            raise OutputLimit('Sandbox frame ceiling reached')
         return line + b'\n'
 
 
