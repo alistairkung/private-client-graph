@@ -149,8 +149,30 @@ def inspect_round(study: Study, action: InspectRound) -> dict:
         for label, arm in (('parent_failures', 'left'), ('treatment_failures', 'right')):
             row = next(row for row in result['comparison'][arm]['cases'] if row['case_id'] == case['case_id'])
             diagnostic[label] = case_failure_evidence(row)
+    if policy is not None:
+        diagnostic.update(case_index=action.index, case_count=len(result['cases']))
     return {**diagnostic, 'case': bounded(case, 5200)}
 
+
+
+def rsi_round_references(study: Study, status: dict) -> dict:
+    """Expose the round/arm, slot and Case-index handles used by RSI tools."""
+    references = {}
+    # Existing status lists every round. Keep detailed handles for open and recent rounds.
+    rounds = dict.fromkeys([*status['open_rounds'], *status['rounds'][-8:]])
+    for round_id in rounds:
+        directory = study.directory / 'rounds' / round_id
+        arms = {}
+        for arm in ('baseline', 'treatment'):
+            path = directory / f'{arm}-run.json'
+            if path.is_file():
+                arms[arm] = read_record(path)['run_id']
+        slots = {path.stem: read_record(path)['case_id'] for path in sorted((directory / 'cases').glob('*.json'))}
+        result = directory / 'result.json'
+        references[round_id] = {'runs_by_arm': arms, 'cases_by_slot': slots,
+                                'completed_case_ids': [row['case_id'] for row in read_record(result)['cases']]
+                                if result.is_file() else []}
+    return references
 
 def bounded(value: Any, length: int) -> Any:
     encoded = str(value)

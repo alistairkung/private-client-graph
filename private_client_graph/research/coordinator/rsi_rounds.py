@@ -5,7 +5,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from time import monotonic
 
+from pydantic import TypeAdapter
+
 from private_client_graph.research.benchmark_v5.comparison import ComparisonPlan, ConfigurationChange, freeze_comparison
+from private_client_graph.research.benchmark_v5.contracts import Key
 from private_client_graph.research.benchmark_v5.evaluation import (
     EvaluationRequest, EvaluationResult, continue_evaluation, preflight_evaluation, submit_evaluation,
 )
@@ -37,6 +40,23 @@ class GraphTransport:
 def job_key(round_id: str) -> str:
     return f'{RSI_IMPLEMENTATION}-{round_id}'
 
+
+
+def architecture_references(directory: Path, policy: RsiStudyPolicy) -> dict[str, str]:
+    """Publish stable names from this study's admission records and incumbent history."""
+    references = {'incumbent': incumbent(directory, policy), 'baseline': policy.baseline}
+    for job in sorted(directory.glob(f'{RSI_IMPLEMENTATION}-*')):
+        result = job / 'result.json'
+        round_id = job.name.removeprefix(f'{RSI_IMPLEMENTATION}-')
+        if not result.is_file() or not (directory / 'rounds' / round_id / 'plan.json').is_file():
+            continue
+        data = read_record(result)['implementation']
+        if data is None:
+            continue
+        admission = ImplementationAdmission.model_validate(data)
+        if admission.disposition == 'passed' and admission.trusted_tests is not None:
+            references[f'candidate:{TypeAdapter(Key).validate_python(round_id)}'] = admission.candidate
+    return references
 
 def baseline_runtime(policy: RsiStudyPolicy) -> Admission:
     runtime = Admission(candidate=policy.baseline, parent=None, tree=policy.baseline_tree, image=policy.image)

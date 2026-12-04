@@ -75,7 +75,7 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
     timeline: list[str] = []
     graphs: list[str] = []
     judgments = []
-    responses = iter(_actions(baseline))
+    responses = iter(_actions())
 
     reason_messages = {}
     interrupted_reasoning = []
@@ -84,9 +84,9 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
     if scenario == 'stream_cancel':
         responses = iter([call('finish', reason='no_useful_action', interpretation='Should not execute.')])
     elif direct:
-        invalid = intervention_plan() | {'baseline': {'id': 'parallel-discovery', 'version': 1},
-                                         'treatment': {'id': 'parallel-discovery-reflector', 'version': 2}}
-        responses = iter([call('commit_round', **invalid), *_actions(baseline)])
+        invalid = intervention_plan()
+        invalid['intervention']['parent'] = 'admitted-incumbent'
+        responses = iter([call('commit_round', **invalid), *_actions()])
 
     def reason_reply(body):
         user_message = body['messages'][-1]
@@ -136,6 +136,12 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         else:
             assert packet.payload['study_status']['rsi']['fixed_baseline']['state'] == 'complete'
             assert packet.payload['approved_case_limits'] is None
+            rsi_state = packet.payload['study_status']['rsi']
+            assert rsi_state['architecture_references']['baseline'] == baseline
+            assert rsi_state['architecture_references']['incumbent'] == rsi_state['incumbent']
+            if rsi_state['incumbent'] != baseline:
+                assert rsi_state['architecture_references']['candidate:first'] == rsi_state['incumbent']
+                assert rsi_state['round_references']['first']['completed_case_ids'] == ['v4_a0']
             answer = next(responses)
             name = answer.tool_calls[0]['function']['name']
             if direct and len(reason_messages) == 1:
@@ -143,8 +149,10 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
                 rejection = packet.payload['last_tool_result']
                 assert rejection['status'] == 'rejected'
                 assert len(rejection['reason']) <= 1600
-                assert all(field in rejection['reason'] for field in ('baseline', 'treatment'))
-                assert 'Extra inputs are not permitted' in rejection['reason']
+                issue, = rejection['validation_feedback']['issues']
+                assert issue['field'] == 'intervention.parent'
+                assert issue['code'] == 'string_pattern_mismatch'
+                assert 'admitted-incumbent' not in str(rejection['validation_feedback'])
             if scenario == 'tamper' and name == 'promote_candidate':
                 path = study_directory(root) / 'rounds' / 'first' / 'result.json'
                 retained = json.loads(path.read_text())
@@ -308,6 +316,9 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
     assert first['scientific_promotion'] == 'fresh_confirmation_required'
     assert second['baseline'] == first['treatment']
     assert second['lineage']['parent'] == baseline
+    assert second['lineage']['additional_ancestry'] == [first['candidate']]
+    first_commit = json.loads((study_directory(root) / 'rounds' / 'first' / 'plan.json').read_text())
+    assert first_commit['plan']['intervention']['parent'] == baseline
     assert status['rsi']['incumbent'] == first['candidate']
     if direct:
         ledger = study_directory(root)
@@ -384,10 +395,11 @@ def _reasoning_frames(result):
             b'data: [DONE]\n\n']
 
 
-def _actions(baseline):
+def _actions():
     first = intervention_plan() | {'run_seconds': 60, 'judge_calls': 8}
     second = first | {'round_id': 'second', 'intervention': {
-        **first['intervention'], 'parent': baseline, 'comparator': 'incumbent',
+        **first['intervention'], 'parent': 'baseline', 'comparator': 'incumbent',
+        'additional_ancestry': ['candidate:first'],
         'parent_rationale': 'Isolate the competing mechanism from the original baseline.',
     }}
     return [

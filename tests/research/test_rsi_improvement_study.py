@@ -109,7 +109,7 @@ def test_agent_selected_rsi_rounds_use_one_native_loop(tmp_path, monkeypatch, mo
         call('record_research', topic='checkpoint_decision', decision='Consider an alternative research direction.')]
     follow_up = intervention_plan()
     follow_up['round_id'] = 'second'
-    follow_up['intervention'] |= {'parent': policy.baseline, 'parent_rationale': 'Isolate the alternate mechanism.',
+    follow_up['intervention'] |= {'parent': 'baseline', 'parent_rationale': 'Isolate the alternate mechanism.',
                                   'specification': 'Investigate a different document handling mechanism.'}
     selected += [call('commit_round', **follow_up),
         call('close_round', round_id='second', rationale='The alternate comparison has no transport fixture.'),
