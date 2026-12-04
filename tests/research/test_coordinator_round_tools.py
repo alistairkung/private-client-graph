@@ -1,4 +1,5 @@
 import pytest
+from pydantic import ValidationError
 
 from private_client_graph.research.coordinator.agent import _decode, _definition
 from private_client_graph.research.coordinator.contracts import InspectDocument, RoundPlan
@@ -54,8 +55,11 @@ def test_rsi_requires_the_intervention():
 
 def test_registered_design_round_rejects_rsi_fields_and_requires_distinct_designs():
     arguments = round_plan()
-    with pytest.raises(ValueError, match=r'intervention.*Extra inputs are not permitted'):
+    with pytest.raises(ValidationError) as rejected:
         _decode(call('commit_round', **(arguments | {'intervention': None})), ('commit_round',), rsi=False)
+    issue, = rejected.value.errors()
+    assert issue['loc'] == ('intervention',)
+    assert issue['type'] == 'extra_forbidden'
     with pytest.raises(ValueError, match='Use distinct registered designs'):
         _decode(call('commit_round', **(arguments | {'treatment': arguments['baseline']})),
                 ('commit_round',), rsi=False)
