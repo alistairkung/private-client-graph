@@ -1,6 +1,7 @@
 """Direct thinking-mode reasoning for RSI's existing Coordinator packets."""
 
 import json
+import re
 from decimal import Decimal
 from pathlib import Path
 from time import monotonic
@@ -11,7 +12,9 @@ import httpx
 from private_client_graph.research.benchmark_v5.providers import (
     ModelRoute, Packet, ProviderResponse, RouteObservationError, _parse_content, packet_wire_input, wire_limit,
 )
-from private_client_graph.research.benchmark_v5.storage import read_record
+from private_client_graph.research.artifacts import checksum
+from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, read_record
+from private_client_graph.research.retained_inputs import value_digest
 
 from .deepseek_stream import read_completion
 
@@ -85,9 +88,47 @@ def direct_input_fits(packet: Packet, body: dict | None = None) -> bool:
     return len(json.dumps(wire_body, ensure_ascii=False).encode()) + 512 <= wire_limit(packet.route)
 
 
-def with_previous_tool(packet: Packet, directory: Path, previous: dict) -> Packet:
-    """Continue the complete native transcript or start a fresh conversation at the retained notebook."""
-    if packet.route.provider != DIRECT_PROVIDER or previous.get('status') not in ('accepted', 'retained_observation'):
+def verify_reason_request(turn: Path, packet: Packet) -> None:
+    """Verify the original wire input and earlier history against the paid reservation."""
+    try:
+        path = turn.parents[1] / 'capacity' / f'reason-{turn.name}.json'
+        if not turn.name.isdecimal() or path.resolve() != path:
+            raise ValueError('Invalid reasoning reservation custody')
+        hold = read_record(path)
+        if hold['kind'] != 'reasoning' or hold['digest'] != value_digest(packet.model_dump(mode='json')):
+            raise ValueError('Unbound reasoning request')
+    except (OSError, ValueError, KeyError) as error:
+        raise JournalIntegrityError('Retained reasoning request differs from its paid commitment') from error
+
+
+def sealed_reason_completion(root: Path, turn: Path, response: ProviderResponse) -> tuple[dict, str]:
+    """Read the completed provider attempt bound to this exact reasoning response."""
+    try:
+        authorization = read_record(turn.parents[1] / 'reason-authority.json')['authorization']
+        if re.fullmatch(r'external-[0-9a-f]{32}', authorization) is None or not turn.name.isdecimal():
+            raise ValueError('Invalid reasoning operation identity')
+        attempt = f'reason-{turn.name}'
+        path = root / 'external-invocations' / authorization / 'attempts' / f'{attempt}.finished.json'
+        if path.resolve() != path:
+            raise ValueError('Relocated reasoning completion')
+        raw = path.read_bytes()
+        receipt = json.loads(raw)
+        if (receipt['authorization'] != authorization or receipt['attempt_id'] != attempt
+                or receipt['outcome'] != 'completed'
+                or receipt['artifact_sha256'] != value_digest(response.model_dump(mode='json'))):
+            raise ValueError('Unbound reasoning completion')
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        raise JournalIntegrityError('Retained reasoning response differs from its sealed provider completion') from error
+    return receipt, checksum(raw)
+
+
+def with_previous_tool(packet: Packet, directory: Path, previous: dict, *, rejection_root: Path | None = None) -> Packet:
+    """Continue validated native history, including complete calls explicitly rejected by the Coordinator."""
+    status = previous.get('status')
+    rejected = status == 'rejected' and rejection_root is not None and any(
+        issue['code'] in ('multiple_tool_calls', 'unavailable_tool', 'unknown_application_path')
+        for issue in previous.get('validation_feedback', {}).get('issues', ()))
+    if packet.route.provider != DIRECT_PROVIDER or (status not in ('accepted', 'retained_observation') and not rejected):
         return packet
     prior = directory.with_name(f'{int(directory.name) - 1:06d}')
     request, response = prior / 'request.json', prior / 'response.json'
@@ -95,19 +136,26 @@ def with_previous_tool(packet: Packet, directory: Path, previous: dict) -> Packe
         return packet
     retained = Packet.model_validate(read_record(request))
     observed = ProviderResponse.model_validate(read_record(response))
-    if retained.route != packet.route or not observed.reasoning_content or not observed.tool_calls:
+    if rejection_root is not None:
+        verify_reason_request(prior, retained)
+        sealed_reason_completion(rejection_root, prior, observed)
+    calls = observed.tool_calls or []
+    if (retained.route != packet.route or not observed.reasoning_content
+            or observed.finish_reason not in (None, 'stop', 'tool_calls') or not 1 <= len(calls) <= 8):
         return packet
-    call, = observed.tool_calls
-    call_id = call.get('id')
-    if not isinstance(call_id, str) or not call_id or call['function']['name'] != previous.get('tool'):
+    if not rejected and (len(calls) != 1 or calls[0]['function']['name'] != previous.get('tool')):
+        return packet
+    ids = [call.get('id') for call in calls]
+    if any(not isinstance(key, str) or not key for key in ids) or len(set(ids)) != len(ids):
         return packet
     user, _ = packet_wire_input(retained)
+    content = json.dumps(packet.payload['last_tool_result'], ensure_ascii=False)
     continuation = packet.model_copy(update={'native_history': (
         *retained.native_history,
         {'role': 'user', 'content': user},
         {'role': 'assistant', 'content': observed.raw_content, 'reasoning_content': observed.reasoning_content,
-         'tool_calls': observed.tool_calls},
-        {'role': 'tool', 'tool_call_id': call_id, 'content': json.dumps(packet.payload['last_tool_result'], ensure_ascii=False)},
+         'tool_calls': calls},
+        *({'role': 'tool', 'tool_call_id': call_id, 'content': content} for call_id in ids),
     )})
     return continuation if direct_input_fits(continuation) else packet
 
