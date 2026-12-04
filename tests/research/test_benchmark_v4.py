@@ -1076,6 +1076,7 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
         monkeypatch.setattr(dense_run, 'trusted_encoder', lambda: encoder)
         monkeypatch.setattr(dense_execution, 'trusted_encoder', lambda: encoder)
         # Substitute process isolation, retaining the complete exact replay and approval checks.
+        monkeypatch.setattr(dense_verification, 'load_workload', lambda _: workload)
         monkeypatch.setattr(dense_verification, 'require_fresh_dense_replay', dense_verification.replay_dense_run)
         run_launched()
         assert len(extraction_calls) == 70 and not judge_calls
