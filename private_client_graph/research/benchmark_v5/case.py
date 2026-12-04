@@ -51,7 +51,7 @@ def preflight_case(request: CaseRequest) -> CasePlan:
             raise ValueError('Minimum Source count exceeds the qualification configuration')
     case_files = ('agent_execution.py', 'artifact_tools.py', 'case.py', 'contracts.py', 'coordination.py', 'construction_tools.py',
                   'evidence_resources.py', 'provider_errors.py', 'providers.py',
-                  'qualification.py', 'remediation.py', 'reviewer.py', 'storage.py', 'workflow.py')
+                  'qualification.py', 'reflection_execution.py', 'remediation.py', 'reviewer.py', 'storage.py', 'workflow.py')
     shared_files = ('benchmark_v3/exploratory_consensus.py', 'private_client_graph/evaluation.py',
                     'private_client_graph/graph.py', 'private_client_graph/extraction/recovery_search.py',
                     'pyproject.toml', 'uv.lock')
@@ -73,6 +73,9 @@ def _check_coordination(request: CaseRequest) -> None:
         raise ValueError('Native construction requires reflective coordination and the committed frontier route')
     if not request.coordination:
         return
+    reflection = request.coordination.reflection
+    if reflection and reflection.execution and not request.limits.native_construction:
+        raise ValueError('Reflection execution requires native construction tools')
     profile = request.qualification
     limits = request.limits
     if (request.visibility != 'development' or not native_evidence_route(profile.adjudicator)

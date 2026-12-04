@@ -18,6 +18,8 @@ from .reviewer import ReviewerResponse, canonicalize_review
 
 
 T = TypeVar('T', bound=BaseModel)
+SOURCE_READ_CHARACTERS = 800
+PASSAGE_FINGERPRINT_CHARACTERS = 16
 
 
 class Inspect(Contract):
@@ -157,7 +159,7 @@ class ArtifactTools(Generic[T]):
             text = self.sources.get(action.source_id)
             if text is None or action.offset >= len(text):
                 raise RejectedAction('Source or offset is outside this role’s documentary packet')
-            end = min(len(text), action.offset + 800)
+            end = min(len(text), action.offset + SOURCE_READ_CHARACTERS)
             return self._passage(SourceSpan(source_id=action.source_id, start=action.offset, end=end))
         if not action.query.strip():
             raise RejectedAction('Search requires a literal expression')
@@ -201,7 +203,7 @@ class ArtifactTools(Generic[T]):
         text = self.sources[span.source_id]
         fingerprint = value_digest([span.source_id, text, span.start, span.end])
         return {**span.model_dump(mode='json'),
-                'passage_id': f'{span.source_id}:{span.start}:{span.end}:{fingerprint[:16]}'}
+                'passage_id': f'{span.source_id}:{span.start}:{span.end}:{fingerprint[:PASSAGE_FINGERPRINT_CHARACTERS]}'}
 
     def _resolve_selection(self, selection: SourceSpan | PassageSelection) -> SourceSpan:
         if isinstance(selection, PassageSelection):
