@@ -14,6 +14,7 @@ from private_client_graph.research.artifacts import checksum
 from private_client_graph.research.benchmark_v5.evaluation import run_authorized_evaluation
 from private_client_graph.research.benchmark_v5.providers import ProviderResponse
 from private_client_graph.research.benchmark_v5.snapshot import SnapshotSelection, publish_snapshot
+from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError
 from private_client_graph.research.coordinator import (
     __main__ as cli, rsi_contracts, rsi_live_fixed, rsi_live_graphs,
 )
@@ -136,6 +137,8 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         if direct:
             usage = {'prompt_tokens': 100, 'completion_tokens': 20, 'prompt_cache_hit_tokens': 60,
                      'prompt_cache_miss_tokens': 40, 'completion_tokens_details': {'reasoning_tokens': 16}}
+            if packet.tools and not reason_messages:
+                del usage['completion_tokens']
             if answer.tool_calls:
                 reason_messages[identity] = message['reasoning_content'] = f'PRIVATE-PREVIOUS-REASONING {identity}'
         return {'id': identity, 'model': body['model'], 'provider': 'OpenAI',
@@ -258,7 +261,13 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
             assert record['provider'] == 'deepseek'
             assert Decimal(record['bound']['usd']) <= bound
             settlement = json.loads((ledger / 'settled' / hold.name).read_text())
-            assert Decimal(settlement['usd']) == Decimal('0.00013464')
+            expected = bound if hold.stem == 'reason-000000' else Decimal('0.00013464')
+            assert Decimal(settlement['usd']) == expected
+        response = requests[0].with_name('response.json')
+        retained = json.loads(response.read_text())
+        response.write_text(json.dumps(retained | {'reasoning_content': 'tampered'}))
+        with pytest.raises(JournalIntegrityError, match='verified provider cost receipt'):
+            cli._dispatch(Namespace(action='verify', root=root))
 
 
 def _actions(baseline):

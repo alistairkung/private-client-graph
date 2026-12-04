@@ -332,11 +332,12 @@ def _turn_policy(state: dict, *, closing: bool, decide: bool) -> tuple[tuple[str
 def _reason(study: Study, directory: Path, packet: Packet, reason: CaseProvider,
             protected: Budget, *, protected_providers: ProviderLimits | None = None
             ) -> tuple[Packet, ProviderResponse | None]:
-    bound = Budget(attempts=1, usd=packet.route.reservation)
     request = directory / 'request.json'
     reply = directory / 'response.json'
     if request.exists():
         retained = Packet.model_validate(read_record(request))
+        if retained.route != packet.route or retained.stage != packet.stage:
+            raise JournalIntegrityError('Retained reasoning request differs from its committed route or stage')
         packet = retained
     else:
         fits = (direct_input_fits(packet) if packet.route.provider == DIRECT_PROVIDER
@@ -344,6 +345,7 @@ def _reason(study: Study, directory: Path, packet: Packet, reason: CaseProvider,
         if not fits:
             raise CapacityError('The bounded research context exceeds the approved input envelope')
         put_record(request, packet.model_dump(mode='json'))
+    bound = Budget(attempts=1, usd=packet.route.reservation)
     key = f'reason-{directory.name}'
     reserve_capacity(study.root, key, value_digest(packet.model_dump(mode='json')), bound,
                      kind='reasoning', protected=protected, protected_providers=protected_providers)

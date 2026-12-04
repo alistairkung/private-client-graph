@@ -610,7 +610,7 @@ def _verify_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Bud
         if used != _native_charge(ledger, key, kind):
             raise JournalIntegrityError('Native operation settlement differs from its reservations')
         return
-    if kind != 'reasoning' or used == bound:
+    if kind != 'reasoning' or (used == bound and hold.get('provider') != 'deepseek'):
         return
 
     base = ledger / 'coordinator'
@@ -620,18 +620,25 @@ def _verify_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Bud
     if used == Budget() and not reservation_file.exists():
         return
     if authority is None:
-        raise JournalIntegrityError('Reasoning capacity release requires a retained authority')
+        raise JournalIntegrityError('Reasoning settlement requires a retained authority')
     turn = base / 'turns' / key.removeprefix('reason-')
+    reply = turn / 'response.json'
+    finished = root / 'external-invocations' / authority / 'attempts' / f'{key}.finished.json'
+    receipt = read_record(finished) if finished.exists() else {}
+    if used == bound and not reply.exists() and receipt.get('outcome') != 'completed':
+        # An uncertain or failed dispatch keeps its full reservation without a response.
+        return
+    if not reply.exists() or not reservation_file.exists() or receipt.get('outcome') != 'completed':
+        raise JournalIntegrityError('Reasoning settlement requires a verified provider response')
     request = read_record(turn / 'request.json')
-    response = read_record(turn / 'response.json')
+    response = read_record(reply)
     reservation = read_record(reservation_file)
-    receipt = read_record(root / 'external-invocations' / authority / 'attempts' / f'{key}.finished.json')
-    packet = Packet.model_validate(request)
-    expected = reasoning_charge(packet.route, ProviderResponse.model_validate(response))
     if (reservation['authorization'] != authority or reservation['attempt_id'] != key
-            or value_digest(request) != hold['digest'] or value_digest(response) != receipt.get('artifact_sha256')
-            or receipt['outcome'] != 'completed' or used != expected):
-        raise JournalIntegrityError('Reasoning capacity release requires a verified provider cost receipt')
+            or value_digest(request) != hold['digest'] or value_digest(response) != receipt.get('artifact_sha256')):
+        raise JournalIntegrityError('Reasoning settlement requires a verified provider cost receipt')
+    packet = Packet.model_validate(request)
+    if used != reasoning_charge(packet.route, ProviderResponse.model_validate(response)):
+        raise JournalIntegrityError('Reasoning settlement differs from its verified provider usage')
 
 
 def _native_charge(ledger: Path, key: str, kind: Literal['case', 'evaluation']) -> Budget:
