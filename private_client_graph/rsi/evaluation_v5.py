@@ -137,18 +137,28 @@ def verify(repository: Path, registry: Path, custody: Path, artifacts: Path, run
     return rebuilt
 
 
-def compare(parent: dict, candidate: dict) -> dict:
-    if (candidate['admission']['parent'] != parent['admission']['candidate']
-            or parent['admission']['image'] != candidate['admission']['image']
-            or parent['request']['model'] != candidate['request']['model']
+def compare(parent: dict, candidate: dict, *, allow_profile_change: bool = False) -> dict:
+    before, after = parent['admission'], candidate['admission']
+    if (after['parent'] != before['candidate'] or parent['request']['model'] != candidate['request']['model']
             or parent['request']['resources'] != candidate['request']['resources']):
-        raise ValueError('Parent, execution image, model and resource authority must match')
-    if parent.get('live_plan') != candidate.get('live_plan'):
+        raise ValueError('Parent, model and resource authority must match')
+    live_plan = parent.get('live_plan')
+    if live_plan != candidate.get('live_plan'):
         raise ValueError('Live comparison requires common spending and snapshot authority')
+    parent_profile, candidate_profile = before.get('package_profile_sha256'), after.get('package_profile_sha256')
+    changed_runtime = (before['image'], parent_profile) != (after['image'], candidate_profile)
+    if changed_runtime and (live_plan or not allow_profile_change or not candidate_profile):
+        raise ValueError('The changed runtime requires explicit approval of a recorded package-profile comparison')
     left, right = parent['assessment'], candidate['assessment']
-    return {'parent': parent['admission']['candidate'], 'candidate': candidate['admission']['candidate'],
-            'graph_f1_delta': right['graph_f1']['f1'] - left['graph_f1']['f1'],
-            'evidence_comparison': compare_reports(left, right)}
+    result = {'parent': before['candidate'], 'candidate': after['candidate'],
+              'graph_f1_delta': right['graph_f1']['f1'] - left['graph_f1']['f1'],
+              'evidence_comparison': compare_reports(left, right)}
+    if changed_runtime:
+        result['package_profiles'] = {
+            'parent': {'image': before['image'], 'receipt_sha256': parent_profile},
+            'candidate': {'image': after['image'], 'receipt_sha256': candidate_profile},
+        }
+    return result
 
 
 def _verify_evaluator_revision() -> None:

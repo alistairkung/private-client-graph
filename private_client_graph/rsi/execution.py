@@ -25,6 +25,8 @@ class Admission(Contract):
     tree: Commit
     image: Digest
     implementation_attempt: str | None = None
+    package_profile_sha256: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
+    package_profile_test_sha256: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class EvaluationRequest(Contract):
