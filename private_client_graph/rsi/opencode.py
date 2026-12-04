@@ -13,6 +13,7 @@ from private_client_graph.research.artifacts import BudgetExceeded
 
 from .contracts import ImplementationRequest, ProcessResult
 from .sandbox import OutputLimit, Pipe, Sandbox, write_input
+from .scope import ENTRY
 
 
 LiveCompletion = Callable[[dict, float], tuple[str, bytes]]
@@ -63,7 +64,15 @@ def _configuration(port: int, provider: str, model: str) -> dict:
 
 
 def _prompt(request: ImplementationRequest) -> str:
-    return '\n'.join([request.intervention, '', 'Permitted files', *request.allowed_paths, '',
+    if request.edit_scope == 'retry_pilot':
+        scope = [f'Change only the body of analyze in {ENTRY} and add or edit test_*.py files'
+                 ' directly in tests/ or tests/development/.']
+    elif request.allowed_paths:
+        scope = ['Permitted files', *request.allowed_paths]
+    else:
+        scope = ['You may refactor the candidate application and add or revise development tests.',
+                 'Preserve protected semantics, authorization, accounting, research infrastructure, and runtime declarations.']
+    return '\n'.join([request.intervention, '', *scope, '',
                       'Acceptance criteria', *request.acceptance,
                       'Run the offline suite and summarize the result.'])
 

@@ -162,6 +162,11 @@ def benchmark_stage_grant(plan: RunPlan | RetainedGraphPlan | object) -> dict[st
                 'graph_provider_context_tokens': AGENT_INPUT_LIMIT, 'graph_output_tokens': plan.graph_output_tokens,
                 'judge_attempt_cap': 0, 'judge_usd_ceiling': '0'}
     stage = plan.evidence_stage
+    if isinstance(plan, RunPlan) and plan.protected_rsi_graph is not None:
+        assert stage is not None
+        return {'invocation_cap': stage.judge_calls, 'evaluation_derivation': 'protected_rsi_fixture',
+                'graph_attempt_cap': 0, 'graph_usd_ceiling': '0',
+                'judge_attempt_cap': stage.judge_calls, 'judge_usd_ceiling': str(stage.judge_max_usd)}
     if stage is None or stage.derivation_version is None:
         return {}
     limit = plan.admission.output_tokens if isinstance(plan, RetainedGraphPlan) and plan.admission else (
@@ -359,6 +364,11 @@ def _enforce_evaluation_grant(bundle: 'Bundle', grant: dict, records: list[dict]
                               pending: list[tuple[Path, Path, dict]]) -> None:
     from .semantic_evidence.assessment import verify_run_reservation
 
+    if (isinstance(bundle.plan, RunPlan) and bundle.plan.protected_rsi_graph
+            and (bundle.path / 'v5-rsi-capacity.json').is_file()):
+        from .coordinator.authority import require_open_rsi_dispatch
+
+        require_open_rsi_dispatch(bundle.path.parent)
     new = [record for _, _, record in pending]
     already = [row for row in records if row['authorization'] == grant['authorization']]
     graph_count = sum(is_graph_attempt(row) for row in [*already, *new])
@@ -410,9 +420,11 @@ def authorize_external_invocation(root: Path, *, purpose: str, task_cap: int,
 
 
 def reserve_external_attempt(root: Path, *, authorization: str, attempt_id: str,
-                             unique_evidence: bool = False) -> bool:
+                             unique_evidence: bool = False, request_sha256: str | None = None) -> bool:
     """Reserve before application smoke dispatch; False forbids reissuing an attempt."""
     _validate_external_identity(authorization, attempt_id)
+    if request_sha256 is not None and not re.fullmatch(r'[a-f0-9]{64}', request_sha256):
+        raise ValueError('External request commitment must be a SHA-256 digest')
     task = read_task(root)
     ledger = Path(task['ledger'])
     with task_lock(ledger):
@@ -426,8 +438,11 @@ def reserve_external_attempt(root: Path, *, authorization: str, attempt_id: str,
         shared = ledger / 'reservations' / f'{authorization}-{attempt_id}.json'
         local = invocation / 'attempts' / f'{attempt_id}.started.json'
         if shared.exists():
+            retained = json.loads(shared.read_text())
+            if retained.get('request_sha256') != request_sha256:
+                raise ValueError('External attempt cannot change its request commitment')
             if not local.exists():
-                write_json_once(local, json.loads(shared.read_text()))
+                write_json_once(local, retained)
             return False
         records = [json.loads(path.read_text()) for path in (ledger / 'reservations').glob('*.json')]
         if unique_evidence:
@@ -438,6 +453,8 @@ def reserve_external_attempt(root: Path, *, authorization: str, attempt_id: str,
             raise BudgetExceeded('Shared task allowance exhausted; new explicit approval required')
         record = dict(attempt_id=attempt_id, authorization=authorization, task_id=task['task_id'],
                       purpose=authority['purpose'], created_at=utc_now())
+        if request_sha256 is not None:
+            record['request_sha256'] = request_sha256
         write_json_once(shared, record)
         write_json_once(local, record)
         return True

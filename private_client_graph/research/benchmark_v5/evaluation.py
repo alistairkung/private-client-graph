@@ -7,11 +7,13 @@ from time import time
 from pathlib import Path
 from typing import Any, Literal, TypedDict
 
+import httpx
 from langgraph.graph import END, START, StateGraph
 from pydantic import Field, TypeAdapter
 
 from benchmark_v3.replay_evidence import _attached_evidence
 from private_client_graph.graph import build_canonical_state
+from private_client_graph.models.canonical_state import CanonicalState
 from private_client_graph.models import ExtractionResult, GroundTruth, SourcedExtractionResult
 from private_client_graph.research.agent_designs import (
     HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_REFLECTOR, AgentDesign,
@@ -26,7 +28,7 @@ from private_client_graph.research.inputs import ResearchInput
 from private_client_graph.research.metrics import estimate_cost
 from private_client_graph.research.parallel_discovery_replay import build_parallel_result, worker_request
 from private_client_graph.research.live_accounting import (
-    plan_digest as native_digest, read_run_authorization, read_task, recover_reservations,
+    benchmark_stage_grant, plan_digest as native_digest, read_run_authorization, read_task, recover_reservations,
     retained_run_attempts, task_lock, task_state,
 )
 from private_client_graph.research.provider import (
@@ -51,6 +53,8 @@ from private_client_graph.research.semantic_evidence.reporting import report as 
 
 from .contracts import Admission, Contract, Key
 from .evidence import assessment_directory, assessment_inputs, assessment_items, assessment_report
+from .fixed_development import FixedDevelopmentCase
+from .protected_rsi import load_rsi_graph_observations, protected_pair, read_rsi_publication
 from .snapshot import Snapshot, inspect_snapshot, load_cases, require_unexposed_snapshot, verify_snapshot
 from .storage import LiveAuthority, locked, private_root, put_record, read_record
 from .upstream import load_upstream, seal_parallel_parent, verify_parallel_publication
@@ -68,6 +72,8 @@ class EvaluationRequest(Contract):
     judge_calls: int = Field(default=0, ge=0, le=10000)
     reuse_from: tuple[Key, ...] = ()
     upstream_run_id: Key | None = None
+    protected_rsi_graph: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$', exclude_if=lambda value: value is None)
+    rsi_pair: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$', exclude_if=lambda value: value is None)
 
 
 class EvaluationPlan(Contract):
@@ -103,7 +109,7 @@ class EvaluationResult(Contract):
     evidence_state: str
     assessment: dict[str, Any]
     execution_stop: str | None = None
-    reference_methodology: Literal['consensus_adjudication'] = 'consensus_adjudication'
+    reference_methodology: Literal['consensus_adjudication', 'original_qualification'] = 'consensus_adjudication'
     cases: tuple[dict[str, Any], ...]
     operations: dict[str, Any]
 
@@ -139,6 +145,10 @@ def preflight_evaluation(root: Path, request: EvaluationRequest, *, owner_refere
 def _resolve_plan(root: Path, request: EvaluationRequest,
                   owner_reference: str | None) -> tuple[EvaluationPlan, DiscoveryOrigin | ReflectionOrigin | None]:
     snapshot = inspect_snapshot(root, request.snapshot, owner_reference=owner_reference)
+    if request.protected_rsi_graph is not None:
+        return _resolve_protected_rsi_plan(root, request, snapshot, owner_reference), None
+    if request.rsi_pair is not None:
+        raise ValueError('An RSI pair requires a protected graph publication')
     design = get_agent_design(request.design, version=request.design_version, selectable_only=True)
     if not _supported(design):
         raise ValueError('This Agent Design is unavailable for Benchmark v5')
@@ -155,10 +165,7 @@ def _resolve_plan(root: Path, request: EvaluationRequest,
         raise ValueError('Recorded evaluation uses exact Evidence only')
     donor_commitments = _donor_commitments(root, request, owner_reference)
     prompt_digest = checksum(SYSTEM_PROMPT.encode())
-    stage = EvidenceStage(reference_kind='snapshot', scorer=PAIR_EVIDENCE_CONTRACT,
-        reliability_policy=RELIABILITY_POLICY, settings=SETTINGS, pricing=JUDGE_PRICING,
-        reference_sha256=snapshot.digest, prompt_sha256=prompt_digest, judge_calls=judge_calls,
-        agent_peak_pricing=AGENT_PEAK_PRICING) if live else None
+    stage = _snapshot_stage(snapshot, judge_calls, prompt_digest) if live else None
     task_id = read_task(root)['task_id'] if live else '91'
     settings = request.settings or design.default_settings()
     origin = _resolve_upstream(root, request, inputs, design, task_id, owner_reference)
@@ -185,6 +192,38 @@ def _resolve_plan(root: Path, request: EvaluationRequest,
     return EvaluationPlan(request=request, run=run, maximum_usd=maximum,
         judge_prompt_digest=prompt_digest, donor_commitments=donor_commitments,
         response_schema_sha256=design.response_schema_sha256), origin
+
+
+def _resolve_protected_rsi_plan(root: Path, request: EvaluationRequest, snapshot: Snapshot,
+                                owner_reference: str | None) -> EvaluationPlan:
+    if (request.execution_mode != 'live' or not request.judge_calls or not snapshot.weight.numerator
+            or request.settings is not None or request.upstream_run_id is not None
+            or (request.design, request.design_version) != ('extractor-v1', 1)):
+        raise ValueError('Protected RSI Evaluation requires a separate judge-only allowance on a formal snapshot')
+    cases = load_cases(root, snapshot)
+    assert request.protected_rsi_graph is not None
+    publication = read_rsi_publication(root, request.protected_rsi_graph)
+    if request.rsi_pair is not None and publication.live is None:
+        raise ValueError('An explicit live RSI pair requires a live graph publication')
+    load_rsi_graph_observations(root, request.protected_rsi_graph, snapshot, cases)
+    prompt_digest = checksum(SYSTEM_PROMPT.encode())
+    stage = _snapshot_stage(snapshot, request.judge_calls, prompt_digest)
+    maximum = stage.judge_max_usd
+    if request.max_usd < maximum or request.task_cap < stage.judge_calls:
+        raise ValueError('Approved cost and call limits must cover the judge-only plan')
+    run = RunPlan(inputs=[_candidate_input(case) for case in cases], benchmark_v5_sha256=snapshot.digest,
+        protected_rsi_graph=request.protected_rsi_graph, kind='live_experiment', execution_mode='live',
+        task_id=read_task(root)['task_id'], task_call_cap=request.task_cap, max_calls=stage.judge_calls,
+        evidence_stage=stage)
+    return EvaluationPlan(request=request, run=run, maximum_usd=maximum, judge_prompt_digest=prompt_digest,
+                          donor_commitments=_donor_commitments(root, request, owner_reference))
+
+
+def _snapshot_stage(snapshot: Snapshot, judge_calls: int, prompt_digest: str) -> EvidenceStage:
+    return EvidenceStage(reference_kind='snapshot', scorer=PAIR_EVIDENCE_CONTRACT,
+        reliability_policy=RELIABILITY_POLICY, settings=SETTINGS, pricing=JUDGE_PRICING,
+        reference_sha256=snapshot.digest, prompt_sha256=prompt_digest, judge_calls=judge_calls,
+        agent_peak_pricing=AGENT_PEAK_PRICING)
 
 
 def _resolve_upstream(root: Path, request: EvaluationRequest, inputs: list[ResearchInput],
@@ -218,6 +257,13 @@ def _donor_commitments(root: Path, request: EvaluationRequest, owner_reference: 
         donor = Bundle.open(directory)
         if not isinstance(donor.plan, RunPlan) or donor.plan.benchmark_v5_sha256 != request.snapshot:
             raise ValueError('Judgment reuse requires the exact frozen v5 snapshot')
+        if request.rsi_pair is not None:
+            assert request.protected_rsi_graph is not None
+            treatment = read_rsi_publication(root, request.protected_rsi_graph)
+            origin = (read_rsi_publication(root, donor.plan.protected_rsi_graph)
+                      if donor.plan.protected_rsi_graph is not None else None)
+            if origin is None or origin.live is None or treatment.live is None or origin.live.grant != treatment.live.grant:
+                raise ValueError('Live fixed judgments can only reuse exact packets from the current study grant')
         if (directory / 'v5-stop.json').exists() or (directory / 'v5-cancel.json').exists():
             raise ValueError('Judgment reuse requires a settled donor assessment')
         donor_path = assessment_directory(root.resolve(), identity)
@@ -244,6 +290,9 @@ def submit_evaluation(root: Path, plan: EvaluationPlan, *, request_key: str,
         raise ValueError('Live evaluation requires explicit authority for the exact resolved plan')
     if not live and authority:
         raise ValueError('Recorded execution cannot receive paid authorization')
+    ledger = Path(read_task(root)['ledger']) if live else None
+    if plan.run.protected_rsi_graph is not None and ledger is not None:
+        _require_rsi_fixture_task(ledger, root, plan, request_key)
     if comparison:
         from .comparison import verify_comparison_candidate
         verify_comparison_candidate(root, comparison, plan, owner_reference=owner_reference)
@@ -255,9 +304,15 @@ def submit_evaluation(root: Path, plan: EvaluationPlan, *, request_key: str,
                 raise ValueError('The request key already binds another Run plan')
         else:
             require_unexposed_snapshot(root, inspect_snapshot(root, plan.request.snapshot, owner_reference=owner_reference))
-            Bundle.create(directory, plan.run, task_ledger=Path(read_task(root)['ledger']) if live else None)
+            Bundle.create(directory, plan.run, task_ledger=ledger)
         put_record(directory / 'v5-binding.json', plan.model_dump(mode='json'))
         put_record(directory / 'v5-owner.json', {'reference': owner_reference})
+        publication = (read_rsi_publication(root, plan.run.protected_rsi_graph)
+                       if plan.run.protected_rsi_graph else None)
+        if publication is not None and publication.live is not None:
+            if plan.request.rsi_pair is not None and comparison is None:
+                raise ValueError('The live treatment requires its verified paired comparison')
+            put_record(directory / 'v5-rsi-capacity.json', {'request_key': request_key})
         if authority:
             _authorize_native(Bundle.open(directory), authority)
         put_record(directory / 'v5-comparison.json', {'comparison': comparison})
@@ -269,13 +324,22 @@ class EvaluationState(TypedDict, total=False):
     report: dict
 
 
-def continue_evaluation(root: Path, identity: str, provider: Provider, judge: Judge | None = None,
+def continue_evaluation(root: Path, identity: str, provider: Provider | None = None, judge: Judge | None = None,
                         *, owner_reference: str | None = None, api_key: str = '',
                         max_new_graph_attempts: int | None = None,
-                        parent_should_stop: Callable[[], bool] | None = None) -> EvaluationResult:
+                        parent_should_stop: Callable[[], bool] | None = None,
+                        judge_client: httpx.Client | None = None) -> EvaluationResult:
     if max_new_graph_attempts is not None and max_new_graph_attempts < 0:
         raise ValueError('Continuation checkpoint must be nonnegative')
     bundle, plan, snapshot = _open_verified(root, identity, owner_reference=owner_reference)
+    if plan.run.protected_rsi_graph is not None:
+        if provider is not None:
+            raise ValueError('Protected RSI Evaluation accepts only a substituted judge or an authorized live judge')
+        publication = read_rsi_publication(root, plan.run.protected_rsi_graph)
+        if publication.live is not None and judge is not None:
+            raise ValueError('A substituted judge cannot establish a live protected result')
+        if api_key:
+            require_live_rsi_judge(bundle)
     custody = (locked(root / '.v5-untouched-execution.lock')
                if snapshot.selection.purpose == 'untouched' else nullcontext())
     with custody, locked(bundle.path / '.v5-evaluation.lock'):
@@ -297,12 +361,12 @@ def continue_evaluation(root: Path, identity: str, provider: Provider, judge: Ju
                     or (parent_should_stop is not None and parent_should_stop()))
 
         graph = StateGraph(EvaluationState)
-        graph.add_node('native', lambda _: {'native': execute(
-            bundle, provider=provider, live=live, should_stop=stop, v5_owner_reference=owner_reference,
-            max_new_attempts=max_new_graph_attempts)})
+        graph.add_node('native', lambda _: {'native': _execute_graphs(
+            bundle, provider, live=live, should_stop=stop, owner_reference=owner_reference,
+            max_new_graph_attempts=max_new_graph_attempts)})
         graph.add_node('assess', lambda state: {'report': _assess(
             root, bundle, plan, snapshot, judge=judge, api_key=api_key, should_stop=stop,
-            deadline=deadline, native_stop=state['native']['stop_reason']).model_dump(mode='json')})
+            deadline=deadline, native_stop=state['native']['stop_reason'], judge_client=judge_client).model_dump(mode='json')})
         graph.add_edge(START, 'native')
         graph.add_edge('native', 'assess')
         graph.add_edge('assess', END)
@@ -312,6 +376,17 @@ def continue_evaluation(root: Path, identity: str, provider: Provider, judge: Ju
                 result.state == 'complete' and result.evidence_state != 'pending'):
             put_record(path, report)
         return result
+
+
+def _execute_graphs(bundle: Bundle, provider: Provider | None, *, live: bool, should_stop: Callable[[], bool],
+                    owner_reference: str | None, max_new_graph_attempts: int | None) -> dict:
+    assert isinstance(bundle.plan, RunPlan)
+    if bundle.plan.protected_rsi_graph is not None:
+        return {'stop_reason': 'matrix_complete'}
+    if provider is None:
+        raise ValueError('The native graph stage requires its configured provider')
+    return execute(bundle, provider=provider, live=live, should_stop=should_stop, v5_owner_reference=owner_reference,
+                   max_new_attempts=max_new_graph_attempts)
 
 
 def evaluation_result(root: Path, identity: str, *, owner_reference: str | None = None) -> EvaluationResult:
@@ -324,7 +399,8 @@ def evaluation_status(root: Path, identity: str, *, owner_reference: str | None 
     if report.exists() or (bundle.path / 'v5-start.json').exists():
         return verify_evaluation(root, identity, owner_reference=owner_reference).model_dump(mode='json')
     return {'run_id': identity, 'state': 'cancelling' if (bundle.path / 'v5-cancel.json').exists() else 'pending',
-            'completed_graphs': len(bundle.results()), 'planned_graphs': len(plan.run.inputs),
+            'completed_graphs': len(plan.run.inputs) if plan.run.protected_rsi_graph else len(bundle.results()),
+            'planned_graphs': len(plan.run.inputs),
             'attempts': bundle.attempt_count, 'maximum_usd': str(plan.maximum_usd)}
 
 
@@ -337,7 +413,7 @@ def cancel_evaluation(root: Path, identity: str, *, owner_reference: str | None 
 def verify_evaluation(root: Path, identity: str, *, owner_reference: str | None = None) -> EvaluationResult:
     bundle, _, snapshot = _open_verified(root, identity, owner_reference=owner_reference)
     inputs, cases, origin = _verified_graphs(root, bundle, snapshot)
-    result = _report(root, bundle, inputs, cases, origin)
+    result = _report(root, bundle, snapshot, inputs, cases, origin)
     retained = bundle.path / 'v5-report.json'
     if retained.exists() and result.model_dump(mode='json') != read_record(retained):
         raise ValueError('Evaluation differs from provider-free replay')
@@ -350,6 +426,8 @@ def _open_verified(root: Path, identity: str, *, owner_reference: str | None = N
     bundle = Bundle.open(directory)
     validate_environment(bundle)
     plan, snapshot, _ = verify_native_binding(bundle, owner_reference=owner_reference)
+    if plan.run.protected_rsi_graph is not None:
+        read_run_authorization(bundle, 'v5-authorized')
     return bundle, plan, snapshot
 
 
@@ -380,6 +458,8 @@ def _authorize_native(bundle: Bundle, authority: LiveAuthority) -> None:
     put_record(bundle.path / 'execution-binding.json', {'v5_plan_digest': authority.plan_digest})
     ledger = bundle.task_ledger
     with task_lock(ledger):
+        assert isinstance(bundle.plan, RunPlan)
+        # submit_evaluation already binds protected fixtures to the exact study hold.
         task = task_state(ledger)
         shared = ledger / 'authorizations' / f'{identity}.json'
         if not shared.exists() and task['used'] + bundle.plan.max_calls > authority.task_cap:
@@ -387,9 +467,57 @@ def _authorize_native(bundle: Bundle, authority: LiveAuthority) -> None:
         record = {'authorization': identity, 'invocation': invocation, 'task_id': task['task_id'],
                   'task_cap': authority.task_cap, 'invocation_cap': bundle.plan.max_calls,
                   'plan_digest': native_digest(bundle), 'bundle_path': str(bundle.path.resolve()),
-                  'approval_reference': authority.approval_reference}
+                  'approval_reference': authority.approval_reference, **benchmark_stage_grant(bundle.plan)}
         put_record(shared, record)
         put_record(bundle.path / 'authorizations' / f'{invocation}.json', record)
+
+
+def _require_rsi_fixture_task(ledger: Path, root: Path, plan: EvaluationPlan, request_key: str) -> None:
+    directory = ledger / 'coordinator'
+    grant_path = directory / 'grant.json'
+    assert plan.run.protected_rsi_graph is not None
+    publication = read_rsi_publication(root, plan.run.protected_rsi_graph)
+    if not grant_path.exists():
+        if publication.live is not None:
+            raise ValueError('Live protected RSI requires the Coordinator grant')
+        return
+    grant = read_record(grant_path)
+    policy = grant['plan']['spec'].get('rsi_study')
+    allowed_fixture = (policy and policy.get('fixture') is True and publication.live is None
+                       and protected_pair(root, publication) is not None)
+    live = policy.get('live') if policy else None
+    allowed_live = (live and publication.live is not None and publication.live.grant == grant['digest']
+                    and plan.request.judge_calls == live['judge_calls_per_architecture']
+                    and plan.request.seconds == live['evaluation_seconds']
+                    and request_key == value_digest([
+                        grant['digest'], 'fixed-semantic', publication.live.runtime.candidate])[:32])
+    hold = directory / 'capacity' / f'{TypeAdapter(Key).validate_python(request_key)}.json'
+    retained = read_record(hold) if hold.exists() else {}
+    if (not (allowed_fixture or allowed_live)
+            or retained.get('kind') != 'evaluation' or retained.get('grant') != grant['digest']
+            or retained.get('digest') != plan.digest
+            or retained.get('bound', {}).get('attempts') != plan.run.max_calls
+            or Decimal(retained.get('bound', {}).get('usd', '-1')) != plan.maximum_usd):
+        raise ValueError('Unbound protected RSI judges cannot spend Coordinator capacity; use the exact evaluation hold')
+
+
+def require_live_rsi_judge(bundle: Bundle) -> None:
+    """Allow credentials only for a live protected graph and its retained judge-only hold."""
+    root = bundle.path.parent
+    plan, _, _ = verify_native_binding(bundle)
+    assert plan.run.protected_rsi_graph is not None
+    publication = read_rsi_publication(root, plan.run.protected_rsi_graph)
+    binding = bundle.path / 'v5-rsi-capacity.json'
+    if publication.live is None or not binding.exists():
+        raise ValueError('Protected RSI Evaluation accepts only a substituted judge')
+    request_key = read_record(binding)['request_key']
+    expected = value_digest(['pcg-v5-run', request_key])[:32]
+    if expected != bundle.path.name:
+        raise ValueError('Live protected Evaluation differs from its retained request key')
+    _require_rsi_fixture_task(bundle.task_ledger, root, plan, request_key)
+    from private_client_graph.research.coordinator.authority import require_open_rsi_dispatch
+
+    require_open_rsi_dispatch(root)
 
 
 def run_authorized_evaluation(root: Path, identity: str, api_key: str, *,
@@ -398,6 +526,9 @@ def run_authorized_evaluation(root: Path, identity: str, api_key: str, *,
     _, plan, _ = _open_verified(root, identity, owner_reference=owner_reference)
     if plan.request.execution_mode != 'live' or not api_key:
         raise ValueError('Authorized live Run and DeepSeek credentials are required')
+    if plan.run.protected_rsi_graph is not None:
+        return continue_evaluation(root, identity, owner_reference=owner_reference, api_key=api_key,
+                                   max_new_graph_attempts=max_new_graph_attempts)
 
     provider = partial(invoke_deepseek, api_key=api_key, max_output_tokens=AGENT_OUTPUT_LIMIT)
     return continue_evaluation(root, identity, provider, owner_reference=owner_reference, api_key=api_key,
@@ -412,7 +543,7 @@ def _supported(design: AgentDesign) -> bool:
     return (design.input_mode == 'fresh' and design.resolver == 'none') or _retained_design(design)
 
 
-def _candidate_input(case: Admission) -> ResearchInput:
+def _candidate_input(case: Admission | FixedDevelopmentCase) -> ResearchInput:
     return ResearchInput(sample_id=f'v5_{case.case_id}', case_id=case.case_id, cohort='authored',
                          source=case.reference.sources[0].text, sources=list(case.reference.sources),
                          truth=GroundTruth(entities=[], relationships=[]),
@@ -421,7 +552,7 @@ def _candidate_input(case: Admission) -> ResearchInput:
 
 def _assess(root: Path, bundle: Bundle, plan: EvaluationPlan, snapshot: Snapshot, *,
             judge: Judge | None, api_key: str, should_stop: Callable[[], bool], deadline: float,
-            native_stop: str) -> EvaluationResult:
+            native_stop: str, judge_client: httpx.Client | None) -> EvaluationResult:
     inputs, cases, origin = _verified_graphs(root, bundle, snapshot)
     if (native_stop == 'matrix_complete' and plan.run.is_parallel_discovery
             and plan.request.execution_mode == 'live' and all(row['outcome'] != 'unattempted' for row in cases)):
@@ -441,12 +572,12 @@ def _assess(root: Path, bundle: Bundle, plan: EvaluationPlan, snapshot: Snapshot
         if judge is not None or api_key or not retained.payable:
             try:
                 execute_for_run(bundle, directory, api_key=api_key, should_stop=should_stop,
-                                snapshot_inputs=inputs, judge=judge)
+                                snapshot_inputs=inputs, judge=judge, http_client=judge_client)
             except (AssessmentStopped, BudgetExceeded) as error:
                 put_record(bundle.path / 'v5-stop.json', {'reason': str(error)})
     if time() >= deadline and not (bundle.path / 'v5-stop.json').exists():
         put_record(bundle.path / 'v5-stop.json', {'reason': 'Evaluation execution deadline reached'})
-    return _report(root, bundle, inputs, cases, origin)
+    return _report(root, bundle, snapshot, inputs, cases, origin)
 
 
 def _verified_graphs(root: Path, bundle: Bundle, snapshot: Snapshot
@@ -457,8 +588,15 @@ def _verified_graphs(root: Path, bundle: Bundle, snapshot: Snapshot
         attempts, reasons = retained_run_attempts(bundle, include_evidence=True)
         if reasons or any(row['request'].get('stage') == 'evidence_equivalence' for row in attempts):
             raise ValueError('Retained Evidence reservations require their original assessment plan')
+    admitted = load_cases(root, snapshot)
+    protected = (load_rsi_graph_observations(root, plan.protected_rsi_graph, snapshot, admitted)
+                 if plan.protected_rsi_graph is not None else None)
     origin = _origin_for_retained_run(bundle)
-    if isinstance(origin, ReflectionOrigin):
+    if protected is not None:
+        if bundle.results():
+            raise ValueError('Protected RSI Evaluation cannot contain native graph results')
+        results = {}
+    elif isinstance(origin, ReflectionOrigin):
         results = verify_retained_review(bundle, lambda slot, attempt: build_reflection_result(
             plan, origin, slot, attempt))
     elif isinstance(origin, DiscoveryOrigin):
@@ -470,9 +608,14 @@ def _verified_graphs(root: Path, bundle: Bundle, snapshot: Snapshot
         results = {row['sample_id']: ResearchResult.model_validate(row) for row in bundle.results()}
     cases = []
     items: list[Item] = []
-    for case, slot, template in zip(load_cases(root, snapshot), plan.planned_slots, plan.inputs, strict=True):
+    for case, slot, template in zip(admitted, plan.planned_slots, plan.inputs, strict=True):
         result = results.get(slot.sample_id)
-        if origin is not None:
+        state: CanonicalState | None
+        failure: str | None
+        if protected is not None:
+            state, delivery = protected[case.case_id]
+            failure = None if state is not None else delivery
+        elif origin is not None:
             state = result.state if result is not None else None
             failure = result.status if result is not None and state is None else None
         elif slot.worker_attempt_ids:
@@ -487,12 +630,15 @@ def _verified_graphs(root: Path, bundle: Bundle, snapshot: Snapshot
         actual = _attached_evidence(state) if state is not None else {}
         expected = set(case.reference.graph_edges)
         items.extend(assessment_items(case, actual, has_graph=state is not None))
-        cases.append({'case_id': case.case_id, 'tp': len(expected & actual.keys()),
-                      'fp': sorted(actual.keys() - expected), 'fn': sorted(expected - actual.keys()),
-                      'outcome': 'scored' if state is not None else (result.status if result else 'unattempted'),
-                      'operational_failure': failure,
-                      'reviewer_families': [seat.route.family for seat in case.qualification.seats],
-                      'adjudicator_family': case.qualification.adjudicator.family})
+        row = {'case_id': case.case_id, 'tp': len(expected & actual.keys()),
+               'fp': sorted(actual.keys() - expected), 'fn': sorted(expected - actual.keys()),
+               'outcome': ('scored' if state is not None else
+                                  (failure if protected is not None else result.status if result else 'unattempted')),
+               'operational_failure': failure}
+        if isinstance(case, Admission):
+            row.update(reviewer_families=[seat.route.family for seat in case.qualification.seats],
+                       adjudicator_family=case.qualification.adjudicator.family)
+        cases.append(row)
     return assessment_inputs(bundle, snapshot, cases, items), cases, origin
 
 
@@ -504,7 +650,7 @@ def _origin_for_retained_run(bundle: Bundle) -> DiscoveryOrigin | ReflectionOrig
     return origin
 
 
-def _report(root: Path, bundle: Bundle, inputs: AssessmentInputs, cases: list[dict[str, Any]],
+def _report(root: Path, bundle: Bundle, snapshot: Snapshot, inputs: AssessmentInputs, cases: list[dict[str, Any]],
             origin: DiscoveryOrigin | ReflectionOrigin | None) -> EvaluationResult:
     assert isinstance(bundle.plan, RunPlan)
     identity = bundle.path.name
@@ -536,6 +682,8 @@ def _report(root: Path, bundle: Bundle, inputs: AssessmentInputs, cases: list[di
     evidence_state = assessment['state']
     if bundle.plan.evidence_stage and not assessment['plan_sha256'] and not stop and run_state != 'cancelled':
         evidence_state = 'pending'
+    methodology: Literal['consensus_adjudication', 'original_qualification'] = (
+        'original_qualification' if snapshot.selection.v4_development else 'consensus_adjudication')
     return EvaluationResult(run_id=identity, snapshot=inputs.evidence_quality.scope_sha256, state=run_state,
         graph_state=graph_state,
         graph_f1=graph.f1, evidence_adjusted_f1=level('evidence_adjusted_f1'), evidence_support=level('evidence_support'),
@@ -543,7 +691,7 @@ def _report(root: Path, bundle: Bundle, inputs: AssessmentInputs, cases: list[di
         true_positive=graph.counts.tp, false_positive=graph.counts.fp, false_negative=graph.counts.fn,
         annotation_numerator=inputs.population.formal_targets, annotation_denominator=inputs.population.expected_relationships,
         incomplete_recovered=adjusted.get('incomplete_recovered_proofs', 0), evidence_state=evidence_state,
-        assessment=assessment, execution_stop=stop, cases=tuple(cases),
+        assessment=assessment, execution_stop=stop, reference_methodology=methodology, cases=tuple(cases),
         operations=_operations(bundle, assessment, origin))
 
 
@@ -564,6 +712,11 @@ def _operations(bundle: Bundle, assessment: dict[str, Any],
                 raise ValueError('Retained native attempt differs from the authorized reservation')
     inherited = [_account_attempt(row) for row in origin.attempts] if origin else []
     accounting = [_account_attempt(row) for row in attempts if row['request'].get('stage') != 'evidence_equivalence']
+    protected_graph = bundle.plan.protected_rsi_graph
+    publication = read_rsi_publication(bundle.path.parent, protected_graph) if protected_graph else None
+    judge_transport = 'live' if publication is not None and publication.live is not None else 'substituted'
+    if protected_graph is not None and accounting:
+        raise ValueError('Protected RSI Evaluation cannot contain native graph attempts')
     evidence = assessment['operations'] or {}
     graph_known = sum(row['estimated_usd'] or 0 for row in accounting)
     graph_unknown = sum(row['estimated_usd'] is None for row in accounting)
@@ -572,6 +725,7 @@ def _operations(bundle: Bundle, assessment: dict[str, Any],
     evidence_known = evidence.get('known_estimated_peak_usd') or 0
     evidence_unknown = evidence.get('reserved_attempts_without_usage', 0)
     return {
+        **({'protected_rsi_graph': protected_graph, 'judgment_transport': judge_transport} if protected_graph else {}),
         'attempts': len(attempts), 'graph_attempts': len(accounting), 'graph_receipts': accounting,
         'upstream_run_id': origin.lineage.run_id if origin else None,
         'inherited_graph_attempts': len(inherited), 'architecture_graph_attempts': len(accounting) + len(inherited),

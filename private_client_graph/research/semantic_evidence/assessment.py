@@ -547,12 +547,28 @@ def execute(directory: Path, *, approved_digest: str, approval_reference: str,
 
 
 def execute_for_run(run: Bundle, directory: Path, *, api_key: str, should_stop: Callable[[], bool],
-                    snapshot_inputs: AssessmentInputs | None = None, judge: Judge | None = None) -> bool:
+                    snapshot_inputs: AssessmentInputs | None = None, judge: Judge | None = None,
+                    http_client: httpx.Client | None = None) -> bool:
     """Execute the frozen assessment against the Workbench invocation's original ledger."""
     plan, digest, task = open_plan(directory)
     if not plan.run_plan_sha256 or _bound_run(plan).path != run.path:
         raise ValueError('Expected the assessment bound to this Workbench Run')
     validate_authorization(run)
+    if isinstance(run.plan, RunPlan) and run.plan.protected_rsi_graph is not None:
+        from private_client_graph.research.benchmark_v5.protected_rsi import read_rsi_publication
+
+        publication = read_rsi_publication(run.path.parent, run.plan.protected_rsi_graph)
+        if publication.live is not None and judge is not None:
+            raise ValueError('A substituted judge cannot establish a live protected result')
+        if api_key:
+            from private_client_graph.research.benchmark_v5.evaluation import require_live_rsi_judge
+
+            try:
+                require_live_rsi_judge(run)
+            except ValueError as error:
+                raise ValueError('Protected RSI Evidence accepts only a substituted judge or a bound live judge') from error
+        elif plan.payable and judge is None:
+            raise ValueError('Protected RSI Evidence requires an authorized judge transport')
     if dependency_versions() != plan.dependencies or (plan.payable and judge is None and not api_key.strip()):
         raise ValueError('Judge credentials or transport environment are unavailable')
     with (run.execution_lock() if plan.derivation_version else nullcontext()), task_lock(directory):
@@ -582,7 +598,8 @@ def execute_for_run(run: Bundle, directory: Path, *, api_key: str, should_stop: 
         with dispatch_session(plan, digest, task) as faults:
             _verify_pending_slots(plan, reservations, task)
             return _dispatch_remaining(plan, reservations, faults,
-                                       lambda item: _dispatch_for_run(run, directory, plan, item, api_key, judge=judge),
+                                       lambda item: _dispatch_for_run(run, directory, plan, item, api_key, judge=judge,
+                                                                      http_client=http_client),
                                        should_stop)
 
 
@@ -607,7 +624,7 @@ def _dispatch_remaining(plan: Plan, reservations: 'ReservationSnapshot', faults:
 
 
 def _dispatch_for_run(run: Bundle, directory: Path, plan: Plan, item: AssessmentRequest,
-                      api_key: str, *, judge: Judge | None = None) -> Receipt | None:
+                      api_key: str, *, judge: Judge | None = None, http_client: httpx.Client | None = None) -> Receipt | None:
     attempt_id = f'evidence-{item.id}'
     lock = _attempt_lock(directory, item)
     lock.parent.mkdir(mode=0o700, exist_ok=True)
@@ -615,7 +632,7 @@ def _dispatch_for_run(run: Bundle, directory: Path, plan: Plan, item: Assessment
         fcntl.flock(stream, fcntl.LOCK_EX)
         if not run.reserve(attempt_id, _run_request(plan, item.id)):
             return None
-        receipt = _invoke(plan, item, api_key, None, judge=judge)
+        receipt = _invoke(plan, item, api_key, http_client, judge=judge)
         path = _receipt_path(directory, item)
         write_json_once(path, receipt.model_dump(mode='json'))
         completion = {'status': receipt_status(plan, item, receipt), 'artifact_sha256': checksum(path.read_bytes())}
@@ -648,11 +665,12 @@ def _run_request(plan: Plan, item_id: str) -> dict[str, str]:
 
 
 def verify_run_reservation(run: Bundle, record: dict[str, Any]) -> None:
-    directory = run.path.parent / 'semantic-evidence' / run.path.name
+    protected = isinstance(run.plan, RunPlan) and run.plan.protected_rsi_graph is not None
+    directory = run.path.parent / ('v5-evidence' if protected else 'semantic-evidence') / run.path.name
     plan, _, _ = open_plan(directory)
     attempt = record['attempt_id']
     pair = attempt.removeprefix('evidence-')
-    if (not plan.derivation_version or _bound_run(plan).path != run.path or attempt != f'evidence-{pair}'
+    if ((not plan.derivation_version and not protected) or _bound_run(plan).path != run.path or attempt != f'evidence-{pair}'
             or not any(item.id == pair for item in plan.payable)
             or record['request'] != _run_request(plan, pair)):
         raise ValueError('Semantic reservation differs from its independently committed assessment')

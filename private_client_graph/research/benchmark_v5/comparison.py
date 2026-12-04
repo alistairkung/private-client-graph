@@ -9,10 +9,12 @@ from private_client_graph.research.semantic_evidence.comparison import compare_r
 
 from .contracts import Contract, Key, Text
 from .evaluation import EvaluationPlan, _open_verified, verify_evaluation
+from .protected_rsi import protected_pair, read_protected_pair, read_rsi_publication, runtime_digest
 from .storage import locked, private_root, put_record, read_record
 
 
-ConfigurationPath = Literal['design', 'upstream_run', 'settings.model', 'settings.temperature', 'settings.timeout_seconds']
+ConfigurationPath = Literal['design', 'upstream_run', 'protected_rsi_graph', 'settings.model',
+                            'settings.temperature', 'settings.timeout_seconds']
 
 
 class ConfigurationChange(Contract):
@@ -76,6 +78,8 @@ def compare_runs(root: Path, incumbent: str, candidate: str, *, owner_reference:
     result['classification'] = 'descriptive'
     result['matched_cases'] = len(first.cases)
     baseline, treatment = _binding(root, incumbent), _binding(root, candidate)
+    if bool(baseline.run.protected_rsi_graph) != bool(treatment.run.protected_rsi_graph):
+        result['cost_deltas_usd'] = {}
     result['intervention'] = [change.model_dump() for change in _configuration_changes(baseline, treatment)]
     controls = operational_changes(baseline, treatment)
     result['operational_differences'] = [change.model_dump(mode='json') for change in controls]
@@ -101,7 +105,8 @@ def compare_runs(root: Path, incumbent: str, candidate: str, *, owner_reference:
     if 'pending' in (first.evidence_state, second.evidence_state):
         result['withheld'].append('Semantic Evidence assessment is pending')
         return result
-    if baseline.run.execution_mode != treatment.run.execution_mode:
+    if (baseline.run.execution_mode != treatment.run.execution_mode
+            or first.assessment['evaluator']['observation_origin'] != second.assessment['evaluator']['observation_origin']):
         result['withheld'].append('Semantic Evidence requires the same observation origin')
         return result
     evidence = compare_reports(first.assessment, second.assessment)
@@ -110,7 +115,11 @@ def compare_runs(root: Path, incumbent: str, candidate: str, *, owner_reference:
     if not evidence['comparable'] or bounds is None:
         result['withheld'].append('Semantic Evidence requires compatible settled assessments')
         return result
-    if any(change.path in ('judge_calls', 'reuse_from', 'seconds') for change in controls):
+    fixed_live_pair = (treatment.request.rsi_pair is not None
+                       and result['classification'] == 'complete_architectures')
+    # The fixed study reuses only native hash-matched judgments in its own grant.
+    unequal = {'judge_calls', 'seconds'} if fixed_live_pair else {'judge_calls', 'reuse_from', 'seconds'}
+    if any(change.path in unequal for change in controls):
         result['evidence_classification'] = 'descriptive_unequal_assessment'
         result['withheld'].append('Formal Evidence deltas require equal assessment allowances, donor commitments and time limits')
         return result
@@ -131,6 +140,10 @@ def _verify_controls(root, plan, *, owner_reference=None):
     inspect_snapshot(root, plan.candidate.request.snapshot, owner_reference=owner_reference)
     _, incumbent, _ = _open_verified(root, plan.incumbent, owner_reference=owner_reference)
     candidate = plan.candidate
+    if incumbent.run.protected_rsi_graph is not None or candidate.run.protected_rsi_graph is not None:
+        _verify_protected_pair(root, incumbent, candidate)
+        if plan.comparison_kind != 'complete_architectures':
+            raise ValueError('Protected RSI pairs compare complete sealed architectures')
     if (incumbent.request.snapshot != candidate.request.snapshot
             or incumbent.run.execution_mode != candidate.run.execution_mode):
         raise ValueError('Matched Runs require the exact snapshot and observation origin')
@@ -156,15 +169,38 @@ def _verify_controls(root, plan, *, owner_reference=None):
             raise ValueError('Design changes across execution stages require a common parent or complete architecture comparison')
 
 
+def _verify_protected_pair(root: Path, incumbent: EvaluationPlan, candidate: EvaluationPlan) -> None:
+    before, after = incumbent.run.protected_rsi_graph, candidate.run.protected_rsi_graph
+    if before is None or after is None:
+        raise ValueError('Precommitted comparisons require registered native Agent Designs or both protected arms')
+    baseline = read_rsi_publication(root, before)
+    treatment = read_rsi_publication(root, after)
+    if baseline.live is None or treatment.live is None:
+        pair = protected_pair(root, baseline)
+        valid_pair = (baseline.live is None and treatment.live is None
+                      and pair is not None and pair == protected_pair(root, treatment))
+    else:
+        identity = candidate.request.rsi_pair
+        if identity is None:
+            raise ValueError('Live protected comparison requires the precommitted runtime pair')
+        pair = read_protected_pair(root, identity)
+        valid_pair = (pair.digest == identity and baseline.live.grant == treatment.live.grant
+                      and pair.snapshot == baseline.snapshot == treatment.snapshot)
+    if (not valid_pair or pair is None or baseline.admission != runtime_digest(pair.baseline)
+            or treatment.admission != runtime_digest(pair.treatment)):
+        raise ValueError('Protected Evaluation differs from the precommitted paired architectures')
+
+
 def _configuration_changes(incumbent: EvaluationPlan, candidate: EvaluationPlan) -> list[ConfigurationChange]:
     before, after = incumbent.run, candidate.run
     changes = []
+    if before.protected_rsi_graph != after.protected_rsi_graph:
+        changes.append(ConfigurationChange(path='protected_rsi_graph', before=before.protected_rsi_graph,
+                                           after=after.protected_rsi_graph))
     left, right = before.agent_design, after.agent_design
     if left != right:
-        if left is None or right is None:
-            raise ValueError('Comparison requires two registered Agent Designs')
-        changes.append(ConfigurationChange(path='design', before=f'{left.id}@{left.version}',
-                                           after=f'{right.id}@{right.version}'))
+        changes.append(ConfigurationChange(path='design', before=f'{left.id}@{left.version}' if left else None,
+                                           after=f'{right.id}@{right.version}' if right else None))
     if incumbent.request.upstream_run_id != candidate.request.upstream_run_id:
         changes.append(ConfigurationChange(path='upstream_run', before=incumbent.request.upstream_run_id,
                                            after=candidate.request.upstream_run_id))

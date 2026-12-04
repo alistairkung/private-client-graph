@@ -5,9 +5,11 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from benchmark_v3.exploratory_consensus import Citation
+from private_client_graph.rsi.contracts import Commit
 from private_client_graph.research.benchmark_v5.contracts import Contract, Key, Text
 
 from .authority import Design
+from .rsi_contracts import Intervention
 
 
 Metric = Literal['graph_f1', 'evidence_adjusted_f1', 'evidence_support', 'proof_completion', 'multi_source_coverage']
@@ -79,8 +81,9 @@ class RunRef(RoundRef):
 class RoundPlan(RoundRef):
     hypothesis: Hypothesis
     cohorts: tuple[Cohort, ...] = Field(min_length=1)
-    baseline: Design
-    treatment: Design
+    baseline: Design | None = Field(default=None, exclude_if=lambda value: value is None)
+    treatment: Design | None = Field(default=None, exclude_if=lambda value: value is None)
+    intervention: Intervention | None = Field(default=None, exclude_if=lambda value: value is None)
     outcome: Outcome
     selection_reason: Text
     alternatives: tuple[PrioritizedHypothesis, ...] = ()
@@ -93,8 +96,13 @@ class RoundPlan(RoundRef):
 
     @model_validator(mode='after')
     def distinct(self):
-        if len({cohort.name for cohort in self.cohorts}) != len(self.cohorts) or self.baseline == self.treatment:
-            raise ValueError('Use distinct designs and unique cohort names')
+        if len({cohort.name for cohort in self.cohorts}) != len(self.cohorts):
+            raise ValueError('Use unique cohort names')
+        if self.intervention is None:
+            if self.baseline is None or self.treatment is None or self.baseline == self.treatment:
+                raise ValueError('Use distinct registered designs')
+        elif self.baseline is not None or self.treatment is not None:
+            raise ValueError('An RSI intervention selects its own architecture, not registered designs')
         return self
 
 
@@ -124,6 +132,7 @@ class Eligibility(Slot):
 
 class InspectDocument(Contract):
     path: Text
+    candidate: Commit | None = Field(default=None, exclude_if=lambda value: value is None)
     line: int = Field(default=1, ge=1)
 
 

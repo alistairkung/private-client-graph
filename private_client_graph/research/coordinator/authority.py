@@ -1,5 +1,6 @@
 """Owner grant and resource commitments on the existing research task ledger."""
 
+from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -7,15 +8,15 @@ import subprocess
 from tempfile import TemporaryDirectory
 from typing import Literal
 
-from pydantic import AwareDatetime, Field, model_validator
+from pydantic import AwareDatetime, Field, TypeAdapter, model_validator
 
-from private_client_graph.research.benchmark_v5.case import CasePlan, preflight_case
-from private_client_graph.research.benchmark_v5.contracts import CaseRequest, Contract, Key, Limits, Text
+from private_client_graph.research.benchmark_v5.case import CasePlan, preflight_case, verified_case_usage
+from private_client_graph.research.benchmark_v5.contracts import CaseRequest, CaseResult, Contract, Key, Limits, Text
 from private_client_graph.research.benchmark_v5.providers import (
     FrontierProfile, ModelRoute, Packet, ProviderResponse, _verify_observation, construction_route,
 )
 from private_client_graph.research.benchmark_v5.storage import (
-    Journal, JournalIntegrityError, LiveAuthority, private_root, put_record, read_record,
+    CaseCapacity, Journal, JournalIntegrityError, LiveAuthority, private_root, put_record, read_record,
 )
 from private_client_graph.research.benchmark_v5.workflow import planned_capacity, require_path_capacity
 from private_client_graph.research.artifacts import checksum
@@ -23,10 +24,14 @@ from private_client_graph.research.evidence_stage import (
     AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, AGENT_PEAK_PRICING, JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT,
     JUDGE_PRICING, _maximum,
 )
-from private_client_graph.research.live_accounting import initialize_task, read_task, task_lock, task_state
+from private_client_graph.research.live_accounting import (
+    benchmark_stage_grant, initialize_task, is_graph_attempt, read_task, task_lock, task_state,
+)
 from private_client_graph.research.retained_inputs import value_digest
+from private_client_graph.rsi.live_authority import allowance, runtime_commitments
 
 from .history import inspect_retained_history
+from .rsi_contracts import RsiImplementationGrant, RsiRecordedGrant, RsiStudyPolicy
 
 
 REPOSITORY = Path(__file__).resolve().parents[3]
@@ -43,9 +48,22 @@ class Budget(Contract):
         return self.attempts <= limit.attempts and self.usd <= limit.usd
 
 
+class ProviderLimits(Contract):
+    """USD ceilings or balances, separated by billing provider."""
+    deepseek: Decimal = Field(default=Decimal(0), ge=0)
+    openrouter: Decimal = Field(default=Decimal(0), ge=0)
+
+
 class Design(Contract):
     id: Text
     version: int = Field(gt=0)
+
+
+REGISTERED_DESIGNS = (
+    Design(id='parallel-discovery', version=1), Design(id='parallel-discovery-reflector', version=2),
+    Design(id='hybrid-reconciliation', version=1),
+    Design(id='extractor-v1', version=1), Design(id='extractor-v2', version=2),
+)
 
 
 class HistoricalRun(Contract):
@@ -66,24 +84,30 @@ class StudySpec(Contract):
     max_usd: Decimal = Field(gt=0)
     deadline: AwareDatetime | None = None
     dispatch_window_seconds: int | None = Field(default=None, gt=0)
-    case_policy: CaseRequest
+    case_policy: CaseRequest | None = Field(default=None, exclude_if=lambda value: value is None)
     reasoning_profile: FrontierProfile | None = Field(default=None, exclude_if=lambda value: value is None)
     extended_case_limits: Limits | None = None
     approved_history: tuple[HistoricalRun, ...] = ()
     max_active_children: int = Field(default=1, ge=1, le=1)
     interpretation_turns: int = Field(default=2, ge=1)
     require_preservation: bool = False
-    permitted_designs: tuple[Design, ...] = (
-        Design(id='parallel-discovery', version=1), Design(id='parallel-discovery-reflector', version=2),
-        Design(id='hybrid-reconciliation', version=1),
-        Design(id='extractor-v1', version=1), Design(id='extractor-v2', version=2),
-    )
+    rsi_recorded: RsiRecordedGrant | None = Field(default=None, exclude_if=lambda value: value is None)
+    rsi_implementation: RsiImplementationGrant | None = Field(default=None, exclude_if=lambda value: value is None)
+    rsi_study: RsiStudyPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
+    provider_limits: ProviderLimits | None = Field(default=None, exclude_if=lambda value: value is None)
+    staged_case_capacity: bool = Field(default=False, exclude_if=lambda value: not value)
+    permitted_designs: tuple[Design, ...] = REGISTERED_DESIGNS
 
     @model_validator(mode='after')
     def check_window(self):
         if (self.deadline is None) == (self.dispatch_window_seconds is None):
             raise ValueError('Choose one absolute deadline or an authorization-relative dispatch window')
         return self
+
+    def commissioning_policy(self) -> CaseRequest:
+        if self.case_policy is None or (self.rsi_study is not None and self.rsi_study.mode == 'fixed'):
+            raise ValueError('This study has no Case Generation authority')
+        return self.case_policy
 
     @property
     def budget(self) -> Budget:
@@ -100,11 +124,12 @@ class StudyPlan(Contract):
     spec: StudySpec
     revision: str
     code: dict[str, str]
-    case_policy_digest: str
+    case_policy_digest: str | None = Field(default=None, exclude_if=lambda value: value is None)
     case_path: CasePathCapacity
     extended_case_policy_digest: str | None = None
     extended_case_path: CasePathCapacity | None = None
     route: ModelRoute
+    rsi_runtime: tuple[str, str] | None = Field(default=None, exclude_if=lambda value: value is None)
     operations: tuple[str, ...] = ('development_commission', 'paired_evaluation', 'coordinator_reasoning')
 
     @property
@@ -118,39 +143,112 @@ class StudyPlan(Contract):
 
 
 def preview_study(spec: StudySpec) -> StudyPlan:
-    if spec.case_policy.visibility != 'development':
-        raise ValueError('A Coordinator grant is limited to development Cases and results')
     if any(not run.root.is_absolute() or (run.custody is not None and not run.custody.is_absolute())
            for run in spec.approved_history):
         raise ValueError('Approved historical Run roots must be absolute')
     if len({run.label for run in spec.approved_history}) != len(spec.approved_history):
         raise ValueError('Approved historical Run labels must be unique')
-    standard = preflight_case(spec.case_policy)
-    # Native defaults depend on whether a route field was supplied. Freeze the resolved policy.
-    spec = spec.model_copy(update={'case_policy': standard.request})
-    extended = None
-    if spec.extended_case_limits is not None:
-        _verify_extended_limits(spec.case_policy.limits, spec.extended_case_limits)
-        extended = preflight_case(spec.case_policy.model_copy(update={'limits': spec.extended_case_limits}))
+    if spec.rsi_study:
+        spec = _rsi_study_spec(spec)
+    fixed = spec.rsi_study is not None and spec.rsi_study.mode == 'fixed'
+    standard, extended = (None, None) if fixed else _commissioning_plans(spec)
+    if standard is not None:
+        spec = spec.model_copy(update={'case_policy': standard.request})
     for reference in spec.approved_history:
         inspect_retained_history(reference)
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=REPOSITORY, text=True).strip()
     files = sorted(Path(__file__).parent.glob('*.py'))
+    case_path = (_case_path_capacity(standard, staged=spec.staged_case_capacity) if standard
+                 else CasePathCapacity(input_tokens=0, output_tokens=0))
     plan = StudyPlan(spec=spec, revision=revision,
                      code={path.name: checksum(path.read_bytes()) for path in files},
-                     case_policy_digest=standard.digest, case_path=_case_path_capacity(standard),
+                     case_policy_digest=standard.digest if standard else None, case_path=case_path,
                      extended_case_policy_digest=extended.digest if extended else None,
-                     extended_case_path=_case_path_capacity(extended) if extended else None,
+                     extended_case_path=_case_path_capacity(extended, staged=spec.staged_case_capacity) if extended else None,
                      route=construction_route(spec.reasoning_profile or 'gpt-5.5').model_copy(update={'input_limit': 65536}))
+    if spec.rsi_recorded:
+        plan = plan.model_copy(update={'operations': (*plan.operations, 'recorded_rsi_admission')})
+    if spec.rsi_implementation:
+        if spec.rsi_implementation.test_authority is None:
+            raise ValueError('Native RSI implementation requires precommitted trusted test authority')
+        plan = plan.model_copy(update={
+            'operations': (*plan.operations, 'rsi_live_implementation'),
+            'rsi_runtime': runtime_commitments(),
+        })
+        selection = Budget(attempts=1, usd=plan.route.reservation)
+        if not (implementation_budget(spec.rsi_implementation.attempts) + selection + plan.interpretation).fits(spec.budget):
+            raise ValueError('Study capacity must cover the RSI implementation, tool selection and protected interpretation')
+    if spec.rsi_study:
+        operations = tuple(operation for operation in plan.operations
+                           if not fixed or operation != 'development_commission')
+        plan = plan.model_copy(update={
+            'operations': (*operations, 'rsi_live_implementation'),
+            'rsi_runtime': runtime_commitments(),
+        })
+        _verify_rsi_study_budget(plan)
+    if spec.provider_limits and plan.interpretation.usd > spec.provider_limits.openrouter:
+        raise ValueError('OpenRouter capacity must cover the protected interpretation')
     if not plan.interpretation.fits(spec.budget) or spec.attempts <= spec.interpretation_turns:
         raise ValueError('The grant must cover interpretation and at least one research action')
     return plan
 
 
-def _case_path_capacity(plan: CasePlan) -> CasePathCapacity:
+def _rsi_study_spec(spec: StudySpec) -> StudySpec:
+    assert spec.rsi_study is not None
+    if spec.rsi_recorded or spec.rsi_implementation or spec.approved_history or (
+            'permitted_designs' in spec.model_fields_set and spec.permitted_designs):
+        raise ValueError('RSI study requires its own intervention and development authority')
+    if spec.rsi_study.mode == 'fixed' and (spec.extended_case_limits is not None or spec.staged_case_capacity):
+        raise ValueError('Fixed RSI study cannot authorize Case Generation')
+    if spec.provider_limits is None:
+        raise ValueError('RSI study requires owner-approved DeepSeek and OpenRouter ceilings')
+    updates: dict = {'permitted_designs': ()}
+    if spec.rsi_study.mode == 'fixed':
+        updates['case_policy'] = None
+    return spec.model_copy(update=updates)
+
+
+def _commissioning_plans(spec: StudySpec) -> tuple[CasePlan, CasePlan | None]:
+    policy = spec.commissioning_policy()
+    if policy.visibility != 'development':
+        raise ValueError('A Coordinator grant is limited to development Cases and results')
+    if spec.staged_case_capacity and spec.provider_limits is None:
+        raise ValueError('Staged Case capacity requires a provider-capped development grant')
+    # Native defaults depend on whether a route field was supplied. Freeze the resolved policy.
+    standard = preflight_case(policy)
+    if spec.extended_case_limits is None:
+        return standard, None
+    _verify_extended_limits(standard.request.limits, spec.extended_case_limits)
+    extended = standard.request.model_copy(update={'limits': spec.extended_case_limits})
+    return standard, preflight_case(extended)
+
+
+def _verify_rsi_study_budget(plan: StudyPlan) -> None:
+    policy = plan.spec.rsi_study
+    provider_limits = plan.spec.provider_limits
+    assert policy is not None and provider_limits is not None
+    implementation = implementation_budget(policy.implementation_attempts)
+    selection = Budget(attempts=1, usd=plan.route.reservation)
+    openrouter = selection + plan.interpretation
+    required = implementation
+    if policy.live is not None:
+        from .rsi_acceptance import live_acceptance
+        from private_client_graph.research.evidence_stage import JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT, JUDGE_PRICING, _maximum
+
+        live_acceptance(policy)
+        calls = policy.live.judge_calls_per_architecture
+        semantic = Budget(attempts=calls, usd=calls * _maximum(JUDGE_PRICING, JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT))
+        arm = graph_budget(policy.graph_calls_per_case * plan.spec.desired_cases) + semantic
+        required += arm + arm
+    if not (required + openrouter).fits(plan.spec.budget) or (
+            required.usd > provider_limits.deepseek or openrouter.usd > provider_limits.openrouter):
+        raise ValueError('RSI study capacity must cover baseline, implementation, Evaluation and protected interpretation')
+
+
+def _case_path_capacity(plan: CasePlan, *, staged: bool) -> CasePathCapacity:
     request = plan.request
     with TemporaryDirectory(prefix='pcg-case-path-') as directory:
-        journal = Journal(Path(directory), request.limits, None)
+        journal = Journal(Path(directory), request.limits, None, staged_completion=staged)
         require_path_capacity(request, journal)
         routes = planned_capacity(request.qualification, journal, request)
     return CasePathCapacity(attempts=len(routes), usd=sum((route.reservation for route in routes), Decimal(0)),
@@ -193,6 +291,15 @@ def authorize_study(root: Path, spec: StudySpec, *, approved_digest: str, approv
     if approved_digest != plan.digest or not approval_reference.strip():
         raise ValueError('Owner approval must bind the exact Coordinator plan')
     root = private_root(root)
+    policy = plan.spec.rsi_study
+    if policy is not None and policy.live is not None:
+        from private_client_graph.research.benchmark_v5.snapshot import verify_snapshot
+
+        assert policy.fixed_snapshot is not None
+        snapshot = verify_snapshot(root, policy.fixed_snapshot)
+        if (not snapshot.selection.v4_development or len(snapshot.roster) != plan.spec.desired_cases
+                or not snapshot.weight.numerator):
+            raise ValueError('Live fixed mode requires the exact qualified Benchmark v4 development roster')
     if not (root / 'live-task.json').exists():
         initialize_task(root, 'Benchmark v5 Research Coordinator')
     ledger = study_ledger(root)
@@ -246,48 +353,211 @@ class CapacityError(ValueError):
     """The operation is outside the remaining study envelope."""
 
 
+def require_open_rsi_dispatch(root: Path) -> None:
+    plan, _ = open_grant(root)
+    ledger = study_ledger(root)
+    directory = ledger / 'coordinator'
+    if plan.spec.rsi_study is None or plan.spec.rsi_study.live is None:
+        raise JournalIntegrityError('Live protected Evaluation requires the retained live RSI grant')
+    if (ledger / 'v5-tool-integrity-stop.json').exists():
+        raise JournalIntegrityError('Native Case Generation recorded a shared integrity stop')
+    if (directory / 'cancel.json').exists() or (directory / 'terminal.json').exists():
+        raise CapacityError('The RSI study is cancelled or closed')
+    if datetime.now(timezone.utc) >= dispatch_deadline(root, plan):
+        raise CapacityError('The study deadline has passed')
+
+
 def available(root: Path, plan: StudyPlan) -> Budget:
     ledger = study_ledger(root)
     with task_lock(ledger):
+        if plan.spec.provider_limits is not None:
+            _check_reserved_authority(ledger, plan)
+            _verify_settlements(root, ledger)
         committed = _committed(ledger)
         return Budget(attempts=max(0, plan.spec.attempts - committed.attempts),
                       usd=max(Decimal(0), plan.spec.max_usd - committed.usd))
 
 
-def reserve_capacity(root: Path, key: str, digest: str, bound: Budget, *,
-                     kind: Literal['case', 'evaluation', 'reasoning'],
-                     protected: Budget = Budget()) -> LiveAuthority:
-    plan, approval = open_grant(root)
+ProviderName = Literal['deepseek', 'openrouter']
+OperationKind = Literal['case', 'evaluation', 'reasoning', 'recorded_rsi', 'rsi_implementation', 'rsi_graph']
+OPERATION_PROVIDER: dict[OperationKind, ProviderName | None] = {
+    'case': 'openrouter', 'reasoning': 'openrouter',
+    'evaluation': 'deepseek', 'rsi_implementation': 'deepseek', 'rsi_graph': 'deepseek', 'recorded_rsi': None,
+}
+RSI_IMPLEMENTATION = 'rsi-live-implementation'
+
+
+def provider_available(root: Path, plan: StudyPlan) -> ProviderLimits | None:
+    if plan.spec.provider_limits is None:
+        return None
     ledger = study_ledger(root)
     with task_lock(ledger):
-        if datetime.now(timezone.utc) >= dispatch_deadline(root, plan):
-            raise CapacityError('The study deadline has passed')
-        if (ledger / 'coordinator' / 'cancel.json').exists():
-            raise CapacityError('The owner cancelled the study')
-        path = ledger / 'coordinator' / 'capacity' / f'{key}.json'
-        hold = {'grant': plan.digest, 'digest': digest, 'bound': bound.model_dump(mode='json'), 'kind': kind}
+        _check_reserved_authority(ledger, plan)
+        _verify_settlements(root, ledger)
+        return _provider_remaining(plan.spec.provider_limits, ledger)
+
+
+def _provider_remaining(limits: ProviderLimits, ledger: Path) -> ProviderLimits:
+    committed = _provider_committed(ledger)
+    if committed.deepseek > limits.deepseek or committed.openrouter > limits.openrouter:
+        raise JournalIntegrityError('Retained usage exceeds a provider development ceiling')
+    return ProviderLimits(deepseek=limits.deepseek - committed.deepseek,
+                          openrouter=limits.openrouter - committed.openrouter)
+
+
+def implementation_budget(attempts: int) -> Budget:
+    return Budget(attempts=attempts, usd=attempts * allowance('coding').reserve_usd)
+
+
+def graph_budget(attempts: int) -> Budget:
+    return Budget(attempts=attempts, usd=attempts * allowance('candidate').reserve_usd)
+
+
+def reserve_capacity(root: Path, key: str, digest: str, bound: Budget, *,
+                     kind: OperationKind, protected: Budget = Budget(),
+                     protected_providers: ProviderLimits | None = None) -> LiveAuthority:
+    plan, approval = open_grant(root)
+    TypeAdapter(Key).validate_python(key)
+    _check_operation(plan, kind, key, bound)
+    ledger = study_ledger(root)
+    with task_lock(ledger):
+        _require_dispatch(root, ledger, plan)
+        base = ledger / 'coordinator'
+        if kind == 'rsi_implementation' and plan.spec.rsi_study:
+            _verify_rsi_round_authority(base, plan, key, digest)
+        path = base / 'capacity' / f'{key}.json'
+        hold: dict[str, object] = {'grant': plan.digest, 'digest': digest, 'bound': bound.model_dump(mode='json'),
+                                  'kind': kind}
+        if plan.spec.provider_limits is not None:
+            hold['provider'] = OPERATION_PROVIDER[kind]
+        if plan.spec.provider_limits is None:
+            protected_providers = None
+        if (protected_providers is not None
+                and protected_providers.deepseek + protected_providers.openrouter > protected.usd):
+            raise CapacityError('Protected provider amounts must fit the protected study amount')
         _check_reserved_authority(ledger, plan)
         if path.exists():
             retained = read_record(path)
             if any(retained.get(field) != value for field, value in hold.items()):
                 raise JournalIntegrityError('An operation cannot change its retained capacity commitment')
         else:
-            charged = _committed(ledger)
-            if not (charged + bound + protected).fits(plan.spec.budget):
-                raise CapacityError('Insufficient grant capacity for this operation and protected work')
-            if task_state(ledger)['used'] + bound.attempts > plan.spec.attempts:
-                raise CapacityError('The shared task cannot cover this operation')
-            put_record(path, {**hold, 'protected': protected.model_dump(mode='json')})
-    return LiveAuthority(plan_digest=digest, task_cap=plan.spec.attempts, approval_reference=approval)
+            _require_remaining(root, ledger, plan, hold, bound, protected, protected_providers)
+            protection = {'protected': protected.model_dump(mode='json')}
+            if protected_providers is not None:
+                protection['protected_providers'] = protected_providers.model_dump(mode='json')
+            put_record(path, {**hold, **protection})
+    case_capacity = (CaseCapacity(operation=key, attempts=bound.attempts, usd=bound.usd)
+                     if kind == 'case' and plan.spec.provider_limits is not None else None)
+    return LiveAuthority(plan_digest=digest, task_cap=plan.spec.attempts, approval_reference=approval,
+                         staged_completion=kind == 'case' and plan.spec.staged_case_capacity, case_capacity=case_capacity)
+
+
+def _check_operation(plan: StudyPlan, kind: OperationKind, key: str, bound: Budget) -> None:
+    if kind not in OPERATION_PROVIDER:
+        raise CapacityError('This study can reserve only approved development operations')
+    if kind == 'recorded_rsi' and (plan.spec.rsi_recorded is None or bound != Budget()):
+        raise CapacityError('Recorded RSI admission requires an owner commitment and zero paid capacity')
+    if kind == 'rsi_implementation':
+        standalone = plan.spec.rsi_implementation
+        study = plan.spec.rsi_study
+        if standalone and key == RSI_IMPLEMENTATION:
+            attempts = standalone.attempts
+        elif study and key.startswith(f'{RSI_IMPLEMENTATION}-'):
+            TypeAdapter(Key).validate_python(key.removeprefix(f'{RSI_IMPLEMENTATION}-'))
+            attempts = study.implementation_attempts
+        else:
+            raise CapacityError('RSI implementation requires an owner-approved study or individual grant')
+        if bound != implementation_budget(attempts):
+            raise CapacityError('RSI implementation requires the exact owner-approved capacity')
+    if kind == 'rsi_graph':
+        policy = plan.spec.rsi_study
+        if (policy is None or policy.live is None or not key.startswith('rsi-graph-')
+                or bound != graph_budget(policy.graph_calls_per_case * plan.spec.desired_cases)):
+            raise CapacityError('Protected graph dispatch requires the exact live fixed study bound')
+    if kind == 'case':
+        if not bound.attempts:
+            raise CapacityError('Case Generation requires a funded attempt allowance')
+        if plan.spec.rsi_study and plan.spec.rsi_study.mode == 'fixed':
+            raise CapacityError('The fixed RSI study cannot commission Cases')
+
+
+def _verify_rsi_round_authority(base: Path, plan: StudyPlan, key: str, digest: str) -> None:
+    from .contracts import RoundPlan
+    from .rsi_rounds import verify_intervention_grant
+
+    policy = plan.spec.rsi_study
+    assert policy is not None
+    round_id = key.removeprefix(f'{RSI_IMPLEMENTATION}-')
+    directory = base / 'rounds' / round_id
+    round_file = directory / 'plan.json'
+    lineage_file = directory / 'lineage.json'
+    grant_file = base / key / 'grant.json'
+    if not all(path.exists() for path in (round_file, lineage_file, grant_file)):
+        raise CapacityError('RSI implementation requires a durably committed intervention round')
+    record = read_record(round_file)
+    round_plan = RoundPlan.model_validate(record['plan'])
+    lineage = read_record(lineage_file)
+    grant = RsiImplementationGrant.model_validate(read_record(grant_file))
+    if (round_plan.round_id != round_id or round_plan.intervention is None
+            or record['digest'] != value_digest(round_plan.model_dump(mode='json'))
+            or record['lineage'] != value_digest(lineage)
+            or digest != value_digest([plan.digest, key, grant.model_dump(mode='json')])):
+        raise JournalIntegrityError('RSI implementation differs from its round commitment')
+    verify_intervention_grant(grant_file, policy, round_plan, lineage)
+
+
+def _require_dispatch(root: Path, ledger: Path, plan: StudyPlan) -> None:
+    if datetime.now(timezone.utc) >= dispatch_deadline(root, plan):
+        raise CapacityError('The study deadline has passed')
+    if (ledger / 'coordinator' / 'cancel.json').exists():
+        raise CapacityError('The owner cancelled the study')
+    if plan.spec.provider_limits is not None and (ledger / 'v5-tool-integrity-stop.json').exists():
+        raise JournalIntegrityError('Native Case Generation recorded a shared integrity stop')
+
+
+def _require_remaining(root: Path, ledger: Path, plan: StudyPlan, hold: dict, bound: Budget, protected: Budget,
+                       protected_providers: ProviderLimits | None) -> None:
+    if plan.spec.provider_limits is not None:
+        _verify_settlements(root, ledger)
+        remaining = _provider_remaining(plan.spec.provider_limits, ledger)
+        provider = hold['provider']
+        protection = protected_providers or ProviderLimits()
+        for name in ('deepseek', 'openrouter'):
+            requested = (bound.usd if provider == name else Decimal(0)) + getattr(protection, name)
+            if requested > getattr(remaining, name):
+                raise CapacityError(f'Insufficient {name} development capacity for this operation and protected work')
+    if not (_committed(ledger) + bound + protected).fits(plan.spec.budget):
+        raise CapacityError('Insufficient grant capacity for this operation and protected work')
+    if task_state(ledger)['used'] + bound.attempts > plan.spec.attempts:
+        raise CapacityError('The shared task cannot cover this operation')
 
 
 def settle_capacity(root: Path, key: str, used: Budget) -> None:
     ledger = study_ledger(root)
     with task_lock(ledger):
-        holds = ledger / 'coordinator' / 'capacity'
-        hold = read_record(holds / f'{key}.json')
+        base = ledger / 'coordinator'
+        hold = read_record(base / 'capacity' / f'{key}.json')
         _verify_settlement(root, ledger, key, hold, used)
-        put_record(ledger / 'coordinator' / 'settled' / f'{key}.json', used.model_dump(mode='json'))
+        put_record(base / 'settled' / f'{key}.json', used.model_dump(mode='json'))
+
+
+def settle_case_capacity(root: Path, key: str) -> None:
+    """Settle a completed Case against its approved maximums and retained cost receipts."""
+    ledger = study_ledger(root)
+    with task_lock(ledger):
+        base = ledger / 'coordinator'
+        hold = read_record(base / 'capacity' / f'{key}.json')
+        if hold['kind'] != 'case':
+            raise JournalIntegrityError('The retained operation is not Case Generation')
+        case_id = _native_identity('case', key)
+        if 'provider' in hold:
+            used = _verified_case_charge(root, ledger, key, hold)
+        else:
+            result = CaseResult.model_validate(read_record(root / 'v5-cases' / case_id / 'result.json'))
+            used = Budget(attempts=result.attempts, usd=result.reserved_usd)
+        if not used.fits(Budget.model_validate(hold['bound'])):
+            raise JournalIntegrityError('Operation usage exceeds its grant commitment')
+        put_record(base / 'settled' / f'{key}.json', used.model_dump(mode='json'))
 
 
 def reasoning_charge(route: ModelRoute, response: ProviderResponse) -> Budget:
@@ -302,11 +572,14 @@ def _verify_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Bud
     bound = Budget.model_validate(hold['bound'])
     if not used.fits(bound):
         raise JournalIntegrityError('Operation usage exceeds its grant commitment')
-    if hold['kind'] in ('case', 'evaluation'):
-        if used != _native_charge(ledger, key, hold['kind']):
+    kind = hold['kind']
+    if 'provider' in hold:
+        _verify_provider_settlement(root, ledger, key, hold, used)
+    elif kind in ('case', 'evaluation'):
+        if used != _native_charge(ledger, key, kind):
             raise JournalIntegrityError('Native operation settlement differs from its reservations')
         return
-    if used == bound:
+    if kind != 'reasoning' or used == bound:
         return
 
     base = ledger / 'coordinator'
@@ -331,40 +604,140 @@ def _verify_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Bud
 
 
 def _native_charge(ledger: Path, key: str, kind: Literal['case', 'evaluation']) -> Budget:
+    records = _operation_reservations(ledger, key, kind)
     if kind == 'case':
-        identity = value_digest(['pcg-v5-case', key])[:32]
-        authority = f'v5-{identity}'
-        paths = (ledger / 'reservations').glob(f'{authority}-*.json')
-        records = [read_record(path) for path in paths]
         return Budget(attempts=len(records),
                       usd=sum((Decimal(row['reserved_usd']) for row in records), Decimal(0)))
-    identity = value_digest(['pcg-v5-run', key])[:32]
-    paths = (ledger / 'reservations').glob('*.json')
-    records = [row for path in paths if (row := read_record(path))['authorization'] == f'{identity}-v5-authorized']
     judges = sum(row['request'].get('stage') == 'evidence_equivalence' for row in records)
     graph_reservation = _maximum(AGENT_PEAK_PRICING, AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT)
     judge_reservation = _maximum(JUDGE_PRICING, JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT)
     return Budget(attempts=len(records), usd=(len(records) - judges) * graph_reservation + judges * judge_reservation)
 
 
-def _committed(ledger: Path) -> Budget:
-    total = Budget()
+def _verify_provider_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Budget) -> None:
+    kind = hold['kind']
+    if kind in {'case', 'evaluation', 'rsi_implementation', 'rsi_graph'}:
+        rows = _operation_reservations(ledger, key, kind)
+        if used.attempts != len(rows):
+            raise JournalIntegrityError('Provider settlement differs from the shared attempt inventory')
+        if kind == 'case':
+            case_id = _native_identity(kind, key)
+            if used == Budget() and not (root / 'v5-cases' / case_id / 'result.json').exists():
+                return
+            expected = _verified_case_charge(root, ledger, key, hold)
+        elif kind == 'evaluation':
+            expected = _verified_evaluation_charge(root, key, hold['digest'], rows)
+        elif kind == 'rsi_graph':
+            expected = graph_budget(len(rows))
+        else:
+            expected = implementation_budget(len(rows))
+        if used != expected:
+            raise JournalIntegrityError('Provider settlement differs from the verified charge')
+    elif kind == 'reasoning':
+        rows = _operation_reservations(ledger, key, kind)
+        if used.attempts != len(rows):
+            raise JournalIntegrityError('Reasoning settlement differs from the shared attempt inventory')
+
+
+def _verified_case_charge(root: Path, ledger: Path, key: str, hold: dict) -> Budget:
+    capacity = CaseCapacity(operation=key, **hold['bound'])
+    case_id = _native_identity('case', key)
+    attempts, charge = verified_case_usage(root, case_id, hold['digest'], ledger, capacity)
+    return Budget(attempts=attempts, usd=charge)
+
+
+def _verified_evaluation_charge(root: Path, key: str, digest: str, rows: list[dict]) -> Budget:
+    if not rows:
+        return Budget()
+    # The graph and semantic invocations both use direct DeepSeek and their own frozen caps.
+    from private_client_graph.research.benchmark_v5.evaluation import EvaluationPlan
+
+    directory = root / _native_identity('evaluation', key)
+    plan = EvaluationPlan.model_validate(read_record(directory / 'v5-binding.json'))
+    cancelled = directory / 'v5-cancel.json'
+    cancellation_verified = cancelled.is_file() and read_record(cancelled) == {'run_id': directory.name}
+    terminal = cancellation_verified or any((directory / name).is_file() for name in ('v5-report.json', 'v5-stop.json'))
+    if plan.digest != digest or not terminal:
+        raise JournalIntegrityError('Evaluation settlement requires the committed terminal Run')
+    grant = benchmark_stage_grant(plan.run)
+    graphs = sum(is_graph_attempt(row) for row in rows)
+    judges = len(rows) - graphs
+    cost = Decimal(0)
+    for count, prefix in ((graphs, 'graph'), (judges, 'judge')):
+        allowed = grant[f'{prefix}_attempt_cap']
+        if count > allowed:
+            raise JournalIntegrityError('Evaluation settlement exceeds its frozen invocation caps')
+        if count:
+            cost += Decimal(grant[f'{prefix}_usd_ceiling']) * count / allowed
+    return Budget(attempts=len(rows), usd=cost)
+
+
+def _native_identity(kind: str, key: str) -> str:
+    prefix = 'pcg-v5-case' if kind == 'case' else 'pcg-v5-run'
+    return value_digest([prefix, key])[:32]
+
+
+def _operation_authorization(ledger: Path, key: str, kind: str) -> str | None:
+    base = ledger / 'coordinator'
+    if kind == 'case':
+        return f'v5-{_native_identity(kind, key)}'
+    if kind == 'evaluation':
+        return f'{_native_identity(kind, key)}-v5-authorized'
+    if kind in {'reasoning', 'rsi_implementation', 'rsi_graph'}:
+        path = base / 'reason-authority.json' if kind == 'reasoning' else base / key / 'authority.json'
+        return read_record(path)['authorization'] if path.exists() else None
+    return None
+
+
+def _operation_reservations(ledger: Path, key: str, kind: str) -> list[dict]:
+    authority = _operation_authorization(ledger, key, kind)
+    if authority is None:
+        return []
+    rows = (read_record(path) for path in (ledger / 'reservations').glob('*.json'))
+    return [row for row in rows if row['authorization'] == authority
+            and (kind != 'reasoning' or row['attempt_id'] == key)]
+
+
+def _capacity_rows(ledger: Path) -> Iterator[tuple[dict, Budget]]:
     base = ledger / 'coordinator'
     for path in (base / 'capacity').glob('*.json'):
+        hold = read_record(path)
         settled = base / 'settled' / path.name
-        charge = read_record(settled) if settled.exists() else read_record(path)['bound']
-        total += Budget.model_validate(charge)
+        charge = read_record(settled) if settled.exists() else hold['bound']
+        yield hold, Budget.model_validate(charge)
+
+
+def _committed(ledger: Path) -> Budget:
+    total = Budget()
+    for _, charge in _capacity_rows(ledger):
+        total += charge
     return total
+
+
+def _provider_committed(ledger: Path) -> ProviderLimits:
+    totals = {'deepseek': Decimal(0), 'openrouter': Decimal(0)}
+    for hold, charge in _capacity_rows(ledger):
+        provider = hold['provider']
+        if provider is not None:
+            totals[provider] += charge.usd
+    return ProviderLimits(**totals)
+
+
+def _verify_settlements(root: Path, ledger: Path) -> None:
+    base = ledger / 'coordinator'
+    for path in (base / 'settled').glob('*.json'):
+        _verify_settlement(root, ledger, path.stem, read_record(base / 'capacity' / path.name),
+                           Budget.model_validate(read_record(path)))
 
 
 def verify_capacity(root: Path, plan: StudyPlan, *, terminal: bool) -> None:
     ledger = study_ledger(root)
     with task_lock(ledger):
         _check_reserved_authority(ledger, plan)
-        base = ledger / 'coordinator'
-        for path in (base / 'settled').glob('*.json'):
-            _verify_settlement(root, ledger, path.stem, read_record(base / 'capacity' / path.name),
-                               Budget.model_validate(read_record(path)))
+        _verify_settlements(root, ledger)
+        limits = plan.spec.provider_limits
+        if limits is not None:
+            _provider_remaining(limits, ledger)
         committed = _committed(ledger)
         task = task_state(ledger)
         if not committed.fits(plan.spec.budget) or task['used'] > committed.attempts:
@@ -376,19 +749,30 @@ def verify_capacity(root: Path, plan: StudyPlan, *, terminal: bool) -> None:
 def _check_reserved_authority(ledger: Path, plan: StudyPlan) -> None:
     base = ledger / 'coordinator'
     parent_reason = base / 'reason-authority.json'
-    allowed = {read_record(parent_reason)['authorization']} if parent_reason.exists() else set()
+    reason = read_record(parent_reason)['authorization'] if parent_reason.exists() else None
+    allowed = {reason} if reason else set()
+    reason_keys = set()
     for path in (base / 'capacity').glob('*.json'):
         entry = read_record(path)
+        kind = entry['kind']
         if entry['grant'] != plan.digest:
             raise JournalIntegrityError('Capacity commitment belongs to a different study grant')
-        if entry['kind'] == 'case':
-            identity = value_digest(['pcg-v5-case', path.stem])[:32]
-            allowed.add(f'v5-{identity}')
-        elif entry['kind'] == 'evaluation':
-            identity = value_digest(['pcg-v5-run', path.stem])[:32]
-            allowed.add(f'{identity}-v5-authorized')
-    if any(read_record(path)['authorization'] not in allowed for path in (ledger / 'reservations').glob('*.json')):
-        raise JournalIntegrityError('The study task contains a paid reservation outside the grant')
+        if plan.spec.provider_limits is not None:
+            if 'provider' not in entry or kind not in OPERATION_PROVIDER or entry['provider'] != OPERATION_PROVIDER[kind]:
+                raise JournalIntegrityError('Capacity commitment differs from the operation provider')
+        if kind == 'reasoning':
+            reason_keys.add(path.stem)
+        if kind == 'rsi_implementation' and plan.spec.rsi_study:
+            _verify_rsi_round_authority(base, plan, path.stem, entry['digest'])
+        authority = _operation_authorization(ledger, path.stem, kind)
+        if authority is not None:
+            allowed.add(authority)
+    for path in (ledger / 'reservations').glob('*.json'):
+        reservation = read_record(path)
+        authority = reservation['authorization']
+        if authority not in allowed or (plan.spec.provider_limits is not None and authority == reason
+                                        and reservation['attempt_id'] not in reason_keys):
+            raise JournalIntegrityError('The study task contains a paid reservation outside the grant')
 
 
 def release_unused_capacity(root: Path) -> None:
@@ -396,18 +780,18 @@ def release_unused_capacity(root: Path) -> None:
     ledger = study_ledger(root)
     base = ledger / 'coordinator'
     with task_lock(ledger):
-        task_records = [read_record(path) for path in (ledger / 'reservations').glob('*.json')]
         for path in (base / 'capacity').glob('*.json'):
             target = base / 'settled' / path.name
             if target.exists():
                 continue
             entry = read_record(path)
-            if entry['kind'] == 'reasoning':
-                reserved = any(row['attempt_id'] == path.stem for row in task_records)
-                put_record(target, entry['bound'] if reserved else Budget().model_dump(mode='json'))
+            kind = entry['kind']
+            rows = _operation_reservations(ledger, path.stem, kind)
+            if kind == 'reasoning' and rows:
+                put_record(target, entry['bound'])
                 continue
-            prefix = 'pcg-v5-case' if entry['kind'] == 'case' else 'pcg-v5-run'
-            identity = value_digest([prefix, path.stem])[:32]
-            if any(identity in row['authorization'] for row in task_records):
+            if kind == 'rsi_implementation' and ((base / path.stem / 'request.json').exists() or rows):
+                raise JournalIntegrityError('Terminal study has an unreconciled RSI implementation')
+            if rows:
                 raise JournalIntegrityError('Terminal study has an unreconciled native reservation')
             put_record(target, Budget().model_dump(mode='json'))

@@ -60,6 +60,7 @@ class RunPlan(FiniteExperimentPlan):
         default=None, exclude_if=lambda value: value is None)
     benchmark_v4_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
     benchmark_v5_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
+    protected_rsi_graph: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
     v5_evidence_calls: int = Field(default=0, ge=0, exclude_if=lambda value: value == 0)
     extractor_version: ExtractorVersion = 'v1'
     agent_design: AgentDesignCommitment | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -110,7 +111,8 @@ class RunPlan(FiniteExperimentPlan):
         zero_cost_diagnostic = self.evaluation_mode == 'exact_only' and self.max_calls == 0
         zero_review_matrix = (self.is_reflection or self.is_evidence_recovery or self.is_completeness
                               or self.is_retrieved_reconciliation
-                              or bool(self.benchmark_v5_sha256 and self.is_hybrid_reconciliation))
+                              or bool(self.benchmark_v5_sha256 and self.is_hybrid_reconciliation)
+                              or self.protected_rsi_graph is not None)
         if live and not zero_cost_diagnostic and (not self.task_call_cap or (
                 not self.maximum_attempts and not zero_review_matrix)):
             raise ValueError('Live execution requires a paid matrix and explicit task cap')
@@ -136,6 +138,9 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Evidence Recovery requires retained Exact-Edge lineage')
         if bool(self.retained_completeness_lineage) != self.is_completeness:
             raise ValueError('Evidence Completeness requires its own verified Reflector parent')
+        if self.protected_rsi_graph is not None and (
+                not self.benchmark_v5_sha256 or not self.evidence_stage or not self.evidence_stage.judge_calls):
+            raise ValueError('Protected RSI graphs require an independently bounded v5 Evidence stage')
         if self.benchmark_v5_sha256:
             self._validate_benchmark_v5_matrix()
         elif self.benchmark_v4_sha256:
@@ -182,8 +187,17 @@ class RunPlan(FiniteExperimentPlan):
         return self
 
     def _validate_benchmark_v5_matrix(self) -> None:
-        if (self.benchmark_v4_sha256 or self.agent_design is None or self.resolver != 'none'
-                or self.retained_input_lineage):
+        if self.benchmark_v4_sha256 or self.resolver != 'none' or self.retained_input_lineage:
+            raise ValueError('Benchmark v5 requires a Source-only plan')
+        if any(template.sources is None or template.truth.relationships or template.truth.entities
+               for template in self.inputs):
+            raise ValueError('Benchmark v5 candidate inputs must be Source-only')
+        if self.protected_rsi_graph is not None:
+            if (self.agent_design is not None or self.input_mode != 'saved' or self.fresh_extractions
+                    or self.pricing is not None or self.effective_model is not None):
+                raise ValueError('Protected RSI Evaluation uses only the committed graphs')
+            return
+        if self.agent_design is None:
             raise ValueError('Benchmark v5 requires a registered Source-only Agent Design')
         design = self.benchmark_design()
         if (not design.matches_commitment(self.agent_design) or self.input_mode != design.input_mode
@@ -199,9 +213,6 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Benchmark v5 retained input requires verified Parallel Discovery lineage')
         if self.is_parallel_discovery and self.settings != design.default_settings():
             raise ValueError('Parallel Discovery requires the registered settings')
-        if any(template.sources is None or template.truth.relationships or template.truth.entities
-               for template in self.inputs):
-            raise ValueError('Benchmark v5 candidate inputs must be Source-only')
 
     def _validate_benchmark_v4_matrix(self) -> None:
         design = self.benchmark_design()

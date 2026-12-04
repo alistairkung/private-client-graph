@@ -1,4 +1,5 @@
 """Explicit immutable publication from independently admitted documentary histories."""
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
 
@@ -8,6 +9,8 @@ from private_client_graph.research.retained_inputs import value_digest
 
 from .case import _all_admissions, _case_released, _snapshot_release, admitted_cases, case_result, verify_case
 from .contracts import Admission, CaseCriterion, Contract, Key, Text
+from .fixed_development import (FixedDevelopmentCase, bind_v4_custody, load_v4_development_cases,
+                                retained_v4_custody)
 from .qualification import criteria_results
 from .storage import locked, private_root, put_record, read_record
 
@@ -27,11 +30,17 @@ class SnapshotSelection(Contract):
     eligibility: tuple[CaseCriterion, ...] = ()
     rationale: Text
     purpose: Literal['exploratory', 'targeted_diagnostic', 'untouched'] = 'exploratory'
+    v4_development: tuple[Key, ...] = Field(default=(), exclude_if=lambda value: not value)
 
     @model_validator(mode='after')
     def valid_selector(self):
-        if bool(self.case_ids) == bool(self.portfolio_revision) or len(set(self.case_ids)) != len(self.case_ids):
-            raise ValueError('Select distinct case IDs or one pinned portfolio')
+        if sum(map(bool, (self.case_ids, self.portfolio_revision, self.v4_development))) != 1:
+            raise ValueError('Select Case IDs, one pinned portfolio or fixed v4 development Cases')
+        selected_ids = self.case_ids or self.v4_development
+        if len(set(selected_ids)) != len(selected_ids):
+            raise ValueError('Select distinct Case IDs')
+        if self.v4_development and (self.purpose == 'untouched' or self.eligibility):
+            raise ValueError('Fixed v4 Cases require an explicit development selection without eligibility filters')
         return self
 
 
@@ -63,12 +72,17 @@ def pin_portfolio(root: Path, *, owner_reference: str | None = None) -> Portfoli
     return portfolio
 
 
-def publish_snapshot(root: Path, selection: SnapshotSelection, *, owner_reference: str | None = None) -> Snapshot:
+def publish_snapshot(root: Path, selection: SnapshotSelection, *, owner_reference: str | None = None,
+                     v4_custody: Path | None = None) -> Snapshot:
     root = private_root(root)
     if selection.purpose == 'untouched' and not owner_reference:
         raise ValueError('Untouched publication requires owner authorization')
+    if v4_custody is not None and not selection.v4_development:
+        raise ValueError('Benchmark v4 custody requires a fixed v4 development selection')
     with locked(root / '.v5-snapshot.lock'):
-        snapshot = _resolve(root, selection, owner_reference=owner_reference)
+        snapshot = _resolve(root, selection, owner_reference=owner_reference, v4_custody=v4_custody)
+        if v4_custody is not None:
+            bind_v4_custody(root, v4_custody)
         if selection.purpose == 'untouched':
             require_unexposed_snapshot(root, snapshot)
             put_record(root / 'v5-snapshot-owners' / f'{snapshot.digest}.json',
@@ -132,13 +146,21 @@ def release_snapshot(root: Path, digest: str, *, owner_reference: str) -> None:
                           'owner_reference': owner_reference, 'scope': 'development'})
 
 
-def load_cases(root: Path, snapshot: Snapshot) -> tuple[Admission, ...]:
+def load_cases(root: Path, snapshot: Snapshot) -> tuple[Admission | FixedDevelopmentCase, ...]:
+    if snapshot.selection.v4_development:
+        rows = _fixed_cases(private_root(root), snapshot.selection)
+        if tuple(_entry(row) for row in rows) != snapshot.roster:
+            raise ValueError('Snapshot admission commitment differs')
+        return rows
     admissions = {row.case_id: row for row in _all_admissions(root)}
     return tuple(_checked_entry(admissions, identity, commitment) for identity, commitment in snapshot.roster)
 
 
-def _resolve(root, selection, *, owner_reference=None):
+def _resolve(root: Path, selection: SnapshotSelection, *, owner_reference: str | None = None,
+             v4_custody: Path | None = None) -> Snapshot:
     root = private_root(root)
+    if selection.v4_development:
+        return _snapshot(selection, _fixed_cases(root, selection, v4_custody))
     admitted = {row.case_id: row for row in _all_admissions(root)}
     if selection.portfolio_revision:
         path = root / 'v5-portfolios' / f'{selection.portfolio_revision}.json'
@@ -161,9 +183,19 @@ def _resolve(root, selection, *, owner_reference=None):
     for row in selected:
         if verify_case(root, row.case_id, owner_reference=owner_reference).admission != row:
             raise ValueError('Admission differs from retained case qualification')
-    weight = AnnotationWeight(numerator=sum(len(row.reference.proofs) for row in selected),
-                              denominator=sum(len(row.reference.graph_edges) for row in selected))
-    return Snapshot(selection=selection, roster=tuple(_entry(row) for row in selected), weight=weight)
+    return _snapshot(selection, selected)
+
+
+def _fixed_cases(root: Path, selection: SnapshotSelection,
+                 custody: Path | None = None) -> tuple[FixedDevelopmentCase, ...]:
+    return load_v4_development_cases(custody if custody is not None else retained_v4_custody(root),
+                                     selection.v4_development)
+
+
+def _snapshot(selection: SnapshotSelection, rows: Sequence[Admission | FixedDevelopmentCase]) -> Snapshot:
+    weight = AnnotationWeight(numerator=sum(len(row.reference.proofs) for row in rows),
+                              denominator=sum(len(row.reference.graph_edges) for row in rows))
+    return Snapshot(selection=selection, roster=tuple(_entry(row) for row in rows), weight=weight)
 
 
 def _owned_untouched(root: Path, owner_reference: str):

@@ -157,8 +157,11 @@ uv run --locked python -m private_client_graph.research.coordinator --root "$STU
 
 Once the owner separately approves live execution, use `authorize study.yml
 --approve-digest DIGEST --approval-reference REFERENCE` to retain the grant,
-then `run` from the same clean reviewed checkout. The worker uses the existing
-`OPENROUTER_API_KEY` and `DEEPSEEK_API_KEY` execution configuration. Use
+then `run` from the same clean reviewed checkout. The trusted launcher uses
+the existing `OPENROUTER_API_KEY` and `DEEPSEEK_API_KEY` execution configuration.
+Use `run --env-file /absolute/path/to/project/.env` to load the original
+project configuration from a separate reviewed checkout. The file and provider
+credentials stay in host custody outside the candidate environment. Use
 `cancel` to request cancellation. After an interruption, invoke `run` with
 the original approved root and checkout to reconcile the same study and
 continue its authorized work. A reserved reasoning turn without a retained
@@ -177,3 +180,186 @@ The provider-free integration exercises the native Coordinator tools, Case
 qualification, snapshot selection, the retained Reflector comparison,
 tool-limit adaptation, shortfall handling and reasoning-attempt recovery with substituted provider
 transports.
+
+## RSI implementation authorization
+
+An owner can add one `rsi_implementation` commitment to a development study.
+The commitment names the separate synthetic candidate repository, exact parent
+commit and tree, immutable image digest, coding request and maximum attempts.
+The request fixes the intervention, acceptance criteria, permitted files and
+runtime limit. The ordinary grant approval covers this complete commitment.
+Use a repository containing only code and material approved for the candidate
+worker. The checkout must have independent Git storage and no remotes.
+
+The `implement_rsi` tool runs the committed OpenCode session through the
+credentials and bounded DeepSeek relay in the trusted Coordinator process.
+The shared task ledger reserves each attempt and its request digest before
+transport. Settlement charges the committed per-attempt maximum for every
+reservation and releases the unused hold. An interrupted launch is reconciled
+from retained reservations and will not dispatch another coding session.
+`verify` reproduces the outcome from those commitments, the provider receipts
+and the Git seal. The seal records the implementation and its offline test
+outcome for subsequent provisioning.
+
+Recorded RSI graph admission runs the native Evaluation's exact-Evidence
+path. Paid or reused pair judgments require a separately authorized native
+live Evaluation Run. A future RSI graph handoff must bind its trusted graph
+transport separately from semantic judge authority so the resulting Run can
+replay with the correct attempt accounting.
+
+## Provider-free RSI integration
+
+The shared Coordinator accepts an opt-in `rsi_study` policy and distinct
+`provider_limits`. A genuine study's starting commit is
+`718b66243a584b9af931bc4846e289cab2a708ae`. Provider-free tests use a
+separate fixture baseline. The Coordinator can read that sealed starting
+application and its own admitted candidate objects and notebook. The coding
+sandbox receives only its authorized candidate tree and study ancestry.
+Archived human architecture runs stay outside the study projection.
+
+Both modes use the same round, implementation, test, canonical Evaluation,
+notebook, accounting and promotion paths.
+
+- `fixed` uses every Case in one owner-pinned development snapshot. It can
+  accept native v5 development Cases or the original-qualified development
+  subset of Benchmark v4. Its findings are scoped to optimization on the
+  fixed roster.
+- `generated` commissions development Cases through native v5, retains
+  independent qualification and freezes the selected cohort before paired
+  execution. The provider-free test exercises a single successful commission.
+  It supplies no estimate of the live qualification rate.
+
+For v4 development, publish a `SnapshotSelection` with the allowed
+`v4_development` Case IDs and a rationale. Provide the absolute private
+custody directory on first publication with
+`benchmark_v5 publish <selection.yml> --v4-custody <private-directory>`.
+The adapter verifies the frozen qualification register, ordered Sources, and
+approved Evidence alternatives. The report identifies `original_qualification`.
+The selection excludes held-out Cases, architecture results, and historical
+scoring output.
+
+The Coordinator commits an intervention, justified Git parent, comparator,
+acceptance criteria and experimental thresholds. Trusted code prepares
+intervention tests separately, runs the existing OpenCode and independent
+admission path, and binds the exact runtime to both Evaluation arms. A
+hypothesis can be supported while a guardrail blocks intervention success.
+Promotion requires eligible paired incumbent evidence and a recorded
+Coordinator decision. Another admitted parent can be selected in a
+subsequent round, subject to the original baseline lineage. Interrupted
+implementation retains its original reservation and outcome on resume.
+
+The owner-side final fixture reads an untouched snapshot from a separate
+custody root with its own task authority. It seals the verified incumbent
+and original baseline in the exact comparison plan and passes only the
+required Sources to disposable per-Case execution. Final run details stay
+under the owner reference. Release makes the cohort unavailable for a new
+untouched claim. A study with no eligible promotion returns
+`no_eligible_finalist` before final dispatch.
+
+The shared fixture entry point uses substituted graph, coding and judge
+transports. Live fixed mode has a separate owner-approved binding on the
+same loop. Live generated Case studies and live untouched final Evaluation
+require their own verified execution bindings and authority.
+
+### Resource preflight
+
+Keep the working ceilings at USD 35 DeepSeek and USD 16 OpenRouter for
+development, with USD 12 on each provider reserved under independent final
+authority. Reconcile balances before seeking live permission.
+
+| Retained native Case profile | Existing outer reservation | Staged first complete path | Staged path and four interpretation turns |
+| --- | ---: | ---: | ---: |
+| Standard | USD 85.082112 | USD 33.607680 | USD 38.719488 |
+| Extended | USD 107.016192 | USD 50.396160 | USD 55.507968 |
+
+Staged validation protects mandatory independent review and Evidence work
+before optional drafting and rechecks required capacity before a revision.
+The shared ledger still reserves the configured outer Case bound before
+dispatch. Verified OpenRouter attempt charges can release unused capacity
+on settlement. Missing or uncertain receipts keep their conservative
+charge. The lower staged path changes admission arithmetic. It provides no
+evidence of improved qualification yield.
+
+Both retained Case profiles exceed the development OpenRouter ceiling
+even at their staged first-path minimums. Fixed mode avoids development
+Case Generation, leaving the final cohort's independent commissioning
+and Evaluation allowances protected. Authorizing a generated study still
+requires a separately verified, scientifically sufficient profile that
+fits the provider ceilings, including the actual final Case commissioning
+bounds. The small native fixture demonstrates control flow only.
+
+## Live fixed-benchmark development
+
+A live fixed study starts at the original Hackathon Baseline. The CLI binds
+the exact reviewed code, private v4 development snapshot, isolated candidate
+checkout, pinned runtime, owner acceptance manifest, funded provider limits
+and deadline to the approved digest. Preflight neither authorizes execution
+nor dispatches requests. Development Case Generation is outside this grant.
+
+The first operation evaluates the sealed baseline using protected Graph
+execution and native semantic Evaluation. The Coordinator receives the
+baseline report and the committed development context. A separate
+`diagnose_development` tool uses one bounded call on the existing reasoning
+route to analyze a selected baseline Case. It returns hypotheses, rival
+explanations and distinguishing observations linked to supplied evidence.
+Completed round inspection exposes the matched arms' missing and spurious
+edges, proof gaps and delivery status. Neither agent has a tool to read
+historical Runs or final custody.
+
+Each committed intervention uses OpenCode through the trusted DeepSeek
+relay. Admission checks the sealed changes, independent application
+regression and the owner-frozen acceptance scenarios. The Coordinator's
+intervention-specific criteria and thresholds are judged in the canonical
+comparison. Accepted runtime capabilities for this study include OpenCode,
+offline Python, SQLite with FTS5, Pydantic, HTTPX and LangChain Core. Unknown
+capability requests return an unavailable result and the agent can adapt.
+Package or model downloads and local service provisioning require additional
+reviewed admission.
+
+The study retains one native Evaluation per admitted runtime and can reuse
+its verified report as a later comparator. Semantic receipt reuse requires
+exact native packet matches from the same grant. The original baseline
+anchors graph, Evidence and availability non-regression across iterations.
+A successful fixed-roster decision establishes a provisional development
+incumbent. Fresh confirmation and untouched final Evaluation are separate
+scientific outcomes.
+
+### First fixed-study proposal
+
+The proposed complete development roster contains 34 conditions from 19
+original-qualified documentary histories. The public v4 roster digest is
+`c2229f19876fed20c16584196d0f2485baead5ce5e47a519a904d4f0901046f1`.
+The owner-side fixed snapshot digest is
+`655afd114ad674a413780c4d364470745e2878bf7641cb6e0b9b1de7a0b61284`.
+It retains 113 canonical relationships and 71 formal Evidence targets.
+The owner keeps the admission register, exact ordered Case commitments and
+family map together in private custody.
+
+The proposed limit is the original baseline plus up to three intervention
+rounds. Reserve three graph attempts per condition, 128 semantic judgments
+per architecture and up to twelve coding attempts per intervention. These
+are authorization bounds. An incomplete assessment preserves its narrower
+findings and can block a provisional incumbent decision.
+
+| Provider | Development authorization | Independent final allowance |
+| --- | ---: | ---: |
+| DeepSeek | USD 35 | USD 12 |
+| OpenRouter | USD 16 | USD 12 |
+
+At the frozen peak rates the original baseline reserves USD 5.308416.
+Each additional candidate reserves at most USD 6.02210304 across coding,
+Graph execution and semantic Evaluation. The baseline plus three candidates
+therefore requires at most USD 23.37472512 before verified release or
+semantic receipt reuse. The OpenRouter cap covers reasoning and bounded
+diagnostics. It retains protected interpretation capacity. Metered costs
+and remaining time determine how many useful interventions can finish.
+Use a two-hour dispatch window measured from explicit owner approval.
+[DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/)
+
+A read-only account check on 4 December 2026 showed USD 93.65 on DeepSeek.
+The OpenRouter USD 30 figure is owner-reported and needs a current account
+and execution-key cap check before signing live authority. Preserve the
+final allowance on each account. Live final Evaluation remains separately
+reviewed and authorized.
+[DeepSeek balance](https://api-docs.deepseek.com/api/get-user-balance/) ·
+[OpenRouter credits](https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits)

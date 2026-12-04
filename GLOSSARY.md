@@ -68,6 +68,9 @@ _Avoid_: Saved case, analysis history
 A named, persistent research workspace containing independently configured Runs used to investigate a research question.
 _Avoid_: Single execution, frozen study plan
 
+**Research Coordinator**:
+The research role that turns an owner-defined objective and resource envelope into hypothesis-driven Experiments on Agent Designs. It chooses hypotheses, controls and comparative evaluations. Where the grant permits commissioning, it also allocates Benchmark Cases.
+
 **Run**:
 One immutable execution of a selected Shared Analysis Pipeline configuration within an Experiment, retaining its input identities, configuration, provenance, results and available cost.
 _Avoid_: Experiment, provider attempt, resolver repetition

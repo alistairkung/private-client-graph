@@ -9,8 +9,9 @@ from .context import bounded
 
 
 INVESTIGATION_TOOLS = frozenset({'inspect_document', 'inspect_history', 'inspect_notebook'})
-READ_TOOLS = INVESTIGATION_TOOLS - {'inspect_notebook'} | {'inspect_case', 'inspect_round'}
-_ADVANCES = frozenset({'commit_round', 'commission', 'await_case', 'assess_case', 'evaluate'})
+READ_TOOLS = INVESTIGATION_TOOLS - {'inspect_notebook'} | {'inspect_case', 'inspect_fixed_case', 'inspect_round', 'diagnose_development', 'check_capability'}
+_ADVANCES = frozenset({'commit_round', 'commission', 'await_case', 'assess_case', 'evaluate',
+                       'implement_rsi', 'promote_candidate'})
 
 
 class Notebook:
