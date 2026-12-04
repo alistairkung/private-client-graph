@@ -6,10 +6,12 @@ import pytest
 from private_client_graph.models.canonical_graph import CanonicalGraph
 from private_client_graph.research.agent_designs import HYBRID_RECONCILIATION, get_agent_design
 from private_client_graph.research.artifacts import Bundle
+from private_client_graph.research.evidence_stage import AGENT_PEAK_PRICING
 from private_client_graph.research.results import ResearchResult
 from private_client_graph.research.run_plan import RunPlan
+from private_client_graph.workbench.architecture_baseline_api import ArchitectureReferenceRateStage, ArchitectureUnknownUsage
 from private_client_graph.workbench.dense_experiment import (
-    ARMS, _comparator_bundles, _matched_input_savings, _publication, _semantic_settled, _transitions,
+    ARMS, _comparator_bundles, _cost_bounds, _matched_input_savings, _publication, _semantic_settled, _transitions,
 )
 
 
@@ -57,3 +59,16 @@ def test_dense_characterization_rejects_a_substituted_same_origin_comparator(mon
 
     with pytest.raises(ValueError, match='Sealed hybrid comparator identity'):
         _comparator_bundles(tmp_path, arm, exact_control)
+
+
+def test_dense_comparison_uses_the_sealed_unknown_usage_ceiling_for_the_control():
+    attempt_id = 'v4_x001_fresh_01-reconciliation'
+    stage = ArchitectureReferenceRateStage(known_estimated_usd=0, usage_unknown=[ArchitectureUnknownUsage(
+        attempt_id=attempt_id, stage='reconciliation', status='provider_error')],
+        additional_unknown_usage_peak_bound_usd='0.3244032')
+    attempts = {'v4_x001': {'attempt_id': attempt_id, 'status': 'provider_error'}}
+
+    assert _cost_bounds(attempts, AGENT_PEAK_PRICING, stage).upper == Decimal('0.3244032')
+    assert _cost_bounds(attempts, AGENT_PEAK_PRICING).upper == Decimal('0.3219456')
+    with pytest.raises(ValueError, match='Historical unknown usage differs'):
+        _cost_bounds({}, AGENT_PEAK_PRICING, stage)

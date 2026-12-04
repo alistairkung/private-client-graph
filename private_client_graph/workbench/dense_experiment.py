@@ -21,7 +21,9 @@ from private_client_graph.research.retrieval_progression import ArmComparison, B
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.semantic_evidence.reporting import report_run
 
-from .architecture_baseline_api import ArchitectureBaselineRow, ArchitectureLeaderboard, read_architecture_leaderboard
+from .architecture_baseline_api import (
+    ArchitectureBaselineRow, ArchitectureLeaderboard, ArchitectureReferenceRateStage, read_architecture_leaderboard,
+)
 from .planning import open_executable
 from .run_inspection import RunDetail, read_run
 
@@ -212,9 +214,13 @@ def _characterize_arm(bundle: Bundle, plan: RunPlan, frozen: FrozenDenseRetrieva
     dense_attempts = _graph_attempts(bundle, dense.attempts)
     lexical_attempts = _graph_attempts(comparators['bm25'], verified[arm.bm25].attempts)
     attempts_by_design = {'hybrid': control_attempts, 'bm25': lexical_attempts, 'dense': dense_attempts}
-    normalized = {key: _cost_bounds(rows, AGENT_PEAK_PRICING) for key, rows in attempts_by_design.items()}
+    historical_cost = {'hybrid': hybrid.operations.reference_rate_cost.incremental,
+                       'bm25': bm25.operations.reference_rate_cost.incremental}
+    normalized = {key: _cost_bounds(rows, AGENT_PEAK_PRICING, historical_cost.get(key))
+                  for key, rows in attempts_by_design.items()}
     uncached_rates = AGENT_PEAK_PRICING.model_copy(update={'cached_input_per_million': AGENT_PEAK_PRICING.input_per_million})
-    uncached = {key: _cost_bounds(rows, uncached_rates) for key, rows in attempts_by_design.items()}
+    uncached = {key: _cost_bounds(rows, uncached_rates, historical_cost.get(key))
+                for key, rows in attempts_by_design.items()}
     gates = ArmComparison(before, after, normalized['hybrid'], normalized['dense'],
         _matched_input_savings(control_attempts, dense_attempts, arm.input_savings_exclusions),
         dense.benchmark_v4.consensus.f1 == hybrid.u8.f1 == 1,
@@ -294,10 +300,18 @@ def _matched_compression(control: dict[str, dict], frozen: FrozenDenseRetrievalP
             for scope, pair in rows.items()}
 
 
-def _cost_bounds(attempts: dict[str, dict], pricing: Pricing) -> Bounds:
-    amounts = [estimate_cost(_usage(attempt), pricing) for attempt in attempts.values()]
-    known = sum((Decimal(str(value)) for value in amounts if value is not None), Decimal(0))
-    maximum = pricing.maximum_context_usd(AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, amounts.count(None))
+def _cost_bounds(attempts: dict[str, dict], pricing: Pricing,
+                 historical: ArchitectureReferenceRateStage | None = None) -> Bounds:
+    amounts = {attempt['attempt_id']: estimate_cost(_usage(attempt), pricing) for attempt in attempts.values()}
+    unknown = {attempt_id for attempt_id, value in amounts.items() if value is None}
+    known = sum((Decimal(str(value)) for value in amounts.values() if value is not None), Decimal(0))
+    if historical is None:
+        maximum = pricing.maximum_context_usd(AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, len(unknown))
+    else:
+        sealed_bound = historical.additional_unknown_usage_peak_bound_usd
+        if unknown != {item.attempt_id for item in historical.usage_unknown} or (unknown and sealed_bound is None):
+            raise ValueError('Historical unknown usage differs from the sealed comparator cost bounds')
+        maximum = Decimal(sealed_bound) if sealed_bound is not None else Decimal(0)
     return Bounds(known, known + maximum)
 
 
