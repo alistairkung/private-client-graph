@@ -3,7 +3,7 @@
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from private_client_graph.research.progress import Progress, ProgressMode
+from private_client_graph.research.progress import Progress, ProgressEvent, ProgressLimits, ProgressMode, actions_for
 from private_client_graph.research.retained_inputs import value_digest
 
 from .construction_tools import issue
@@ -48,25 +48,27 @@ class ReflectionProgress:
             previous_findings = self._record(slot, record, previous_findings)
         self.verifications = _repair_observations(self.pending, context['sources'])
         self.passages = self.drafts.get(self.draft, [])
-        self.mode = self.progress.mode(used=turn - 1, ceiling=policy.draft_turns,
-                                       discretionary=options.discretionary_turns,
-                                       stagnation=options.stagnation_turns, completion=options.completion_turns,
-                                       resolving_commitment=bool(self.verifications))
+        limits = ProgressLimits(ceiling=policy.draft_turns, discretionary=options.discretionary_turns,
+                                stagnation=options.stagnation_turns, completion=options.completion_turns)
+        self.mode = limits.mode(self.progress, used=turn - 1, needs_decision=bool(self.verifications))
 
     def _record(self, slot: str, record: dict, previous_findings: dict[str, dict]) -> dict[str, dict]:
         feedback = record['feedback']
         findings = {row['id']: row for row in record['findings']}
         advances = _advances(slot, feedback, previous_findings, findings)
-        observed = False
+        observation_ids: list[str] = []
         draft = record['draft_digest']
         passages = self.drafts.setdefault(draft, [])
         for passage in _passages(slot, record):
             if not _coverage(passage.source_id, passage.start, passage.end, passages):
-                observed = True
+                observation_ids.append(value_digest([draft, passage.source_id, passage.start, passage.end]))
                 passages.append(passage)
                 if self.draft == draft and record['progress']['mode'] == 'decide':
                     self.targeted_reads.add(passage.source_id)
-        if self.progress.record(advances, observed=observed, rejected=feedback['status'] == 'rejected'):
+        event = ProgressEvent(advance_ids=tuple(advances), observation_ids=tuple(observation_ids),
+                              rejected=feedback['status'] == 'rejected')
+        self.progress = self.progress.apply(event)
+        if self.progress.stalled == 0:
             self.targeted_reads.clear()
         if feedback['status'] == 'rejected':
             error = record['rejection']['errors'][0]
@@ -102,12 +104,11 @@ class ReflectionProgress:
 
 
 def reflection_menu(names: list[str], mode: ProgressMode, *, verifying_repair: bool = False) -> list[str]:
-    if mode == 'close':
-        return [name for name in names if name in {'accept', 'stop', 'disposition_findings'}]
-    excluded = {'search_sources'} if mode == 'decide' else set()
-    if verifying_repair:
-        excluded.add('repair_draft')
-    return [name for name in names if name not in excluded]
+    offered = [name for name in names if not verifying_repair or name != 'repair_draft']
+    return list(actions_for(mode, offered, {
+        'decide': set(offered) - {'search_sources'},
+        'close': {'accept', 'stop', 'disposition_findings'},
+    }))
 
 
 def _coverage(source_id: str, start: int, end: int, passages: Iterable[Passage]) -> list[Passage]:
