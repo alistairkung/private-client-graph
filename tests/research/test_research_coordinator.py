@@ -342,22 +342,30 @@ def test_owner_window_and_extended_case_allowance_are_bound_once(tmp_path, study
     assert verify_study(root)['rounds']['first']['commissioning']['cases'][0]['disposition'] == 'admitted'
 
 
-def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, monkeypatch):
+@pytest.mark.parametrize('frontier', [None, 'deepseek-v4-pro'])
+def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, monkeypatch, frontier):
     from argparse import Namespace
     from types import SimpleNamespace
 
     import httpx2
     import yaml
 
+    from private_client_graph.research.benchmark_v5.providers import construction_route
     from private_client_graph.research.coordinator.__main__ import _dispatch
     from private_client_graph.research.coordinator.authority import REPOSITORY
     from test_benchmark_v5_objective_case import utility
     from test_semantic_evidence import _judgment
 
     root = tmp_path / 'study'
-    spec = StudySpec.model_validate(yaml.safe_load(
-        (REPOSITORY / 'research/protocols/benchmark-v5-first-coordinator-study.yml').read_text()))
+    data = yaml.safe_load((REPOSITORY / 'research/protocols/benchmark-v5-first-coordinator-study.yml').read_text())
+    route = construction_route(frontier or 'gpt-5.5')
+    if frontier:
+        data['reasoning_profile'] = frontier
+        data['case_policy']['qualification']['designer'] = route.model_dump(mode='json')
+    spec = StudySpec.model_validate(data)
     preview = preview_study(spec)
+    assert preview.route.model == route.model
+    assert preview.route.provider == route.provider
     assert preview.case_path.attempts == 202
     assert preview.extended_case_path.attempts == 242
     authorize_study(root, spec, approved_digest=preview.digest, approval_reference='fixture-owner')
@@ -387,7 +395,10 @@ def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, mo
         data = wire['documentary_input']
         if 'tools' in body:
             names = {tool['function']['name'] for tool in body['tools']}
-            assert body['reasoning']['effort'] == 'high'
+            assert body['model'] == route.model and body['provider']['only'] == [route.provider]
+            assert body['reasoning'] == {'effort': 'high', 'exclude': True}
+            assert body['provider']['require_parameters'] and body['tool_choice'] == 'required'
+            assert all(tool['function']['strict'] for tool in body['tools'])
             if 'study_status' in data:
                 last = data['last_tool_result']
                 if 'commit_round' not in names:
@@ -426,6 +437,8 @@ def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, mo
         schema = body['response_format'].get('json_schema', {})
         stage = schema['name'].removeprefix('pcg_case_') if schema else wire['required_json_schema']['title']
         stages.append(stage)
+        if stage == 'design':
+            assert body['model'] == route.model and schema['strict']
         if stage == 'author':
             wording = ('Signed [name].' if stages.count('author') == 1 else
                        f'Marta Bell is trustee of Alder Trust. {alternate_quote}')
@@ -456,9 +469,11 @@ def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, mo
             message = {'tool_calls': response.tool_calls}
         return httpx2.Response(200, request=httpx2.Request('POST', url), json={
             'id': f'fixture-router-{len(stages)}-{len(decisions)}-{len(graph_stages)}',
-            'model': body['model'], 'provider': body['provider']['only'][0],
+            'model': body['model'],
+            'provider': body['provider']['only'][0].removesuffix('/fp8'),
             'choices': [{'finish_reason': finish, 'message': message}],
-            'usage': {'prompt_tokens': 300, 'completion_tokens': 60, 'cost': '0.001'},
+            'usage': {'prompt_tokens': 300, 'completion_tokens': 60, 'cost': '0.001',
+                      'completion_tokens_details': {'reasoning_tokens': 12}},
         })
 
     def route_deepseek(_client, request, **_kwargs):

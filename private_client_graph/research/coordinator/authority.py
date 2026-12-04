@@ -12,7 +12,7 @@ from pydantic import AwareDatetime, Field, model_validator
 from private_client_graph.research.benchmark_v5.case import CasePlan, preflight_case
 from private_client_graph.research.benchmark_v5.contracts import CaseRequest, Contract, Key, Limits, Text
 from private_client_graph.research.benchmark_v5.providers import (
-    ModelRoute, Packet, ProviderResponse, _verify_observation, construction_route,
+    FrontierProfile, ModelRoute, Packet, ProviderResponse, _verify_observation, construction_route,
 )
 from private_client_graph.research.benchmark_v5.storage import (
     Journal, JournalIntegrityError, LiveAuthority, private_root, put_record, read_record,
@@ -63,6 +63,7 @@ class StudySpec(Contract):
     deadline: AwareDatetime | None = None
     dispatch_window_seconds: int | None = Field(default=None, gt=0)
     case_policy: CaseRequest
+    reasoning_profile: FrontierProfile | None = Field(default=None, exclude_if=lambda value: value is None)
     extended_case_limits: Limits | None = None
     approved_history: tuple[HistoricalRun, ...] = ()
     max_active_children: int = Field(default=1, ge=1, le=1)
@@ -136,7 +137,7 @@ def preview_study(spec: StudySpec) -> StudyPlan:
                      case_policy_digest=standard.digest, case_path=_case_path_capacity(standard),
                      extended_case_policy_digest=extended.digest if extended else None,
                      extended_case_path=_case_path_capacity(extended) if extended else None,
-                     route=construction_route().model_copy(update={'input_limit': 65536}))
+                     route=construction_route(spec.reasoning_profile or 'gpt-5.5').model_copy(update={'input_limit': 65536}))
     if not plan.interpretation.fits(spec.budget) or spec.attempts <= spec.interpretation_turns:
         raise ValueError('The grant must cover interpretation and at least one research action')
     return plan

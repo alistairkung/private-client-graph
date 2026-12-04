@@ -87,6 +87,44 @@ qualification gates and both original measurable criteria. The prior live
 outcome is immutable. Dispatch requires new owner authorization and passing
 exact-head CI.
 
+## Frontier route selection for fresh Cases
+
+The standard GPT-5.5 configuration remains available. A fresh Case can select
+DeepSeek V4 Pro by setting `qualification.designer` to this native construction
+route. The route then covers design, draft reflection, construction coordination
+and authoring of directly verified repairs.
+
+```yaml
+qualification:
+  designer:
+    model: deepseek/deepseek-v4-pro
+    provider: deepinfra/fp8
+    family: deepseek
+    output_limit: 24576
+    timeout_seconds: 240
+```
+
+Keep the existing native construction profile and a five-seat panel whose
+majority requires at least two families. Ordinary authors and authors of
+dependent rewrites use the configured author route. Independent Gemini
+construction verification, Evidence adjudication and utility assessment retain
+their existing contracts.
+
+For a Research Coordinator study, `reasoning_profile: deepseek-v4-pro` selects
+the same frontier transport for Coordinator reasoning. The study binds both
+route choices and their conservative ceilings at preflight. Omit the field for
+the existing GPT-5.5 reasoning configuration.
+
+The OpenRouter standard DeepInfra FP8 endpoint advertises native tools,
+structured output and reasoning. Requests pin its exact routing slug with
+fallbacks disabled and require the requested parameters. The request pins the
+gateway route and model slug. The serving receipt reports the model and
+provider label. Reasoning token counts are retained when reported. Client
+verification uses substituted HTTP and replay. Live structured-output and tool
+behavior on that endpoint remain unverified. The native DeepSeek API would
+need its own contract for strict tools, thinking history and structured
+artifacts. [OpenRouter endpoint metadata](https://openrouter.ai/api/v1/models/deepseek/deepseek-v4-pro/endpoints) · [OpenRouter provider routing](https://openrouter.ai/docs/guides/routing/provider-selection) · [DeepSeek thinking mode](https://api-docs.deepseek.com/guides/thinking_mode)
+
 ## Completing the retained repaired revision
 
 The live handoff preserved one repaired four-Source revision and five completed

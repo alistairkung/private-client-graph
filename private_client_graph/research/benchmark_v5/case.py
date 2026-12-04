@@ -1,4 +1,5 @@
 """Primary single-Matter interface. Retained artifacts own admission and replay."""
+from collections import Counter
 from concurrent.futures import Executor, Future
 import fcntl
 from importlib.metadata import version
@@ -17,7 +18,10 @@ from private_client_graph.research.retained_inputs import value_digest
 from .contracts import (Admission, CaseRequest, CaseResult, Contract, Disposition, DisputeReview, Key, MatterPlan,
                         ObjectiveOutcome, PanelDiagnostics, Qualification, Reference)
 from .evidence_resources import CaseOpenRouter, native_evidence_route
-from .providers import PRICE_POLICY, CaseProvider, OpenRouter, ProviderResponse, construction_route, resolve_qualification
+from .providers import (
+    PRICE_POLICY, CaseProvider, OpenRouter, ProviderResponse, committed_construction_route,
+    requires_cross_family_panel, resolve_qualification,
+)
 from .qualification import criteria_results, votes
 from .remediation import RemediationFailure
 from .reviewer import REVIEWER_CONTRACT, ReviewerResponse, canonicalize_review
@@ -64,7 +68,7 @@ def preflight_case(request: CaseRequest) -> CasePlan:
 def _check_coordination(request: CaseRequest) -> None:
     if request.limits.native_construction and (
             not request.coordination or not request.coordination.reflection or
-            resolve_qualification(request.qualification).designer != construction_route()):
+            not committed_construction_route(request.qualification.designer)):
         raise ValueError('Native construction requires reflective coordination and the committed frontier route')
     if not request.coordination:
         return
@@ -74,6 +78,10 @@ def _check_coordination(request: CaseRequest) -> None:
             or profile.adjudicator.family in {profile.designer.family, profile.author.family,
                                               *(seat.route.family for seat in profile.seats)}):
         raise ValueError('Objective coordination requires a development Case and independent native Evidence route')
+    if limits.native_construction and requires_cross_family_panel(profile.designer):
+        seats_by_family = Counter(seat.route.family for seat in profile.seats)
+        if max(seats_by_family.values()) >= profile.threshold:
+            raise ValueError('This frontier profile requires a cross-family reviewer majority')
     if limits.total_input_tokens is None or limits.total_output_tokens is None:
         raise ValueError('Objective coordination requires aggregate token ceilings')
     for correction in (limits.tool_execution, limits.remediation):

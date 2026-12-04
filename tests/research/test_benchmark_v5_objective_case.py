@@ -438,3 +438,152 @@ def test_standalone_native_case_projects_single_source_classification_and_comple
     assert 'r0-adjudication.projection.json' in result.receipt_digests
     assert stages.count('adjudicate') == 1 and stages.count('review') == 5
     assert verify_case(tmp_path, identity) == result
+
+
+def test_deepseek_frontier_route_preflights_with_independent_adjudication():
+    designer = {'model': 'deepseek/deepseek-v4-pro', 'provider': 'deepinfra/fp8', 'family': 'deepseek',
+                'output_limit': 24576, 'timeout_seconds': 240}
+    profile = preferred_qualification().model_dump(mode='json') | {'designer': designer}
+    plan = preflight_case(request(
+        qualification=profile, coordination={'reflection': {}},
+        limits={'native_construction': True, 'construction_handoff': 'pcg-v5-construction-handoff-v1',
+                'total_input_tokens': 2_000_000, 'total_output_tokens': 1_000_000},
+    ))
+    retained = plan.request.qualification
+    assert retained.designer.provider == 'deepinfra/fp8'
+    assert retained.adjudicator.family == 'google'
+    assert {seat.route.family for seat in retained.seats} == {'deepseek', 'openai', 'anthropic'}
+    with pytest.raises(ValueError, match='committed frontier route'):
+        preflight_case(plan.request.model_copy(update={'qualification': retained.model_copy(update={
+            'designer': retained.designer.model_copy(update={'provider': 'deepinfra'})})}))
+    same_family_panel = tuple(seat.model_copy(update={'route': retained.author}) for seat in retained.seats)
+    with pytest.raises(ValueError, match='cross-family reviewer majority'):
+        preflight_case(plan.request.model_copy(update={'qualification': retained.model_copy(
+            update={'seats': same_family_panel})}))
+
+
+@pytest.mark.parametrize('cancel_during_repair', [False, True])
+def test_deepseek_verified_repair_through_openrouter(tmp_path, monkeypatch, cancel_during_repair):
+    import json
+    from decimal import Decimal
+    from types import SimpleNamespace
+
+    import httpx2
+
+    from private_client_graph.research.benchmark_v5.case import cancel_case
+    from private_client_graph.research.benchmark_v5.providers import OpenRouter, construction_route
+    from private_client_graph.research.benchmark_v5.storage import LiveAuthority
+    from private_client_graph.research.live_accounting import initialize_task, task_state
+
+    task = initialize_task(tmp_path, 'Substituted DeepSeek repair')
+    profile = preferred_qualification().model_copy(update={
+        'designer': construction_route('deepseek-v4-pro'), 'max_sources': 1})
+    plan = preflight_case(request(
+        qualification=profile, coordination={'decisions_per_revision': 3, 'reflection': {'draft_repairs': 0}},
+        limits={'repairs': 1, 'attempts': 60, 'max_usd': 20, 'total_input_tokens': 4_000_000,
+                'total_output_tokens': 1_000_000, 'native_construction': True,
+                'construction_handoff': 'pcg-v5-construction-handoff-v1'},
+    ))
+    transport = OpenRouter('fixture-router')
+    unauthorized = submit_case(tmp_path, plan, request_key='unsigned-repair')
+    with pytest.raises(ValueError, match='Authorized live execution'):
+        continue_case(tmp_path, unauthorized, transport)
+    authority = LiveAuthority(plan_digest=plan.digest, task_cap=60, approval_reference='fixture-owner')
+    identity = submit_case(tmp_path, plan, request_key='authorized-repair', authority=authority)
+    finding = {'source_id': 'deed', 'reason': 'The attestation is unfinished.',
+               'basis': [{'source_id': 'deed', 'quote': 'Signed [name].'}]}
+    proof = 'Marta Bell is trustee of Alder Trust.'
+    calls = []
+    documentary = DocumentaryProvider()
+
+    def artifact(stage, payload, route, schema):
+        if stage == 'author':
+            if 'prior_version' not in payload:
+                assert route['model'] == 'deepseek/deepseek-v4-flash'
+                return {'title': 'Appointment', 'text': f'{proof} Signed [name].'}
+            assert route['model'] == profile.designer.model and route['max_tokens'] == 8192
+            assert route['provider']['only'] == ['deepinfra/fp8'] and schema['strict']
+            assert payload['prior_version']['text'].endswith('Signed [name].')
+            calls.append('direct_repair')
+            if cancel_during_repair:
+                cancel_case(tmp_path, identity)
+            return {'title': 'Appointment', 'text': proof}
+        if stage == 'verify_construction':
+            assert route['provider']['only'] == ['google-ai-studio'] and schema['strict']
+            assert set(payload) == {'sources', 'cutoff', 'ontology', 'findings'}
+            return {'findings': [{**finding, 'decision': 'confirmed',
+                                  'author_instruction': 'Complete the unfinished attestation.'}]}
+        if stage == 'SearchTerms':
+            return {'terms': ['Marta Bell']}
+        if stage == 'BenchmarkUtility':
+            return utility().output | {'documentary_realism': 'concern' if '[name]' in str(payload) else 'adequate'}
+        result = documentary(SimpleNamespace(stage=stage, payload=payload)).output
+        if stage == 'adjudicate':
+            assert route['provider']['only'] == ['google-ai-studio']
+            result['rulings'][0]['single_source_check'] = 'complete_no_alternative'
+        if stage == 'review':
+            assert set(payload) == {'sources', 'cutoff', 'ontology'}
+        return result
+
+    def decision(body, data):
+        names = {tool['function']['name'] for tool in body['tools']}
+        assert body['provider']['only'] == ['deepinfra/fp8']
+        if 'accept' in names:
+            return 'accept', {'rationale': 'The documentary record is ready.'}
+        if data['verified_repair_sources']:
+            assert 'repair_sources' in names
+            return 'repair_sources', {'targets': ['deed'], 'rationale': 'Repair the confirmed attestation.'}
+        assert 'verify_construction' in names
+        return 'verify_construction', {'findings': [finding], 'rationale': 'Confirm the exact defect independently.'}
+
+    def send(url, **options):
+        body = options['json']
+        wire = json.loads(body['messages'][1]['content'])
+        payload = wire['documentary_input']
+        routing = body['provider']
+        assert routing['require_parameters'] and not routing['allow_fallbacks']
+        if body['model'] == profile.designer.model:
+            assert routing['only'] == ['deepinfra/fp8']
+            assert body['reasoning'] == {'effort': 'high', 'exclude': True}
+        if 'tools' in body:
+            assert body['tool_choice'] == 'required'
+            name, arguments = decision(body, payload)
+            calls.append(f'tool:{name}')
+            message = {'tool_calls': [{'id': 'fixture-tool', 'type': 'function',
+                                       'function': {'name': name, 'arguments': json.dumps(arguments)}}]}
+            finish = 'tool_calls'
+        else:
+            schema = body['response_format'].get('json_schema', {})
+            stage = schema['name'].removeprefix('pcg_case_') if schema else wire['required_json_schema']['title']
+            calls.append(stage)
+            message = {'content': json.dumps(artifact(stage, payload, body, schema))}
+            finish = 'stop'
+        provider_label = routing['only'][0].removesuffix('/fp8')
+        return httpx2.Response(200, request=httpx2.Request('POST', url), json={
+            'id': f'fixture-{len(calls)}', 'model': body['model'], 'provider': provider_label,
+            'choices': [{'finish_reason': finish, 'message': message}],
+            'usage': {'prompt_tokens': 300, 'completion_tokens': 60, 'cost': '0.001',
+                      'completion_tokens_details': {'reasoning_tokens': 12}},
+        })
+
+    monkeypatch.setattr(httpx2, 'post', send)
+    result = continue_case(tmp_path, identity, transport)
+    assert calls.count('tool:verify_construction') == calls.count('verify_construction') == 1
+    assert calls.count('direct_repair') == 1
+    assert result.attempts == len(calls) - 1  # The direct repair annotation is not an HTTP dispatch.
+    assert result.reported_usd == Decimal('0.001') * result.attempts < result.reserved_usd
+    assert task_state(Path(task['ledger']))['used'] == result.attempts
+    receipt = json.loads((tmp_path / 'v5-cases' / identity / 'attempts' / 'r1-author-deed.result.json').read_bytes())
+    retained = receipt['response']
+    assert retained['generation_id'].startswith('fixture-')
+    assert retained['model'] == profile.designer.model and retained['provider'] == 'deepinfra'
+    assert retained['reasoning_tokens'] == 12 and retained['usd'] == '0.001'
+    if cancel_during_repair:
+        assert result.disposition == 'cancelled' and calls[-1] == 'direct_repair'
+        assert calls.count('review') == 5
+    else:
+        assert result.disposition == 'admitted' and result.admission.revision == 1
+        assert calls.count('review') == 10
+    monkeypatch.setattr(httpx2, 'post', lambda *args, **kwargs: pytest.fail('Replay must stay offline'))
+    assert verify_case(tmp_path, identity) == result
+    assert continue_case(tmp_path, identity, transport) == result
