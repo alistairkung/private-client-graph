@@ -9,6 +9,7 @@ from private_client_graph.research.benchmark_v4_discovery_origin import Discover
 from private_client_graph.research.benchmark_v4_run import VerifiedV4Run, evaluate_retained_run
 from private_client_graph.research.benchmark_v4_operations import benchmark_v4_operations, estimate_at_reference_rate
 from private_client_graph.research.evidence_quality import report_evidence_quality
+from private_client_graph.research.plan import Pricing
 from private_client_graph.research.provider import ModelRequest
 from private_client_graph.research.results import ResearchResult
 from private_client_graph.research.run_plan import RunPlan
@@ -19,6 +20,7 @@ from .benchmark_contracts import (
 from .benchmark_v4 import load_private_workload, run_pricing, workload_metadata
 from .run_evaluation_contracts import Coverage
 from .parallel_discovery_inspection import project_parallel_discovery
+from .partial_pipeline_cost import describe_partial_pipeline_cost
 from .reconciliation_inspection import project_reconciliation_inspection
 from .reflection_inspection import project_reflection_inspection
 from .recovery_inspection import project_recovery_inspection
@@ -36,8 +38,8 @@ def attach_benchmark_v4(detail: 'RunDetail', bundle: Bundle) -> None:
     detail.quality = report_evidence_quality(mixed.qualified, workload.qualified, results, mixed=mixed.summary).quality
     detail.pipeline_usage = benchmark_v4_operations(retained, detail.attempts, bundle.plan.pricing,
                                                    live=bundle.plan.kind == 'live_experiment', bundle=bundle)
-    if not bundle.plan.evidence_stage and mixed.summary.state == 'complete' and mixed.summary.observation_origin == 'live':
-        _attach_reference_cost(detail, bundle, retained)
+    if mixed.summary.state == 'complete' and mixed.summary.observation_origin == 'live':
+        _attach_cost_coverage(detail, bundle, retained)
     detail.evaluation.full_pipeline_cost = detail.pipeline_usage.full_pipeline.estimated_cost
     detail.evaluation.full_pipeline_cost_reason = (
         'Estimate includes all incurred pipeline calls and any inherited extraction.'
@@ -93,19 +95,26 @@ def _execution_progress(conditions: list[BenchmarkCondition]) -> Coverage:
         failed=outcomes['provider_failure'] + outcomes['parse_failure'] + outcomes['validation_failure'])
 
 
-def _attach_reference_cost(detail: 'RunDetail', bundle: Bundle, retained: VerifiedV4Run) -> None:
+def _attach_cost_coverage(detail: 'RunDetail', bundle: Bundle, retained: VerifiedV4Run) -> None:
     from .run_inspection import ReferenceCostEstimate
 
+    assert isinstance(bundle.plan, RunPlan) and detail.pipeline_usage is not None
+    pricing = None if bundle.plan.evidence_stage else _reference_pricing(bundle.plan)
+    if pricing is not None:
+        total = estimate_at_reference_rate(retained, detail.attempts, pricing, bundle=bundle)
+        if total is not None:
+            detail.reference_cost = ReferenceCostEstimate(total=total, currency=pricing.currency,
+                source_url=pricing.source_url, retrieved_at=pricing.retrieved_at)
+    if detail.pipeline_usage.full_pipeline.unpriced_attempts and detail.reference_cost is None:
+        detail.partial_pipeline_cost = describe_partial_pipeline_cost(bundle, retained, pricing)
+
+
+def _reference_pricing(plan: RunPlan) -> Pricing | None:
     try:
         pricing = run_pricing()
     except ValueError:
-        return
-    if pricing is None or pricing.model != bundle.plan.settings.model:
-        return
-    total = estimate_at_reference_rate(retained, detail.attempts, pricing, bundle=bundle)
-    if total is not None:
-        detail.reference_cost = ReferenceCostEstimate(total=total, currency=pricing.currency,
-            source_url=pricing.source_url, retrieved_at=pricing.retrieved_at)
+        return None
+    return pricing if pricing is not None and pricing.model == plan.settings.model else None
 
 
 def inspect_frozen_input(workload: BenchmarkWorkload, identity: str) -> 'RunObservation | None':
