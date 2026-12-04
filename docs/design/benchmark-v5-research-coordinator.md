@@ -287,3 +287,50 @@ study-level bindings while reusing the existing worker, evaluator and scoring
 reports.
 [V5 Case and Evaluation workflow](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/docs/workflows/benchmark-v5.md) ·
 [Retained-upstream evaluation](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/docs/design/benchmark-v5-retained-upstream.md)
+
+## Q7 · Shared authorization, resource allocation and termination
+
+Use one human-approved research grant with bounded delegation to native Case
+Generation, Evaluation and Coordinator reasoning operations. Bind the research
+mandate, permitted operations, aggregate paid-attempt and expenditure
+ceilings, deadline, concurrency limits and applicable execution policies.
+
+### Authorization and accounting
+
+Reuse the existing task ledger and native authorization mechanisms. Trusted
+deterministic code validates each proposed operation against the grant,
+atomically reserves capacity and binds the derived authority to the resolved
+child digest. Reconcile retained attempts and receipts against the same ledger.
+Uncertain reservations remain charged under the existing continuation rules.
+Execution authority and disclosure authority are separate. Untouched custody
+and disclosure retain their independent owner authorization.
+
+The Coordinator allocates resources adaptively within the grant. Protect
+capacity for necessary controls, paired evaluation and final research
+interpretation. Draw eligible recovery from remaining study resources when
+the native continuation contract and original grant permit it. Use one
+active paid child workflow at a time initially, with bounded parallelism
+inside the native workflow. Only the human can expand the grant.
+
+### Termination
+
+Stop dispatch when the research objective is achieved, no scientifically
+useful action remains feasible, authorized resources are exhausted, the owner
+cancels, or a mandatory integrity stop applies. Apply the Q5 and Q6 adaptation
+rules when a Case fails, a hypothesis is disconfirmed, or a desired experiment
+exceeds current tool capabilities. Continue with the next defensible action
+when one fits the mandate and grant.
+
+Reconcile work in flight, retain partial findings and preserve the terminal
+rationale with the study record.
+
+### Rationale
+
+The task ledger already accounts for shared paid attempts and retains
+uncertain reservations. The Case batch workflow derives child authority from
+a committed template. The research grant carries this pattern across native
+workflows and Coordinator reasoning, with aggregate capacity and child
+bindings enforced through the same ledger.
+[Research authority ADR](../adr/0010-keep-research-artifacts-authoritative.md) ·
+[Case batch authority](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/private_client_graph/research/benchmark_v5/batch.py#L64-L114) ·
+[Shared reservation implementation](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/private_client_graph/research/live_accounting.py#L283-L319)
