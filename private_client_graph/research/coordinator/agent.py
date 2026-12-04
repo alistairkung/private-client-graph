@@ -205,6 +205,7 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
                 if implementation_active(directory, key):
                     reconcile_implementation(root, directory, plan, key=key)
             study.initial_fixed_baseline()
+            study.initial_recovery_round()
             _work(study, reason)
         except (BaselineEvaluationError, CapacityError, BudgetExceeded) as error:
             terminal = _stop_reason(study)
@@ -321,6 +322,18 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                     'runtime': 'Pinned offline Python, standard library and baseline application dependencies.'}
                 if remaining_rounds == 0 and not state['open_rounds']:
                     unavailable.update(('commit_round', 'implement_rsi'))
+                if policy.live.retry_untested_round:
+                    unavailable.add('commit_round')
+                    next_operation = study.pending_recovery_operation()
+                    if next_operation is not None:
+                        names = (next_operation,)
+                        feedback = f'Use {next_operation} for the authorized retained round.'
+                    state['rsi']['recovery'] = {
+                        'round_id': policy.live.retry_untested_round.round_id,
+                        'instruction': 'Retry the retained intervention through implementation and paired Evaluation. '
+                                       'Use the unchanged hypothesis and success criteria. If implementation or trusted '
+                                       'admission fails, preserve the hypothesis as untested and close the round.',
+                    }
         else:
             unavailable.add('inspect_fixed_case')
         if policy.live is not None:
@@ -630,6 +643,8 @@ def _apply(study: Study, directory: Path, name: str, action: Contract, notebook:
         status = study_status(study.root)
         if status['active_children']:
             raise ValueError('Reconcile or cancel active native work before finishing')
+        if study.pending_recovery_operation() is not None:
+            raise ValueError('Resolve the authorized retained round before finishing')
         policy = study.plan.spec.rsi_study
         if action.reason == 'objective_achieved' and policy is not None and policy.stopping_condition is None:
             raise ValueError('A successful round is a checkpoint; continue until a granted stopping condition or real limit')
