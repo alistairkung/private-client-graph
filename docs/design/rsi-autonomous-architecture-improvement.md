@@ -2,7 +2,7 @@
 
 Design draft. The owner resolves one consequential question at a time. Each
 agreed decision, rationale, constraint and implication is recorded here and
-pushed before the next question. Q1 through Q6 are agreed. Q7 is open.
+pushed before the next question. Q1 through Q7 are agreed. Q8 is open.
 
 ## Research objective
 
@@ -188,8 +188,8 @@ explanations and qualitative selection reasons. Its first live study made
 136 inspections across 21 distinct queries and commissioned zero Cases.
 PR #279 adds notebook recall and operational progress and capacity protections.
 RSI can reuse those mechanisms while defining substantive progress across its
-broader workflow. Detailed capacity allocation, stopping and recovery rules
-remain open for Q7.
+broader workflow. Q7 records the capacity allocation, stopping and recovery
+rules.
 [Hypothesis design](https://github.com/alistairkung/private-client-graph/blob/b68dd2744b5f92dfd279e543fcb56c690b2c1a20/docs/design/benchmark-v5-research-coordinator.md#q3--hypothesis-generation-and-prioritization) ·
 [Coordinator research contracts](https://github.com/alistairkung/private-client-graph/blob/7371933a06363687afb28831bf1ec7326ee6b598/private_client_graph/research/coordinator/contracts.py#L16-L96) ·
 [Progress recovery](https://github.com/alistairkung/private-client-graph/blob/7c7335ed854ea39a658ac40ef00d15f96a990903/docs/workflows/benchmark-v5-research-coordinator.md#progress-recovery)
@@ -460,3 +460,73 @@ Reuse these boundaries and integrate them through the Coordinator. Treat
 the limits of the standalone lanes as capability evidence for the design.
 [Published package provisioning](https://github.com/alistairkung/private-client-graph/blob/cda54e8be44a612dcc737b4cd6b0a15c2c2b0592/docs/workflows/rsi-capability-provisioning.md#owner-command-and-protected-evaluation) ·
 [Published implementation contract](https://github.com/alistairkung/private-client-graph/blob/2e5411a3a294a267270e687e7c1ceeb59f98d6ea/private_client_graph/rsi/contracts.py#L23-L43)
+
+## Q7 — How does RSI allocate the study grant and decide when to stop?
+
+**Agreed decision**. The owner authorizes an overall study grant. Within it,
+the Coordinator chooses how to allocate resources among investigation, Case
+Generation, implementation, capability provisioning, Evaluation, recovery and
+interpretation. Phase budgets, iteration counts and generation limits apply
+where the owner mandate specifically requires them. The default objective is
+continuous application-oriented improvement within the grant.
+
+### Resource protection
+
+Before opening a formal round, establish a credible path within the available
+time and resources through required implementation, provisioning, confirmation,
+paired Evaluation and interpretation. Protect independently authorized final
+Evaluation capacity from discretionary development spending.
+
+Distinguish expected expenditure for planning, conservative allowances to
+complete required work, hard authorization reservations before dispatch, and
+settled expenditure and remaining authority. Use dynamic reservations and
+release unused capacity after verified settlement. Consider optional retries,
+remediation and extended qualification in planning. Reserve them when selected
+and protect whatever contingency the committed comparison requires.
+
+The Coordinator can choose a smaller scientifically meaningful experiment
+when a larger one is infeasible. Preserve scientific commitments and promotion
+requirements. A material change to the experiment needs a new commitment under
+Q2, with the original outcome or shortfall retained. Apply hard spending limits
+before dispatch and keep capacity already committed to required downstream work
+available to that work.
+
+### Continuation and recovery
+
+Use the existing Coordinator notebook, job lifecycle, reservation, settlement
+and progress protections. Preserve findings, candidate lineage, experimental
+commitments and accounting across interruption and resumption. Continuing an
+existing operation uses its retained identity and authority. A new experiment
+has its own commitment under the study grant. Keep the reservation for an
+uncertain provider dispatch until reconciliation and prevent duplicate dispatch.
+
+Promotion is a milestone. Failed implementations, rejected Cases, refutations
+and inconclusive experiments supply evidence for adaptation. At each checkpoint
+the Coordinator chooses the next useful authorized action, including recovery,
+branching or a new experiment, while a feasible action remains.
+
+### Termination
+
+Stop when the precommitted study-level scientific stopping condition is met,
+no informative authorized action remains feasible, a hard resource limit or
+deadline prevents further useful dispatch, the owner cancels, or an integrity
+failure prevents safe continuation. Treat the budget as a ceiling and close
+the study when its stopping rules apply.
+
+Reconcile outstanding work using retained receipts. Preserve partial findings
+and the last eligible incumbent. Produce a verified summary of outcomes,
+limitations, expenditure and unresolved research directions. Include
+unreconciled items with their retained status.
+
+### Rationale and implications
+
+The Coordinator already protects downstream work atomically during reservation
+and reconciles reservations and receipts during verification. PR #279 extends
+the protection to prospective commissioning, paired Evaluation and
+interpretation. Local RSI dispatch at `d60bcc9f` reuses the ledger for a
+committed coding job and reconciles interrupted launches. Extend those
+mechanisms across RSI capabilities and preserve an audit trail for resource and
+scientific decisions. Q8 will define the first study's numerical grant,
+scientific stopping conditions and protected final Evaluation allowance.
+[Coordinator reservation and settlement](https://github.com/alistairkung/private-client-graph/blob/7c7335ed854ea39a658ac40ef00d15f96a990903/private_client_graph/research/coordinator/authority.py#L244-L347) ·
+[Progress and capacity protections](https://github.com/alistairkung/private-client-graph/blob/7c7335ed854ea39a658ac40ef00d15f96a990903/docs/workflows/benchmark-v5-research-coordinator.md#progress-recovery)
