@@ -1,10 +1,8 @@
 # RSI autonomous architecture improvement
 
-Design draft. The owner resolves one consequential question at a time. Each
-agreed decision, rationale, constraint and implication is recorded here and
-pushed before the next question. Q1 through Q8 are agreed and the design
-grill is closed. The numerical study grant is pending integration and
-receipt review.
+Q1–Q8 are agreed. The owner accepted the readiness audit and authorized
+provider-free integration on 4 December 2026. Live study authority remains
+separately gated on integration, receipt review and available balances.
 
 ## Research objective
 
@@ -573,8 +571,10 @@ original promotion criteria.
 
 ### Resource evidence and authority
 
-The proposed aggregate USD 1,075 ceiling and its development and final
-allowances are planning proposals. Before recommending a grant, review the
+Use the planning ceilings in the first study implementation and resource
+plan. Development allows up to USD 35 on DeepSeek and USD 16 on OpenRouter.
+The independent final plan protects USD 12 on each provider. These amounts
+are contingent on verified dispatch bounds and current balances. Review the
 retained Case Generation, implementation and Evaluation receipts. Report
 observed expenditure by operation, qualification yield and attrition, actual
 usage or expenditure against reservation, standard and extended qualification
@@ -589,6 +589,18 @@ histories as initial sizing assumptions. Qualify the resulting coverage for
 the intended claim under Q4 and Q5. Preserve scientific qualification,
 reference independence, canonical Evaluation and hard authorization
 enforcement when revising the estimate.
+
+### Fixed development mode
+
+The same Coordinator loop can run against one owner-pinned roster of
+qualified development Cases, with no discretionary Case Generation in
+that mode. Existing v4 development material may be projected into canonical
+Evaluation from its verified Sources and original qualification. Keep its
+historical architecture outputs and findings out of both agents' context.
+Findings from the reused roster describe fixed-benchmark optimization.
+Full hypothesis-driven research still requires its own fresh Case
+commissioning and confirmation. Both modes preserve the owner-side final
+Evaluation against the original baseline.
 
 ### Provider-free readiness gate
 
