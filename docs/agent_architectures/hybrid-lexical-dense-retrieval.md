@@ -1,6 +1,6 @@
 # Lexical–dense retrieval for Hybrid Reconciliation
 
-**Design grill in progress.** Q1 is agreed. Q2 through Q4 remain open. Implementation and live execution require separate approval.
+**Design grill in progress.** Q1 is agreed and Q2 is proposed. Q3 and Q4 remain open. Implementation and live execution require separate approval.
 
 ## Research question
 
@@ -33,8 +33,28 @@ The query-only census of 58 verified packets found exact one-to-one origin cover
 
 Joining by relationship alone would collapse endpoint and finding searches before fusion. Grouping all dense inputs under one lexical query would require another dense aggregation rule and could mix unrelated origins. A new shared query planner could make the pre-encoding distinction explicit, but would expand the change into byte-bound historical code. The existing origin join identifies the same search through both approved encodings and keeps the implementation at the ranking boundary.
 
+## Q2 · Reciprocal Rank Fusion
+
+**Proposed.** Use one versioned, equal-weight RRF policy with a fixed rank constant of 60. Fuse the two native ordered lists for each aligned query pair. For each eligible passage, add `1/(60 + rank)` for each backend that returned it, with one-based ranks and zero for a missing match. Use one contribution per backend. Supply one ordered list per pair to the existing relationship best-rank step. Fusing after relationship aggregation would allow agreement between hits from different queries. Fusing native score values would require a separate calibration policy. [Original RRF paper](https://cormack.uwaterloo.ca/cormack/cormacksigir09-rrf.pdf) · [Relationship best-rank implementation](../../private_client_graph/research/reconciliation_context.py#L47)
+
+In any pair with at most 25 passages, even a doubly ranked passage at rank 25 in both lists scores at least `2/85 ≈ 0.02353`. The highest dense-only score is `1/61 ≈ 0.01639`. Thus every BM25 match in that pair precedes every dense-only passage. Later best-rank and budget decisions still apply across the lists. The retained U8 packets each have 72 passages. At that depth a dense rank-one result can outrank a shared result near both tails. A smaller constant such as 10 would give individual top ranks more leverage even at qualified depths. Keep 60 as the conventional baseline for agreement and assess dense-only selections, omissions and proof coverage in the evaluator. The proposal uses a single configuration for both arms. [Frozen chunker](../../private_client_graph/research/source_passages.py) · [Canonical dense scope](dense-vector-hybrid-reconciliation.md#q3--vector-ranking-and-candidate-eligibility)
+
+The provider-free roster probe used frozen Sources and existing BM25 rankings. BM25 returned every passage in 547 of 826 qualified aligned pairs and 22 of 48 U8 pairs. No admitted pair had an empty lexical ranking in these retained inputs. Full candidate overlap establishes shared eligibility. Differences in rank, selected context and proof coverage require separate measurements.
+
+| Input or outcome | Proposed treatment |
+| --- | --- |
+| Passage in both lists | Add the two reciprocal ranks. |
+| Dense-only passage | Use its dense rank. Keep it eligible for the shared budget. |
+| Valid empty BM25 list | RRF yields the dense order. Preserve the empty list as part of the verified result. |
+| No aligned queries, an empty passage inventory, or no candidate that fits | Retain the existing `no_queries`, `no_matches` or `no_fit` disposition respectively, with the complete mandatory worker packet. |
+| Duplicate interval within a list, unexpected interval, or incomplete dense coverage of the frozen passage inventory | Reject as an integrity failure. BM25 hits must be a subset of the exhaustive dense ranking. An interval shared across the lists is scored once with both contributions. Overlap handling remains in context assembly. |
+| Missing, invalid or failed backend computation | Fail closed at the applicable freeze or verification boundary. Dispatch requires both verified results. |
+
+Compute the fused score and ordering with exact rational arithmetic. Serialize the fused score as a reduced integer `[numerator, denominator]` with a positive denominator. Sort by descending exact score, then frozen Source order, start offset and end offset. After sorting, the adapter can project the value to the existing `RankedPassage.score` float for compatibility. The assembler consumes the order and Source intervals. The rational value governs the combined commitment and native score traces retain their existing hexadecimal framing. [Ranked passage contract](../../private_client_graph/research/retrieval.py#L73) · [Native ranking commitments](../../private_client_graph/research/retrieval_run.py#L136)
+
+For one aligned pair, suppose BM25 ranks B, A and dense ranks A, B, C, D. A and B each score `123/3782 ≈ 0.03252`, followed by C at `1/63` and D at `1/64`. If A's Source interval precedes B's in frozen order, the fused order is A, B, C, D.
+
 ## Remaining grill decisions
 
-- **Q2** will specify rank fusion, candidate eligibility, scoring, ordering and empty or failed backend outcomes.
 - **Q3** will specify the combined receipt, immutable bindings and independent replay. The existing backend scores and selectors stay available for verification.
 - **Q4** will specify paired reporting, evaluator-only retrieval and cost diagnostics, and provider-free acceptance. Each frozen Run uses the [existing combined approval](../workflows/benchmark-v4.md#run-and-approve-benchmark-v4) with independent graph and semantic ceilings. Run Arm A first to make compatible sealed judgments available to Arm B.
