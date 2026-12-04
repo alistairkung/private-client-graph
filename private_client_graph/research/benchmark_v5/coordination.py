@@ -131,8 +131,8 @@ def _decision(request: CaseRequest, journal: Journal, slot: str, stage: Literal[
 
 
 def _rejected_action(feedback: dict, raw: dict, action: str) -> dict:
-    return {**feedback, 'errors': [issue(['arguments'], f'{action}_rejected', feedback['reason'])],
-            'latest_rejected_submission': raw}
+    return {**feedback, 'errors': feedback.get('errors') or [
+        issue(['arguments'], f'{action}_rejected', feedback['reason'])], 'latest_rejected_submission': raw}
 
 
 def _draft_repair(state: State, decision: ConstructionDecision) -> tuple[State, dict]:
@@ -372,7 +372,11 @@ def _verify_construction(request: CaseRequest, journal: Journal, state: State, s
                          decision: ConstructionDecision) -> tuple[dict, dict[str, str], bool]:
     sources = {source['id']: source['text'] for source in state['sources']}
     ids = {row.source_id for row in decision.findings}
-    if not ids or len(ids) != len(decision.findings) or any(
+    if request.limits.construction_handoff:
+        errors = _verification_proposal_errors(decision.findings, sources)
+        if errors:
+            return {'status': 'rejected', 'reason': errors[0]['message'], 'errors': errors}, {}, False
+    elif not ids or len(ids) != len(decision.findings) or any(
             not _exact_basis(row, sources) for row in decision.findings):
         return _rejected('Verification requires a distinct affected Source and exact documentary citations'), {}, False
     packet = {**_documentary_input(state), 'findings': [row.model_dump(mode='json') for row in decision.findings]}
@@ -401,6 +405,34 @@ def _verify_construction(request: CaseRequest, journal: Journal, state: State, s
     approved = {row.source_id: row.author_instruction for row in result.findings
                 if row.decision == 'confirmed' and row.author_instruction}
     return {'status': 'verified', 'findings': result.model_dump(mode='json')['findings']}, approved, True
+
+
+def _verification_proposal_errors(findings: tuple[ConstructionFinding, ...], sources: dict[str, str]) -> list[dict]:
+    if not findings:
+        return [issue(['arguments', 'findings'], 'missing_finding', 'Submit at least one exact-cited finding')]
+    seen: dict[str, int] = {}
+    errors = []
+    for index, finding in enumerate(findings):
+        path: list[str | int] = ['arguments', 'findings', index]
+        if finding.source_id not in sources:
+            errors.append(issue([*path, 'source_id'], 'unknown_source', 'Choose an affected Source from this revision'))
+        if finding.source_id in seen:
+            errors.append(issue([*path, 'source_id'], 'duplicate_source',
+                                f'Source already appears at findings[{seen[finding.source_id]}]. Submit one finding '
+                                'per affected Source with the relevant exact citations.'))
+        else:
+            seen[finding.source_id] = index
+        if not any(member.source_id == finding.source_id for member in finding.basis):
+            errors.append(issue([*path, 'basis'], 'missing_affected_source_citation',
+                                'Include at least one verbatim citation from the affected Source'))
+        for item, member in enumerate(finding.basis):
+            if member.source_id not in sources:
+                errors.append(issue([*path, 'basis', item, 'source_id'], 'unknown_source',
+                                    'Choose a citation Source from this revision'))
+            elif not exact(member, sources):
+                errors.append(issue([*path, 'basis', item, 'quote'], 'non_exact_quote',
+                                    'Copy verbatim Source body text using inspect_source'))
+    return errors
 
 
 def _exact_basis(finding: ConstructionFinding, sources: dict[str, str]) -> bool:

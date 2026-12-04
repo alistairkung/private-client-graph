@@ -39,6 +39,10 @@ def construction_route() -> ModelRoute:
                                     output_limit=CONSTRUCTION_OUTPUT, timeout_seconds=240))
 
 
+def construction_repair_route() -> ModelRoute:
+    return construction_route().model_copy(update={'output_limit': 8192})
+
+
 def resolve_qualification(profile: Qualification) -> Qualification:
     return profile.model_copy(update={
         'designer': resolve_route(profile.designer),

@@ -161,15 +161,18 @@ def test_unconfirmed_finding_cannot_modify_a_frozen_matter(tmp_path):
     assert verify(destination, history, result['id']) == result
 
 
-def test_full_continuation_uses_wire_validation_and_live_reservations(tmp_path, monkeypatch):
+@pytest.mark.parametrize('handoff', (False, True))
+def test_full_continuation_uses_wire_validation_and_live_reservations(tmp_path, monkeypatch, handoff):
     history, destination = tmp_path / 'donor', tmp_path / 'continuation'
     identity, original = _original(history)
     destination.mkdir(mode=0o700)
     task = initialize_task(destination, 'HTTP-only continuation fixture')
     limits = Limits.model_validate({
-        'attempts': 95, 'repairs': 1, 'max_usd': '20',
-        'total_input_tokens': 95 * 65_536, 'total_output_tokens': 1_000_000,
-        'input_context': {},
+        'attempts': 103 if handoff else 95, 'repairs': 1, 'max_usd': '45' if handoff else '20',
+        'total_input_tokens': (103 if handoff else 95) * 65_536,
+        'total_output_tokens': 1_200_000 if handoff else 1_000_000,
+        'input_context': {}, 'native_construction': handoff,
+        'construction_handoff': 'pcg-v5-construction-handoff-v1' if handoff else None,
         'tool_execution': {'stages': ['author', 'review'], 'model_turns': 2, 'tool_actions': 2,
                            'input_tokens': 131072, 'output_tokens': 16384},
     })
@@ -216,7 +219,11 @@ def test_full_continuation_uses_wire_validation_and_live_reservations(tmp_path, 
             return {'findings': [{**affected, 'decision': 'confirmed', 'author_instruction': 'Complete the attestation.'}]}
         if title == 'DocumentaryText':
             assert payload['prior_version']['text'].endswith('Signed [name].')
-            assert {'matter', 'utility', 'construction_audit'}.isdisjoint(payload)
+            assert set(payload) == {'participant', 'date', 'purpose', 'known_facts', 'received',
+                                    'prior_version', 'documentary_defect'}
+            if handoff:
+                assert body['model'] == 'openai/gpt-5.5' and body['max_tokens'] == 8192
+                assert 'paraphrase that preserves the defect' in body['messages'][0]['content']
             return {'title': 'Appointment'}  # Force an authorized author correction.
         if title == 'AgentTurn' and 'participant' in payload['original_input']:
             return {'reflection': 'Supply the missing document body.', 'action': {
@@ -253,7 +260,9 @@ def test_full_continuation_uses_wire_validation_and_live_reservations(tmp_path, 
     def send(url, **options):
         body = options['json']
         wire = json.loads(body['messages'][1]['content'])
-        if 'required_json_schema' in wire:
+        if 'tools' in body:
+            title = 'ConstructionDecision'
+        elif 'required_json_schema' in wire:
             title = wire['required_json_schema']['title']
         else:
             native = body['response_format']['json_schema']
@@ -261,12 +270,25 @@ def test_full_continuation_uses_wire_validation_and_live_reservations(tmp_path, 
                 title = 'AgentTurn'
             else:
                 title = {'pcg_case_author': 'DocumentaryText', 'pcg_case_review': 'ReviewerResponse',
-                         'pcg_case_adjudicate': 'Adjudication', 'pcg_case_triage': 'Triage'}[native['name']]
+                         'pcg_case_adjudicate': 'Adjudication', 'pcg_case_triage': 'Triage',
+                         'pcg_case_audit_construction': 'DocumentaryAudit',
+                         'pcg_case_verify_construction': 'ConstructionVerification'}[native['name']]
         calls.append(title)
         assert task_state(Path(task['ledger']))['used'] == len(calls)
         reply = response_for(title, wire['documentary_input'], body)
+        message = {'content': json.dumps(reply)}
+        finish = 'stop'
+        if 'tools' in body:
+            action = reply.pop('action')
+            name = {'repair': 'repair_sources', 'verify': 'verify_construction'}.get(action, action)
+            args = reply.pop('assessment_read', {})
+            if action == 'repair':
+                args['targets'] = ['deed']
+            message = {'tool_calls': [{'id': f'fixture-{len(calls)}', 'type': 'function', 'function': {
+                'name': name, 'arguments': json.dumps({**args, **reply})}}]}
+            finish = 'tool_calls'
         return httpx2.Response(200, json={'model': body['model'], 'provider': body['provider']['only'][0],
-            'choices': [{'finish_reason': 'stop', 'message': {'content': json.dumps(reply)}}],
+            'choices': [{'finish_reason': finish, 'message': message}],
             'usage': {'prompt_tokens': 1500, 'completion_tokens': 500, 'cost': '0.005'}},
             request=httpx2.Request('POST', url))
 

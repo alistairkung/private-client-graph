@@ -201,11 +201,15 @@ class Limits(Contract):
     total_output_tokens: int | None = Field(default=None, gt=0, exclude_if=lambda value: value is None)
     input_context: InputContextPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
     native_construction: bool = Field(default=False, exclude_if=lambda value: not value)
+    construction_handoff: Literal['pcg-v5-construction-handoff-v1'] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def one_correction_policy(self):
         if sum(bool(policy) for policy in (self.remediation, self.output_retries, self.tool_execution)) > 1:
             raise ValueError('Choose one correction policy')
+        if self.construction_handoff and not self.native_construction:
+            raise ValueError('Construction handoff requires native construction tools')
         return self
 
 

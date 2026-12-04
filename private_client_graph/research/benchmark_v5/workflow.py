@@ -21,7 +21,7 @@ from .agent_execution import execute_tool_task
 from .contracts import (Adjudication, CaseRequest, Contract, Dispute, DisputeKind, DisputeReview, DocumentaryText, MatterPlan,
                         ModelRoute, Qualification, Reference, Stage, Triage)
 from .evidence_resources import EVIDENCE_POLICY, attempt_evidence, native_evidence_route
-from .providers import CONSTRUCTION_MODEL, Packet
+from .providers import CONSTRUCTION_MODEL, Packet, construction_repair_route
 from .qualification import adjudication_input, exact, qualify, votes
 from .reviewer import ReviewerResponse, canonicalize_review
 from .remediation import (ArtifactIssue, Diagnostic, OutputContractFailure, RemediationFailure,
@@ -141,6 +141,16 @@ PROMPTS = {
                            'uncertainty. This is a construction audit; do not assess reference correctness, formal '
                            'proof coverage, commissioning success or admission.'),
 }
+
+_REPAIR_AUTHOR_PROMPT = (
+    'For the specific verified defect, first compare the prior version with the document date, intended '
+    'author or speaker, local facts, and purpose. In the revised text resolve the underlying contradiction '
+    'or omission. A paraphrase that preserves the defect is insufficient. Keep the original date, established '
+    'facts, and unrelated content. When a prior instrument is quoted or recited, clearly distinguish the '
+    'original speaker and time from the speaker and time of this document. Before returning, reread the '
+    'revised text for the same defect and for new contradictions. Stay within the dated participant-local brief.'
+)
+
 
 _RELATIONSHIP_DEFINITIONS: dict[RelationshipType, str] = {
     'parent_of': 'From parent to child.',
@@ -272,15 +282,13 @@ def _design_input(request: CaseRequest, inventory: list[dict]) -> dict:
 
 
 def _round_routes(profile: Qualification, journal: Journal, *, native_evidence=False) -> list[ModelRoute]:
-    limits = journal.limits
     stages: list[tuple[Stage, ModelRoute]] = [
-        *(('author', profile.author) for _ in range(profile.max_sources)),
         *(('review', seat.route) for seat in profile.seats),
         ('adjudicate', profile.adjudicator), ('triage', profile.adjudicator),
     ]
     if profile.search_followup:
         stages.append(('search_plan', profile.adjudicator))
-    routes: list[ModelRoute] = []
+    routes = _author_capacity(profile.author, journal) * profile.max_sources
     for stage, route in stages:
         if native_evidence and stage in {'adjudicate', 'triage'}:
             caps = EVIDENCE_POLICY.adjudication if stage == 'adjudicate' else EVIDENCE_POLICY.triage
@@ -288,6 +296,23 @@ def _round_routes(profile: Qualification, journal: Journal, *, native_evidence=F
         else:
             routes.extend(_task_routes(stage, route, journal))
     return routes
+
+
+def _author_capacity(route: ModelRoute, journal: Journal) -> list[ModelRoute]:
+    normal = _task_routes('author', route, journal)
+    if not journal.limits.construction_handoff:
+        return normal
+    repair_route = construction_repair_route()
+    direct = _task_routes('author', repair_route, journal)
+    # At preflight the coordinator has not verified any targets. Reserve both possible paths per slot.
+    shared_slots = min(len(normal), len(direct))
+    shared_bound = repair_route.model_copy(update={
+        'input_limit': max(route.input_limit, repair_route.input_limit),
+        'output_limit': max(route.output_limit, repair_route.output_limit),
+        'input_usd_per_million': max(route.input_usd_per_million, repair_route.input_usd_per_million),
+        'output_usd_per_million': max(route.output_usd_per_million, repair_route.output_usd_per_million),
+    })
+    return [shared_bound] * shared_slots + normal[shared_slots:] + direct[shared_slots:]
 
 
 def _task_routes(stage: Stage, route: ModelRoute, journal: Journal) -> list[ModelRoute]:
@@ -367,8 +392,10 @@ def _authors(request: CaseRequest, journal: Journal, state: State) -> State:
                 payload['prior_version'] = state['authored'][brief.id]
         draft = state.get('draft_revision', 0)
         prefix = f'r{revision}-draft-{draft}' if not revision and draft else f'r{revision}'
-        answer = _ask(journal, f'{prefix}-author-{brief.id}', 'author', payload,
-                      request.qualification.author, DocumentaryText)
+        direct_repair = bool(request.limits.construction_handoff and revision and defect)
+        route = construction_repair_route() if direct_repair else request.qualification.author
+        answer = _ask(journal, f'{prefix}-author-{brief.id}', 'author', payload, route, DocumentaryText,
+                      prompt_suffix=_REPAIR_AUTHOR_PROMPT if direct_repair else None)
         return brief.id, answer.model_dump()
 
     while len(outputs) != len(plan.sources):
@@ -547,8 +574,11 @@ def stage_packet(stage: Stage, payload: dict, route: ModelRoute, contract: type[
 
 
 def _ask(journal: Journal, slot: str, stage: Stage, payload: dict, route: ModelRoute, contract: type[T],
-         *, validate: Callable[[T], None] | None = None, native_evidence=False) -> T:
+         *, validate: Callable[[T], None] | None = None, native_evidence=False,
+         prompt_suffix: str | None = None) -> T:
     packet = stage_packet(stage, payload, route, contract)
+    if prompt_suffix:
+        packet = packet.model_copy(update={'prompt': f'{packet.prompt}\n{prompt_suffix}'})
     if native_evidence:
         result = contract.model_validate(attempt_evidence(slot, packet, journal.attempt, journal.retain,
                                                           managed_context=True).output)

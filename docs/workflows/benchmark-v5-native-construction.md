@@ -39,3 +39,50 @@ A complete and unambiguous audit can be recovered from the explicit observed wra
 The [native continuation limits](../../research/protocols/benchmark-v5-feasibility/native-construction-continuation.yml) bind one diagnostic continuation of the existing admitted but incomplete development Matter. No new Matter is commissioned. The fixture used the retained six response failure classes through the actual production adapter, replacing only HTTP. On the retained Matter it progressed through the malformed audit wrapper and invalid tool submissions to independent verification, a scoped rewrite, five fresh blind reviews, native Evidence, triage, utility, and replay. This exercise used 25 simulated requests and verified 112 continuation records. It does not establish that the live model will choose the same judgments or actions.
 
 The protected maximum path covers **103 provider attempts, 6,750,208 input tokens, 1,089,536 output tokens and USD 38.203392 reserved over 240 minutes**. It gives the retained construction ten frontier turns including the initial audit, and up to ten frontier turns after a changed freeze. It protects one independently authorized revision and one fresh qualification round, including the existing author and reviewer corrections and bounded Evidence escalation. Completion requires adequate construction and utility, the mandatory commissioning criteria and full independent qualification. A diagnostic stops within the approved authority and retains the reasons, historical outcomes and original admission. Exact-head CI and distinct live approval are required before dispatch.
+
+
+## Follow-up after the live native continuation
+
+The committed native tool path reached independent verification and an authorized
+rewrite. The first verification proposal repeated two affected Source IDs. Every
+citation in the request was exact. The combined Source-or-citation diagnostic
+did not identify the duplicate fields. The revised meeting minutes cleared their
+unfinished fields. The revised deed replaced the original contradictory recital
+with another first-person statement that the speaker's death had already
+occurred. Five fresh blind reviewers agreed on 17 propositions, and independent
+adjudication approved 17 formal proof targets. Independent utility assessment
+and construction verification still identified the defect. The revision remains
+diagnostic, and the original admission is retained.
+
+The optional `pcg-v5-construction-handoff-v1` contract reports the exact native
+argument path for each repeated or unknown Source ID, missing affected-Source
+citation, and quotation mismatch. It returns the rejected tool call for
+replanning. A rejected proposal uses no verifier slot and cannot authorize
+rewriting. The per-Source verification and independent authorization gates are
+unchanged. The audit still records valid, exact-cited findings when a checklist
+field or the top-level findings allowance fails.
+
+GPT-5.5 stays on the pinned OpenAI route at high reasoning for the coordinator
+and audit. The same model is used with 8,192 completion tokens only for direct
+documentary repairs. Those isolated calls receive the dated participant-local
+brief, the affected document and the independently approved instruction. The
+author is asked to compare voice, date and facts with the prior document and then
+reread the proposed repair for an equivalent recurrence of the defect.
+Dependency-only authoring and all independent assessor routes keep their
+existing commitments. No comparative reliability estimate can be inferred from
+these sequential runs. The retained live run establishes that GPT-5.5 could use
+the native tool path and recover from the initial action rejection in this Matter.
+
+The [follow-up protocol](../../research/protocols/benchmark-v5-feasibility/construction-handoff-continuation.yml)
+binds one new development-only continuation from the same original immutable
+admission. It authorizes no new Matter, Source extension or broader reauthoring.
+It protects one independently authorized revision, one full fresh qualification
+round and ten construction decisions per revision. The ceiling is 103 provider
+attempts, USD 43.948032 reserved, 6,750,208 input tokens, 1,150,976 completion
+tokens and 240 minutes. It reserves each author slot against both the direct
+repair and dependency-only paths, including their different corrective-turn
+allowances. Each dispatch still charges its own committed route reservation.
+Completion requires an adequate independent utility assessment, all
+qualification gates and both original measurable criteria. The prior live
+outcome is immutable. Dispatch requires new owner authorization and passing
+exact-head CI.

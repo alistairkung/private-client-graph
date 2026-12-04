@@ -24,11 +24,13 @@ def test_native_tools_preserve_audit_findings_and_recover_action_feedback(tmp_pa
     task = initialize_task(destination, 'offline native tools')
     limits = Limits.model_validate({'attempts': 103, 'max_usd': '45', 'repairs': 1,
                                     'total_input_tokens': 7_000_000, 'total_output_tokens': 1_200_000,
-                                    'input_context': {}, 'native_construction': True})
+                                    'input_context': {}, 'native_construction': True,
+                                    'construction_handoff': 'pcg-v5-construction-handoff-v1'})
     plan = prepare(history, identity, original, limits)
     authority = LiveAuthority(plan_digest=plan.digest, task_cap=limits.attempts, approval_reference='HTTP only')
     finding = {'source_id': 'deed', 'reason': 'The attestation has an unfinished field.',
                'basis': [{'source_id': 'deed', 'quote': 'Signed [name].'}]}
+    repeated_finding = {**finding, 'basis': [{'source_id': 'deed', 'quote': 'Not in the deed.'}]}
     native = []
     operations = []
     payload = None
@@ -73,10 +75,21 @@ def test_native_tools_preserve_audit_findings_and_recover_action_feedback(tmp_pa
                 assert payload['feedback']['latest_rejected_submission']['output']['response']['action'] == 'stop'
                 message = {'tool_calls': [{'id': 'tool-6', 'type': 'function', 'function': {
                     'name': 'verify_construction', 'arguments': json.dumps({'rationale': 'Verify independently.',
+                                                                          'findings': [finding, repeated_finding]})}}]}
+            elif len(native) == 6:
+                feedback = payload['feedback']
+                assert {(tuple(row['path']), row['code']) for row in feedback['errors']} == {
+                    (('arguments', 'findings', 1, 'source_id'), 'duplicate_source'),
+                    (('arguments', 'findings', 1, 'basis', 0, 'quote'), 'non_exact_quote'),
+                }
+                assert feedback['latest_rejected_submission']['tool_calls'] == native[-1]['tool_calls']
+                assert 'repair_sources' not in functions
+                message = {'tool_calls': [{'id': 'tool-7', 'type': 'function', 'function': {
+                    'name': 'verify_construction', 'arguments': json.dumps({'rationale': 'Verify this exact finding.',
                                                                           'findings': [finding]})}}]}
             else:
                 assert payload['verified_repair_sources'] == []
-                message = {'tool_calls': [{'id': 'tool-7', 'type': 'function', 'function': {
+                message = {'tool_calls': [{'id': 'tool-8', 'type': 'function', 'function': {
                     'name': 'stop', 'arguments': '{"rationale":"Independent verification declined the finding."}'}}]}
             native.append(message)
         else:
@@ -104,8 +117,8 @@ def test_native_tools_preserve_audit_findings_and_recover_action_feedback(tmp_pa
     monkeypatch.setattr(httpx2,'post',send)
     result = run(destination, history, plan, 'native-feedback', CaseOpenRouter('fixture'), authority=authority)
     assert result['disposition'] == 'stopped_without_revision', result['reason']
-    assert operations == ['audit','verify'] and len(native) == 7
-    assert result['attempts'] == 9 and not result['panels']
+    assert operations == ['audit','verify'] and len(native) == 8
+    assert result['attempts'] == 10 and not result['panels']
     assert verify(destination, history, result['id']) == result
 
 
