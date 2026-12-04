@@ -7,7 +7,7 @@ from private_client_graph.models.canonical_graph import CanonicalGraph
 from private_client_graph.research.agent_designs import HYBRID_RECONCILIATION, get_agent_design
 from private_client_graph.research.artifacts import Bundle
 from private_client_graph.research.results import ResearchResult
-from private_client_graph.research.run_plan import ObservationSlot, RunPlan
+from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.workbench.dense_experiment import (
     ARMS, _comparator_bundles, _matched_input_savings, _publication, _semantic_settled, _transitions,
 )
@@ -15,13 +15,12 @@ from private_client_graph.workbench.dense_experiment import (
 
 def test_dense_progression_observes_loss_of_a_published_graph_and_recovery():
     sample = 'v4_A2_fresh_01'
-    plan = RunPlan.model_construct(planned_slots=[ObservationSlot(observation_id=sample, sample_id=sample,
-        case_id='A2', configuration='noop', repetition=1)])
     published = ResearchResult(sample_id=sample, case_id='A2', cohort='fresh',
         graph=CanonicalGraph(entities=[], relationships=[], evidence=[]))
     failed = ResearchResult(sample_id=sample, case_id='A2', cohort='fresh', status='provider_error')
-    before = _publication(SimpleNamespace(plan=plan, results=lambda: [published.model_dump()]))
-    after = _publication(SimpleNamespace(plan=plan, results=lambda: [failed.model_dump()]))
+    before = _publication(SimpleNamespace(observations=[SimpleNamespace(sample_id=sample, result=published, status='scored')]))
+    after = _publication(SimpleNamespace(observations=[SimpleNamespace(sample_id=sample, result=failed,
+        status='provider_failure')]))
 
     assert _transitions(before, after) == {'newly_unavailable': ['v4_A2'], 'newly_available': [],
         'outcome_transitions': {'v4_A2': ['completed', 'provider_error']}}
@@ -39,6 +38,7 @@ def test_dense_progression_requires_both_sides_of_every_matched_usage(missing_si
     side = control if missing_side == 'control' else treatment
     side['b'] = {'response': {'usage': {}}}
     assert _matched_input_savings(control, treatment) is None
+    assert _matched_input_savings(control, treatment, frozenset({'b'})) == Decimal('0.2')
 
 
 def test_dense_characterization_distinguishes_sealed_judge_failure_from_interruption():

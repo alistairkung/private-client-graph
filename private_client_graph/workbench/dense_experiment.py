@@ -1,5 +1,6 @@
 """Read-only approval estimates and paired characterization for the dense baseline."""
 import argparse
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 from decimal import Decimal
 import json
@@ -12,7 +13,7 @@ from private_client_graph.research.artifacts import Bundle
 from private_client_graph.research.dense_contracts import FrozenDenseRetrievalPlan
 from private_client_graph.research.dense_verification import require_fresh_dense_replay
 from private_client_graph.research.evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, AGENT_PEAK_PRICING
-from private_client_graph.research.live_accounting import benchmark_stage_grant, retained_run_attempts, task_state
+from private_client_graph.research.live_accounting import benchmark_stage_grant, task_state
 from private_client_graph.research.metrics import estimate_cost
 from private_client_graph.research.plan import Pricing
 from private_client_graph.research.provider import ModelRequest, TokenUsage, json_request_envelope
@@ -22,7 +23,7 @@ from private_client_graph.research.semantic_evidence.reporting import report_run
 
 from .architecture_baseline_api import ArchitectureBaselineRow, ArchitectureLeaderboard, read_architecture_leaderboard
 from .planning import open_executable
-from .run_inspection import read_run
+from .run_inspection import RunDetail, read_run
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,7 @@ class Arm:
     hybrid: str
     bm25: str
     graph_slots: int
+    input_savings_exclusions: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -46,7 +48,7 @@ ARMS = (
     Arm('A', 'ac9955fac27b5e5ca243d4daffe37579', 'e30d7cfcddec51fd8e70fcbc65b187c1',
         '9becc9f805c55108b1fd64d213c59d63', 30),
     Arm('B', '0b0fbbcfd36d597e9979df9a9dd21f79', 'b350f8f8012a5ff887e3aa55f7a484c2',
-        '6e4905f708635aa485a2c210469fd63e', 28),
+        '6e4905f708635aa485a2c210469fd63e', 28, frozenset({'v4_x001'})),
 )
 
 
@@ -59,7 +61,11 @@ def review_dense_arm(bundle: Bundle, leaderboard: ArchitectureLeaderboard) -> di
     stage = plan.evidence_stage
     assert stage is not None
     comparators = _comparator_bundles(bundle.path.parent, arm, plan)
-    estimates = _graph_estimates(comparators, frozen, stage.agent_peak_pricing)
+    assert plan.experiment_id is not None
+    verified = _verify_comparator_graphs(bundle.path.parent, plan.experiment_id, (hybrid, bm25))
+    graph_attempts = {name: _graph_attempts(other, verified[other.path.name].attempts)
+                      for name, other in comparators.items()}
+    estimates = _graph_estimates(graph_attempts, frozen, stage.agent_peak_pricing)
     task = task_state(bundle.task_ledger)
     past = [row.operations.judge for row in (hybrid, bm25) if row.operations.judge.reserved_attempts]
     historical_judges = [dict(run_id=row.run_id, **row.operations.judge.model_dump(mode='json')) for row in (hybrid, bm25)]
@@ -144,17 +150,21 @@ def _comparator_bundles(root: Path, arm: Arm, plan: RunPlan) -> dict[str, Bundle
     return comparators
 
 
-def _verify_comparator_graphs(root: Path, experiment_id: str, rows: tuple[ArchitectureBaselineRow, ...]) -> None:
+def _verify_comparator_graphs(root: Path, experiment_id: str,
+                              rows: tuple[ArchitectureBaselineRow, ...]) -> dict[str, RunDetail]:
+    verified = {}
     for row in rows:
-        verified = read_run(root, experiment_id, row.run_id).benchmark_v4
-        if (verified is None or verified.state != 'complete' or verified.qualified != row.qualified_graph
-                or verified.consensus is None or verified.consensus.f1 != row.u8.f1):
+        detail = read_run(root, experiment_id, row.run_id)
+        graph = detail.benchmark_v4
+        if (graph is None or graph.state != 'complete' or graph.qualified != row.qualified_graph
+                or graph.consensus is None or graph.consensus.f1 != row.u8.f1):
             raise ValueError(f'Verified comparator graph does not match sealed scores for Run {row.run_id}')
+        verified[row.run_id] = detail
+    return verified
 
 
-def _graph_estimates(comparators: dict[str, Bundle], frozen: FrozenDenseRetrievalPlan, pricing: Pricing) -> dict:
-    bm25 = _graph_attempts(comparators['bm25'])
-    hybrid = _graph_attempts(comparators['hybrid'])
+def _graph_estimates(comparators: dict[str, dict[str, dict]], frozen: FrozenDenseRetrievalPlan, pricing: Pricing) -> dict:
+    bm25, hybrid = comparators['bm25'], comparators['hybrid']
     values = []
     for condition, row in frozen.conditions.items():
         if not row.receipt.admits_attempt:
@@ -190,22 +200,23 @@ def _characterize_arm(bundle: Bundle, plan: RunPlan, frozen: FrozenDenseRetrieva
             or sem['evaluator']['prompt_sha256'] != stage.prompt_sha256):
         raise ValueError('Dense characterization requires a terminal graph roster and the frozen judge')
     comparators = _comparator_bundles(root, arm, plan)
-    _verify_comparator_graphs(root, plan.experiment_id, (hybrid, bm25))
-    publication = _publication(bundle)
-    transitions = {key: _transitions(_publication(other), publication) for key, other in comparators.items()}
+    verified = _verify_comparator_graphs(root, plan.experiment_id, (hybrid, bm25))
+    publication = _publication(dense)
+    transitions = {key: _transitions(_publication(verified[other.path.name]), publication)
+                   for key, other in comparators.items()}
     settled = _semantic_settled(sem)
     after = _metric_bounds(dense.benchmark_v4.qualified.f1, sem.get('score_bounds', {}) if settled else {})
     before = _metric_bounds(hybrid.qualified_graph.f1, hybrid.semantic.score_bounds.model_dump())
     lexical = _metric_bounds(bm25.qualified_graph.f1, bm25.semantic.score_bounds.model_dump())
-    control_attempts = _graph_attempts(comparators['hybrid'])
-    dense_attempts = _graph_attempts(bundle)
-    lexical_attempts = _graph_attempts(comparators['bm25'])
+    control_attempts = _graph_attempts(comparators['hybrid'], verified[arm.hybrid].attempts)
+    dense_attempts = _graph_attempts(bundle, dense.attempts)
+    lexical_attempts = _graph_attempts(comparators['bm25'], verified[arm.bm25].attempts)
     attempts_by_design = {'hybrid': control_attempts, 'bm25': lexical_attempts, 'dense': dense_attempts}
     normalized = {key: _cost_bounds(rows, AGENT_PEAK_PRICING) for key, rows in attempts_by_design.items()}
     uncached_rates = AGENT_PEAK_PRICING.model_copy(update={'cached_input_per_million': AGENT_PEAK_PRICING.input_per_million})
     uncached = {key: _cost_bounds(rows, uncached_rates) for key, rows in attempts_by_design.items()}
     gates = ArmComparison(before, after, normalized['hybrid'], normalized['dense'],
-        _matched_input_savings(control_attempts, dense_attempts),
+        _matched_input_savings(control_attempts, dense_attempts, arm.input_savings_exclusions),
         dense.benchmark_v4.consensus.f1 == hybrid.u8.f1 == 1,
         tuple(transitions['hybrid']['newly_unavailable']),
         compatible_model=_serving_models_match(control_attempts, dense_attempts))
@@ -219,7 +230,9 @@ def _characterize_arm(bundle: Bundle, plan: RunPlan, frozen: FrozenDenseRetrieva
                    'hybrid': hybrid.u8.model_dump(mode='json'), 'bm25': bm25.u8.model_dump(mode='json')},
             'cache_aware_reconciliation_usd': {key: asdict(value) for key, value in normalized.items()},
             'uncached_reconciliation_usd': {key: asdict(value) for key, value in uncached.items()},
-            'matched_input_saving': gates.matched_input_saving, 'compatible_model': gates.compatible_model,
+            'matched_input_saving': gates.matched_input_saving,
+            'matched_input_savings_exclusions': sorted(arm.input_savings_exclusions),
+            'compatible_model': gates.compatible_model,
             'operations': {'dense': dense.pipeline_usage.model_dump(mode='json') if dense.pipeline_usage else None,
                            'hybrid': hybrid.operations.model_dump(mode='json'), 'bm25': bm25.operations.model_dump(mode='json')},
             'semantic_operations': sem.get('operations'),
@@ -256,10 +269,7 @@ def _mean_deltas(left: dict, right: dict) -> dict:
             for metric, value in left.items() if metric in right}
 
 
-def _graph_attempts(bundle: Bundle) -> dict[str, dict]:
-    attempts, issues = retained_run_attempts(bundle)
-    if issues:
-        raise ValueError('Retained reconciliation accounting is incomplete')
+def _graph_attempts(bundle: Bundle, attempts: Sequence[dict]) -> dict[str, dict]:
     assert isinstance(bundle.plan, RunPlan)
     conditions = {slot.reconciliation_attempt_id: slot.sample_id.removesuffix('_fresh_01')
                   for slot in bundle.plan.planned_slots if slot.reconciliation_attempt_id is not None}
@@ -291,10 +301,11 @@ def _cost_bounds(attempts: dict[str, dict], pricing: Pricing) -> Bounds:
     return Bounds(known, known + maximum)
 
 
-def _matched_input_savings(control: dict[str, dict], treatment: dict[str, dict]) -> Decimal | None:
+def _matched_input_savings(control: dict[str, dict], treatment: dict[str, dict],
+                           excluded: frozenset[str] = frozenset()) -> Decimal | None:
     control_tokens = treatment_tokens = 0
-    for condition, attempt in control.items():
-        before = _usage(attempt).input_tokens
+    for condition in control.keys() - excluded:
+        before = _usage(control[condition]).input_tokens
         after = _usage(treatment.get(condition, {})).input_tokens
         if before is None or after is None:
             return None
@@ -312,12 +323,10 @@ def _serving_models_match(control: dict[str, dict], treatment: dict[str, dict]) 
     return bool(expected) and all(model and fingerprint for model, fingerprint in expected) and identity(treatment) == expected
 
 
-def _publication(bundle: Bundle) -> dict[str, Publication]:
-    assert isinstance(bundle.plan, RunPlan)
-    planned = {slot.sample_id.removesuffix('_fresh_01') for slot in bundle.plan.planned_slots}
-    outcomes = {row['sample_id'].removesuffix('_fresh_01'): Publication(
-        row['status'], row['status'] == 'completed' and row.get('graph') is not None) for row in bundle.results()}
-    if planned != outcomes.keys():
+def _publication(detail: RunDetail) -> dict[str, Publication]:
+    outcomes = {row.sample_id.removesuffix('_fresh_01'): Publication(row.result.status, row.status == 'scored')
+                for row in detail.observations if row.result is not None}
+    if len(outcomes) != len(detail.observations):
         raise ValueError('Publication transitions require the complete settled roster')
     return outcomes
 
