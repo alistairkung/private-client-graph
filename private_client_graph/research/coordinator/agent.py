@@ -520,9 +520,10 @@ def _decode(response: ProviderResponse, names: tuple[str, ...], *, rsi: bool = F
             action = RoundPlan.model_validate(action.model_dump())
         return name, action
     except ValidationError as invalid:
-        if not rsi:
-            raise
-        raise ToolValidationError.from_validation(name, invalid) from invalid
+        if rsi:
+            raise ToolValidationError.from_validation(name, invalid) from invalid
+        issues = invalid.errors(include_input=False, include_url=False, include_context=False)
+        raise ValueError('; '.join(f'{issue["loc"]}: {issue["msg"]}' for issue in issues)) from invalid
 
 
 def _require_rsi_handle(study: Study, notebook: Notebook, name: str, action: Contract,

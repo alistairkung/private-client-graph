@@ -1,13 +1,14 @@
 import pytest
-from pydantic import ValidationError
 
-from private_client_graph.research.coordinator.agent import _decode, _definition
+from private_client_graph.research.benchmark_v5.storage import read_record
+from private_client_graph.research.coordinator.agent import _decode, _definition, run_study
 from private_client_graph.research.coordinator.contracts import InspectDocument, RoundPlan
 from private_client_graph.research.coordinator.rsi_tooling import FixedRoundTerms
+from private_client_graph.research.coordinator.study import study_directory
 from private_client_graph.research.coordinator.tool_feedback import ToolValidationError
 from private_client_graph.research.digests import value_digest
 
-from test_research_coordinator import call, round_plan
+from test_research_coordinator import approval, call, round_plan
 from test_rsi_improvement_study import intervention_plan
 
 
@@ -55,14 +56,30 @@ def test_rsi_requires_the_intervention():
 
 def test_registered_design_round_rejects_rsi_fields_and_requires_distinct_designs():
     arguments = round_plan()
-    with pytest.raises(ValidationError) as rejected:
+    with pytest.raises(ValueError, match=r'intervention.*Extra inputs are not permitted'):
         _decode(call('commit_round', **(arguments | {'intervention': None})), ('commit_round',), rsi=False)
-    issue, = rejected.value.errors()
-    assert issue['loc'] == ('intervention',)
-    assert issue['type'] == 'extra_forbidden'
     with pytest.raises(ValueError, match='Use distinct registered designs'):
         _decode(call('commit_round', **(arguments | {'treatment': arguments['baseline']})),
                 ('commit_round',), rsi=False)
+
+
+def test_registered_feedback_preserves_receipt_shape_without_echoing_rejected_values(tmp_path):
+    root = tmp_path / 'study'
+    approval(root)
+    expected = {'status': 'rejected', 'reason': "('intervention',): Extra inputs are not permitted"}
+
+    def reason(packet):
+        if not packet.payload['last_tool_result']:
+            return call('commit_round', **(round_plan() | {'intervention': 'REJECTED-ARGUMENT-SENTINEL'}))
+        assert packet.payload['last_tool_result'] == expected
+        return call('finish', reason='no_useful_action', interpretation='The invalid proposal remains uncommitted.')
+
+    run_study(root, reason=reason, case_provider=lambda _: pytest.fail('Case dispatch is unexpected'),
+              candidate=lambda _: pytest.fail('Candidate dispatch is unexpected'))
+    turns = study_directory(root) / 'turns'
+    assert read_record(turns / '000000' / 'outcome.json') == expected
+    assert 'REJECTED-ARGUMENT-SENTINEL' in str(read_record(turns / '000000' / 'response.json'))
+    assert read_record(turns / '000001' / 'request.json')['payload']['last_tool_result'] == expected
 
 
 def test_rsi_preserves_canonical_cohort_validation():
