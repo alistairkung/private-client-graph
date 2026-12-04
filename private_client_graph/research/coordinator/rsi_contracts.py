@@ -1,13 +1,15 @@
-"""Owner commitments and typed dispatch receipts for recorded RSI admission."""
+"""Owner commitments and typed RSI dispatch receipts."""
 
+from decimal import Decimal
 from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, model_validator
 
 from private_client_graph.research.benchmark_v5.contracts import Contract, Key
-from private_client_graph.rsi.contracts import Commit, Digest, Disposition
+from private_client_graph.rsi.contracts import Commit, Digest, Disposition, ImplementationRequest
 from private_client_graph.rsi.execution import Observation
+from private_client_graph.rsi.live_authority import allowance
 
 
 RsiPhase = Literal['implementation', 'provisioning', 'graph']
@@ -71,3 +73,31 @@ class GraphAdmission(Contract):
 
 
 RsiAdmission = ImplementationAdmission | ProvisioningAdmission | GraphAdmission
+
+
+class RsiImplementationGrant(Contract):
+    repository: Path
+    parent_tree: Commit
+    image: Digest
+    request: ImplementationRequest
+    attempts: int = Field(gt=0, le=allowance('coding').calls)
+
+    @model_validator(mode='after')
+    def require_live_implementation(self):
+        if not self.repository.is_absolute():
+            raise ValueError('Live RSI requires an absolute owner-side repository path')
+        if (self.request.model != 'rsi/deepseek-v4-pro' or self.request.continuation is not None
+                or self.request.resources.substituted_calls):
+            raise ValueError('Live RSI requires one authorized native coding session')
+        return self
+
+
+class RsiImplementationDispatch(Contract):
+    stage: Literal['implementation']
+
+
+class RsiImplementationOutcome(Contract):
+    state: Literal['sealed', 'interrupted']
+    implementation: ImplementationAdmission | None
+    reserved_attempts: int
+    maximum_reserved_usd: Decimal

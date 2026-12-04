@@ -396,9 +396,11 @@ def authorize_external_invocation(root: Path, *, purpose: str, task_cap: int,
 
 
 def reserve_external_attempt(root: Path, *, authorization: str, attempt_id: str,
-                             unique_evidence: bool = False) -> bool:
+                             unique_evidence: bool = False, request_sha256: str | None = None) -> bool:
     """Reserve before application smoke dispatch; False forbids reissuing an attempt."""
     _validate_external_identity(authorization, attempt_id)
+    if request_sha256 is not None and not re.fullmatch(r'[a-f0-9]{64}', request_sha256):
+        raise ValueError('External request commitment must be a SHA-256 digest')
     task = read_task(root)
     ledger = Path(task['ledger'])
     with task_lock(ledger):
@@ -412,8 +414,11 @@ def reserve_external_attempt(root: Path, *, authorization: str, attempt_id: str,
         shared = ledger / 'reservations' / f'{authorization}-{attempt_id}.json'
         local = invocation / 'attempts' / f'{attempt_id}.started.json'
         if shared.exists():
+            retained = json.loads(shared.read_text())
+            if retained.get('request_sha256') != request_sha256:
+                raise ValueError('External attempt cannot change its request commitment')
             if not local.exists():
-                write_json_once(local, json.loads(shared.read_text()))
+                write_json_once(local, retained)
             return False
         records = [json.loads(path.read_text()) for path in (ledger / 'reservations').glob('*.json')]
         if unique_evidence:
@@ -424,6 +429,8 @@ def reserve_external_attempt(root: Path, *, authorization: str, attempt_id: str,
             raise BudgetExceeded('Shared task allowance exhausted; new explicit approval required')
         record = dict(attempt_id=attempt_id, authorization=authorization, task_id=task['task_id'],
                       purpose=authority['purpose'], created_at=utc_now())
+        if request_sha256 is not None:
+            record['request_sha256'] = request_sha256
         write_json_once(shared, record)
         write_json_once(local, record)
         return True

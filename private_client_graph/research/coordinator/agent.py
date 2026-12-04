@@ -31,7 +31,8 @@ from .authority import (
 from .context import (HistoryQuery, InspectCase, InspectRound, brief, inspect_case, inspect_document,
                       inspect_history, inspect_round, bounded)
 from .contracts import CloseRound, Commission, Eligibility, Finish, InspectDocument, ResearchNote, RoundPlan, RoundRef, RunRef, Slot
-from .rsi_contracts import RsiAdmissionRequest
+from .rsi_contracts import RsiAdmissionRequest, RsiImplementationDispatch
+from .rsi_implementation import ImplementationTransport, implementation_active, reconcile_implementation
 from .study import Study, cancel_study, read_round_plan, study_directory, study_status
 
 
@@ -87,12 +88,14 @@ _TOOLS: dict[str, tuple[type[Contract], str]] = {
     'inspect_round': (InspectRound, 'Read one per-Case diagnostic from a completed paired evaluation.'),
     'close_round': (CloseRound, 'Close an infeasible round while preserving the reason and commissioning shortfall.'),
     'admit_recorded_rsi': (RsiAdmissionRequest, 'Verify the next owner-approved recorded RSI admission and retain its native receipt.'),
+    'implement_rsi': (RsiImplementationDispatch, 'Launch the exact owner-approved native RSI implementation once.'),
     'finish': (Finish, 'Finish the study with a scientific interpretation and terminal rationale.'),
 }
 
 
 def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, candidate: Provider,
-              judge: Judge | None = None, api_key: str = '') -> dict:
+              judge: Judge | None = None, api_key: str = '',
+              rsi_transport: ImplementationTransport | None = None) -> dict:
     """Resume the owner-approved study with provider transport as the only external seam."""
     plan, _ = open_grant(root)
     if preview_study(plan.spec) != plan:
@@ -100,8 +103,10 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
     directory = study_directory(root)
     with locked(directory / '.worker.lock'), ThreadPoolExecutor(max_workers=1) as worker:
         study = Study(root, executor=worker, case_provider=case_provider, candidate=candidate,
-                      judge=judge, api_key=api_key)
+                      judge=judge, api_key=api_key, rsi_transport=rsi_transport)
         try:
+            if implementation_active(directory):
+                reconcile_implementation(root, directory, plan)
             _work(study, reason)
         except (CapacityError, BudgetExceeded) as error:
             terminal = _stop_reason(study)
@@ -109,7 +114,7 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
             study.reconcile_terminal()
             _terminal(study, terminal, str(error))
         except (JournalIntegrityError, RouteObservationError) as error:
-            cancel_study(root, owner=False)
+            cancel_study(root, owner=False, settle_implementation=False)
             _terminal(study, 'integrity_stop', str(error)[:1200])
     return study_status(root)
 
@@ -148,7 +153,12 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     if closing:
         names = ('finish', 'close_round', 'cancel_run') if state['open_rounds'] else ('finish',)
     else:
-        names = tuple(name for name in _TOOLS if name != 'admit_recorded_rsi' or study.plan.spec.rsi_recorded is not None)
+        unavailable = set()
+        if study.plan.spec.rsi_recorded is None:
+            unavailable.add('admit_recorded_rsi')
+        if study.plan.spec.rsi_implementation is None or study.rsi_transport is None:
+            unavailable.add('implement_rsi')
+        names = tuple(name for name in _TOOLS if name not in unavailable)
     packet = Packet(stage='coordinate', prompt=_PROMPT, route=route, output_schema={},
                     payload={'research_objective': study.plan.spec.objective,
                              'desired_independent_cases': study.plan.spec.desired_cases,
@@ -297,7 +307,7 @@ def _apply(study: Study, directory: Path, name: str, action: Contract) -> dict:
         'await_case': study.await_case, 'cancel_case': study.cancel_commission, 'assess_case': study.assess_case,
         'evaluate': study.evaluate, 'run_status': study.run_progress, 'cancel_run': study.cancel_run,
         'close_round': study.close_round,
-        'admit_recorded_rsi': study.admit_rsi,
+        'admit_recorded_rsi': study.admit_rsi, 'implement_rsi': study.implement_rsi,
         'inspect_document': lambda request: inspect_document(study, request),
         'inspect_case': lambda request: inspect_case(study, request),
         'inspect_round': lambda request: inspect_round(study, request),

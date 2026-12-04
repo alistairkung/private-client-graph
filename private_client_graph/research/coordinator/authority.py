@@ -19,9 +19,10 @@ from private_client_graph.research.benchmark_v5.workflow import planned_capacity
 from private_client_graph.research.artifacts import checksum
 from private_client_graph.research.live_accounting import initialize_task, read_task, task_lock, task_state
 from private_client_graph.research.retained_inputs import value_digest
+from private_client_graph.rsi.live_authority import allowance, runtime_commitments
 
 from .history import inspect_retained_history
-from .rsi_contracts import RsiRecordedGrant
+from .rsi_contracts import RsiImplementationGrant, RsiRecordedGrant
 
 
 REPOSITORY = Path(__file__).resolve().parents[3]
@@ -68,6 +69,7 @@ class StudySpec(Contract):
     interpretation_turns: int = Field(default=2, ge=1)
     require_preservation: bool = False
     rsi_recorded: RsiRecordedGrant | None = Field(default=None, exclude_if=lambda value: value is None)
+    rsi_implementation: RsiImplementationGrant | None = Field(default=None, exclude_if=lambda value: value is None)
     permitted_designs: tuple[Design, ...] = (
         Design(id='parallel-discovery', version=1), Design(id='parallel-discovery-reflector', version=2),
         Design(id='hybrid-reconciliation', version=1),
@@ -100,6 +102,7 @@ class StudyPlan(Contract):
     extended_case_policy_digest: str | None = None
     extended_case_path: CasePathCapacity | None = None
     route: ModelRoute
+    rsi_runtime: tuple[str, str] | None = Field(default=None, exclude_if=lambda value: value is None)
     operations: tuple[str, ...] = ('development_commission', 'paired_evaluation', 'coordinator_reasoning')
 
     @property
@@ -139,6 +142,13 @@ def preview_study(spec: StudySpec) -> StudyPlan:
                      route=construction_route().model_copy(update={'input_limit': 65536}))
     if spec.rsi_recorded:
         plan = plan.model_copy(update={'operations': (*plan.operations, 'recorded_rsi_admission')})
+    if spec.rsi_implementation:
+        plan = plan.model_copy(update={
+            'operations': (*plan.operations, 'rsi_live_implementation'),
+            'rsi_runtime': runtime_commitments(),
+        })
+        if not (implementation_budget(spec.rsi_implementation.attempts) + plan.interpretation).fits(spec.budget):
+            raise ValueError('Study capacity must cover the RSI implementation and protected interpretation')
     if not plan.interpretation.fits(spec.budget) or spec.attempts <= spec.interpretation_turns:
         raise ValueError('The grant must cover interpretation and at least one research action')
     return plan
@@ -251,12 +261,22 @@ def available(root: Path, plan: StudyPlan) -> Budget:
                       usd=max(Decimal(0), plan.spec.max_usd - committed.usd))
 
 
+RSI_IMPLEMENTATION = 'rsi-live-implementation'
+
+
+def implementation_budget(attempts: int) -> Budget:
+    return Budget(attempts=attempts, usd=attempts * allowance('coding').reserve_usd)
+
+
 def reserve_capacity(root: Path, key: str, digest: str, bound: Budget, *,
-                     kind: Literal['case', 'evaluation', 'reasoning', 'recorded_rsi'],
+                     kind: Literal['case', 'evaluation', 'reasoning', 'recorded_rsi', 'rsi_implementation'],
                      protected: Budget = Budget()) -> LiveAuthority:
     plan, approval = open_grant(root)
     if kind == 'recorded_rsi' and (plan.spec.rsi_recorded is None or bound != Budget()):
         raise CapacityError('Recorded RSI admission requires an owner commitment and zero paid capacity')
+    if kind == 'rsi_implementation' and (key != RSI_IMPLEMENTATION or plan.spec.rsi_implementation is None
+            or bound != implementation_budget(plan.spec.rsi_implementation.attempts)):
+        raise CapacityError('RSI implementation requires the exact owner-approved capacity')
     ledger = study_ledger(root)
     with task_lock(ledger):
         if datetime.now(timezone.utc) >= dispatch_deadline(root, plan):
@@ -323,6 +343,10 @@ def _check_reserved_authority(ledger: Path, plan: StudyPlan) -> None:
         if entry['kind'] == 'case':
             identity = value_digest(['pcg-v5-case', path.stem])[:32]
             allowed.add(f'v5-{identity}')
+        elif entry['kind'] == 'rsi_implementation' and path.stem == RSI_IMPLEMENTATION:
+            binding = base / RSI_IMPLEMENTATION / 'authority.json'
+            if binding.exists():
+                allowed.add(read_record(binding)['authorization'])
         elif entry['kind'] == 'evaluation':
             identity = value_digest(['pcg-v5-run', path.stem])[:32]
             allowed.add(f'{identity}-v5-authorized')
@@ -344,6 +368,11 @@ def release_unused_capacity(root: Path) -> None:
             if entry['kind'] == 'reasoning':
                 reserved = any(row['attempt_id'] == path.stem for row in task_records)
                 put_record(target, entry['bound'] if reserved else Budget().model_dump(mode='json'))
+                continue
+            if entry['kind'] == 'rsi_implementation':
+                if (base / RSI_IMPLEMENTATION / 'request.json').exists():
+                    raise JournalIntegrityError('Terminal study has an unreconciled RSI implementation')
+                put_record(target, Budget().model_dump(mode='json'))
                 continue
             if entry['kind'] == 'recorded_rsi':
                 put_record(target, Budget().model_dump(mode='json'))

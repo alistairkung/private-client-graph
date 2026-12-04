@@ -7,15 +7,18 @@ import os
 from pathlib import Path
 import subprocess
 
+import httpx
+import yaml
+
 from private_client_graph.research.benchmark_v5.__main__ import RequestLoader
 from private_client_graph.research.benchmark_v5.evidence_resources import CaseOpenRouter
 from private_client_graph.research.benchmark_v5.providers import OpenRouter
 from private_client_graph.research.evidence_stage import AGENT_OUTPUT_LIMIT
 from private_client_graph.research.provider import invoke_deepseek
-import yaml
 
 from .agent import run_study
-from .authority import REPOSITORY, StudySpec, authorize_study, preview_study
+from .authority import REPOSITORY, StudySpec, authorize_study, open_grant, preview_study
+from .rsi_implementation import ImplementationTransport
 from .study import cancel_study, study_status, verify_study
 
 
@@ -60,9 +63,12 @@ def _dispatch(args: argparse.Namespace) -> dict:
     deepseek_key = os.environ.get('DEEPSEEK_API_KEY', '')
     if not router_key or not deepseek_key:
         raise ValueError('Authorized execution requires OpenRouter and DeepSeek credentials')
-    return run_study(args.root, reason=OpenRouter(router_key), case_provider=CaseOpenRouter(router_key),
-                     candidate=partial(invoke_deepseek, api_key=deepseek_key, max_output_tokens=AGENT_OUTPUT_LIMIT),
-                     api_key=deepseek_key)
+    plan, _ = open_grant(args.root)
+    with httpx.Client(transport=httpx.HTTPTransport(retries=0, trust_env=False), trust_env=False) as client:
+        transport = ImplementationTransport(client, deepseek_key) if plan.spec.rsi_implementation else None
+        return run_study(args.root, reason=OpenRouter(router_key), case_provider=CaseOpenRouter(router_key),
+                         candidate=partial(invoke_deepseek, api_key=deepseek_key, max_output_tokens=AGENT_OUTPUT_LIMIT),
+                         api_key=deepseek_key, rsi_transport=transport)
 
 
 def _clean_checkout() -> None:

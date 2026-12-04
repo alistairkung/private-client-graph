@@ -31,11 +31,16 @@ from private_client_graph.research.execution import Provider
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.research.semantic_evidence.assessment import Judge
 
-from .authority import (Budget, CapacityError, Design, available, dispatch_deadline, open_grant, reserve_capacity,
-                        settle_capacity, study_ledger, verify_capacity)
+from .authority import (
+    RSI_IMPLEMENTATION, Budget, CapacityError, Design, available, dispatch_deadline, open_grant, reserve_capacity,
+    settle_capacity, study_ledger, verify_capacity,
+)
 from .contracts import CloseRound, Commission, Eligibility, RoundPlan, RoundRef, RunRef, Slot
 from .outcomes import round_result, round_summary
-from .rsi_contracts import RsiAdmissionRequest
+from .rsi_contracts import RsiAdmissionRequest, RsiImplementationDispatch
+from .rsi_implementation import (
+    ImplementationTransport, dispatch_implementation, implementation_active, reconcile_implementation, verify_implementation,
+)
 from .rsi_operations import active_rsi_jobs, admit_recorded_rsi, cancel_rsi_jobs, verify_rsi_jobs
 
 
@@ -63,7 +68,8 @@ class _CaseBoundary(OpenRouter):
 
 class Study:
     def __init__(self, root: Path, *, executor: Executor, case_provider: CaseProvider, candidate: Provider,
-                 judge: Judge | None = None, api_key: str = ''):
+                 judge: Judge | None = None, api_key: str = '',
+                 rsi_transport: ImplementationTransport | None = None):
         self.root = root.resolve()
         self.directory = study_directory(self.root)
         self.plan, _ = open_grant(self.root)
@@ -73,6 +79,7 @@ class Study:
         self.candidate = candidate
         self.judge = judge
         self.api_key = api_key
+        self.rsi_transport = rsi_transport
         self.pending: dict[str, Future[CaseResult]] = {}
 
     def check_dispatch(self) -> None:
@@ -90,6 +97,15 @@ class Study:
                                     protected=self.plan.interpretation + self.protected_capacity(),
                                     check_dispatch=self.check_dispatch)
         return result.model_dump(mode='json')
+
+    def implement_rsi(self, _action: RsiImplementationDispatch) -> dict:
+        if self.rsi_transport is None:
+            raise ValueError('The trusted RSI implementation transport is unavailable')
+        if any(child['kind'] != 'rsi_implementation' for child in _active_children(self.directory)):
+            raise ValueError('Reconcile active native work before RSI implementation')
+        outcome = dispatch_implementation(self.root, self.directory, self.plan, self.rsi_transport,
+            protected=self.plan.interpretation + self.protected_capacity(), check_dispatch=self.check_dispatch)
+        return outcome.model_dump(mode='json')
 
     def commit_round(self, round_plan: RoundPlan) -> dict:
         directory = self._round_dir(round_plan)
@@ -536,6 +552,8 @@ def _round_active_children(directory: Path) -> list[dict]:
 
 def _active_children(directory: Path) -> list[dict]:
     native = [child for round_dir in _open_rounds(directory) for child in _round_active_children(round_dir)]
+    if implementation_active(directory):
+        native.append({'kind': 'rsi_implementation', 'id': RSI_IMPLEMENTATION})
     return native + active_rsi_jobs(directory)
 
 
@@ -561,13 +579,18 @@ def study_status(root: Path) -> dict[str, Any]:
             'open_rounds': [path.name for path in _open_rounds(directory)], 'active_children': _active_children(directory)}
 
 
-def cancel_study(root: Path, *, owner: bool = True) -> None:
+def cancel_study(root: Path, *, owner: bool = True, settle_implementation: bool = True) -> None:
     directory = study_directory(root)
     if owner:
         put_record(directory / 'cancel.json', {'reason': 'owner_cancelled'})
     if active_rsi_jobs(directory):
         cancel_rsi_jobs(root, directory)
+    if settle_implementation and implementation_active(directory):
+        plan, _ = open_grant(root)
+        reconcile_implementation(root, directory, plan)
     for child in _active_children(directory):
+        if child['kind'] == 'rsi_implementation':
+            continue
         cancel = cancel_case if child['kind'] == 'case' else cancel_evaluation
         cancel(root, child['id'])
 
@@ -602,9 +625,15 @@ def verify_study(root: Path) -> dict:
             rounds[path.name] = read_record(path / 'closed.json')
     status = study_status(root)
     grant, _ = open_grant(root)
-    verify_capacity(root, grant, terminal=status['terminal'] is not None and status['terminal']['reason'] != 'integrity_stop')
+    settled = status['terminal'] is not None and status['terminal']['reason'] != 'integrity_stop'
+    verify_capacity(root, grant, terminal=settled)
     notes = [read_record(path) for path in sorted((directory / 'turns').glob('*/research-note.json'))]
     result = {'status': status, 'rounds': rounds, 'research_notes': notes}
     if grant.spec.rsi_recorded is not None:
         result['rsi_admissions'] = verify_rsi_jobs(root, directory, grant)
+    job = directory / RSI_IMPLEMENTATION
+    if (job / 'result.json').exists():
+        result['rsi_implementation'] = verify_implementation(root, directory, grant).model_dump(mode='json')
+    elif settled and implementation_active(directory):
+        raise JournalIntegrityError('Terminal study is missing its RSI implementation outcome')
     return result

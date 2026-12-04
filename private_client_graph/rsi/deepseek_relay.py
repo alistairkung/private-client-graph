@@ -1,15 +1,18 @@
 """Provider transport kept in the trusted process behind the live ledger."""
+from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from hashlib import sha256
 import json
+from pathlib import Path
 from time import monotonic
+from typing import Literal, Protocol
 
 import httpx
 
 from private_client_graph.research.artifacts import BudgetExceeded, write_json_once
 from private_client_graph.research.provider import TokenUsage
 
-from .live_authority import INPUT_LIMIT, LiveLedger, Phase, allowance
+from .live_authority import INPUT_LIMIT, Phase, allowance
 
 URL = 'https://api.deepseek.com/chat/completions'
 _FRAMING = 4096
@@ -25,8 +28,22 @@ class RelayResponse:
     payload: bytes
 
 
+class RelayLedger(Protocol):
+    @property
+    def root(self) -> Path: ...
+
+    def serial_dispatch(self) -> AbstractContextManager: ...
+
+    def reserve(self, phase: Phase, request: dict) -> str: ...
+
+    def finish(self, phase: Phase, attempt: str, *, outcome: Literal['completed', 'failed', 'uncertain'],
+               usage: TokenUsage | None = None, response_sha256: str | None = None) -> None: ...
+
+    def stop(self, reason: str) -> None: ...
+
+
 class DeepSeekRelay:
-    def __init__(self, client: httpx.Client, api_key: str, ledger: LiveLedger):
+    def __init__(self, client: httpx.Client, api_key: str, ledger: RelayLedger):
         if not api_key.strip():
             raise ValueError('The trusted DeepSeek credential is missing')
         self.client = client
@@ -45,7 +62,7 @@ class DeepSeekRelay:
     def _receive(self, phase: Phase, attempt: str, body: dict, deadline: float) -> bytes:
         try:
             payload = self._post(body, deadline)
-            usage = _response_usage(payload, stream=body['stream'], model=body['model'])
+            usage = response_usage(payload, stream=body['stream'], model=body['model'])
         except httpx.HTTPStatusError:
             self.ledger.finish(phase, attempt, outcome='failed')
             self.ledger.stop('Provider returned a non-success response')
@@ -110,7 +127,7 @@ def _text_message(message: object) -> bool:
             and set(message) <= {'role', 'content', 'name', 'tool_calls', 'tool_call_id', 'reasoning_content'})
 
 
-def _response_usage(payload: bytes, *, stream: bool, model: str) -> TokenUsage:
+def response_usage(payload: bytes, *, stream: bool, model: str) -> TokenUsage:
     if stream:
         frames = [line[5:].strip() for line in payload.splitlines() if line.startswith(b'data:')]
         if not frames or frames.pop() != b'[DONE]':

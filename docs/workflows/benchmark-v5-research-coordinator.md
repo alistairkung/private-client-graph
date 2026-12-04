@@ -140,3 +140,29 @@ The provider-free integration exercises the native Coordinator tools, Case
 qualification, snapshot selection, the retained Reflector comparison,
 tool-limit adaptation, shortfall handling and reasoning-attempt recovery with substituted provider
 transports.
+
+## RSI implementation authorization
+
+An owner can add one `rsi_implementation` commitment to a development study.
+The commitment names the separate synthetic candidate repository, exact parent
+commit and tree, immutable image digest, coding request and maximum attempts.
+The request fixes the intervention, acceptance criteria, permitted files and
+runtime limit. The ordinary grant approval covers this complete commitment.
+Use a repository containing only code and material approved for the candidate
+worker. The checkout must have independent Git storage and no remotes.
+
+The `implement_rsi` tool runs the committed OpenCode session through the
+credentials and bounded DeepSeek relay in the trusted Coordinator process.
+The shared task ledger reserves each attempt and its request digest before
+transport. Settlement charges the committed per-attempt maximum for every
+reservation and releases the unused hold. An interrupted launch is reconciled
+from retained reservations and will not dispatch another coding session.
+`verify` reproduces the outcome from those commitments, the provider receipts
+and the Git seal. The seal records the implementation and its offline test
+outcome for subsequent provisioning.
+
+Recorded RSI graph admission runs the native Evaluation's exact-Evidence
+path. Paid or reused pair judgments require a separately authorized native
+live Evaluation Run. A future RSI graph handoff must bind its trusted graph
+transport separately from semantic judge authority so the resulting Run can
+replay with the correct attempt accounting.
