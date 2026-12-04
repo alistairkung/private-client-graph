@@ -2163,6 +2163,17 @@ def _check_bm25_workbench_run(root, experiment_id, frozen, approve, workload):
     assert [row.status for row in detail.observations[:3]] == ['parse_failure', 'scored', 'parse_failure']
     assert len(detail.observations) == 35 and len(seen) == 2
     assert detail.pipeline_usage.inherited_extraction.attempts == 70
+    published_slot = bundle.plan.planned_slots[1]
+    result_path = bundle.path / 'results' / f'{published_slot.observation_id}.json'
+    result_bytes = result_path.read_bytes()
+    result_path.unlink()
+    try:
+        unpublished = read_run(root, experiment_id, frozen.id).observations[1]
+        assert unpublished.result is None
+        assert unpublished.reconciliation.deterministic_processing.status == 'awaiting_publication'
+    finally:
+        result_path.write_bytes(result_bytes)
+
     attempt = bundle.attempts()[0]
     path = bundle.path / 'attempts' / f"{attempt['attempt_id']}.finished.json"
     finish = json.loads(path.read_text())

@@ -100,6 +100,7 @@ export type ArchitectureLeaderboard = {
   campaign: ArchitectureBaselineCampaign;
   comparisons: Array<ArchitectureComparison>;
   characterization?: BM25Characterization | null;
+  dense_characterization?: DenseCharacterization | null;
 };
 
 export type ArchitectureMatterObservation = {
@@ -574,6 +575,22 @@ export type DeliveredGraphMetrics = {
   recall: number;
   f1: number;
   outcomes: Record<string, number>;
+};
+
+export type DenseCharacterization = {
+  paired_report_sha256: string;
+  progression: "passed" | "failed" | "inconclusive";
+  failed_gates: Array<string>;
+  inconclusive_gates: Array<string>;
+  runs: [DenseRunInspection, DenseRunInspection];
+};
+
+export type DenseRunInspection = {
+  run_id: string;
+  experiment_id: string;
+  availability: [RetrievalAvailabilityTransition, RetrievalAvailabilityTransition];
+  local_retrieval: Array<RetrievalTimingObservation>;
+  proof_coverage: RetrievedProofCoverage;
 };
 
 export type DeterministicProcessingInspection = {
@@ -1546,6 +1563,27 @@ export type ResearchResult = {
   completeness?: CompletenessAudit | null;
   reflection?: ReflectionAudit | null;
   recovery?: RecoveryAudit | null;
+};
+
+export type RetrievalAvailabilityTransition = {
+  comparator: "Full-context Hybrid" | "BM25";
+  newly_unavailable: Array<string>;
+  newly_available: Array<string>;
+};
+
+export type RetrievalTimingObservation = {
+  phase: "freeze" | "independent_roster_replay" | "execution_roster_replay" | "pre_dispatch_verification";
+  wall_seconds: number;
+  matrix_builds: number;
+  matrix_reuses: number;
+};
+
+export type RetrievedProofCoverage = {
+  proof_targets: number;
+  excerpts_complete: number;
+  worker_quotations_complete: number;
+  combined_complete: number;
+  u8_retrieved_reference_quotes: number;
 };
 
 export type RunAggregate = {

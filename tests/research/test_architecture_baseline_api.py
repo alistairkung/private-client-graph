@@ -11,9 +11,11 @@ from private_client_graph.research.artifacts import benchmark_v4_scoring_digest,
 from private_client_graph.research.agent_designs import EVIDENCE_RECOVERY, agent_design_catalogue, get_agent_design
 from private_client_graph.research.benchmark_v4 import load_roster
 from private_client_graph.research.evidence_stage import PAIR_EVIDENCE_CONTRACT, RELIABILITY_POLICY
-from private_client_graph.workbench.architecture_baseline_api import APPROVED_PROMPT_SHA256, BASELINE_DESIGNS
 from private_client_graph.workbench.api import create_app
-from private_client_graph.workbench.architecture_baseline_api import read_architecture_baseline
+from private_client_graph.workbench.architecture_baseline_api import (
+    APPROVED_PROMPT_SHA256, BASELINE_DESIGNS, ArchitectureLeaderboard, read_architecture_baseline,
+)
+from private_client_graph.workbench.dense_leaderboard import append_dense_characterization
 
 
 URL = '/api/research/v2/benchmark-v4/architecture-baseline'
@@ -359,3 +361,65 @@ def test_leaderboard_extends_sealed_baseline_with_bm25_in_both_arms(monkeypatch,
     revised['score_bounds']['evidence_support'] = {'lower': 0.4, 'upper': 0.4, 'determinate': True}
     seal()
     assert client.get(URL).status_code == 409
+
+
+def test_dense_projection_preserves_both_same_arm_controls_and_the_sealed_verdict(tmp_path):
+    baseline = tmp_path / 'baseline'
+    _capsule(baseline)
+    base = read_architecture_baseline(baseline).model_dump()
+    rows = base['rows']
+    dense_rows, comparisons, inspections = [], [], []
+    for index, arm in enumerate(('A', 'B'), start=1):
+        hybrid = next(row for row in rows if row['arm'] == arm and row['architecture'] == 'hybrid-reconciliation')
+        bm25 = get_agent_design('bm25-hybrid-reconciliation').label
+        lexical = _row(f'bm25-{arm}', arm, bm25.id, bm25.name)
+        dense = get_agent_design('dense-hybrid-reconciliation').label
+        vector = _row(f'{index:032x}', arm, dense.id, dense.name)
+        for row in (hybrid, lexical, vector):
+            row['operations']['graph']['origin_run_id'] = f'origin-{arm}'
+        rows.append(lexical)
+        dense_rows.append(vector)
+        comparisons.extend({'arm': arm, 'architecture': dense.id, 'left_run_id': control['run_id'],
+            'right_run_id': vector['run_id'], 'shared_upstream': True, 'comparable': True,
+            'paired_bounds': {key: {'lower': -0.1, 'upper': 0.1, 'determinate': False}
+                              for key in vector['semantic']['score_bounds']}} for control in (hybrid, lexical))
+        inspections.append({'run_id': vector['run_id'], 'experiment_id': 'a' * 32, 'local_retrieval': [],
+            'availability': [{'comparator': label, 'newly_unavailable': [], 'newly_available': []}
+                             for label in ('Full-context Hybrid', 'BM25')],
+            'proof_coverage': {'proof_targets': 60, 'excerpts_complete': 37, 'worker_quotations_complete': 19,
+                               'combined_complete': 42, 'u8_retrieved_reference_quotes': 68}})
+    board = ArchitectureLeaderboard.model_validate(base)
+    projection = tmp_path / 'dense'
+    projection.mkdir(mode=0o700)
+    report = json.dumps({'dense_q8': {'outcome': 'failed', 'failed': ['B availability'], 'inconclusive': []}}).encode()
+    payload = {'bm25_projection_sha256': 'b' * 64, 'paired_report_sha256': hashlib.sha256(report).hexdigest(),
+        'progression': 'failed', 'failed_gates': ['B availability'], 'inconclusive_gates': [],
+        'rows': dense_rows, 'comparisons': comparisons, 'runs': inspections}
+
+    def seal():
+        raw = json.dumps(payload).encode()
+        files = {'projection.json': raw, 'projection-sha256.json': json.dumps(hashlib.sha256(raw).hexdigest()).encode(),
+                 'paired-report.json': report}
+        for name, data in files.items():
+            path = projection / name
+            path.write_bytes(data)
+            path.chmod(0o600)
+
+    seal()
+    verified = append_dense_characterization(board, projection, bm25_projection_sha256='b' * 64)
+    assert verified.rows[:-2] == board.rows
+    assert [row.arm for row in verified.rows[-2:]] == ['A', 'B']
+    assert [row.left_run_id for row in verified.comparisons[-4:]] == [row['left_run_id'] for row in comparisons]
+    assert verified.dense_characterization.failed_gates == ['B availability']
+
+    with pytest.raises(ValueError, match='original sealed comparators'):
+        append_dense_characterization(board, projection, bm25_projection_sha256='c' * 64)
+    payload['failed_gates'] = []
+    seal()
+    with pytest.raises(ValueError, match='retained Q8 verdict'):
+        append_dense_characterization(board, projection, bm25_projection_sha256='b' * 64)
+    payload['failed_gates'] = ['B availability']
+    comparisons[0]['left_run_id'] = comparisons[2]['left_run_id']
+    seal()
+    with pytest.raises(ValueError, match='comparisons per arm'):
+        append_dense_characterization(board, projection, bm25_projection_sha256='b' * 64)

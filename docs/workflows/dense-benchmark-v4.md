@@ -32,6 +32,18 @@ If novel semantic requests exceed the approved ceiling, the existing evaluator h
 
 ## Characterize the paired Runs
 
-After settlement, invoke the same module with `characterize`, passing the frozen Run directories in order A, B. The report uses the original same-arm comparators and Q8. It shows canonical metric bounds, availability transitions, context compression, receipt-based reconciliation and pipeline costs, and separate local timing observations. Workbench can also compare each dense Run against its two verified same-origin controls. Use independent replay in the original bound BM25 environment for detailed historical retrieval traces. The sealed comparator projection remains available for aggregate comparison.
+After settlement, invoke the same module with `characterize`, passing the frozen Run directories in order A, B. The report uses the original same-arm comparators and Q8. It shows canonical metric bounds, availability transitions, context compression, receipt-based reconciliation and pipeline costs, and separate local timing observations.
+
+Use the bound local replay environment to export the settled results to the private architecture leaderboard. Pass both evaluator-only retrieval diagnostic reports in Arm A, Arm B order as well. The export checks the paired report against fresh canonical replay and seals a new projection bound to the original comparator capsules.
+
+```sh
+uv run --no-sync python -m private_client_graph.workbench.dense_closeout \
+  --baseline "$BASELINE_CAPSULE" --bm25 "$BM25_CAPSULE" \
+  --report "$PAIRED_REPORT" --destination "$DENSE_CAPSULE" \
+  --diagnostics "$ARM_A_DIAGNOSTICS" "$ARM_B_DIAGNOSTICS" \
+  -- "$ARM_A_RUN" "$ARM_B_RUN"
+```
+
+Set `PCG_BENCHMARK_V4_ARCHITECTURE_BASELINE`, `PCG_BENCHMARK_V4_BM25_CHARACTERIZATION` and `PCG_BENCHMARK_V4_DENSE_CHARACTERIZATION` to the three owner-only capsules on the local Workbench. The leaderboard links to each retained Run in the configured Research workspace. Keep the capsules with their checksum manifests outside Git. Use the original bound BM25 environment for independent historical retrieval replay where the installed distributions differ.
 
 Use `private_client_graph.research.retrieval_diagnostics` for evaluator-only proof and selection diagnostics. Its dense report includes relationship coverage from actual assembly admissions, selected rank depths and byte-budget occupancy. The existing receipt and replay checks preserve published Evidence authority.
