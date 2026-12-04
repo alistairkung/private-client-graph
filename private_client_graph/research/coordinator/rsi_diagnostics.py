@@ -69,7 +69,10 @@ def _analysis_packet(payload: dict, route: ModelRoute) -> Packet:
     schema = DevelopmentFailureAnalysis.model_json_schema(mode='validation' if direct else 'serialization')
     if direct:
         prompt += (f'\nUse at most {_ANALYSIS_TEXT_LIMIT} characters for each mechanism, rival, '
-                   'discriminator and limitation. Write one short sentence per field.')
+                   'discriminator and limitation. Write one short sentence per field. '
+                   'Cite at least one failure ID per hypothesis using the exact IDs in the schema. '
+                   'Source citations are optional extra support. Use distinct IDs.')
+        _describe_evidence_citations(schema, payload)
     else:
         portable_schema(schema, explicit_fields=True)
     packet = Packet(stage='diagnose_development', prompt=prompt, payload=payload, output_schema=schema,
@@ -81,6 +84,25 @@ def _analysis_packet(payload: dict, route: ModelRoute) -> Packet:
     if not input_fits(packet, *packet_wire_input(packet)):
         raise ValueError('The bounded Case diagnostic exceeds the approved input envelope')
     return packet
+
+
+def _failure_ids(evidence: dict) -> set[str]:
+    failures = {example['id'] for group in ('missing_edges', 'spurious_edges', 'proof_gaps')
+                for example in evidence[group]}
+    if evidence['delivery']['outcome'] != 'scored':
+        failures.add('delivery')
+    return failures
+
+
+def _describe_evidence_citations(schema: dict, payload: dict) -> None:
+    failures = _failure_ids(payload['evidence'])
+    if not failures:
+        schema['properties']['hypotheses']['maxItems'] = 0
+        return
+    citations = schema['$defs']['FailureHypothesis']['properties']['evidence_ids']
+    citations['items']['enum'] = sorted(failures | {source['id'] for source in payload['sources']})
+    citations['contains'] = {'enum': sorted(failures)}
+    citations['uniqueItems'] = True
 
 
 def baseline_case_diagnostic(study: 'Study', request: DevelopmentFailureRequest) -> dict:
@@ -136,10 +158,7 @@ def development_failure_result(packet: Packet, response: ProviderResponse | None
         analysis = DevelopmentFailureAnalysis.model_validate(response.output)
     except ValidationError:
         return {**context, 'status': 'invalid_analysis'}
-    failures = {example['id'] for group in ('missing_edges', 'spurious_edges', 'proof_gaps')
-                for example in evidence[group]}
-    if evidence['delivery']['outcome'] != 'scored':
-        failures.add('delivery')
+    failures = _failure_ids(evidence)
     allowed = failures | {row['id'] for row in source_references}
     for item in analysis.hypotheses:
         citations = set(item.evidence_ids)

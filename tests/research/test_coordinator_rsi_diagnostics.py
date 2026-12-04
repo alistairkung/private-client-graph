@@ -112,8 +112,14 @@ def test_direct_analysis_wire_advertises_the_existing_analysis_bounds(developmen
     hypothesis = schema['$defs']['FailureHypothesis']['properties']
     for field in ('mechanism', 'rival', 'discriminator'):
         assert hypothesis[field]['maxLength'] == 250
-    assert hypothesis['evidence_ids']['minItems'] == 1
-    assert hypothesis['evidence_ids']['maxItems'] == 4
+    citations = hypothesis['evidence_ids']
+    assert citations['minItems'] == 1
+    assert citations['maxItems'] == 4
+    failures = {'missing-1', 'missing-2', 'missing-3', 'missing-4', 'spurious-1', 'proof-1'}
+    assert set(citations['contains']['enum']) == failures
+    assert set(citations['items']['enum']) == failures | {'source-1', 'source-2', 'source-3', 'source-4'}
+    assert citations['uniqueItems']
+    assert 'at least one failure ID' in request['messages'][0]['content']
     assert '250 characters' in request['messages'][0]['content']
 
     lengths = ['x' * 250, 'y' * 251]
@@ -121,6 +127,15 @@ def test_direct_analysis_wire_advertises_the_existing_analysis_bounds(developmen
     assert development_failure_result(packet, ProviderResponse(output=analysis))['status'] == 'analyzed'
     assert development_failure_result(packet, ProviderResponse(output=analysis | {
         'limitation': lengths[1]}))['status'] == 'invalid_analysis'
+
+
+def test_direct_analysis_advertises_no_hypotheses_when_no_failures_were_reported(development):
+    study, _, report, _ = development
+    study.plan.route = DIRECT_ROUTE
+    report.cases[0].update(fn=[], fp=[], proofs=[])
+    packet = development_failure_packet(study, DevelopmentFailureRequest(case_id='one'))
+    schema = json.loads(_body(packet)['messages'][-1]['content'])['required_json_schema']
+    assert schema['properties']['hypotheses']['maxItems'] == 0
 
 
 def test_diagnostic_rejects_unsettled_runs_and_foreign_cases_before_replay(development):
