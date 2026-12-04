@@ -12,7 +12,8 @@ from .evaluation import EvaluationPlan, _open_verified, verify_evaluation
 from .storage import locked, private_root, put_record, read_record
 
 
-ConfigurationPath = Literal['design', 'upstream_run', 'settings.model', 'settings.temperature', 'settings.timeout_seconds']
+ConfigurationPath = Literal['design', 'upstream_run', 'protected_rsi_graph', 'settings.model',
+                            'settings.temperature', 'settings.timeout_seconds']
 
 
 class ConfigurationChange(Contract):
@@ -76,6 +77,8 @@ def compare_runs(root: Path, incumbent: str, candidate: str, *, owner_reference:
     result['classification'] = 'descriptive'
     result['matched_cases'] = len(first.cases)
     baseline, treatment = _binding(root, incumbent), _binding(root, candidate)
+    if bool(baseline.run.protected_rsi_graph) != bool(treatment.run.protected_rsi_graph):
+        result['cost_deltas_usd'] = {}
     result['intervention'] = [change.model_dump() for change in _configuration_changes(baseline, treatment)]
     controls = _operational_changes(baseline, treatment)
     result['operational_differences'] = [change.model_dump(mode='json') for change in controls]
@@ -101,7 +104,8 @@ def compare_runs(root: Path, incumbent: str, candidate: str, *, owner_reference:
     if 'pending' in (first.evidence_state, second.evidence_state):
         result['withheld'].append('Semantic Evidence assessment is pending')
         return result
-    if baseline.run.execution_mode != treatment.run.execution_mode:
+    if (baseline.run.execution_mode != treatment.run.execution_mode
+            or first.assessment['evaluator']['observation_origin'] != second.assessment['evaluator']['observation_origin']):
         result['withheld'].append('Semantic Evidence requires the same observation origin')
         return result
     evidence = compare_reports(first.assessment, second.assessment)
@@ -131,6 +135,8 @@ def _verify_controls(root, plan, *, owner_reference=None):
     inspect_snapshot(root, plan.candidate.request.snapshot, owner_reference=owner_reference)
     _, incumbent, _ = _open_verified(root, plan.incumbent, owner_reference=owner_reference)
     candidate = plan.candidate
+    if incumbent.run.protected_rsi_graph is not None or candidate.run.protected_rsi_graph is not None:
+        raise ValueError('Precommitted comparisons require registered native Agent Designs')
     if (incumbent.request.snapshot != candidate.request.snapshot
             or incumbent.run.execution_mode != candidate.run.execution_mode):
         raise ValueError('Matched Runs require the exact snapshot and observation origin')
@@ -159,12 +165,13 @@ def _verify_controls(root, plan, *, owner_reference=None):
 def _configuration_changes(incumbent: EvaluationPlan, candidate: EvaluationPlan) -> list[ConfigurationChange]:
     before, after = incumbent.run, candidate.run
     changes = []
+    if before.protected_rsi_graph != after.protected_rsi_graph:
+        changes.append(ConfigurationChange(path='protected_rsi_graph', before=before.protected_rsi_graph,
+                                           after=after.protected_rsi_graph))
     left, right = before.agent_design, after.agent_design
     if left != right:
-        if left is None or right is None:
-            raise ValueError('Comparison requires two registered Agent Designs')
-        changes.append(ConfigurationChange(path='design', before=f'{left.id}@{left.version}',
-                                           after=f'{right.id}@{right.version}'))
+        changes.append(ConfigurationChange(path='design', before=f'{left.id}@{left.version}' if left else None,
+                                           after=f'{right.id}@{right.version}' if right else None))
     if incumbent.request.upstream_run_id != candidate.request.upstream_run_id:
         changes.append(ConfigurationChange(path='upstream_run', before=incumbent.request.upstream_run_id,
                                            after=candidate.request.upstream_run_id))

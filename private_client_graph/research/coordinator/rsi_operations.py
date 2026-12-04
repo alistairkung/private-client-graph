@@ -12,6 +12,9 @@ from private_client_graph.research.benchmark_v5.evaluation import (
     EvaluationRequest, cancel_evaluation, continue_evaluation, preflight_evaluation, submit_evaluation,
     verify_evaluation,
 )
+from private_client_graph.research.benchmark_v5.protected_rsi import (
+    GraphPublication as NativeGraphPublication, publish_rsi_graph,
+)
 from private_client_graph.research.benchmark_v5.snapshot import load_cases, verify_snapshot
 from private_client_graph.research.benchmark_v5.storage import (
     JournalIntegrityError, locked, private_root, put_record, read_record,
@@ -57,6 +60,8 @@ def admit_recorded_rsi(root: Path, directory: Path, plan: StudyPlan, action: Rsi
         if isinstance(evidence, GraphPublication):
             assert predictions is not None
             result = _continue_graph(root, job, key, evidence, predictions)
+            publish_rsi_graph(root, NativeGraphPublication.model_validate(evidence.model_dump(mode='json')),
+                              approved_digest=grant.graph_receipt)
         else:
             result = evidence
         settle_capacity(root, key, Budget())

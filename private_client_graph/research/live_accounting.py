@@ -148,6 +148,11 @@ def benchmark_stage_grant(plan: RunPlan | RetainedGraphPlan | object) -> dict[st
                 'graph_provider_context_tokens': AGENT_INPUT_LIMIT, 'graph_output_tokens': plan.graph_output_tokens,
                 'judge_attempt_cap': 0, 'judge_usd_ceiling': '0'}
     stage = plan.evidence_stage
+    if isinstance(plan, RunPlan) and plan.protected_rsi_graph is not None:
+        assert stage is not None
+        return {'invocation_cap': stage.judge_calls, 'evaluation_derivation': 'protected_rsi_fixture',
+                'graph_attempt_cap': 0, 'graph_usd_ceiling': '0',
+                'judge_attempt_cap': stage.judge_calls, 'judge_usd_ceiling': str(stage.judge_max_usd)}
     if stage is None or stage.derivation_version is None:
         return {}
     limit = plan.admission.output_tokens if isinstance(plan, RetainedGraphPlan) and plan.admission else (
