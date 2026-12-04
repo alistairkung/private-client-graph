@@ -119,6 +119,9 @@ class _Completion:
     def completed(self) -> dict:
         if not self.identity or not self.model or not self.finish or self.usage is None:
             raise DeepSeekStreamError('DeepSeek stream lacks a finished choice and verifiable final usage')
+        reported_reasoning = (self.usage.get('completion_tokens_details') or {}).get('reasoning_tokens')
+        if reported_reasoning and not any(self.reasoning):
+            raise DeepSeekStreamError('DeepSeek reported reasoning usage without its reasoning text')
         tool_calls = [self.calls[index].completed() for index in range(len(self.calls))]
         if self.finish == 'tool_calls' and not tool_calls:
             raise DeepSeekStreamError('DeepSeek finished a tool choice without a tool call')

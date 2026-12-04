@@ -139,3 +139,25 @@ def test_metered_provider_abort_cannot_authorize_an_action():
     assert reasoning_charge(DIRECT_ROUTE, observed).usd == Decimal('0.0002112')
     with pytest.raises(ValueError, match='complete native tool call'):
         _decode(observed, ('inspect_notebook',))
+
+
+
+def test_final_event_can_carry_finish_and_meter_together():
+    events = _native_events()
+    events[3] = events[3].replace(b'"finish_reason": "tool_calls"', b'"finish_reason": null')
+    usage = json.loads(events[4].split(b'data: ', 1)[1])['usage']
+    finish = {'id': 'generation', 'model': DIRECT_ROUTE.model,
+              'choices': [{'index': 0, 'delta': {}, 'finish_reason': 'tool_calls'}], 'usage': usage}
+    events[4] = _event(finish)
+    name, action = _decode(_reason_from_wire(b''.join(events)), ('inspect_notebook',))
+    assert name == 'inspect_notebook' and action.model_dump() == {'turn': 0}
+
+
+def test_positive_reasoning_in_meter_requires_reasoning_text_for_continuation():
+    events = _native_events()
+    for index in (1, 2):
+        frame = json.loads(events[index].split(b'data: ', 1)[1])
+        del frame['choices'][0]['delta']['reasoning_content']
+        events[index] = _event(frame)
+    with pytest.raises(DeepSeekStreamError, match='without its reasoning text'):
+        _reason_from_wire(b''.join(events))
