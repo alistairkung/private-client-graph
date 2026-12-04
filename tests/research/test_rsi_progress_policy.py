@@ -110,6 +110,7 @@ def test_closing_preserves_a_validated_scientific_objective(tmp_path, monkeypatc
         raise AssertionError('A terminal tool must not execute a research operation')
 
     study = SimpleNamespace(root=tmp_path, directory=tmp_path, reconcile_terminal=lambda: None,
+        pending_recovery_operation=lambda: None,
         plan=SimpleNamespace(spec=SimpleNamespace(rsi_study=SimpleNamespace(stopping_condition='Supported effect.'))))
     method_names = ('commit_round', 'commission', 'case_progress', 'await_case', 'cancel_commission',
                     'assess_case', 'evaluate', 'run_progress', 'cancel_run', 'close_round', 'admit_rsi',
