@@ -397,7 +397,8 @@ def test_first_study_profile_through_live_cli_with_substituted_http(tmp_path, mo
             names = {tool['function']['name'] for tool in body['tools']}
             assert body['model'] == route.model and body['provider']['only'] == [route.provider]
             assert body['reasoning'] == {'effort': 'high', 'exclude': True}
-            assert body['provider']['require_parameters'] and body['tool_choice'] == 'required'
+            assert body['provider']['require_parameters']
+            assert body['tool_choice'] == ('auto' if frontier else 'required')
             assert all(tool['function']['strict'] for tool in body['tools'])
             if 'study_status' in data:
                 last = data['last_tool_result']

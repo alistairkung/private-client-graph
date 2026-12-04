@@ -462,8 +462,8 @@ def test_deepseek_frontier_route_preflights_with_independent_adjudication():
             update={'seats': same_family_panel})}))
 
 
-@pytest.mark.parametrize('cancel_during_repair', [False, True])
-def test_deepseek_verified_repair_through_openrouter(tmp_path, monkeypatch, cancel_during_repair):
+@pytest.mark.parametrize('outcome', ['admit', 'cancel', 'routing_failure'])
+def test_deepseek_verified_repair_through_openrouter(tmp_path, monkeypatch, outcome):
     import json
     from decimal import Decimal
     from types import SimpleNamespace
@@ -505,7 +505,7 @@ def test_deepseek_verified_repair_through_openrouter(tmp_path, monkeypatch, canc
             assert route['provider']['only'] == ['deepinfra/fp8'] and schema['strict']
             assert payload['prior_version']['text'].endswith('Signed [name].')
             calls.append('direct_repair')
-            if cancel_during_repair:
+            if outcome == 'cancel':
                 cancel_case(tmp_path, identity)
             return {'title': 'Appointment', 'text': proof}
         if stage == 'verify_construction':
@@ -546,7 +546,17 @@ def test_deepseek_verified_repair_through_openrouter(tmp_path, monkeypatch, canc
             assert routing['only'] == ['deepinfra/fp8']
             assert body['reasoning'] == {'effort': 'high', 'exclude': True}
         if 'tools' in body:
-            assert body['tool_choice'] == 'required'
+            assert 'response_format' not in body and body['tool_choice'] == 'auto'
+            assert all(tool['function']['strict'] for tool in body['tools'])
+            assert options['headers']['X-OpenRouter-Metadata'] == 'enabled'
+            if outcome == 'routing_failure':
+                calls.append('reflection_failure')
+                return httpx2.Response(404, request=httpx2.Request('POST', url, headers=options['headers']),
+                    headers={'x-request-id': 'req-fixture123', 'authorization': 'Bearer response-secret'},
+                    json={'error': {'code': 404, 'message': 'No endpoints found that support tool use. fixture-router',
+                                    'metadata': {'raw': 'PRIVATE DOCUMENTARY TEXT', 'error_type': 'not_found'}},
+                          'openrouter_metadata': {'endpoints': {'total': 0, 'available': []},
+                                                  'pipeline': [{'data': 'PRIVATE DOCUMENTARY TEXT'}]}})
             name, arguments = decision(body, payload)
             calls.append(f'tool:{name}')
             message = {'tool_calls': [{'id': 'fixture-tool', 'type': 'function',
@@ -568,6 +578,20 @@ def test_deepseek_verified_repair_through_openrouter(tmp_path, monkeypatch, canc
 
     monkeypatch.setattr(httpx2, 'post', send)
     result = continue_case(tmp_path, identity, transport)
+    if outcome == 'routing_failure':
+        assert result.disposition == 'failed' and result.reason == 'Provider HTTP 404'
+        assert result.reported_usd is None and result.attempts == len(calls) == 3
+        assert result.reserved_usd > 0 and task_state(Path(task['ledger']))['used'] == result.attempts
+        failure = (tmp_path / 'v5-cases' / identity / 'attempts' / 'r0-reflect-1.result.json').read_text()
+        assert json.loads(failure)['provider_error'] == {
+            'http_status': 404, 'request_ids': {'x-request-id': 'req-fixture123'}, 'body': 'json',
+            'code': 404, 'error_type': 'not_found', 'category': 'no_eligible_endpoint',
+            'routing': {'total': 0, 'available': 0},
+        }
+        assert all(secret not in failure for secret in ('fixture-router', 'response-secret', 'PRIVATE DOCUMENTARY TEXT'))
+        monkeypatch.setattr(httpx2, 'post', lambda *args, **kwargs: pytest.fail('Replay must stay offline'))
+        assert verify_case(tmp_path, identity) == result
+        return
     assert calls.count('tool:verify_construction') == calls.count('verify_construction') == 1
     assert calls.count('direct_repair') == 1
     assert result.attempts == len(calls) - 1  # The direct repair annotation is not an HTTP dispatch.
@@ -578,7 +602,7 @@ def test_deepseek_verified_repair_through_openrouter(tmp_path, monkeypatch, canc
     assert retained['generation_id'].startswith('fixture-')
     assert retained['model'] == profile.designer.model and retained['provider'] == 'deepinfra'
     assert retained['reasoning_tokens'] == 12 and retained['usd'] == '0.001'
-    if cancel_during_repair:
+    if outcome == 'cancel':
         assert result.disposition == 'cancelled' and calls[-1] == 'direct_repair'
         assert calls.count('review') == 5
     else:

@@ -53,7 +53,7 @@ class EvidenceOpenRouter(OpenRouter):
         if route.temperature is not None:
             payload['temperature'] = route.temperature
         response = httpx2.post('https://openrouter.ai/api/v1/chat/completions', json=payload,
-                               headers={'Authorization': f'Bearer {self._api_key}'}, timeout=route.timeout_seconds)
+                               headers=self._headers(), timeout=route.timeout_seconds)
         response.raise_for_status()
         result = response.json()
         usage = result.get('usage') or {}

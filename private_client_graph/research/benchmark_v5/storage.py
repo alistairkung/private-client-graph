@@ -16,6 +16,7 @@ from private_client_graph.research.live_accounting import read_task, task_lock, 
 from private_client_graph.research.retained_inputs import value_digest
 
 from .contracts import Contract, Key, Limits, ModelRoute
+from .provider_errors import http_error_diagnostics
 from .providers import (CaseProvider, OpenRouter, Packet, ProviderResponse, RouteObservationError,
                         context_routes, input_wire_bytes, packet_wire_input, wire_limit)
 
@@ -270,7 +271,8 @@ class Journal:
             record = {'response': None, 'failure': type(error).__name__, 'definitive_connection_failure': True}
         except httpx2.HTTPStatusError as error:
             status = error.response.status_code
-            record = {'response': None, 'failure': f'Provider HTTP {status}', 'authorization_failure': status in {401, 403}}
+            record = {'response': None, 'failure': f'Provider HTTP {status}', 'authorization_failure': status in {401, 403},
+                      'provider_error': http_error_diagnostics(error)}
         except Exception as error:
             record = {'response': None, 'failure': type(error).__name__}
         record['latency_seconds'] = time.perf_counter() - started

@@ -27,6 +27,7 @@ class _FrontierContract:
     serving_labels: tuple[str, ...]
     context_window: int
     cross_family_panel: bool = False
+    tool_choice: Literal['required', 'auto'] = 'required'
 
 
 _FRONTIER: dict[FrontierProfile, _FrontierContract] = {
@@ -39,7 +40,7 @@ _FRONTIER: dict[FrontierProfile, _FrontierContract] = {
         ModelRoute(model='deepseek/deepseek-v4-pro', provider='deepinfra/fp8', family='deepseek',
                    output_limit=CONSTRUCTION_OUTPUT, timeout_seconds=240,
                    input_usd_per_million=_INPUT_CEILING, output_usd_per_million=_OUTPUT_CEILING),
-        ('deepinfra',), 1048576, cross_family_panel=True),
+        ('deepinfra',), 1048576, cross_family_panel=True, tool_choice='auto'),
 }
 
 
@@ -190,8 +191,7 @@ class OpenRouter:
         if route.temperature is not None:
             body['temperature'] = route.temperature
         response = httpx2.post('https://openrouter.ai/api/v1/chat/completions', json=body,
-                               headers={'Authorization': f'Bearer {self._api_key}'},
-                               timeout=route.timeout_seconds)
+                               headers=self._headers(), timeout=route.timeout_seconds)
         response.raise_for_status()
         result = response.json()
         usage = result.get('usage') or {}
@@ -213,11 +213,17 @@ class OpenRouter:
         _verify_observation(route, observation)
         return observation
 
+    def _headers(self) -> dict[str, str]:
+        return {'Authorization': f'Bearer {self._api_key}', 'X-OpenRouter-Metadata': 'enabled'}
+
 
 def packet_wire_input(packet: Packet) -> tuple[str, dict[str, Any]]:
     user_input = {'documentary_input': packet.payload}
     if packet.tools:
-        return json.dumps(user_input, ensure_ascii=False), {'tools': list(packet.tools), 'tool_choice': 'required'}
+        frontier = _FRONTIER_BY_ROUTE.get(_identity(packet.route))
+        # DeepSeek thinking mode requires automatic tool choice. Native validators still require one typed action.
+        choice = frontier.tool_choice if frontier else 'required'
+        return json.dumps(user_input, ensure_ascii=False), {'tools': list(packet.tools), 'tool_choice': choice}
     response_format: dict[str, Any] = {'type': packet.response_mode}
     native_schema = packet.response_mode == 'json_schema'
     if native_schema:

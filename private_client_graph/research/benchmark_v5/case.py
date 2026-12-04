@@ -49,7 +49,7 @@ def preflight_case(request: CaseRequest) -> CasePlan:
         if criterion.unit == 'sources' and criterion.minimum > request.qualification.max_sources:
             raise ValueError('Minimum Source count exceeds the qualification configuration')
     case_files = ('agent_execution.py', 'artifact_tools.py', 'case.py', 'contracts.py', 'coordination.py', 'construction_tools.py',
-                  'evidence_resources.py', 'providers.py',
+                  'evidence_resources.py', 'provider_errors.py', 'providers.py',
                   'qualification.py', 'remediation.py', 'reviewer.py', 'storage.py', 'workflow.py')
     shared_files = ('benchmark_v3/exploratory_consensus.py', 'private_client_graph/evaluation.py',
                     'private_client_graph/graph.py', 'private_client_graph/extraction/recovery_search.py',

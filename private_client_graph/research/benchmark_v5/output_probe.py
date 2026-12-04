@@ -7,14 +7,15 @@ import os
 from pathlib import Path
 from typing import Literal
 
-from pydantic import TypeAdapter
+from pydantic import Field, TypeAdapter
 
 from private_client_graph.research.artifacts import BudgetExceeded, checksum
 from private_client_graph.research.retained_inputs import value_digest
 
 from .case import preflight_case
+from .construction_tools import decode_tool, tool_definitions
 from .contracts import AUTHOR_OUTPUT_LIMIT, REVIEW_OUTPUT_LIMIT, CaseRequest, Contract, DocumentaryText, Key, Limits, ModelRoute, RemediationPolicy
-from .providers import OpenRouter, Packet, resolve_route
+from .providers import OpenRouter, Packet, construction_route, resolve_route
 from .reviewer import ReviewerContractError, ReviewerResponse, canonicalize_review
 from .storage import (
     AttemptFailure, Journal, LiveAuthority, ProviderAuthorityFailure, RouteCommitmentFailure, bind_live_authority,
@@ -33,7 +34,10 @@ _RETESTS = (
     ('exploratory', '42cc00556377ff6ed6511638c11ff3a4'),
     ('hypothesis', '20732a1fec2909283d1edbd5424d811f'),
 )
-Study = Literal['original-output', 'reviewer-canonicalisation', 'reviewer-remediation']
+_REFLECTION_STUDY: Literal['deepseek-reflection'] = 'deepseek-reflection'
+_REFLECTION_SLOTS = ('typed-tool', 'retained-reflection')
+_REFLECTION_TOOLS = ['inspect_source', 'search_sources', 'accept', 'stop', 'repair_draft']
+Study = Literal['original-output', 'reviewer-canonicalisation', 'reviewer-remediation', 'deepseek-reflection']
 
 
 class Trial(Contract):
@@ -47,7 +51,8 @@ class ProbePlan(Contract):
     version: Literal['pcg-v5-output-probe-v3'] = 'pcg-v5-output-probe-v3'
     study: Study = 'original-output'
     execution_contract: str
-    frozen_sources: str
+    frozen_sources: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    parent_commitment: str | None = Field(default=None, exclude_if=lambda value: value is None)
     trials: tuple[Trial, ...]
 
     @property
@@ -64,7 +69,14 @@ class ProbePlan(Contract):
         return value_digest(self.model_dump(mode='json'))
 
 
-def prepare_probe(historical_root: Path, *, study: Study = 'original-output') -> ProbePlan:
+def prepare_probe(historical_root: Path, *, study: Study = 'original-output',
+                  parent_case: str | None = None) -> ProbePlan:
+    if study == _REFLECTION_STUDY:
+        if not parent_case:
+            raise ValueError('A retained reflection Case identity is required')
+        return _prepare_reflection_probe(historical_root, parent_case)
+    if parent_case is not None:
+        raise ValueError('This study selects its own retained Case identities')
     if study != 'original-output':
         return _prepare_reviewer_retest(historical_root, study)
     exploratory = case_dir(historical_root, _EXPLORATORY)
@@ -74,6 +86,41 @@ def prepare_probe(historical_root: Path, *, study: Study = 'original-output') ->
         _trial(hypothesis, slot, 'review', output_limit=REVIEW_OUTPUT_LIMIT) for slot in _READERS)
     _require_frozen_review_inputs(trials[len(_AUTHORS):], frozen)
     return ProbePlan(execution_contract=_execution_contract(), frozen_sources=value_digest(frozen), trials=trials)
+
+
+def _prepare_reflection_probe(history: Path, parent_case: str) -> ProbePlan:
+    directory = case_dir(history, parent_case)
+    binding = read_record(directory / 'submission.json')
+    result = read_record(directory / 'result.json')
+    starts = directory / 'attempts'
+    start = starts / 'r0-reflect-1.start.json'
+    outcome = starts / 'r0-reflect-1.result.json'
+    digests = {path.name: checksum(path.read_bytes()) for path in (start, outcome)}
+    if (binding['plan_digest'] != value_digest(binding['plan'])
+            or binding['plan']['request']['visibility'] != 'development'
+            or result['case_id'] != parent_case or result['disposition'] != 'failed' or result.get('admission')
+            or any(result['receipt_digests'].get(name) != digest for name, digest in digests.items())
+            or read_record(outcome).get('failure') != 'Provider HTTP 404'):
+        raise ValueError('Probe requires a retained development Case stopped by its first reflection 404')
+    receipt = read_record(start)
+    packet = Packet.model_validate(receipt['request'])
+    if (receipt['request_digest'] != value_digest(receipt['request']) or packet.stage != 'reflect'
+            or packet.route != construction_route('deepseek-v4-pro') or not packet.tools):
+        raise ValueError('Retained reflection request differs from the committed DeepSeek tool route')
+    provenance = {'original_case': parent_case, 'original_request_receipt': digests[start.name]}
+    trials = (Trial(slot=_REFLECTION_SLOTS[0], packet=_minimal_reflection(packet), **provenance),
+              Trial(slot=_REFLECTION_SLOTS[1], packet=packet, **provenance))
+    lineage = value_digest([binding['plan_digest'], checksum((directory / 'result.json').read_bytes()), digests])
+    plan = ProbePlan(study=_REFLECTION_STUDY, execution_contract=_execution_contract(),
+                     parent_commitment=lineage, trials=trials)
+    _check_plan(plan)
+    return plan
+
+
+def _minimal_reflection(packet: Packet) -> Packet:
+    return Packet(stage='reflect', prompt='Call the supplied stop tool once. Give the rationale "Typed tool probe".',
+                  payload={}, output_schema={}, tools=tool_definitions(['stop']),
+                  route=packet.route.model_copy(update={'output_limit': 4096}))
 
 
 def _prepare_reviewer_retest(historical_root: Path, study: Study) -> ProbePlan:
@@ -148,10 +195,25 @@ def run_probe(root: Path, plan: ProbePlan, request_key: str, authority: LiveAuth
 
 
 def _check_plan(plan: ProbePlan) -> None:
-    expected = (*_AUTHORS, *_READERS) if plan.study == 'original-output' else tuple(
-        f'{label}-{slot}' for label, _ in _RETESTS for slot in _READERS)
+    expected: tuple[str, ...]
+    if plan.study == _REFLECTION_STUDY:
+        expected = _REFLECTION_SLOTS
+    elif plan.study == 'original-output':
+        expected = (*_AUTHORS, *_READERS)
+    else:
+        expected = tuple(f'{label}-{slot}' for label, _ in _RETESTS for slot in _READERS)
     if plan.execution_contract != _execution_contract() or tuple(trial.slot for trial in plan.trials) != expected:
         raise ValueError('Probe execution contract differs from the committed protocol')
+    if plan.study == _REFLECTION_STUDY:
+        minimal, retained = plan.trials
+        packet = retained.packet
+        if (not plan.parent_commitment or plan.frozen_sources is not None
+                or packet.stage != 'reflect' or packet.route != construction_route('deepseek-v4-pro')
+                or packet.response_mode != 'json_object' or packet.output_schema
+                or packet.tools != tool_definitions(_REFLECTION_TOOLS) or minimal.packet != _minimal_reflection(packet)
+                or minimal.original_case != retained.original_case
+                or minimal.original_request_receipt != retained.original_request_receipt):
+            raise ValueError('Reflection probe packets differ from the approved contracts')
 
 
 def _assess(plan: ProbePlan, journal: Journal) -> dict:
@@ -175,6 +237,9 @@ def _assess(plan: ProbePlan, journal: Journal) -> dict:
             dispositions[trial.slot] = {'invalid_output': str(error)}
         else:
             dispositions[trial.slot] = 'valid'
+        if plan.study == _REFLECTION_STUDY and trial.slot == _REFLECTION_SLOTS[0] and dispositions[trial.slot] != 'valid':
+            stop = 'Minimal typed tool call did not pass'
+            break
     attempts, reserved, reported = journal.usage()
     result = {'probe_id': journal.directory.name, 'plan_digest': plan.digest, 'dispositions': dispositions,
             'passed': stop is None and all(value == 'valid' for value in dispositions.values()), 'stop': stop,
@@ -187,6 +252,17 @@ def _assess(plan: ProbePlan, journal: Journal) -> dict:
 
 
 def _run_trial(journal: Journal, trial: Trial) -> None:
+    if trial.packet.stage == 'reflect':
+        observation = journal.attempt(trial.slot, trial.packet)
+        names = [tool['function']['name'] for tool in trial.packet.tools]
+        decision, rejection = decode_tool(observation, names)
+        if decision is None:
+            raise OutputContractFailure(rejection['reason'], retryable=False)
+        if (not observation.generation_id or observation.usd is None
+                or observation.prompt_tokens is None or observation.completion_tokens is None
+                or not observation.reasoning_tokens):
+            raise OutputContractFailure('Typed tool call lacks verifiable usage, cost or reasoning', retryable=False)
+        return
     if trial.packet.stage == 'author':
         validate_stage_output(journal.attempt(trial.slot, trial.packet), DocumentaryText)
         return
@@ -246,7 +322,9 @@ def main() -> None:
     prepare = commands.add_parser('prepare')
     prepare.add_argument('historical_root', type=Path)
     prepare.add_argument('plan', type=Path)
-    prepare.add_argument('--study', choices=('original-output', 'reviewer-canonicalisation', 'reviewer-remediation'), default='original-output')
+    prepare.add_argument('--study', choices=('original-output', 'reviewer-canonicalisation',
+                                            'reviewer-remediation', _REFLECTION_STUDY), default='original-output')
+    prepare.add_argument('--parent-case')
     run = commands.add_parser('run')
     run.add_argument('root', type=Path)
     run.add_argument('plan', type=Path)
@@ -259,7 +337,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.action == 'prepare':
         private_root(args.plan.parent)
-        plan = prepare_probe(args.historical_root, study=args.study)
+        plan = prepare_probe(args.historical_root, study=args.study, parent_case=args.parent_case)
         put_record(args.plan, plan.model_dump(mode='json'))
         result = {'digest': plan.digest, 'attempts': plan.limits.attempts, 'max_usd': str(plan.limits.max_usd)}
     elif args.action == 'run':

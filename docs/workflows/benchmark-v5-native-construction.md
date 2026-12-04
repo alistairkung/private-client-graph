@@ -125,6 +125,41 @@ behavior on that endpoint remain unverified. The native DeepSeek API would
 need its own contract for strict tools, thinking history and structured
 artifacts. [OpenRouter endpoint metadata](https://openrouter.ai/api/v1/models/deepseek/deepseek-v4-pro/endpoints) · [OpenRouter provider routing](https://openrouter.ai/docs/guides/routing/provider-selection) · [DeepSeek thinking mode](https://api-docs.deepseek.com/guides/thinking_mode)
 
+## DeepSeek reflection transport diagnostic
+
+The standalone development batch completed plan correction and authoring for
+both Cases. Both initial reflection tool requests returned HTTP 404 before
+independent qualification. The archived requests used the same model,
+pinned `deepinfra/fp8` endpoint, rate caps and high reasoning as the successful
+design requests. Design used strict JSON Schema. Reflection sent five strict
+native tools with `tool_choice: required` and no response format. The 404
+receipts contain the status without the provider body or a generation ID.
+
+DeepSeek's Chat Completions contract excludes forced and named tool choices
+in thinking mode. OpenRouter lists reasoning, tools and tool selection
+separately for the standard FP8 endpoint. Those entries leave the exact
+combination unverified. The DeepSeek frontier profile now sends
+`tool_choice: auto` while retaining high reasoning, the endpoint pin and the
+existing validation of exactly one legal typed action. Other frontier profiles
+keep their existing tool selection. [DeepSeek Chat Completions](https://api-docs.deepseek.com/api/create-chat-completion/) · [OpenRouter endpoint catalogue](https://openrouter.ai/api/v1/models/deepseek/deepseek-v4-pro/endpoints) · [OpenRouter routing](https://openrouter.ai/docs/guides/routing/provider-selection)
+
+New HTTP failure receipts retain a bounded projection of the provider error
+body, recognized error categories, request identifiers and available routing
+counts. Raw provider text, prompts, headers and credentials stay outside that
+projection. Unknown costs remain unknown and each attempt keeps its original
+reservation. Old failures still replay with their original records.
+[OpenRouter error handling](https://openrouter.ai/docs/api/reference/errors-and-debugging)
+
+The stage-only output probe supports `--study deepseek-reflection --parent-case
+<failed-case-id>`. It commits the retained packet and runs at most two calls.
+A minimal call must return one valid tool and priced reasoning usage before
+the probe sends the unchanged reflection packet through the updated adapter.
+The probe validates the returned action without executing it. Execution
+requires separate exact-plan authorization and a dedicated task ledger.
+It leaves both original Cases and their outcomes in their historical custody.
+Their drafts were never frozen. Existing Case, construction and reviewer
+continuation paths do not support a pre-freeze import.
+
 ## Completing the retained repaired revision
 
 The live handoff preserved one repaired four-Source revision and five completed
