@@ -109,8 +109,9 @@ class StudySpec(Contract):
     def check_window(self):
         if (self.deadline is None) == (self.dispatch_window_seconds is None):
             raise ValueError('Choose one absolute deadline or an authorization-relative dispatch window')
-        if self.reasoning_profile == DIRECT_PROFILE and self.rsi_study is None:
-            raise ValueError('Direct DeepSeek reasoning requires an RSI study')
+        if (self.reasoning_profile == DIRECT_PROFILE
+                and (self.rsi_study is None or self.rsi_study.mode != 'fixed')):
+            raise ValueError('Direct DeepSeek reasoning requires a fixed-benchmark RSI study')
         return self
 
     def commissioning_policy(self) -> CaseRequest:

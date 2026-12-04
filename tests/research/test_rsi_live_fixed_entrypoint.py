@@ -32,8 +32,11 @@ from test_research_coordinator import call
 from test_rsi_improvement_study import _authorization, intervention_plan
 
 
-@pytest.mark.parametrize('scenario', ['normal', 'cancel', 'tamper', 'native_resume'])
-@pytest.mark.parametrize('profile', ['gpt-5.5', DIRECT_PROFILE])
+@pytest.mark.parametrize(('profile', 'scenario'), [
+    (profile, scenario)
+    for profile in ('gpt-5.5', DIRECT_PROFILE)
+    for scenario in ('normal', 'cancel', 'tamper', 'native_resume')
+] + [(DIRECT_PROFILE, 'reason_resume')])
 def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted_comparator(
         tmp_path, monkeypatch, v4_archive, scenario, profile):
     root = tmp_path / 'study'
@@ -75,6 +78,7 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
     responses = iter(_actions(baseline))
 
     reason_messages = {}
+    interrupted_reasoning = []
     continued_counts = []
     if direct:
         responses = iter([call('commit_round', bogus='schema failure'), *_actions(baseline)])
@@ -160,6 +164,9 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         assert request.headers['Authorization'] == 'Bearer substituted-deepseek'
         if data.get('reasoning_effort') == 'high' and not data.get('stream'):
             assert direct
+            if scenario == 'reason_resume' and not interrupted_reasoning:
+                interrupted_reasoning.append(request)
+                raise KeyboardInterrupt
             return httpx.Response(200, json=reason_reply(data))
         assert 'PRIVATE-PREVIOUS-REASONING' not in str(data)
         packet = {'model': data['model'], 'choices': [],
@@ -213,6 +220,14 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         assert len(judgments) == before
         return
 
+    if scenario == 'reason_resume':
+        with pytest.raises(KeyboardInterrupt):
+            cli._dispatch(command)
+        assert len(interrupted_reasoning) == 1
+        pending = study_directory(root) / 'turns' / '000000'
+        assert (pending / 'request.json').is_file()
+        assert not (pending / 'response.json').exists()
+
     status = cli._dispatch(command)
     if scenario == 'cancel':
         assert status['terminal']['reason'] == 'owner_cancelled', status
@@ -256,14 +271,20 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         bound = Decimal('0.30277632')
         reason_keys = sorted((ledger / 'capacity').glob('reason-*.json'))
         assert reason_keys
+        conservative = {'reason-000000'}
+        if scenario == 'reason_resume':
+            conservative.add('reason-000001')
+            assert not requests[0].with_name('response.json').exists()
+            assert json.loads(requests[0].with_name('outcome.json').read_text())['status'] == 'provider_attempt_unavailable'
         for hold in reason_keys:
             record = json.loads(hold.read_text())
             assert record['provider'] == 'deepseek'
             assert Decimal(record['bound']['usd']) <= bound
             settlement = json.loads((ledger / 'settled' / hold.name).read_text())
-            expected = bound if hold.stem == 'reason-000000' else Decimal('0.00013464')
+            expected = bound if hold.stem in conservative else Decimal('0.00013464')
             assert Decimal(settlement['usd']) == expected
-        response = requests[0].with_name('response.json')
+        first_received = 1 if scenario == 'reason_resume' else 0
+        response = requests[first_received].with_name('response.json')
         retained = json.loads(response.read_text())
         response.write_text(json.dumps(retained | {'reasoning_content': 'tampered'}))
         with pytest.raises(JournalIntegrityError, match='verified provider cost receipt'):
