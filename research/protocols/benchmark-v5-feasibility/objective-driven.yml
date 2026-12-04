@@ -1,0 +1,59 @@
+# One development Matter. Provider-free preflight only until separately authorized.
+objective: relationship_coverage
+preferences:
+  - Explore a realistic private-client family or trust history with a distinct documentary mechanism.
+  - Plan four independently purposeful Sources if the situation supports them. Retain room for one independently justified same-history extension.
+criteria:
+  - unit: sources
+    minimum: 4
+    maximum: 5
+  - unit: formal_targets
+    minimum: 1
+qualification:
+  threshold: 3
+  max_sources: 5
+  search_followup: true
+  seats:
+    - id: r1
+    - id: r2
+    - id: r3
+      route:
+        model: openai/gpt-5-mini
+        provider: openai
+        family: openai
+    - id: r4
+      route:
+        model: openai/gpt-5-mini
+        provider: openai
+        family: openai
+    - id: r5
+      route:
+        model: anthropic/claude-haiku-4.5
+        provider: anthropic
+        family: anthropic
+  adjudicator:
+    model: google/gemini-3.8-flash
+    provider: google-ai-studio
+    family: google
+coordination:
+  decisions_per_revision: 3
+  allow_source_extension: true
+  allow_documentary_reauthoring: true
+limits:
+  attempts: 124
+  max_usd: '12.699648'
+  total_input_tokens: 4063232
+  total_output_tokens: 880640
+  output_retries: 0
+  repairs: 1
+  parallelism: 5
+  seconds: 7200
+  tool_execution:
+    stages: [design, author, review]
+    reviewer_reconsideration: true
+    model_turns: 4
+    tool_actions: 4
+    input_tokens: 131072
+    output_tokens: 32768
+    seconds: 720
+visibility: development

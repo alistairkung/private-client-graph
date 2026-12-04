@@ -6,7 +6,7 @@
 
 Can dense retrieval recover more useful documentary context than BM25 at the same supplementary context budget while preserving the graph and Evidence quality of Hybrid Reconciliation? Use both retained Benchmark v4 arms, the frozen Sources and the verified Discovery origins. Compare with the same-arm full-context Hybrid control and the completed BM25 treatment. Keep all 35 Conditions in each arm and report U8 separately. The original BM25 Q8 verdict remains failed after Arm B lost a published Condition to a provider connection error.
 
-Carry forward the [approved BM25 design](https://github.com/alistairkung/private-client-graph/pull/265) and its [merged implementation](https://github.com/alistairkung/private-client-graph/pull/267) for chunking, query families and origins, the complete worker packet and registered Evidence, Source spans, rank fusion, context assembly, the 50% documentary supplement, the typed excerpt request and Hybrid publication. The existing [canonical Benchmark v4 lifecycle](../workflows/benchmark-v4.md#run-and-approve-benchmark-v4) supplies one approval with independent graph and semantic attempt and dollar ceilings.
+Carry forward the [approved BM25 design](bm25-hybrid-reconciliation.md) and its [merged implementation](https://github.com/alistairkung/private-client-graph/pull/267) for chunking, query families and origins, the complete worker packet and registered Evidence, Source spans, rank fusion, context assembly, the 50% documentary supplement, the typed excerpt request and Hybrid publication. The existing [canonical Benchmark v4 lifecycle](../workflows/benchmark-v4.md#run-and-approve-benchmark-v4) supplies one approval with independent graph and semantic attempt and dollar ceilings.
 
 The [query planner](../../private_client_graph/research/reconciliation_queries.py) currently discards the ordered query text after deriving each lexical term set. The [context strategy](../../private_client_graph/research/retrieved_context_strategy.py) supplies those term sets to the ranker and passes the resulting ordered Source intervals to the existing assembler. The dense path requires its own encoding and [trusted runtime binding](../../private_client_graph/research/retrieval_run.py). BM25 query IDs, receipt formats and replay commitments remain authoritative for historical Runs.
 
@@ -126,7 +126,7 @@ The sealed semantic follow-up still reports the same equal-arm scores and Multi-
 | Proof Completion | 70.42% | 69.72% |
 | Multi-Source Coverage | 62.89–63.22% | 60.11–60.78% |
 
-Apply [original BM25 Q8](https://github.com/alistairkung/private-client-graph/pull/265) unchanged against full-context Hybrid. The direct BM25 comparison characterizes the retrieval difference. Its original failed Q8 verdict remains in the report with the provider connection failure as the cause of the availability breach.
+Apply [original BM25 Q8](bm25-hybrid-reconciliation.md#progression-gates) unchanged against full-context Hybrid. The direct BM25 comparison characterizes the retrieval difference. Its original failed Q8 verdict remains in the report with the provider connection failure as the cause of the availability breach.
 
 | Q8 gate | Existing requirement |
 | --- | --- |

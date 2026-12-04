@@ -149,10 +149,19 @@ test("configuration reflows and is operable by keyboard", async ({
   await expect(input).not.toBeChecked();
   await page.keyboard.press("Space");
   await expect(input).toBeChecked();
+  const refreshedPreview = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname === "/api/research/v1/preview" &&
+      response.ok(),
+  );
   await page.getByRole("button", { name: "Apply inputs" }).click();
   await expect(
-    page.getByRole("button", { name: "Review frozen plan" }),
-  ).toBeEnabled();
+    page.getByRole("dialog", { name: "Select benchmark inputs" }),
+  ).toBeHidden();
+  await refreshedPreview;
+  const review = page.getByRole("button", { name: "Review frozen plan" });
+  await expect(review).toBeEnabled();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= window.innerWidth,
@@ -163,7 +172,8 @@ test("configuration reflows and is operable by keyboard", async ({
     fullPage: true,
     animations: "disabled",
   });
-  await page.getByRole("button", { name: "Review frozen plan" }).focus();
+  await review.focus();
+  await expect(review).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(
     page.getByRole("button", { name: "Run recorded demonstration" }),
