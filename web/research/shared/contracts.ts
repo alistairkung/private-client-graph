@@ -101,6 +101,7 @@ export type ArchitectureLeaderboard = {
   comparisons: Array<ArchitectureComparison>;
   characterization?: BM25Characterization | null;
   dense_characterization?: DenseCharacterization | null;
+  lexical_dense_characterization?: LexicalDenseCharacterization | null;
 };
 
 export type ArchitectureMatterObservation = {
@@ -938,6 +939,30 @@ export type LegacyStudyDetail = {
   detail: ExperimentDetail;
 };
 
+export type LexicalDenseCharacterization = {
+  paired_report_sha256: string;
+  progression: "passed" | "failed" | "inconclusive";
+  failed_gates: Array<string>;
+  inconclusive_gates: Array<string>;
+  runs: [LexicalDenseRunInspection, LexicalDenseRunInspection];
+};
+
+export type LexicalDenseRunInspection = {
+  run_id: string;
+  experiment_id: string;
+  availability: [RetrievalAvailabilityTransition, RetrievalAvailabilityTransition, RetrievalAvailabilityTransition];
+  local_retrieval: Array<LexicalDenseTimingObservation>;
+  proof_coverage: RetrievedProofCoverage;
+};
+
+export type LexicalDenseTimingObservation = {
+  phase: "freeze" | "independent_roster_replay" | "execution_roster_replay" | "pre_dispatch_verification";
+  wall_seconds: number;
+  matrix_builds: number;
+  matrix_reuses: number;
+  peak_process_mib: number;
+};
+
 export type LiveApproval = {
   request_id: string;
   plan_digest: string;
@@ -1566,7 +1591,7 @@ export type ResearchResult = {
 };
 
 export type RetrievalAvailabilityTransition = {
-  comparator: "Full-context Hybrid" | "BM25";
+  comparator: "Full-context Hybrid" | "BM25" | "Dense";
   newly_unavailable: Array<string>;
   newly_available: Array<string>;
 };
@@ -1774,6 +1799,15 @@ export type ScopeInput = {
   repetitions: number;
 };
 
+export type SealedSemanticProjection = {
+  left_bounds: SemanticScoreBounds;
+  right_bounds: SemanticScoreBounds;
+  left_state: "exact_only" | "pending" | "complete" | "complete_with_failures";
+  right_state: "exact_only" | "pending" | "complete" | "complete_with_failures";
+  paired_bounds: SemanticScoreBounds;
+  paired_report_sha256: string;
+};
+
 export type SemanticComparison = {
   methodology: string;
   scope_note: string;
@@ -1786,6 +1820,7 @@ export type SemanticComparison = {
   transitions: Array<SemanticTransition>;
   reliability_policy?: "semantic-evidence-reliability-v1" | null;
   paired_bounds?: SemanticScoreBounds | null;
+  sealed_projection?: SealedSemanticProjection | null;
   campaign_stop?: string | null;
 };
 

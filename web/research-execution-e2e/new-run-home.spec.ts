@@ -128,7 +128,8 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
   await expect(design).toHaveValue("extractor-v1");
   await expect(design.getByRole("option")).toHaveText([
     "Hackathon Baseline", "Evidence-Focused Extraction", "Extraction + Name Resolution", "Parallel Discovery",
-    "Reasoned Reconciliation", "Hybrid Reconciliation", "BM25 Hybrid Reconciliation", "Dense Hybrid Reconciliation", "Parallel Discovery + Reflector",
+    "Reasoned Reconciliation", "Hybrid Reconciliation", "BM25 Hybrid Reconciliation", "Dense Hybrid Reconciliation",
+    "Lexical–Dense Hybrid Reconciliation", "Parallel Discovery + Reflector",
     "Parallel Discovery + Reflector + Evidence Recovery", "Parallel Discovery + Reflector + Evidence Completeness",
   ]);
   await design.selectOption("extractor-v2");
@@ -196,6 +197,19 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
   expect(densePreview.postDataJSON()).toMatchObject({
     agent_design_id: "dense-hybrid-reconciliation", retained_run_id: discoveryOrigin,
     evaluation_mode: "semantic", judge_attempt_limit: 12,
+  });
+  await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");
+
+  await design.selectOption("lexical-dense-hybrid-reconciliation");
+  await expect(page.getByRole("button", { name: "Review run" })).toBeDisabled();
+  await page.getByRole("spinbutton", { name: "Maximum semantic judgment attempts" }).fill("32");
+  const [combinedPreview] = await Promise.all([
+    page.waitForRequest(request => new URL(request.url()).pathname === "/api/research/v2/preview"),
+    page.getByRole("button", { name: "Review run" }).click(),
+  ]);
+  expect(combinedPreview.postDataJSON()).toMatchObject({
+    agent_design_id: "lexical-dense-hybrid-reconciliation", retained_run_id: discoveryOrigin,
+    evaluation_mode: "semantic", judge_attempt_limit: 32,
   });
   await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");
 

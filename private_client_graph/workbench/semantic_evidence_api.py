@@ -245,6 +245,15 @@ class SemanticTransition(BaseModel):
     changed_members: list[SemanticMemberChange]
 
 
+class SealedSemanticProjection(BaseModel):
+    left_bounds: SemanticScoreBounds
+    right_bounds: SemanticScoreBounds
+    left_state: EvaluationState
+    right_state: EvaluationState
+    paired_bounds: SemanticScoreBounds
+    paired_report_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+
+
 class SemanticComparison(BaseModel):
     methodology: str
     scope_note: str
@@ -258,6 +267,8 @@ class SemanticComparison(BaseModel):
     reliability_policy: Literal['semantic-evidence-reliability-v1'] | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     paired_bounds: SemanticScoreBounds | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
+    sealed_projection: SealedSemanticProjection | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     campaign_stop: str | None = Field(
         default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
@@ -305,12 +316,17 @@ def mount_semantic_evidence(app: FastAPI, root: Path, prefix: str) -> None:
     @app.get(f'{prefix}/semantic-evidence/comparison', response_model=SemanticComparison)
     def comparison(left: str, right: str, supplementary: bool = False,
                    legacy_pair_v2: bool = False) -> SemanticComparison:
+        from .lexical_dense_leaderboard import read_sealed_semantic_comparison
+
         _check_selection(supplementary, legacy_pair_v2)
         if left == right:
             raise HTTPException(422, 'Select two distinct Benchmark v4 Runs.')
         try:
-            return SemanticComparison.model_validate(compare_reports(
+            compared = compare_reports(
                 *(_report_for_workbench(root, run_id, supplementary=supplementary, legacy_pair=legacy_pair_v2)
-                  for run_id in (left, right))))
+                  for run_id in (left, right)))
+            if not compared['comparable'] and not supplementary:
+                compared['sealed_projection'] = read_sealed_semantic_comparison(left, right)
+            return SemanticComparison.model_validate(compared)
         except (ValueError, OSError, KeyError):
             raise HTTPException(409, 'PCG Evaluation comparison requires verified Runs with the same frozen target and scoring scope.') from None

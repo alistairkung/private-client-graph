@@ -59,13 +59,18 @@ def publish_dense_closeout(baseline: Path, bm25: Path, report_path: Path, destin
 
 
 def _dense_row(bundle: Bundle, arm: Arm, control: ArchitectureBaselineRow, report: dict) -> ArchitectureBaselineRow:
+    return project_retrieval_row(bundle, arm, control, report['cache_aware_reconciliation_usd']['dense'])
+
+
+def project_retrieval_row(bundle: Bundle, arm: Arm, control: ArchitectureBaselineRow,
+                          normalized: dict) -> ArchitectureBaselineRow:
     assert isinstance(bundle.plan, RunPlan) and bundle.plan.experiment_id is not None
     experiment = bundle.plan.experiment_id
     detail = read_run(bundle.path.parent, experiment, bundle.path.name)
     summary, graph, design = detail.benchmark_v4, detail.pipeline_usage, detail.agent_design
     if (summary is None or summary.state != 'complete' or summary.qualified is None or summary.consensus is None
             or graph is None or design is None or detail.benchmark is None):
-        raise ValueError('Dense leaderboard requires a complete graph roster')
+        raise ValueError('Retrieval leaderboard requires a complete graph roster')
     failures: dict[str, list[dict]] = defaultdict(list)
     for condition in detail.benchmark.observations:
         if condition.outcome != 'scored':
@@ -78,9 +83,8 @@ def _dense_row(bundle: Bundle, arm: Arm, control: ArchitectureBaselineRow, repor
             'publication_delta': after.valid_graphs - before.published,
             'worst_failure_conditions': failures[before.matter]})
     assessment = report_run(bundle.path.parent, bundle.path.name)
-    normalized = report['cache_aware_reconciliation_usd']['dense']
     if normalized['lower'] != normalized['upper']:
-        raise ValueError('Dense closeout requires complete receipt-derived reconciliation usage')
+        raise ValueError('Retrieval closeout requires complete receipt-derived reconciliation usage')
     reference = ArchitectureReferenceRateStage(known_estimated_usd=float(normalized['lower']), usage_unknown=[])
     return ArchitectureBaselineRow.model_validate({
         'architecture': design.id, 'version': design.version, 'label': design.name, 'arm': arm.name, 'run_id': detail.id,
@@ -96,7 +100,7 @@ def _dense_row(bundle: Bundle, arm: Arm, control: ArchitectureBaselineRow, repor
 
 def _judge_operations(bundle: Bundle, assessment: dict, usage: BenchmarkStageUsage | None) -> dict:
     if usage is None or usage.unpriced_attempts or usage.estimated_cost is None:
-        raise ValueError('Dense closeout requires complete receipt-derived judge usage')
+        raise ValueError('Retrieval closeout requires complete receipt-derived judge usage')
     plan, _, _ = open_plan(entry(bundle.path.parent, bundle.path.name))
     tokens = usage.tokens
     assert tokens.input_tokens is not None and tokens.output_tokens is not None
