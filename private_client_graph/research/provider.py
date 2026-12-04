@@ -253,7 +253,7 @@ def invoke_deepseek(request: ModelRequest, *, api_key: str,
                 message = llm.invoke([SystemMessage(content=system[1]), HumanMessage(content=user[1])],
                                      response_format={'type': 'json_object'})
             except LengthFinishReasonError as error:
-                return _truncated_reconciliation(error, api_key)
+                return _truncated_json_response(error, api_key)
             response_schema: type[BaseModel]
             if request.stage == 'completeness_search':
                 response_schema = CompletenessSearchResponse
@@ -286,7 +286,7 @@ def invoke_deepseek(request: ModelRequest, *, api_key: str,
     return _persistable_response(result, api_key)
 
 
-def _truncated_reconciliation(error: LengthFinishReasonError, api_key: str) -> ModelResponse:
+def _truncated_json_response(error: LengthFinishReasonError, api_key: str) -> ModelResponse:
     # The SDK rejects length-limited JSON before LangChain can create its raw message.
     completion = error.completion
     usage = completion.usage
@@ -330,9 +330,12 @@ def invoke_deepseek_json(system_prompt: str, user_prompt: str, *, settings: Mode
                       temperature=settings.temperature, http_client=http_client,
                       base_url=base_url, max_tokens=max_output_tokens,
                       extra_body={"thinking": {"type": settings.thinking}})
-    with tracing_context(enabled=False):
-        message = llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)],
-                             response_format={"type": "json_object"})
+    try:
+        with tracing_context(enabled=False):
+            message = llm.invoke([SystemMessage(content=system_prompt), HumanMessage(content=user_prompt)],
+                                 response_format={"type": "json_object"})
+    except LengthFinishReasonError as error:
+        return _truncated_json_response(error, api_key)
     return _persistable_response({"raw": message}, api_key)
 
 

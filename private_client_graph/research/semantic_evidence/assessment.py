@@ -1012,6 +1012,12 @@ def _reuse_judgments(plan: Plan, donors: Sequence[Path], *, strict: bool
     return reused, failures
 
 
+def verify_judgment_donor(plan: Plan, donor: Path) -> None:
+    """Recompute the exact native receipt reuse recorded for one committed donor."""
+    if _reuse_judgments(plan, (donor,), strict=True) != (plan.reused, plan.carried_failures):
+        raise ValueError('Recorded judgments differ from the verified donor receipts')
+
+
 def _validate_reuse(plan: Plan, item: AssessmentRequest, reused: ReusedJudgment) -> None:
     if isinstance(item, Comparison) and plan.reliability_policy:
         if reliable_judgment(plan, item, reused) is None:
