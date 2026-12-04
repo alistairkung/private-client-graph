@@ -1,0 +1,131 @@
+"""Provider transport kept in the trusted process behind the live ledger."""
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+from time import monotonic
+
+import httpx
+
+from private_client_graph.research.artifacts import BudgetExceeded, write_json_once
+from private_client_graph.research.provider import TokenUsage
+
+from .live_authority import INPUT_LIMIT, LiveLedger, Phase, allowance
+
+URL = 'https://api.deepseek.com/chat/completions'
+_FRAMING = 4096
+_MAX_RESPONSE = 2 * 1024 * 1024
+_KEYS = {'messages', 'tools', 'tool_choice', 'parallel_tool_calls', 'response_format',
+         'temperature', 'top_p', 'stop', 'frequency_penalty', 'presence_penalty'}
+_ROLES = {'system', 'user', 'assistant', 'tool'}
+
+
+@dataclass(frozen=True)
+class RelayResponse:
+    attempt: str
+    payload: bytes
+
+
+class DeepSeekRelay:
+    def __init__(self, client: httpx.Client, api_key: str, ledger: LiveLedger):
+        if not api_key.strip():
+            raise ValueError('The trusted DeepSeek credential is missing')
+        self.client = client
+        self._authorization = {'Authorization': f'Bearer {api_key}'}
+        self.ledger = ledger
+
+    def send(self, phase: Phase, packet: dict, *, deadline: float) -> RelayResponse:
+        with self.ledger.serial_dispatch():
+            if monotonic() >= deadline:
+                raise BudgetExceeded('Phase deadline reached')
+            body = constrained_request(phase, packet)
+            attempt = self.ledger.reserve(phase, body)
+            payload = self._receive(phase, attempt, body, deadline)
+            return RelayResponse(attempt, payload)
+
+    def _receive(self, phase: Phase, attempt: str, body: dict, deadline: float) -> bytes:
+        try:
+            payload = self._post(body, deadline)
+            usage = _response_usage(payload, stream=body['stream'], model=body['model'])
+        except httpx.HTTPStatusError:
+            self.ledger.finish(phase, attempt, outcome='failed')
+            self.ledger.stop('Provider returned a non-success response')
+            raise BudgetExceeded('Provider rejected the reserved request') from None
+        except (httpx.HTTPError, ValueError, TimeoutError):
+            self.ledger.finish(phase, attempt, outcome='uncertain')
+            self.ledger.stop('Provider outcome or usage is uncertain')
+            raise BudgetExceeded('Unable to reconcile the reserved request') from None
+        write_json_once(self.ledger.root / 'receipts' / f'{attempt}.response.json',
+                        {'body': payload.decode(), 'stream': body['stream']})
+        self.ledger.finish(phase, attempt, outcome='completed', usage=usage,
+                           response_sha256=sha256(payload).hexdigest())
+        limits = allowance(phase)
+        assert usage.input_tokens is not None and usage.output_tokens is not None
+        if usage.input_tokens > INPUT_LIMIT or usage.output_tokens > limits.output_limit:
+            self.ledger.stop('Reported usage exceeded the reserved token envelope')
+            raise BudgetExceeded('Reported usage exceeded the reserved token envelope')
+        return payload
+
+    def _post(self, body: dict, deadline: float) -> bytes:
+        seconds = min(10.0, max(0.01, deadline - monotonic()))
+        payload = bytearray()
+        with self.client.stream('POST', URL, headers=self._authorization, json=body,
+                                timeout=seconds, follow_redirects=False) as response:
+            response.raise_for_status()
+            for chunk in response.iter_bytes():
+                if monotonic() >= deadline or len(payload) + len(chunk) > _MAX_RESPONSE:
+                    raise TimeoutError('Provider response exceeded its envelope')
+                payload.extend(chunk)
+        return bytes(payload)
+
+
+def constrained_request(phase: Phase, packet: dict) -> dict:
+    limits = allowance(phase)
+    if packet.get('model') != limits.model:
+        raise BudgetExceeded('The model differs from its approved phase')
+    messages = packet.get('messages')
+    if (not isinstance(messages, list) or not 0 < len(messages) <= 128
+            or any(not _text_message(message) for message in messages)):
+        raise BudgetExceeded('The pilot admits only text chat messages')
+    tools = packet.get('tools', [])
+    if (not isinstance(tools, list) or len(tools) > 32
+            or any(not isinstance(tool, dict) or tool.get('type') != 'function' for tool in tools)):
+        raise BudgetExceeded('The pilot admits only caller-supplied function tools')
+    stream = phase == 'coding'
+    body = {key: value for key, value in packet.items() if key in _KEYS}
+    body['messages'] = [{key: value for key, value in message.items() if key != 'reasoning_content'}
+                        for message in messages]
+    body.update(model=limits.model, max_tokens=limits.output_limit, stream=stream,
+                thinking={'type': 'disabled'})
+    if stream:
+        body['stream_options'] = {'include_usage': True}
+    if len(json.dumps(body, ensure_ascii=True, allow_nan=False).encode()) + _FRAMING > INPUT_LIMIT:
+        raise BudgetExceeded('The request exceeds the conservative text and framing envelope')
+    return body
+
+
+def _text_message(message: object) -> bool:
+    return (isinstance(message, dict) and isinstance(message.get('role'), str) and message['role'] in _ROLES
+            and (isinstance(message.get('content'), str)
+                 or message.get('role') == 'assistant' and message.get('content') is None)
+            and set(message) <= {'role', 'content', 'name', 'tool_calls', 'tool_call_id', 'reasoning_content'})
+
+
+def _response_usage(payload: bytes, *, stream: bool, model: str) -> TokenUsage:
+    if stream:
+        frames = [line[5:].strip() for line in payload.splitlines() if line.startswith(b'data:')]
+        if not frames or frames.pop() != b'[DONE]':
+            raise ValueError('Streaming response lacks a terminal frame')
+        records = [json.loads(frame) for frame in frames]
+    else:
+        records = [json.loads(payload)]
+    observations = [row for row in records if isinstance(row, dict) and row.get('usage') is not None]
+    if len(observations) != 1 or observations[0].get('model') != model:
+        raise ValueError('Expected usage for the authorized model')
+    usage = observations[0]['usage']
+    if not isinstance(usage, dict) or any(type(usage.get(key)) is not int
+                                          for key in ('prompt_tokens', 'completion_tokens')):
+        raise ValueError('Missing provider token accounting')
+    if 'total_tokens' in usage and usage['total_tokens'] != usage['prompt_tokens'] + usage['completion_tokens']:
+        raise ValueError('Provider token totals do not reconcile')
+    return TokenUsage(input_tokens=usage['prompt_tokens'], output_tokens=usage['completion_tokens'],
+                      cached_tokens=usage.get('prompt_cache_hit_tokens'))

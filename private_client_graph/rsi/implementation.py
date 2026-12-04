@@ -1,0 +1,104 @@
+"""Implement a single intervention and retain its immutable attempt."""
+from pathlib import Path
+import subprocess
+import tarfile
+from tempfile import TemporaryDirectory
+from time import monotonic
+from uuid import uuid4
+
+from private_client_graph.research.artifacts import write_json_once
+
+from .contracts import Disposition, ImplementationRequest, ImplementationResult
+from .git_store import seal, snapshot
+from .opencode import CodingRun, LiveCompletion, run_opencode
+from .sandbox import OutputLimit, isolated, resolve_image
+
+_RUNTIME_FILES = {'.python-version', 'pyproject.toml', 'uv.lock'}
+
+
+def implement(repository: Path, root: Path, image: str, request: ImplementationRequest,
+              fixtures: list[dict], *, live: LiveCompletion | None = None) -> ImplementationResult:
+    """Give code and a bounded model to OpenCode, then seal and test."""
+    if (live is None) != request.model.startswith('fixture/'):
+        raise ValueError('The selected model requires its matching authorized transport')
+    if live is not None and (fixtures or request.continuation or request.resources.substituted_calls):
+        raise ValueError('The live pilot permits one native session and zero fixture calls')
+    image = resolve_image(image)
+    attempt = uuid4().hex
+    receipts = private_root(root) / attempt
+    receipts.mkdir(mode=0o700)
+    write_json_once(receipts / 'request.json', request.model_dump(mode='json'))
+    if live is None:
+        write_json_once(receipts / 'fixture.json', fixtures)
+    deadline = monotonic() + request.resources.seconds
+    coding, files, unsafe, limitations = _develop(repository, image, request, fixtures, deadline, live)
+    commit, changes = seal(repository, request.parent, attempt, files)
+    changed_paths = {change.path for change in changes}
+    unpermitted = changed_paths - set(request.allowed_paths)
+    limitations.extend(f'Outside permitted scope: {name}' for name in sorted(unpermitted))
+    limitations.extend(f'Unsupported workspace entry: {name}' for name in unsafe)
+
+    tests = None
+    disposition: Disposition
+    if files is None:
+        disposition = 'infrastructure_failed'
+    elif unpermitted or unsafe:
+        disposition = 'scope_violation'
+    elif changed_paths & _RUNTIME_FILES:
+        limitations.append('The sealed candidate changed the dependency or runtime declaration of the pinned image')
+        disposition = 'infrastructure_failed'
+    elif monotonic() >= deadline or any(row.timed_out or row.exit_code in (124, 137) for row in coding.commands):
+        disposition = 'timed_out'
+    elif not coding.succeeded or any(not row['permitted'] for row in coding.requests):
+        disposition = 'harness_failed'
+    else:
+        try:
+            with isolated(repository, commit, image) as sandbox:
+                tests = sandbox.run('uv', 'run', '--locked', '--offline', 'pytest', deadline=deadline)
+            disposition = ('timed_out' if tests.timed_out else
+                           'passed' if tests.exit_code == 0 else 'tests_failed')
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            limitations.append(f'Isolated test setup failed: {type(error).__name__}')
+            disposition = 'infrastructure_failed'
+
+    write_json_once(receipts / 'coding.json', {
+        'commands': [row.model_dump(mode='json') for row in coding.commands], 'requests': coding.requests})
+    usage = tuple(event['part'] for event in coding.events if event.get('type') == 'step_finish')
+    result = ImplementationResult(parent=request.parent, candidate=commit, attempt=attempt, disposition=disposition,
+                                  summary=coding.summary, changed_files=changes, tests=tests, image=image[7:],
+                                  events=tuple(coding.events), sessions=tuple(coding.sessions),
+                                  limitations=tuple(limitations), harness_usage=usage,
+                                  substituted_calls=sum(row['permitted'] for row in coding.requests) if live is None else 0,
+                                  paid_calls=sum('attempt' in row for row in coding.requests),
+                                  expenditure_usd=0 if live is None else None)
+    write_json_once(receipts / 'result.json', result.model_dump(mode='json'))
+    return result
+
+
+def private_root(root: Path) -> Path:
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if root.is_symlink() or root.stat().st_mode & 0o077:
+        raise ValueError('Use an owner-only artifact directory')
+    return root.resolve()
+
+
+def _develop(repository: Path, image: str, request: ImplementationRequest,
+             fixtures: list[dict], deadline: float, live: LiveCompletion | None
+             ) -> tuple[CodingRun, dict[str, tuple[str, bytes]] | None, tuple[str, ...], list[str]]:
+    coding = CodingRun([], [], [], [])
+    files = None
+    unsafe: tuple[str, ...] = ()
+    limitations = []
+    try:
+        with isolated(repository, request.parent, image) as sandbox:
+            try:
+                coding = run_opencode(sandbox, request, fixtures, deadline, live)
+            except (OSError, ValueError, OutputLimit) as error:
+                limitations.append(f'OpenCode boundary: {type(error).__name__}')
+            with TemporaryDirectory(prefix='rsi-archive-') as directory:
+                archive = Path(directory) / 'candidate.tar'
+                sandbox.archive(archive)
+                files, unsafe = snapshot(archive)
+    except (ValueError, OSError, OutputLimit, subprocess.SubprocessError, tarfile.TarError) as error:
+        limitations.append(f'Container or archive failure: {type(error).__name__}')
+    return coding, files, unsafe, limitations
