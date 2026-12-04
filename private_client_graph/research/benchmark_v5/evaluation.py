@@ -44,7 +44,7 @@ from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.execution import REQUESTED_CHECKPOINT, Provider
 from private_client_graph.research.runner import execute, validate_environment
 from private_client_graph.research.semantic_evidence.assessment import (
-    SETTINGS, Judge, execute_for_run, freeze, open_plan,
+    SETTINGS, Judge, execute_for_run, freeze, open_plan, verify_judgment_donor,
 )
 from private_client_graph.research.semantic_evidence.execution_policy import AssessmentStopped
 from private_client_graph.research.semantic_evidence.inputs import AssessmentInputs, Item
@@ -54,9 +54,9 @@ from private_client_graph.research.semantic_evidence.reporting import report as 
 from .contracts import Admission, Contract, Key
 from .evidence import assessment_directory, assessment_inputs, assessment_items, assessment_report
 from .fixed_development import FixedDevelopmentCase
-from .protected_rsi import load_rsi_graph_observations, protected_pair, read_rsi_publication
+from .protected_rsi import BaselineRecovery, load_rsi_graph_observations, protected_pair, read_rsi_publication
 from .snapshot import Snapshot, inspect_snapshot, load_cases, require_unexposed_snapshot, verify_snapshot
-from .storage import LiveAuthority, locked, private_root, put_record, read_record
+from .storage import JournalIntegrityError, LiveAuthority, locked, private_root, put_record, read_record
 from .upstream import load_upstream, seal_parallel_parent, verify_parallel_publication
 
 
@@ -203,8 +203,11 @@ def _resolve_protected_rsi_plan(root: Path, request: EvaluationRequest, snapshot
     cases = load_cases(root, snapshot)
     assert request.protected_rsi_graph is not None
     publication = read_rsi_publication(root, request.protected_rsi_graph)
+    recovery = publication.baseline_recovery
     if request.rsi_pair is not None and publication.live is None:
         raise ValueError('An explicit live RSI pair requires a live graph publication')
+    if recovery is not None and (request.rsi_pair is not None or request.reuse_from):
+        raise ValueError('The stopped baseline donor is only available to the independent recovery Evaluation')
     load_rsi_graph_observations(root, request.protected_rsi_graph, snapshot, cases)
     prompt_digest = checksum(SYSTEM_PROMPT.encode())
     stage = _snapshot_stage(snapshot, request.judge_calls, prompt_digest)
@@ -215,8 +218,10 @@ def _resolve_protected_rsi_plan(root: Path, request: EvaluationRequest, snapshot
         protected_rsi_graph=request.protected_rsi_graph, kind='live_experiment', execution_mode='live',
         task_id=read_task(root)['task_id'], task_call_cap=request.task_cap, max_calls=stage.judge_calls,
         evidence_stage=stage)
+    donors = (_donor_commitments(root, request, owner_reference) if recovery is None
+              else {recovery.source_run: recovery.source_assessment})
     return EvaluationPlan(request=request, run=run, maximum_usd=maximum, judge_prompt_digest=prompt_digest,
-                          donor_commitments=_donor_commitments(root, request, owner_reference))
+                          donor_commitments=donors)
 
 
 def _snapshot_stage(snapshot: Snapshot, judge_calls: int, prompt_digest: str) -> EvidenceStage:
@@ -566,9 +571,13 @@ def _assess(root: Path, bundle: Bundle, plan: EvaluationPlan, snapshot: Snapshot
         if not directory.exists():
             directory.parent.mkdir(mode=0o700, exist_ok=True)
             donors = tuple(assessment_directory(root.resolve(), identity) for identity in plan.request.reuse_from)
+            recovery = _baseline_recovery(bundle)
+            if recovery is not None:
+                donors = (assessment_directory(recovery.source_root, recovery.source_run),)
             freeze(directory, inputs, task_root=root, task_call_ceiling=plan.request.task_cap,
                    pricing=stage.pricing, max_usd=stage.judge_max_usd, run=bundle, donors=donors)
         retained, _, _ = open_plan(directory)
+        _verify_recovered_assessment(bundle, directory)
         if judge is not None or api_key or not retained.payable:
             try:
                 execute_for_run(bundle, directory, api_key=api_key, should_stop=should_stop,
@@ -650,11 +659,40 @@ def _origin_for_retained_run(bundle: Bundle) -> DiscoveryOrigin | ReflectionOrig
     return origin
 
 
+def _baseline_recovery(bundle: Bundle) -> BaselineRecovery | None:
+    assert isinstance(bundle.plan, RunPlan)
+    publication = bundle.plan.protected_rsi_graph
+    if publication is None:
+        return None
+    return read_rsi_publication(bundle.path.parent, publication).baseline_recovery
+
+
+def _verify_recovered_assessment(bundle: Bundle, directory: Path) -> None:
+    recovery = _baseline_recovery(bundle)
+    if recovery is None:
+        return
+    plan, _, _ = open_plan(directory)
+    donor = assessment_directory(recovery.source_root, recovery.source_run)
+    if (plan.carried_failures
+            or len(plan.reused) != recovery.reused_judgments
+            or len(plan.payable) != recovery.payable_judgments
+            or any((sealed.origin_run, sealed.origin_plan_sha256) != (recovery.source_run, recovery.source_assessment)
+                   for sealed in plan.reused.values())):
+        raise JournalIntegrityError('Baseline Evidence recovery differs from the committed judgments and remaining work')
+    try:
+        verify_judgment_donor(plan, donor)
+    except (OSError, ValueError, KeyError) as error:
+        raise JournalIntegrityError('Baseline Evidence recovery differs from the original sealed judgments') from error
+
+
 def _report(root: Path, bundle: Bundle, snapshot: Snapshot, inputs: AssessmentInputs, cases: list[dict[str, Any]],
             origin: DiscoveryOrigin | ReflectionOrigin | None) -> EvaluationResult:
     assert isinstance(bundle.plan, RunPlan)
     identity = bundle.path.name
-    assessment = assessment_report(assessment_directory(root, identity), inputs)
+    directory = assessment_directory(root, identity)
+    if directory.exists():
+        _verify_recovered_assessment(bundle, directory)
+    assessment = assessment_report(directory, inputs)
     targets: dict[str, list[dict[str, Any]]] = {}
     for target in assessment['targets']:
         targets.setdefault(target['condition'], []).append({
