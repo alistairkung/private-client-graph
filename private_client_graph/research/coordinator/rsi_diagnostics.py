@@ -5,7 +5,7 @@ from typing import Any, TYPE_CHECKING, Annotated
 from pydantic import Field, ValidationError, WithJsonSchema
 
 from private_client_graph.models.evaluation_result import SemanticEdge
-from private_client_graph.research.benchmark_v5.contracts import Admission, Contract, Key
+from private_client_graph.research.benchmark_v5.contracts import Admission, Contract, Key, ModelRoute
 from private_client_graph.research.benchmark_v5.evaluation import evaluation_result
 from private_client_graph.research.benchmark_v5.fixed_development import FixedDevelopmentCase
 from private_client_graph.research.benchmark_v5.protected_rsi import read_rsi_publication, runtime_digest
@@ -14,6 +14,7 @@ from private_client_graph.research.benchmark_v5.remediation import portable_sche
 from private_client_graph.research.benchmark_v5.snapshot import load_cases
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, read_record
 
+from .deepseek_reasoning import DIRECT_PROVIDER
 from .rsi_rounds import baseline_runtime
 
 if TYPE_CHECKING:
@@ -33,14 +34,16 @@ _MAX_PROOF_EXAMPLES = 4
 _MAX_SOURCE_EXCERPTS = 4
 _MAX_INPUT = 16_384
 _MAX_OUTPUT = 1_536
+_DIRECT_MAX_OUTPUT = 8_192
+_ANALYSIS_TEXT_LIMIT = 250
 
 
 class DevelopmentFailureRequest(Contract):
     case_id: Key
 
 
-_AnalysisText = Annotated[str, Field(min_length=1, max_length=250, pattern=r'\S'),
-                          WithJsonSchema({'type': 'string'})]
+_AnalysisText = Annotated[str, Field(min_length=1, max_length=_ANALYSIS_TEXT_LIMIT, pattern=r'\S'),
+                          WithJsonSchema({'type': 'string'}, mode='serialization')]
 
 
 class FailureHypothesis(Contract):
@@ -56,19 +59,50 @@ class DevelopmentFailureAnalysis(Contract):
 
 
 def development_failure_packet(study: 'Study', request: DevelopmentFailureRequest) -> Packet:
-    payload = baseline_case_diagnostic(study, request)
-    route = study.plan.route
-    schema = DevelopmentFailureAnalysis.model_json_schema()
-    portable_schema(schema, explicit_fields=True)
-    packet = Packet(stage='diagnose_development', prompt=_PROMPT, payload=payload, output_schema=schema,
+    return _analysis_packet(baseline_case_diagnostic(study, request), study.plan.route)
+
+
+def _analysis_packet(payload: dict, route: ModelRoute) -> Packet:
+    direct = route.provider == DIRECT_PROVIDER
+    output_limit = _DIRECT_MAX_OUTPUT if direct else _MAX_OUTPUT
+    prompt = _PROMPT
+    schema = DevelopmentFailureAnalysis.model_json_schema(mode='validation' if direct else 'serialization')
+    if direct:
+        prompt += (f'\nUse at most {_ANALYSIS_TEXT_LIMIT} characters for each mechanism, rival, '
+                   'discriminator and limitation. Write one short sentence per field. '
+                   'Cite at least one failure ID per hypothesis using the exact IDs in the schema. '
+                   'Source citations are optional extra support. Use distinct IDs.')
+        _describe_evidence_citations(schema, payload)
+    else:
+        portable_schema(schema, explicit_fields=True)
+    packet = Packet(stage='diagnose_development', prompt=prompt, payload=payload, output_schema=schema,
                     response_mode='json_schema', route=route.model_copy(update={
                         'input_limit': min(route.input_limit, _MAX_INPUT),
                         'wire_byte_limit': min(route.wire_byte_limit or route.input_limit, _MAX_INPUT),
-                        'output_limit': min(route.output_limit, _MAX_OUTPUT),
+                        'output_limit': min(route.output_limit, output_limit),
                     }))
     if not input_fits(packet, *packet_wire_input(packet)):
         raise ValueError('The bounded Case diagnostic exceeds the approved input envelope')
     return packet
+
+
+def _failure_ids(evidence: dict) -> set[str]:
+    failures = {example['id'] for group in ('missing_edges', 'spurious_edges', 'proof_gaps')
+                for example in evidence[group]}
+    if evidence['delivery']['outcome'] != 'scored':
+        failures.add('delivery')
+    return failures
+
+
+def _describe_evidence_citations(schema: dict, payload: dict) -> None:
+    failures = _failure_ids(payload['evidence'])
+    if not failures:
+        schema['properties']['hypotheses']['maxItems'] = 0
+        return
+    citations = schema['$defs']['FailureHypothesis']['properties']['evidence_ids']
+    citations['items']['enum'] = sorted(failures | {source['id'] for source in payload['sources']})
+    citations['contains'] = {'enum': sorted(failures)}
+    citations['uniqueItems'] = True
 
 
 def baseline_case_diagnostic(study: 'Study', request: DevelopmentFailureRequest) -> dict:
@@ -124,10 +158,7 @@ def development_failure_result(packet: Packet, response: ProviderResponse | None
         analysis = DevelopmentFailureAnalysis.model_validate(response.output)
     except ValidationError:
         return {**context, 'status': 'invalid_analysis'}
-    failures = {example['id'] for group in ('missing_edges', 'spurious_edges', 'proof_gaps')
-                for example in evidence[group]}
-    if evidence['delivery']['outcome'] != 'scored':
-        failures.add('delivery')
+    failures = _failure_ids(evidence)
     allowed = failures | {row['id'] for row in source_references}
     for item in analysis.hypotheses:
         citations = set(item.evidence_ids)

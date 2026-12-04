@@ -45,11 +45,14 @@ from .rsi_implementation import (
     ImplementationTransport, dispatch_implementation, implementation_active, reconcile_implementation, verify_implementation,
 )
 from .rsi_live_graphs import LiveGraphTransport, reconcile_live_graphs
-from .rsi_live_fixed import architecture_budget, architecture_directory, evaluate_architecture, settle_architecture
+from .rsi_live_fixed import (
+    BaselineEvaluationError, architecture_budget, architecture_directory, evaluate_architecture, settle_architecture,
+)
 from .rsi_operations import active_rsi_jobs, admit_recorded_rsi, cancel_rsi_jobs, verify_rsi_jobs
 from .rsi_rounds import (
     GraphTransport, admitted_runtime, baseline_runtime, evaluate_arm, incumbent, job_key, prepare_implementation,
     promotion_disposition, promotion_event, round_lineage, verify_intervention_grant,
+    verified_architecture_reference,
 )
 
 
@@ -139,6 +142,11 @@ class Study:
             protected_providers=self.protected_providers(exclude_implementation=True))
         return outcome.model_dump(mode='json')
 
+    def verify_architecture_reference(self, reference: str) -> str | None:
+        if reference == 'incumbent':
+            _verify_committed_promotions(self.root, self.directory, self.plan)
+        return verified_architecture_reference(self.root, self.directory, self.plan, reference)
+
     def commit_round(self, round_plan: RoundPlan) -> dict:
         directory = self._round_dir(round_plan)
         path = directory / 'plan.json'
@@ -180,8 +188,9 @@ class Study:
             coding = implementation_budget(policy.implementation_attempts)
             needed += coding
             balances = provider_available(self.root, self.plan)
-            if balances is None or not (balances.deepseek >= (execution + coding).usd
-                                        and balances.openrouter >= (case_budget + self.plan.interpretation).usd):
+            required = self.plan.provider_capacity(deepseek=execution + coding, openrouter=case_budget,
+                                                   reasoning=self.plan.interpretation)
+            if balances is None or not required.fits(balances):
                 raise CapacityError('The provider ceilings cannot protect implementation, paired Evaluation and interpretation')
             _verify_committed_promotions(self.root, self.directory, self.plan)
             lineage = round_lineage(self.root, self.directory, self.plan, round_plan)
@@ -221,17 +230,13 @@ class Study:
 
         case_plan = self._case_plan(action, round_plan)
         key = self._operation_key(action.round_id, f'case-{action.slot}')
-        needed = self._paired_budget(round_plan) + self.plan.interpretation
-        needed += self._protected_controls(round_plan, eligibility, cohort.name)
-        bound = _case_budget(case_plan.request.limits)
         downstream = self._paired_budget(round_plan)
-        protected_providers = ProviderLimits(openrouter=(self.plan.interpretation +
-            self._protected_controls(round_plan, eligibility, cohort.name)).usd, deepseek=downstream.usd)
-        if round_plan.intervention is not None:
-            coding = self._pending_coding(round_plan)
-            needed += coding
-            protected_providers = ProviderLimits(openrouter=protected_providers.openrouter,
-                                                 deepseek=protected_providers.deepseek + coding.usd)
+        cases = self._protected_controls(round_plan, eligibility, cohort.name)
+        coding = self._pending_coding(round_plan) if round_plan.intervention is not None else Budget()
+        needed = downstream + self.plan.interpretation + cases + coding
+        bound = _case_budget(case_plan.request.limits)
+        protected_providers = self.plan.provider_capacity(openrouter=cases, deepseek=downstream + coding,
+                                                          reasoning=self.plan.interpretation)
         authority = reserve_capacity(self.root, key, case_plan.digest, bound, protected=needed, kind='case',
                                      protected_providers=protected_providers)
         identity = submit_case(self.root, case_plan, request_key=key, authority=authority)
@@ -326,8 +331,11 @@ class Study:
             put_record(directory / 'baseline-run.json', record)
             put_record(directory / 'baseline-result.json', read_record(cache / 'result.json'))
         report = _verified_fixed_baseline(self.root, self.directory, self.plan)
-        if report['state'] != 'complete' or not any(case['outcome'] == 'scored' for case in report['cases']):
-            raise CapacityError('The independent baseline did not deliver a usable fixed Evaluation')
+        if (report['state'] != 'complete' or report['evidence_state'] not in ('complete', 'complete_with_failures')
+                or not any(case['outcome'] == 'scored' for case in report['cases'])):
+            reason = report['execution_stop'] or 'No usable canonical baseline result'
+            raise BaselineEvaluationError(
+                f"Independent baseline Evaluation {report['state']} (Evidence {report['evidence_state']}): {reason}")
 
     def _evaluate_rsi(self, directory: Path, plan: RoundPlan) -> dict:
         policy = self.plan.spec.rsi_study
@@ -433,6 +441,9 @@ class Study:
 
     def close_round(self, action: CloseRound) -> dict:
         directory, _ = self._round(action)
+        policy = self.plan.spec.rsi_study
+        if policy is not None and policy.live is not None and _fixed_evaluation_pending(self.directory):
+            raise ValueError('Resume the active fixed Evaluation with evaluate using its open round_id before closing')
         if (directory / 'result.json').exists() or _round_active_children(directory):
             raise ValueError('Retain evaluated results and reconcile any active native work first')
         closure = {'verdict': 'inconclusive', 'reason': action.rationale, 'commissioning': _commissioning(directory)}
@@ -531,7 +542,8 @@ class Study:
         coding = Budget() if exclude_implementation else self._pending_coding(plan)
         return case + evaluation + coding
 
-    def protected_providers(self, *, exclude_implementation: bool = False) -> ProviderLimits | None:
+    def protected_providers(self, *, exclude_implementation: bool = False, interpretation: bool = True,
+                            reasoning_extra: Budget = Budget()) -> ProviderLimits | None:
         policy = self.plan.spec.rsi_study
         if policy is None:
             return None
@@ -546,7 +558,9 @@ class Study:
             case, evaluation = self._round_capacity(directory, plan)
             if not exclude_implementation:
                 coding = self._pending_coding(plan)
-        return ProviderLimits(openrouter=(case + self.plan.interpretation).usd, deepseek=(evaluation + coding).usd)
+        reasoning = self.plan.interpretation if interpretation else Budget()
+        return self.plan.provider_capacity(openrouter=case, deepseek=evaluation + coding,
+                                           reasoning=reasoning + reasoning_extra)
 
     def _round_capacity(self, directory: Path, plan: RoundPlan) -> tuple[Budget, Budget]:
         policy = self.plan.spec.rsi_study
@@ -846,11 +860,19 @@ def implementation_jobs(directory: Path) -> tuple[str, ...]:
     return tuple(sorted(path.name for path in directory.glob(f'{RSI_IMPLEMENTATION}*') if path.is_dir()))
 
 
+def _fixed_evaluation_pending(directory: Path) -> list[dict]:
+    semantic = [{'kind': 'evaluation', 'id': read_record(path)['run_id']}
+                for path in sorted((directory / 'fixed-evaluations').glob('*/run.json'))
+                if not (path.parent / 'result.json').exists()]
+    graphs = [{'kind': 'rsi_graph', 'id': path.parent.name}
+              for path in sorted(directory.glob('rsi-graph-*/request.json'))
+              if not (directory / 'settled' / f'{path.parent.name}.json').exists()]
+    return graphs + semantic
+
+
 def _active_children(directory: Path) -> list[dict]:
     native = [child for round_dir in _open_rounds(directory) for child in _round_active_children(round_dir)]
-    native.extend({'kind': 'evaluation', 'id': read_record(path)['run_id']}
-                  for path in (directory / 'fixed-evaluations').glob('*/run.json')
-                  if not (path.parent / 'result.json').exists())
+    native.extend(_fixed_evaluation_pending(directory))
     native.extend({'kind': 'rsi_implementation', 'id': key}
                   for key in implementation_jobs(directory) if implementation_active(directory, key))
     return native + active_rsi_jobs(directory)
@@ -910,7 +932,7 @@ def cancel_study(root: Path, *, owner: bool = True, settle_implementation: bool 
         for key in implementation_jobs(directory):
             reconcile_implementation(root, directory, plan, key=key)
     for child in _active_children(directory):
-        if child['kind'] == 'rsi_implementation':
+        if child['kind'] in {'rsi_implementation', 'rsi_graph'}:
             continue
         cancel = cancel_case if child['kind'] == 'case' else cancel_evaluation
         cancel(root, child['id'])

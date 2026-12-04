@@ -19,6 +19,7 @@ from private_client_graph.research.provider import invoke_deepseek
 
 from .agent import run_study
 from .authority import REPOSITORY, StudySpec, authorize_study, open_grant, preview_study
+from .deepseek_reasoning import DeepSeekReasoning
 from .rsi_implementation import ImplementationTransport
 from .rsi_live_graphs import LiveGraphTransport
 from .study import cancel_study, study_status, verify_study
@@ -70,13 +71,15 @@ def _dispatch(args: argparse.Namespace) -> dict:
         if any(path.is_relative_to(candidate) for path in (env_file, env_file.resolve())):
             raise ValueError('Provider credentials must stay outside the candidate checkout')
     router_key, deepseek_key = _provider_keys(env_file)
-    if not router_key or not deepseek_key:
-        raise ValueError('Authorized execution requires OpenRouter and DeepSeek credentials')
     fixed = plan.spec.rsi_study is not None and plan.spec.rsi_study.live is not None
+    direct_reasoning = plan.reasoning_provider == 'deepseek'
+    if not deepseek_key or (not router_key and (not direct_reasoning or not fixed)):
+        raise ValueError('Authorized execution requires credentials for each enabled provider')
     with httpx.Client(transport=httpx.HTTPTransport(retries=0, trust_env=False), trust_env=False) as client:
         transport = ImplementationTransport(client, deepseek_key) if fixed or plan.spec.rsi_implementation else None
         live_graphs = LiveGraphTransport(client, deepseek_key) if fixed else None
-        return run_study(args.root, reason=OpenRouter(router_key),
+        reason = DeepSeekReasoning(client, deepseek_key) if direct_reasoning else OpenRouter(router_key)
+        return run_study(args.root, reason=reason,
                          case_provider=_disabled_case_generation if fixed else CaseOpenRouter(router_key),
                          candidate=partial(invoke_deepseek, api_key=deepseek_key, max_output_tokens=AGENT_OUTPUT_LIMIT),
                          api_key=deepseek_key, rsi_transport=transport, rsi_graphs=live_graphs)

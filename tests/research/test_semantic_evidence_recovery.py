@@ -1,6 +1,7 @@
 """Provider-free tests for the two approved lossless response recoveries."""
 import json
 
+import httpx
 import pytest
 
 from private_client_graph.research.artifacts import checksum
@@ -164,3 +165,21 @@ def test_recovery_requires_receipt_request_and_run_provenance():
     with pytest.raises(ValueError, match='commitments'):
         recover_judgment(packet, _response({'decisions': [], 'exact_context_reviews': []}),
                          request_sha256='wrong', receipt_sha256=RECEIPT_HASH, source_plan_sha256=PLAN_HASH, source_run='run')
+
+
+def test_deepseek_json_retains_metered_length_finish():
+    from private_client_graph.research.provider import ModelSettings, invoke_deepseek_json
+
+    completion = {'id': 'length-fixture', 'object': 'chat.completion', 'created': 1,
+                  'model': 'deepseek-v4-pro', 'usage': {'prompt_tokens': 100,
+                  'completion_tokens': 20, 'total_tokens': 120},
+                  'choices': [{'index': 0, 'finish_reason': 'length',
+                               'message': {'role': 'assistant', 'content': '{"complete":'}}]}
+    with httpx.Client(transport=httpx.MockTransport(lambda _: httpx.Response(200, json=completion))) as client:
+        result = invoke_deepseek_json('Return JSON', 'Scoped evidence',
+            settings=ModelSettings(model='deepseek-v4-pro'), max_output_tokens=20,
+            api_key='provider-free-test', base_url='https://api.deepseek.com', http_client=client)
+    assert result.returned_model == 'deepseek-v4-pro'
+    assert result.error_type == 'LengthFinishReasonError'
+    assert result.raw_response['response_metadata']['finish_reason'] == 'length'
+    assert result.usage.input_tokens == 100 and result.usage.output_tokens == 20

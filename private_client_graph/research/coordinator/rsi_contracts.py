@@ -2,11 +2,12 @@
 
 from decimal import Decimal
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import Field, model_validator
 
 from private_client_graph.research.benchmark_v5.contracts import Contract, Key, Text
+from private_client_graph.research.benchmark_v5.protected_rsi import BaselineRecovery
 from private_client_graph.rsi.contracts import Commit, Digest, Disposition, ImplementationRequest
 from private_client_graph.rsi.execution import Observation
 from private_client_graph.rsi.live_authority import allowance
@@ -107,6 +108,11 @@ class RsiImplementationDispatch(Contract):
     round_id: Key | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
+class RsiRoundImplementationDispatch(RsiImplementationDispatch):
+    stage: Literal['implementation'] = 'implementation'
+    round_id: Key = Field(description='An open RSI round_id with a precommitted intervention.')
+
+
 class RsiImplementationOutcome(Contract):
     state: Literal['sealed', 'interrupted']
     implementation: ImplementationAdmission | None
@@ -129,6 +135,7 @@ class LiveFixedPolicy(Contract):
     judge_calls_per_architecture: int = Field(gt=0, le=512)
     evaluation_seconds: int = Field(ge=30, le=3600)
     max_rounds: int = Field(gt=0, le=12)
+    baseline_recovery: BaselineRecovery | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def absolute_acceptance(self):
@@ -166,14 +173,28 @@ class RsiStudyPolicy(Contract):
         return self
 
 
-class Intervention(Contract):
+class _InterventionCommitments(Contract):
     specification: Text
     acceptance: tuple[Text, ...] = Field(min_length=1, max_length=12)
-    parent: Commit | None = None
-    parent_rationale: Text
-    comparator: Literal['parent', 'incumbent'] = 'parent'
-    additional_ancestry: tuple[Commit, ...] = ()
+    parent_rationale: Text = Field(description='Explain why to use this admitted parent or why to branch.')
+    comparator: Literal['parent', 'incumbent'] = Field(default='parent',
+        description='Compare against the resolved implementation parent or the incumbent at precommitment.')
     uncertainty: Text
+
+
+class Intervention(_InterventionCommitments):
+    parent: Commit | None = None
+    additional_ancestry: tuple[Commit, ...] = ()
+
+
+ArchitectureReference = Annotated[str, Field(pattern=r'^(incumbent|baseline|candidate:[a-zA-Z0-9_-]{1,80})$')]
+
+
+class RsiInterventionArguments(_InterventionCommitments):
+    parent: ArchitectureReference = Field(default='incumbent',
+        description='Implementation parent. Use incumbent (the default), baseline, or an advertised candidate identifier.')
+    additional_ancestry: tuple[ArchitectureReference, ...] = Field(default=(),
+        description='Additional advertised architecture identifiers. Each must resolve to a distinct commit other than the parent.')
 
 
 class PromoteCandidate(Contract):
