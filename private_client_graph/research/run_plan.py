@@ -9,12 +9,15 @@ from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, Wor
 
 from .agent_designs import (
     EVIDENCE_COMPLETENESS, EVIDENCE_RECOVERY, HYBRID_RECONCILIATION, PARALLEL_DISCOVERY, PARALLEL_DISCOVERY_ATTEMPT_LIMIT,
-    PARALLEL_DISCOVERY_REFLECTOR, RETRIEVED_HYBRID_RECONCILIATION,
+    DENSE_HYBRID_RECONCILIATION, LEXICAL_DENSE_HYBRID_RECONCILIATION, PARALLEL_DISCOVERY_REFLECTOR,
+    RETRIEVED_RECONCILIATION_DESIGNS,
     AgentDesign, AgentDesignCommitment, get_agent_design, legacy_agent_design,
 )
 from .plan import FiniteExperimentPlan
 from .case_metadata import CaseMetadata
 from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, EvidenceStage, EvaluationMode, flash_peak_pricing
+from .dense_contracts import FrozenDenseRetrievalPlan
+from .lexical_dense_contracts import FrozenLexicalDenseRetrievalPlan
 from .retrieval_contracts import FrozenRetrievalPlan
 from .recovery_inputs import RetainedRecoveryLineage, ordered_source_digest
 from .retained_inputs import RetainedCompletenessLineage, RetainedDiscoveryLineage, RetainedInputLineage, input_digests
@@ -53,8 +56,11 @@ class RunPlan(FiniteExperimentPlan):
         default=None, exclude_if=lambda value: value is None)
     retained_completeness_lineage: RetainedCompletenessLineage | None = Field(
         default=None, exclude_if=lambda value: value is None)
-    retrieval: FrozenRetrievalPlan | None = Field(default=None, exclude_if=lambda value: value is None)
+    retrieval: FrozenLexicalDenseRetrievalPlan | FrozenDenseRetrievalPlan | FrozenRetrievalPlan | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     benchmark_v4_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
+    benchmark_v5_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
+    v5_evidence_calls: int = Field(default=0, ge=0, exclude_if=lambda value: value == 0)
     extractor_version: ExtractorVersion = 'v1'
     agent_design: AgentDesignCommitment | None = Field(default=None, exclude_if=lambda value: value is None)
     evaluation_mode: EvaluationMode | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -102,9 +108,11 @@ class RunPlan(FiniteExperimentPlan):
         if live != (self.kind == 'live_experiment'):
             raise ValueError('Live execution requires an explicit live plan')
         zero_cost_diagnostic = self.evaluation_mode == 'exact_only' and self.max_calls == 0
+        zero_review_matrix = (self.is_reflection or self.is_evidence_recovery or self.is_completeness
+                              or self.is_retrieved_reconciliation
+                              or bool(self.benchmark_v5_sha256 and self.is_hybrid_reconciliation))
         if live and not zero_cost_diagnostic and (not self.task_call_cap or (
-                not self.maximum_attempts and not (self.is_reflection or self.is_evidence_recovery
-                                                   or self.is_completeness or self.is_retrieved_reconciliation))):
+                not self.maximum_attempts and not zero_review_matrix)):
             raise ValueError('Live execution requires a paid matrix and explicit task cap')
         if not live and self.task_call_cap:
             raise ValueError('Offline plans cannot authorize paid calls')
@@ -112,11 +120,25 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Retained review requires its own verified Parallel Discovery parent')
         if bool(self.retrieval) != self.is_retrieved_reconciliation:
             raise ValueError('A retrieved reconciliation Run requires its frozen retrieval plan')
+        if self.is_dense_reconciliation != isinstance(self.retrieval, FrozenDenseRetrievalPlan):
+            raise ValueError('Dense reconciliation requires its registered dense retrieval binding')
+        if self.is_lexical_dense_reconciliation != isinstance(self.retrieval, FrozenLexicalDenseRetrievalPlan):
+            raise ValueError('Lexical–dense reconciliation requires its registered combined retrieval binding')
+        if self.is_dense_reconciliation or self.is_lexical_dense_reconciliation:
+            from .semantic_evidence.judging import BENCHMARK_COMPARISON_PROMPT_SHA256
+
+            if (self.evaluation_mode != 'semantic' or self.evidence_stage is None
+                    or self.evidence_stage.derivation_version is None
+                    or self.evidence_stage.prompt_sha256 != BENCHMARK_COMPARISON_PROMPT_SHA256):
+                raise ValueError('Local embedding retrieval requires the unified sealed comparison judge')
+
         if bool(self.retained_recovery_lineage) != self.is_evidence_recovery:
             raise ValueError('Evidence Recovery requires retained Exact-Edge lineage')
         if bool(self.retained_completeness_lineage) != self.is_completeness:
             raise ValueError('Evidence Completeness requires its own verified Reflector parent')
-        if self.benchmark_v4_sha256:
+        if self.benchmark_v5_sha256:
+            self._validate_benchmark_v5_matrix()
+        elif self.benchmark_v4_sha256:
             self._validate_benchmark_v4_matrix()
         elif self.agent_design or self.extractor_version == 'v2':
             raise ValueError('Versioned Agent Designs require Benchmark v4')
@@ -141,17 +163,45 @@ class RunPlan(FiniteExperimentPlan):
                     self.evidence_stage.reference_sha256 != self.benchmark_v4_sha256
                     or self.evidence_stage.agent_peak_pricing != flash_peak_pricing(self.pricing)):
                 raise ValueError('Evaluation authority differs from the frozen graph contract')
-        if self.evidence_stage and (not self.benchmark_v4_sha256 or not live
-                                    or self.invocation_cap != self.maximum_attempts
-                                    or self.task_call_cap < self.max_calls):
-            raise ValueError('Unified evaluation requires a fully bounded live Benchmark v4 Run')
-        if self.max_calls != self.maximum_attempts + (self.evidence_stage.judge_calls if self.evidence_stage else 0):
+        if self.evidence_stage:
+            snapshot_stage = self.evidence_stage.reference_kind == 'snapshot'
+            reference = self.benchmark_v5_sha256 if snapshot_stage else self.benchmark_v4_sha256
+            if (not reference or reference != self.evidence_stage.reference_sha256 or not live
+                    or self.invocation_cap != self.maximum_attempts or self.task_call_cap < self.max_calls
+                    or self.v5_evidence_calls):
+                raise ValueError('Unified evaluation requires a fully bounded live Run and matching reference')
+        if self.v5_evidence_calls and not self.benchmark_v5_sha256:
+            raise ValueError('V5 Evidence attempts require a v5 snapshot')
+        judge_calls = self.evidence_stage.judge_calls if self.evidence_stage else self.v5_evidence_calls
+        if self.max_calls != self.maximum_attempts + judge_calls:
             raise ValueError('The frozen call maximum must match the finite matrix')
         slots = self.observation_matrix()
         if 'planned_slots' in self.model_fields_set and self.planned_slots != slots:
             raise ValueError('Frozen observation slots do not match the selected configuration')
         self.planned_slots = slots
         return self
+
+    def _validate_benchmark_v5_matrix(self) -> None:
+        if (self.benchmark_v4_sha256 or self.agent_design is None or self.resolver != 'none'
+                or self.retained_input_lineage):
+            raise ValueError('Benchmark v5 requires a registered Source-only Agent Design')
+        design = self.benchmark_design()
+        if (not design.matches_commitment(self.agent_design) or self.input_mode != design.input_mode
+                or self.fresh_extractions != (1 if self.input_mode == 'fresh' else 0)
+                or self.extractor_version != design.extractor_version or self.effective_model is not None
+                or self.settings.model != design.model or self.execution_mode not in design.execution_modes):
+            raise ValueError('Benchmark v5 Run differs from its registered Agent Design')
+        if self.retained_discovery_lineage is not None:
+            if not (self.is_hybrid_reconciliation or (self.is_reflection and design.label.version == 2)):
+                raise ValueError('Benchmark v5 supports Hybrid Reconciliation v1 and Exact-Edge Reflector v2')
+            self._validate_retained_discovery_matrix(design)
+        elif self.input_mode != 'fresh':
+            raise ValueError('Benchmark v5 retained input requires verified Parallel Discovery lineage')
+        if self.is_parallel_discovery and self.settings != design.default_settings():
+            raise ValueError('Parallel Discovery requires the registered settings')
+        if any(template.sources is None or template.truth.relationships or template.truth.entities
+               for template in self.inputs):
+            raise ValueError('Benchmark v5 candidate inputs must be Source-only')
 
     def _validate_benchmark_v4_matrix(self) -> None:
         design = self.benchmark_design()
@@ -280,7 +330,15 @@ class RunPlan(FiniteExperimentPlan):
 
     @property
     def is_retrieved_reconciliation(self) -> bool:
-        return self.agent_design is not None and self.agent_design.id == RETRIEVED_HYBRID_RECONCILIATION
+        return self.agent_design is not None and self.agent_design.id in RETRIEVED_RECONCILIATION_DESIGNS
+
+    @property
+    def is_dense_reconciliation(self) -> bool:
+        return self.agent_design is not None and self.agent_design.id == DENSE_HYBRID_RECONCILIATION
+
+    @property
+    def is_lexical_dense_reconciliation(self) -> bool:
+        return self.agent_design is not None and self.agent_design.id == LEXICAL_DENSE_HYBRID_RECONCILIATION
 
     @property
     def graph_output_tokens(self) -> int:
@@ -331,7 +389,7 @@ class RunPlan(FiniteExperimentPlan):
             return self.retained_discovery_lineage.eligible_count
         extractions = len(self.inputs) * self.fresh_extractions if self.input_mode == 'fresh' else 0
         samples = extractions if self.input_mode == 'fresh' else len(self.inputs)
-        workers = self.benchmark_design().workers_per_extraction if self.benchmark_v4_sha256 else 1
+        workers = self.benchmark_design().workers_per_extraction if self.benchmark_v4_sha256 or self.benchmark_v5_sha256 else 1
         return extractions * workers + samples * self.resolution_repetitions
 
     def observation_matrix(self) -> list[ObservationSlot]:
@@ -343,8 +401,8 @@ class RunPlan(FiniteExperimentPlan):
                 eligible = self.retrieval.conditions[template.sample_id].receipt.admits_attempt
             completeness = (self.retained_completeness_lineage is not None
                             and self.retained_completeness_lineage.conditions[template.sample_id].request_digest is not None)
-            if self.benchmark_v4_sha256 and (self.retained_input_lineage or self.retained_discovery_lineage
-                                             or self.retained_recovery_lineage or self.retained_completeness_lineage):
+            if self.retained_discovery_lineage or (self.benchmark_v4_sha256 and (
+                    self.retained_input_lineage or self.retained_recovery_lineage or self.retained_completeness_lineage)):
                 sample_ids = [f'{template.sample_id}_fresh_01']
             elif self.input_mode == 'fresh':
                 sample_ids = [f'{template.sample_id}_fresh_{index:02d}' for index in range(1, self.fresh_extractions + 1)]

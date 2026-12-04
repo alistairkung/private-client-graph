@@ -17,7 +17,7 @@ from private_client_graph.research.provider import ModelResponse
 from private_client_graph.research.semantic_evidence.assessment import execute, freeze as freeze_plan, open_plan
 from private_client_graph.research.live_accounting import initialize_task
 from private_client_graph.research.semantic_evidence.inputs import (
-    AssessmentInputs, Baseline, ExactOutcome, Item, _retained_item, _verify_quotations,
+    AssessmentInputs, Baseline, ExactOutcome, Item, build_assessment_item, _verify_quotations,
 )
 from private_client_graph.research.semantic_evidence.judging import Quotation, make_packet, parse_judgment
 from private_client_graph.research.semantic_evidence.reporting import exact_report, report
@@ -1330,7 +1330,7 @@ def test_contextual_matches_update_only_approved_members_and_complete_routes(tmp
 def _context_case(condition, edge, routes, attachments, sources):
     proof = ProofMatch(edge, all(len({source for source, _ in route}) > 1 for route in routes), True,
                        tuple(ProofRouteMatch(route, frozenset()) for route in routes))
-    return _retained_item('scorer fixture', condition, attachments,
+    return build_assessment_item('scorer fixture', condition, attachments,
                           [Source(id=source_id, title='Fixture Source', text=text)
                            for source_id, text in sources.items()], proof, has_graph=True, include_commitments=True)
 
@@ -1455,7 +1455,7 @@ def test_singleton_partition_preserves_exact_credit_and_valid_siblings(tmp_path,
     source = f'{approved}\n\n{valid}\n\n{invalid}\n\n{valid}\n\n{oversized}'
     partial_proof = ProofMatch(target.edge, True, True, (ProofRouteMatch(
         (('note', exact), ('register', approved)), frozenset({('note', exact)})),))
-    item = _retained_item(target.family, target.condition, {
+    item = build_assessment_item(target.family, target.condition, {
         ('note', exact), ('register', valid), ('register', invalid), ('register', oversized),
     }, [Source(id='note', title='Note', text=f'{exact}\n\n{warning}'),
         Source(id='register', title='Register', text=source)],
@@ -1537,3 +1537,43 @@ def test_pair_scoring_never_combines_partial_alternatives(tmp_path, inputs):
     assert [(route['matched_members'], route['complete']) for route in row['routes']] == [
         (['M1'], False), (['M4'], False),
     ]
+
+
+def test_v4_and_snapshot_reporting_agree_with_the_same_sealed_pairs_and_weight(tmp_path, inputs):
+    from private_client_graph.research.semantic_evidence.assessment import (
+        Plan, ReusedJudgment, read_receipt, reservation_snapshot,
+    )
+    from private_client_graph.research.semantic_evidence.inputs import SnapshotPopulation
+    from private_client_graph.research.semantic_evidence.reporting import project_sealed_pairs, snapshot_exact_report
+
+    snapshot = inputs.model_copy(update={
+        'population': SnapshotPopulation(scoring_contract='pcg-v5-scoring-v1', formal_targets=71,
+                                         multi_source_targets=30, expected_relationships=113),
+        'targets': tuple(item.model_copy(update={
+            'multi_source_qualification': 'qualified' if item.baseline.joint_only else 'single_source_alternative',
+        }) for item in inputs.targets),
+    })
+    for key in ('target_summary', 'graph_f1', 'evidence_adjusted_f1'):
+        assert exact_report(inputs)[key] == snapshot_exact_report(snapshot)[key]
+
+    directory = tmp_path / 'v4'
+    digest = freeze(directory, inputs, version=PAIR_EVIDENCE_CONTRACT, reliability_policy=RELIABILITY_POLICY,
+                    task_call_ceiling=100)
+    with httpx.Client(transport=httpx.MockTransport(lambda request: _response(
+            json.loads(json.loads(request.content)['messages'][1]['content'])))) as client:
+        _run(directory, digest, client)
+    plan, _, task = open_plan(directory)
+    reservations = reservation_snapshot(plan, digest, task)
+    sealed = {}
+    for item in plan.comparisons:
+        receipt = read_receipt(directory, plan, item, reservations)
+        assert receipt is not None
+        sealed[item.id] = ReusedJudgment(origin_run=inputs.extractor_run, origin_plan_sha256=digest,
+            origin_receipt_sha256=checksum((directory / 'receipts' / f'{item.id}.json').read_bytes()),
+            receipt=receipt)
+    projected = Plan.model_validate({**plan.model_dump(), 'inputs': snapshot})
+    v4 = report(directory)
+    v5 = project_sealed_pairs(projected, sealed)
+    for key in ('target_summary', 'graph_f1', 'evidence_adjusted_f1', 'score_bounds'):
+        assert v4[key] == v5[key]
+    assert v4['targets'][13]['routes'] == v5['targets'][13]['routes']

@@ -7,7 +7,7 @@ from .agent_designs import executable_reflector_contract
 from .artifacts import Bundle
 from .benchmark_v4_discovery_origin import ReflectionOrigin
 from .execution import Execution, Provider
-from .reflection_replay import evaluate_reflection_slot, require_reflection_envelopes
+from .reflection_replay import build_reflection_result, evaluate_reflection_slot, require_reflection_envelopes
 from .results import ResearchResult
 from .retained_review import execute_retained_conditions, retained_review_verification
 from .run_plan import ObservationSlot, RunPlan
@@ -38,6 +38,7 @@ def execute_reflection(bundle: Bundle, *, provider: Provider, origin: Reflection
         return result
 
     verify = retained_review_verification(bundle, lambda: require_reflection_envelopes(
-        origin.packets.values(), plan.settings, version=version))
+        origin.packets.values(), plan.settings, version=version),
+        build_result=lambda slot, attempt: build_reflection_result(plan, origin, slot, attempt))
     return execute_retained_conditions(bundle, plan, provider=provider, max_new_attempts=max_new_attempts,
                                        should_stop=should_stop, review=review, verify=verify)

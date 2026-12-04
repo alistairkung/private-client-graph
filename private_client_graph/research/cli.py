@@ -92,6 +92,8 @@ def main(argv: list[str] | None = None) -> None:
         print(benchmark_cost_result(path.parent, path.name, substituted=args.substituted_provider).model_dump_json())
         return
     bundle = Bundle.open(args.bundle)
+    if isinstance(bundle.plan, RunPlan) and bundle.plan.benchmark_v5_sha256:
+        raise ValueError('Benchmark v5 Runs require the v5 lifecycle and owner authorization interface')
     if args.command == 'run':
         _run(bundle, args)
     elif args.command == 'inspect' or (

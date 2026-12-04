@@ -133,7 +133,9 @@ def execute_reconciliation(bundle: Bundle, *, behaviour: ReconciliationBehaviour
             result.graph_seconds = result.downstream_seconds = perf_counter() - started
         return result
 
-    verify = retained_review_verification(bundle, lambda: trusted.require_envelopes(origin.packets.values()))
+    verify = retained_review_verification(bundle, lambda: trusted.require_envelopes(origin.packets.values()),
+                                         build_result=lambda slot, attempt: build_reconciliation_result(
+                                             plan, origin, slot, attempt))
     return execute_retained_conditions(bundle, plan, provider=provider, max_new_attempts=max_new_attempts,
                                        should_stop=should_stop, review=review, verify=verify)
 

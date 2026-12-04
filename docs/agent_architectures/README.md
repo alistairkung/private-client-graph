@@ -15,12 +15,20 @@ retrieval interfaces.
 | Parallel Discovery | [Independent workers and deterministic merge](parallel-discovery.md) |
 | Reasoned Reconciliation | [Retained workers and one-pass adjudication](reasoned-reconciliation.md) |
 | Hybrid Reconciliation | [Retained workers and final supported relationships](hybrid-reconciliation.md) |
+| BM25 Hybrid Reconciliation | [Lexical passage retrieval and Q8](bm25-hybrid-reconciliation.md) |
+| Dense Hybrid Reconciliation | [Dense passage retrieval and replay](dense-vector-hybrid-reconciliation.md) |
+| Lexical–Dense Hybrid Reconciliation | [Aligned native ranks and reciprocal rank fusion](hybrid-lexical-dense-retrieval.md) |
 | Parallel Discovery + Reflector | [One-pass documentary pruning and the Exact-Edge iteration](parallel-discovery-reflector.md) |
 | Parallel Discovery + Reflector + Evidence Completeness | [Additive Evidence with shared Source search](evidence-reflector-completeness.md) |
 | Parallel Discovery + Reflector + Evidence Recovery | [Targeted investigation of unresolved flags](reflector-led-evidence-recovery.md) |
 
 The Reflector’s [no-echo ablation](reflector-no-echo-ablation.md) is a separate
 paired pilot within the same Agent Design.
+
+The [Benchmark v4 retrieval closeout](retrieval-benchmark-v4-closeout.md) records
+the canonical comparison and progression verdicts. Full-context Hybrid
+Reconciliation remains the recommended quality incumbent. The three retrieval
+designs remain selectable in Workbench for research.
 
 ```mermaid
 flowchart TD

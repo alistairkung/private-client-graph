@@ -48,9 +48,17 @@ def load_discovery_origin(root: Path, experiment_id: str, run_id: str,
                           workload: BenchmarkWorkload, task_id: str) -> DiscoveryOrigin:
     """Replay one completed live parent without consuming old spending authority."""
     parent, plan, attempts, verified = _verified_parent(root, experiment_id, run_id, workload, task_id)
+    failures = {slot.sample_id: prediction for item, slot in zip(workload.roster.inputs, plan.planned_slots, strict=True)
+                if isinstance(prediction := verified.predictions.get(item.id), UnavailablePrediction)}
+    return replay_discovery_origin(parent, plan, experiment_id, attempts, failures)
+
+
+def replay_discovery_origin(parent: Bundle, plan: RunPlan, experiment_id: str, attempts: list[dict],
+                            failures: dict[str, UnavailablePrediction]) -> DiscoveryOrigin:
+    """Build reconciliation packets once the benchmark adapter has verified custody."""
     receipts = {attempt['attempt_id']: attempt for attempt in attempts}
     packets, unavailable, conditions, worker_ids = {}, {}, {}, {}
-    for item, template, slot in zip(workload.roster.inputs, plan.inputs, plan.planned_slots, strict=True):
+    for template, slot in zip(plan.inputs, plan.planned_slots, strict=True):
         assert slot.worker_attempt_ids is not None and template.sources is not None
         worker_ids[slot.sample_id] = slot.worker_attempt_ids
         pair = {role: receipts.get(attempt_id) for role, attempt_id in slot.worker_attempt_ids.items()}
@@ -61,14 +69,13 @@ def load_discovery_origin(root: Path, experiment_id: str, run_id: str,
             packets[slot.sample_id] = packet
             packet_digest = value_digest(packet.model_dump(mode='json'))
         else:
-            prediction = verified.predictions[item.id]
-            if not isinstance(prediction, UnavailablePrediction):
+            if slot.sample_id not in failures:
                 raise ValueError('Worker admission differs from the retained Parallel Discovery outcome')
-            unavailable[slot.sample_id] = prediction
+            unavailable[slot.sample_id] = failures[slot.sample_id]
         conditions[template.sample_id] = RetainedDiscoveryCondition(
             source_digest=input_digests(template)['source_digest'], packet_digest=packet_digest,
             receipt_digests=_receipt_digests(pair))
-    lineage = RetainedDiscoveryLineage(run_id=run_id, plan_digest=plan_digest(parent),
+    lineage = RetainedDiscoveryLineage(run_id=parent.path.name, plan_digest=plan_digest(parent),
         experiment_id=experiment_id, conditions=conditions)
     return DiscoveryOrigin(lineage, packets, unavailable, worker_ids, attempts, plan.pricing)
 
@@ -76,22 +83,36 @@ def load_discovery_origin(root: Path, experiment_id: str, run_id: str,
 def load_reflection_origin(root: Path, experiment_id: str, run_id: str,
                            workload: BenchmarkWorkload, task_id: str, *, version: int = 1) -> ReflectionOrigin:
     """Bind review packets to successfully published parent graphs and sealed workers."""
+    parent, plan, attempts, verified = _verified_parent(root, experiment_id, run_id, workload, task_id)
+    results = {}
+    failures = {}
+    for item, slot in zip(workload.roster.inputs, plan.planned_slots, strict=True):
+        result = verified.results[item.id]
+        results[slot.sample_id] = result
+        outcome = verified.evaluation.qualified.conditions.get(item.id, verified.evaluation.consensus).outcome
+        if outcome != 'scored':
+            failures[slot.sample_id] = UnavailablePrediction(outcome, result.error_type)
+    return replay_reflection_origin(parent, plan, experiment_id, attempts, results, failures, version=version)
+
+
+def replay_reflection_origin(parent: Bundle, plan: RunPlan, experiment_id: str, attempts: list[dict],
+                             results: dict[str, ResearchResult], failures: dict[str, UnavailablePrediction],
+                             *, version: int) -> ReflectionOrigin:
+    """Build exact review packets from verified published graphs and worker receipts."""
     from .agent_designs import PARALLEL_DISCOVERY_REFLECTOR, get_agent_design
     from .reflection_replay import reflection_request
 
-    parent, plan, attempts, verified = _verified_parent(root, experiment_id, run_id, workload, task_id)
     receipts = {attempt['attempt_id']: attempt for attempt in attempts}
     settings = get_agent_design(PARALLEL_DISCOVERY_REFLECTOR, version=version).default_settings()
-    packets, unavailable, conditions, worker_ids, results = {}, {}, {}, {}, {}
-    for item, template, slot in zip(workload.roster.inputs, plan.inputs, plan.planned_slots, strict=True):
+    packets, unavailable, conditions, worker_ids = {}, {}, {}, {}
+    for template, slot in zip(plan.inputs, plan.planned_slots, strict=True):
         assert slot.worker_attempt_ids is not None and template.sources is not None
-        result = verified.results[item.id]
-        results[slot.sample_id] = result
+        result = results[slot.sample_id]
+        failure = failures.get(slot.sample_id)
         worker_ids[slot.sample_id] = slot.worker_attempt_ids
         pair = {role: receipts.get(attempt_id) for role, attempt_id in slot.worker_attempt_ids.items()}
-        outcome = verified.evaluation.qualified.conditions.get(item.id, verified.evaluation.consensus)
         packet_digest = graph_digest = request_digest = None
-        if outcome.outcome == 'scored':
+        if failure is None:
             if result.state is None or result.graph is None or result.sourced_extraction is None:
                 raise ValueError('Reflection requires a published parent graph')
             workers = _admitted_workers(template.sources, slot.worker_attempt_ids, pair)
@@ -103,12 +124,12 @@ def load_reflection_origin(root: Path, experiment_id: str, run_id: str,
             graph_digest = value_digest(result.state.model_dump(mode='json'))
             request_digest = value_digest(reflection_request(packet, settings, version=version).model_dump(mode='json'))
         else:
-            unavailable[slot.sample_id] = UnavailablePrediction(outcome.outcome, result.error_type)
+            unavailable[slot.sample_id] = failure
         conditions[template.sample_id] = RetainedDiscoveryCondition(
             source_digest=input_digests(template)['source_digest'], packet_digest=packet_digest,
             receipt_digests=_receipt_digests(pair), parent_graph_digest=graph_digest,
-            parent_outcome=outcome.outcome, request_digest=request_digest)
-    lineage = RetainedDiscoveryLineage(run_id=run_id, plan_digest=plan_digest(parent),
+            parent_outcome=failure.outcome if failure else 'scored', request_digest=request_digest)
+    lineage = RetainedDiscoveryLineage(run_id=parent.path.name, plan_digest=plan_digest(parent),
         experiment_id=experiment_id, conditions=conditions)
     return ReflectionOrigin(lineage, packets, unavailable, worker_ids, attempts, plan.pricing, results)
 

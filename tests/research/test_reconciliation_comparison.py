@@ -236,3 +236,14 @@ def test_bm25_comparison_requires_matching_hybrid_parent_lineage():
     assert paired.reconciliation.conditions[0].graph_lost
     unrelated = _run('bm25', 'bm25-hybrid-reconciliation', [], origin='other')
     assert compare_benchmark_v4_runs(retained, unrelated).benchmark_v4.reconciliation is None
+
+
+def test_lexical_dense_workbench_comparison_uses_each_same_arm_control():
+    treatment = _run('fusion', 'lexical-dense-hybrid-reconciliation', [_row('case', 'provider_failure')], origin='shared')
+    for design in ('hybrid-reconciliation', 'bm25-hybrid-reconciliation', 'dense-hybrid-reconciliation'):
+        retained = _run('retained', design, [_row('case', 'scored')], origin='shared')
+        paired = compare_benchmark_v4_runs(treatment, retained).benchmark_v4.reconciliation
+        assert paired.baseline_run_id == 'retained'
+        assert paired.conditions[0].graph_lost
+        different_arm = _run('other', design, [_row('case', 'scored')], origin='other')
+        assert compare_benchmark_v4_runs(treatment, different_arm).benchmark_v4.reconciliation is None

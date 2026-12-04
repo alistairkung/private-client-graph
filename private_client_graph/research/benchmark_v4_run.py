@@ -101,9 +101,9 @@ def evaluate_retained_run(bundle: Bundle, workload: BenchmarkWorkload, *,
             return evaluate_retained_run(bundle, workload, attempts=snapshot, execution_locked=True)
     plan = require_frozen_plan(bundle, workload)
     if plan.retrieval is not None:
-        from .retrieval_run import verify_retrieval_binding
+        from .retrieval_execution import verify_registered_binding
 
-        verify_retrieval_binding(plan.retrieval)
+        verify_registered_binding(plan.retrieval)
     origin: ExtractionOrigin | DiscoveryOrigin | ReflectionOrigin | RecoveryOrigin | CompletenessOrigin | None
     if plan.is_completeness:
         origin = verify_completeness_origin(bundle, workload)
@@ -232,10 +232,11 @@ def _retained_recovery(bundle: Bundle, plan: RunPlan, origin: RecoveryOrigin, sl
 
 def _verify_retrieved_request(bundle: Bundle, plan: RunPlan, origin: DiscoveryOrigin, condition_id: str,
                               slot: ObservationSlot, attempt: dict | None) -> ModelRequest | None:
-    from .retrieval_run import attempt_commitment, verify_treatment_attempt, verify_treatment_condition
+    from .retrieval_execution import verify_registered_condition
+    from .retrieval_run import attempt_commitment, verify_treatment_attempt
 
     assert plan.retrieval is not None and plan.run_id is not None
-    prepared = verify_treatment_condition(plan.retrieval, plan.run_id, condition_id,
+    prepared = verify_registered_condition(plan.retrieval, plan.run_id, condition_id,
         origin.lineage.conditions[condition_id], origin.packets.get(slot.sample_id), plan.settings)
     if attempt is not None:
         if prepared is None or slot.reconciliation_attempt_id is None:

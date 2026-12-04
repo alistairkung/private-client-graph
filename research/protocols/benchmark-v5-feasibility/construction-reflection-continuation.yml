@@ -1,0 +1,23 @@
+# Provider-free preflight request for one existing development Matter.
+attempts: 95
+max_usd: '9.523200'
+repairs: 1
+parallelism: 1
+seconds: 10800
+total_input_tokens: 3112960
+total_output_tokens: 647168
+tool_execution:
+  stages: [author, review]
+  reviewer_reconsideration: true
+  model_turns: 5
+  tool_actions: 5
+  input_tokens: 163840
+  output_tokens: 10240
+  seconds: 900
+  stage_limits:
+    review:
+      model_turns: 8
+      tool_actions: 8
+      input_tokens: 262144
+      output_tokens: 65536
+      seconds: 1200

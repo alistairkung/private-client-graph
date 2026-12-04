@@ -5,7 +5,11 @@ from math import isfinite
 from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
-from private_client_graph.research.agent_designs import EVIDENCE_COMPLETENESS, EVIDENCE_RECOVERY, HYBRID_RECONCILIATION, PARALLEL_DISCOVERY_REFLECTOR, RETRIEVED_HYBRID_RECONCILIATION
+from private_client_graph.research.agent_designs import (
+    DENSE_HYBRID_RECONCILIATION, EVIDENCE_COMPLETENESS, EVIDENCE_RECOVERY, HYBRID_RECONCILIATION,
+    LEXICAL_DENSE_HYBRID_RECONCILIATION, LOCAL_EMBEDDING_DESIGNS,
+    PARALLEL_DISCOVERY_REFLECTOR, RETRIEVED_RECONCILIATION_DESIGNS,
+)
 from private_client_graph.research.benchmark_v4_discovery_origin import DiscoveryOrigin
 from private_client_graph.research.retrieval_contracts import FrozenRetrievalPlan
 from private_client_graph.research.artifacts import Bundle, checksum, write_json_once
@@ -29,23 +33,36 @@ from .workspace_contracts import CopyRunDraft, DraftUpdate, FreezeRun, RunConfig
 from .workspaces import experiment_path, read_experiment, run_is_archived, save_draft, workspace_lock, read_record, write_record
 
 
-def preview_run(configuration: RunConfiguration, root: Path) -> Preview:
-    return _planned_run(configuration, root)[0]
+def preview_run(configuration: RunConfiguration, root: Path, *, retrieval_profile: dict | None = None) -> Preview:
+    return _planned_run(configuration, root, retrieval_profile=retrieval_profile)[0]
 
 
-def _planned_run(configuration: RunConfiguration, root: Path, *, run_id: str = 'preview') -> tuple[Preview, RunPlan]:
+def _planned_run(configuration: RunConfiguration, root: Path, *, run_id: str = 'preview',
+                 retrieval_profile: dict | None = None) -> tuple[Preview, RunPlan]:
     configuration = RunConfiguration.model_validate(configuration.model_dump(mode='python'))
     if configuration.agent_design_version is not None:
         raise ValueError('New Reflector Runs require the current contract')
+    if (configuration.agent_design_id in LOCAL_EMBEDDING_DESIGNS
+            and (configuration.judge_attempt_limit is None or configuration.evaluation_mode == 'exact_only')):
+        raise ValueError('Choose an explicit judge attempt allowance and canonical semantic evaluation for local embedding retrieval')
     budget = require_live(root) if configuration.execution_mode == 'live' else None
     settings = ModelSettings(model=configuration.model, temperature=configuration.temperature,
                              timeout_seconds=configuration.timeout_seconds)
     inputs, metadata, lineage = _selected_inputs(configuration, root, settings, budget.task_id if budget else None)
-    retrieval = None
+    retrieval: FrozenRetrievalPlan | None = None
     if isinstance(lineage, DiscoveryOrigin):
-        from private_client_graph.research.retrieval_run import freeze_retrieval_plan
+        if configuration.agent_design_id == LEXICAL_DENSE_HYBRID_RECONCILIATION:
+            from private_client_graph.research.lexical_dense_execution import plan_lexical_dense_retrieval
 
-        retrieval = freeze_retrieval_plan(run_id, lineage, settings)
+            retrieval = plan_lexical_dense_retrieval(run_id, lineage, settings, retrieval_profile)
+        elif configuration.agent_design_id == DENSE_HYBRID_RECONCILIATION:
+            from private_client_graph.research.dense_execution import plan_dense_retrieval
+
+            retrieval = plan_dense_retrieval(run_id, lineage, settings, retrieval_profile)
+        else:
+            from private_client_graph.research.retrieval_run import freeze_retrieval_plan
+
+            retrieval = freeze_retrieval_plan(run_id, lineage, settings)
         lineage = lineage.lineage
     samples = {sample.sample_id: sample for sample in inputs}
     if len(set(configuration.input_ids)) != len(configuration.input_ids) or any(
@@ -246,7 +263,7 @@ def _selected_inputs(configuration: RunConfiguration, root: Path, settings: Mode
                 origin = load_benchmark_v4_discovery_origin(root, configuration.retained_experiment_id,
                     configuration.retained_run_id, workload, task_id,
                     reflection_version=design.label.version if design.label.id == PARALLEL_DISCOVERY_REFLECTOR else None)
-                if design.label.id == RETRIEVED_HYBRID_RECONCILIATION:
+                if design.label.id in RETRIEVED_RECONCILIATION_DESIGNS:
                     assert isinstance(origin, DiscoveryOrigin)
                     return list(workload.inputs), workload_metadata(workload.roster), origin
                 if isinstance(origin, ReflectionOrigin):
@@ -315,7 +332,8 @@ def freeze_run(root: Path, experiment_id: str, command: FreezeRun) -> FrozenPlan
             raise ValueError('Draft revision changed; review the current draft')
         if workspace.draft.configuration.retained_run_id and workspace.draft.configuration.retained_experiment_id != experiment_id:
             raise ValueError('Retained inputs must remain in the original Experiment')
-        reviewed, plan = _planned_run(workspace.draft.configuration, root, run_id=identity)
+        retrieval_profile: dict = {}
+        reviewed, plan = _planned_run(workspace.draft.configuration, root, run_id=identity, retrieval_profile=retrieval_profile)
         if (root / identity).exists():
             from .artifacts import _verify_execution_binding
             _verify_execution_binding(root / identity)
@@ -329,6 +347,14 @@ def freeze_run(root: Path, experiment_id: str, command: FreezeRun) -> FrozenPlan
             plan.run_id = identity
             plan.draft_revision = workspace.draft.revision
             frozen = publish_plan(root, identity, plan, reviewed)
+            if retrieval_profile and plan.is_lexical_dense_reconciliation:
+                from private_client_graph.research.lexical_dense_execution import record_lexical_dense_timing
+
+                record_lexical_dense_timing(root / identity, retrieval_profile)
+            elif retrieval_profile and plan.is_dense_reconciliation:
+                from private_client_graph.research.dense_execution import record_dense_timing
+
+                record_dense_timing(root / identity, retrieval_profile)
         write_record(membership, {'run_id': identity, 'experiment_id': experiment_id,
             'created_at': frozen.created_at, 'command': command.model_dump(),
             'draft_revision': workspace.draft.revision, 'plan_digest': frozen.digest})
