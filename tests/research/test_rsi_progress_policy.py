@@ -80,6 +80,9 @@ def test_rejected_reasoning_requires_its_original_provider_completion(tmp_path):
     put_record(first / 'request.json', packet.model_dump(mode='json'))
     put_record(first / 'response.json', reply.model_dump(mode='json'))
     put_record(coordinator / 'reason-authority.json', {'authorization': ownership})
+    put_record(coordinator / 'capacity' / 'reason-000000.json', {
+        'kind': 'reasoning', 'digest': value_digest(packet.model_dump(mode='json')),
+    })
     put_record(tmp_path / 'external-invocations' / ownership / 'attempts' / 'reason-000000.finished.json', {
         'authorization': ownership, 'attempt_id': 'reason-000000', 'outcome': 'completed',
         'artifact_sha256': value_digest(reply.model_dump(mode='json')),
@@ -87,6 +90,11 @@ def test_rejected_reasoning_requires_its_original_provider_completion(tmp_path):
     following_packet = with_previous_tool(packet, following, previous, rejection_root=tmp_path)
     assert [item['tool_call_id'] for item in following_packet.native_history if item['role'] == 'tool'] == [
         'call-1', 'call-2']
+    changed_request = packet.model_copy(update={'payload': {'historical_content': 'Tampered previous input.'}})
+    (first / 'request.json').write_text(changed_request.model_dump_json())
+    with pytest.raises(JournalIntegrityError, match='paid commitment'):
+        with_previous_tool(packet, following, previous, rejection_root=tmp_path)
+    (first / 'request.json').write_text(packet.model_dump_json())
     changed = reply.model_copy(update={'reasoning_content': 'Tampered response.'})
     (first / 'response.json').write_text(changed.model_dump_json())
     with pytest.raises(JournalIntegrityError, match='sealed provider completion'):

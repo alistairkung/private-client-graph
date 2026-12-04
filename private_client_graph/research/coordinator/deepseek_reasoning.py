@@ -88,6 +88,19 @@ def direct_input_fits(packet: Packet, body: dict | None = None) -> bool:
     return len(json.dumps(wire_body, ensure_ascii=False).encode()) + 512 <= wire_limit(packet.route)
 
 
+def verify_reason_request(turn: Path, packet: Packet) -> None:
+    """Verify the original wire input and earlier history against the paid reservation."""
+    try:
+        path = turn.parents[1] / 'capacity' / f'reason-{turn.name}.json'
+        if not turn.name.isdecimal() or path.resolve() != path:
+            raise ValueError('Invalid reasoning reservation custody')
+        hold = read_record(path)
+        if hold['kind'] != 'reasoning' or hold['digest'] != value_digest(packet.model_dump(mode='json')):
+            raise ValueError('Unbound reasoning request')
+    except (OSError, ValueError, KeyError) as error:
+        raise JournalIntegrityError('Retained reasoning request differs from its paid commitment') from error
+
+
 def sealed_reason_completion(root: Path, turn: Path, response: ProviderResponse) -> tuple[dict, str]:
     """Read the completed provider attempt bound to this exact reasoning response."""
     try:
@@ -124,6 +137,7 @@ def with_previous_tool(packet: Packet, directory: Path, previous: dict, *, rejec
     retained = Packet.model_validate(read_record(request))
     observed = ProviderResponse.model_validate(read_record(response))
     if rejection_root is not None:
+        verify_reason_request(prior, retained)
         sealed_reason_completion(rejection_root, prior, observed)
     calls = observed.tool_calls or []
     if (retained.route != packet.route or not observed.reasoning_content

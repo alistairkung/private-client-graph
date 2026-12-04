@@ -10,7 +10,7 @@ from private_client_graph.research.benchmark_v5.evidence import assessment_direc
 from private_client_graph.research.benchmark_v5.protected_rsi import (
     BaselineRecovery, GraphPublication, LiveGraphBinding, publish_rsi_graph, read_rsi_publication, runtime_digest,
 )
-from private_client_graph.research.benchmark_v5.providers import ProviderResponse
+from private_client_graph.research.benchmark_v5.providers import Packet, ProviderResponse
 from private_client_graph.research.benchmark_v5.snapshot import Snapshot
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, locked, put_record, read_record
 from private_client_graph.research.live_accounting import read_run_authorization
@@ -18,7 +18,7 @@ from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.research.semantic_evidence.assessment import Plan, Receipt, open_plan, read_receipt, reservation_snapshot
 
 from .authority import StudyPlan, available, open_grant, provider_available, study_ledger, verify_capacity
-from .deepseek_reasoning import sealed_reason_completion
+from .deepseek_reasoning import sealed_reason_completion, verify_reason_request
 from .rsi_rounds import baseline_runtime
 
 
@@ -112,6 +112,8 @@ def settled_source_clock(source: Path) -> tuple[int, str]:
     outcome = read_record(last)
     if outcome.get('tool') != 'finish' or outcome.get('status') != 'accepted' or outcome.get('result') != terminal:
         raise JournalIntegrityError('Settled handoff does not bind the last native decision to its termination')
+    request = Packet.model_validate(read_record(last.with_name('request.json')))
+    verify_reason_request(last.parent, request)
     observed = ProviderResponse.model_validate(read_record(last.with_name('response.json')))
     receipt, digest = sealed_reason_completion(source, last.parent, observed)
     started = datetime.fromisoformat(read_record(directory / 'grant.json')['authorized_at'])
