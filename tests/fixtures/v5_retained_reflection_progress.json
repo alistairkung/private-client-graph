@@ -1,0 +1,130 @@
+{
+  "origin": {
+    "revision": "a9dc5ea4a760731c8673a4331e93662289bcb511",
+    "receipt_sha256": {
+      "r0-reflect-1.result.json": "46efd7c33a67c4bc00c0b57f6d2a2f7ffcba3103fed7297d9ccbad772d99e4e2",
+      "r0-reflect-2.result.json": "e2c91b0753096d128e89ee490ace66df0128a7bcd30e7de56f8bdf068e214516",
+      "r0-reflect-3.result.json": "63cebc3ba2bb58b360c3449ce646738eae20a3ae979e6b5571037bbfaacfd764",
+      "r0-reflect-4.result.json": "8084f63c02a0c4b913f4ce3d2424d334f87a46195eb828ecba56c7b670faf838",
+      "r0-reflect-5.result.json": "8da09df7b898d95d08772163bfee58433371e45445bf8a7775bfa79cf4bb235c"
+    }
+  },
+  "sources": {
+    "S1": "I, Mary Smith (formerly Jones), and I, John Smith, were married on June 15, 2000. This record confirms that we are legally married as of this date, for use in any official, legal, tax, or financial matters requiring proof of our marital status.",
+    "S2": "I, John Smith, as Settlor, hereby create the Smith Family Trust, a discretionary trust for the benefit of my family. My wife, Mary Smith (formerly known as Mary Jones), and my children, Anna Smith (my daughter) and Ben Smith (my son), are the primary beneficiaries. The Trustee, ABC Trust Co., shall have full power to manage and distribute trust assets for the benefit of the beneficiaries, with the broadest discretion consistent with law, for estate planning and asset protection purposes.",
+    "S3": "I met with John Smith today. He attended alone. I referred to the matrimonial file and to the Smith Family Trust Deed. I asked John to confirm the status of his relationship with Mary Smith. He said: ‘My wife Mary and I are still married. We have the usual ups and downs, but no separation.’ I recorded that he confirmed his marriage to Mary Jones (now Mary Smith) on 15 June 2000. I asked him to list his children. He said: ‘My children are Anna, my daughter, and Ben, my son.’ I asked: ‘What about Charlie Jones, who appears in earlier correspondence as a beneficiary?’ John replied: ‘Charlie is my step‑son, Mary’s child from before we married. He is not my legal child, and he is not included in the Trust.’ I specifically asked whether the Smith Family Trust was intended to benefit Charlie. John repeated: ‘No. The Trust is for my wife and my actual children. Charlie is not part of it.’ I reminded John that the Trust Deed names only Mary, Anna, and Ben as beneficiaries. John nodded and said: ‘Correct. That’s the whole family for that trust.’ I noted my professional compliance obligation: this file confirms our previous instructions and resolves any ambiguity about Charlie’s status. I will update the conflict-checking database and close the query."
+  },
+  "responses": [
+    {
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "chatcmpl-tool-bf33db21a54f5fa6",
+          "function": {
+            "name": "inspect_source",
+            "arguments": "{\"rationale\": \"Check S1 exact text against its brief for realism issues, particularly the first-person format and whether it reads as a genuine civil registration record.\", \"source_id\": \"S1\", \"offset\": 0}"
+          }
+        },
+        {
+          "type": "function",
+          "index": 1,
+          "id": "chatcmpl-tool-a0a9ddabe557fa74",
+          "function": {
+            "name": "inspect_source",
+            "arguments": "{\"rationale\": \"Check S2 exact text against its brief for realism - a trust deed should have formal provisions, execution date, and signatures, not just a summary paragraph.\", \"source_id\": \"S2\", \"offset\": 0}"
+          }
+        },
+        {
+          "type": "function",
+          "index": 2,
+          "id": "chatcmpl-tool-a1f5d29ef96da10b",
+          "function": {
+            "name": "inspect_source",
+            "arguments": "{\"rationale\": \"Check S3 exact text - verify whether the solicitor is identified (brief says Sarah Lee), and whether the note properly references S1 and S2 as received sources.\", \"source_id\": \"S3\", \"offset\": 0}"
+          }
+        }
+      ],
+      "output": {}
+    },
+    {
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "chatcmpl-tool-833317dd8ee77a3b",
+          "function": {
+            "name": "search_sources",
+            "arguments": "{\"rationale\": \"Search for the truncated ending of S3 to see if there is additional text beyond the inspected passage.\", \"terms\": [\"Charlie\", \"Joh\", \"Trust was intended to benefit\"]}"
+          }
+        }
+      ],
+      "output": {}
+    },
+    {
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "chatcmpl-tool-a443b5ae724ab2a9",
+          "function": {
+            "name": "inspect_source",
+            "arguments": "{\"rationale\": \"Examine the full text of S1 to understand the marriage record and any potential issues.\", \"source_id\": \"S1\", \"offset\": 0}"
+          }
+        },
+        {
+          "type": "function",
+          "index": 1,
+          "id": "chatcmpl-tool-829b8827a542ac5a",
+          "function": {
+            "name": "inspect_source",
+            "arguments": "{\"rationale\": \"Examine the full text of S2 to understand the trust declaration and beneficiary designations.\", \"source_id\": \"S2\", \"offset\": 0}"
+          }
+        },
+        {
+          "type": "function",
+          "index": 2,
+          "id": "chatcmpl-tool-9d0b3a5af6bf62b9",
+          "function": {
+            "name": "inspect_source",
+            "arguments": "{\"rationale\": \"Examine the full text of S3 to understand the solicitor's file note and the Charlie Jones negative control.\", \"source_id\": \"S3\", \"offset\": 0}"
+          }
+        }
+      ],
+      "output": {}
+    },
+    {
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "chatcmpl-tool-8661f94dcee97f23",
+          "function": {
+            "name": "inspect_source",
+            "arguments": "{\"rationale\": \"S3 inspection cut off mid-sentence; need to see the remaining text to assess completeness and accuracy.\", \"source_id\": \"S3\", \"offset\": 800}"
+          }
+        }
+      ],
+      "output": {}
+    },
+    {
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "chatcmpl-tool-8208f344b6d60d9b",
+          "function": {
+            "name": "search_sources",
+            "arguments": "{\"rationale\": \"Search for date expressions to check whether each source text contains its own execution date (important for realism and independent qualification).\", \"terms\": [\"2010\", \"2012\", \"Date:\", \"Signed\", \"executed\", \"witness\"]}"
+          }
+        }
+      ],
+      "output": {}
+    }
+  ]
+}
