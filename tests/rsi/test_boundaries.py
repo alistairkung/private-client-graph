@@ -1,0 +1,173 @@
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import tarfile
+from time import monotonic
+
+import pytest
+from pydantic import ValidationError
+
+from private_client_graph.rsi.contracts import ImplementationRequest, Resources
+from private_client_graph.rsi.execution import _completion
+from private_client_graph.rsi.git_store import git, seal, snapshot
+from private_client_graph.rsi.sandbox import isolated, resolve_image
+
+
+@pytest.mark.parametrize('path', ['../candidate.py', '/candidate.py', 'app/.git/config', './app.py', 'app/'])
+def test_modification_scope_requires_an_exact_repository_path(path):
+    with pytest.raises(ValidationError, match='repository-relative'):
+        ImplementationRequest(parent='a' * 40, intervention='fixture', acceptance=('fixture',),
+                              allowed_paths=(path,), resources=Resources())
+
+
+@pytest.mark.parametrize('field', ['paid_calls', 'max_usd'])
+def test_no_paid_authority_can_be_expressed(field):
+    with pytest.raises(ValidationError):
+        Resources.model_validate({field: 1})
+
+
+@pytest.mark.parametrize('body,cap', [({'model': 'other'}, 1), ({'model': 'same'}, 0),
+                                      ({'model': 'same', 'stream': True}, 1)])
+def test_provider_broker_declines_requests_outside_authority(body, cap):
+    def forbidden(_):
+        pytest.fail('A declined request reached the substitute')
+
+    assert _completion(body, 'same', cap, forbidden).disposition == 'declined'
+
+
+def test_provider_broker_preserves_attempted_provider_failures():
+    def unavailable(_):
+        raise TimeoutError
+
+    exchange = _completion({'model': 'same'}, 'same', 1, unavailable)
+    assert exchange.disposition == 'provider_error' and exchange.response is None
+
+
+def _repository(path: Path) -> str:
+    git(path, 'init', '--quiet')
+    (path / 'tracked').write_bytes(b'baseline')
+    git(path, 'add', 'tracked')
+    git(path, 'commit', '--quiet', '-m', 'Baseline')
+    return git(path, 'rev-parse', 'HEAD').decode().strip()
+
+
+def test_seal_keeps_lineage_and_quarantines_untrusted_metadata(tmp_path):
+    parent = _repository(tmp_path)
+    archive_path = tmp_path / 'workspace.tar'
+    with tarfile.open(archive_path, 'w') as archive:
+        for name, content in [('./tracked', b'adapted'), ('./.git/config', b'untrusted metadata')]:
+            row = tarfile.TarInfo(name)
+            row.size = len(content)
+            archive.addfile(row, io.BytesIO(content))
+        link = tarfile.TarInfo('./escape')
+        link.type = tarfile.SYMTYPE
+        link.linkname = '/original/secret'
+        archive.addfile(link)
+    files, unsafe = snapshot(archive_path)
+    identity, changes = seal(tmp_path, parent, 'fixture', files)
+    assert unsafe == ('escape',)
+    assert [(row.path, row.status) for row in changes] == [('tracked', 'modified')]
+    assert git(tmp_path, 'show', f'{identity}:tracked') == b'adapted'
+    assert git(tmp_path, 'rev-parse', f'{identity}^').decode().strip() == parent
+    assert git(tmp_path, 'rev-parse', 'refs/rsi/attempts/fixture').decode().strip() == identity
+    assert git(tmp_path, 'rev-parse', 'HEAD').decode().strip() == parent
+
+
+@pytest.mark.skipif('PCG_RSI_TEST_IMAGE' not in os.environ, reason='Requires the pinned RSI Docker image')
+def test_container_enforces_isolation_and_deadline(tmp_path, monkeypatch):
+    parent = _repository(tmp_path)
+    monkeypatch.setenv('PCG_RSI_SENTINEL', 'outside')
+    image = resolve_image(os.environ['PCG_RSI_TEST_IMAGE'])
+    with isolated(tmp_path, parent, image) as sandbox:
+        identity = sandbox.identity
+        spec = json.loads(subprocess.check_output(['docker', 'inspect', identity]))[0]
+        assert spec['HostConfig']['NetworkMode'] == 'none'
+        assert spec['HostConfig']['ReadonlyRootfs']
+        assert spec['Config']['User'] == '10001:10001'
+        binds = [mount for mount in spec['Mounts'] if mount['Type'] == 'bind']
+        assert [(mount['Destination'], mount['RW']) for mount in binds] == [('/seed', False)]
+        result = sandbox.run('sh', '-ec', 'test -z "$PCG_RSI_SENTINEL"; test ! -e /var/run/docker.sock; '
+                             'test -z "$(git remote)"; test "$(git rev-list --count HEAD)" = 1',
+                             deadline=monotonic() + 5)
+        assert result.exit_code == 0
+        result = sandbox.run('python', '-c', """
+import errno
+import socket
+try:
+    socket.create_connection(('192.0.2.1', 80), timeout=2)
+except OSError as error:
+    assert error.errno == errno.ENETUNREACH
+else:
+    raise AssertionError('Docker must deny external routing')
+""", deadline=monotonic() + 5)
+        assert result.exit_code == 0, result.output
+        deadline = sandbox.run('sleep', '30', deadline=monotonic() + 0.5)
+        assert deadline.timed_out
+    assert subprocess.run(['docker', 'inspect', identity], capture_output=True).returncode != 0
+
+
+@pytest.mark.skipif('PCG_RSI_TEST_IMAGE' not in os.environ, reason='Requires the pinned RSI Docker image')
+@pytest.mark.parametrize('path,allowed,disposition', [
+    ('out-of-scope', 'tracked', 'scope_violation'),
+    ('uv.lock', 'uv.lock', 'infrastructure_failed'),
+])
+def test_rejected_work_is_sealed_without_becoming_eligible(tmp_path, path, allowed, disposition):
+    from private_client_graph.rsi.implementation import implement
+
+    repository = tmp_path / 'candidate'
+    repository.mkdir()
+    parent = _repository(repository)
+    receipts = tmp_path / 'receipts'
+    request = ImplementationRequest(parent=parent, intervention='Fixture intervention',
+                                    acceptance=('Fixture acceptance',), allowed_paths=(allowed,),
+                                    resources=Resources(seconds=20, substituted_calls=2))
+    result = implement(repository, receipts, os.environ['PCG_RSI_TEST_IMAGE'], request, [
+        {'tool_calls': [{'name': 'bash', 'arguments': {
+            'command': f'touch {path}', 'workdir': '/work/repo', 'timeout': 2000,
+            'description': 'Create the admission rejection fixture'}}]},
+        {'content': 'Fixture edit completed.'},
+    ])
+    assert result.disposition == disposition
+    assert result.tests is None
+    assert [(item.path, item.status) for item in result.changed_files] == [(path, 'added')]
+    assert git(repository, 'rev-parse', f'{result.candidate}^').decode().strip() == parent
+    assert (receipts / result.attempt / 'result.json').is_file()
+
+
+def test_worker_cannot_extend_the_deadline_by_refusing_to_read():
+    from private_client_graph.rsi.sandbox import write_input
+
+    reader, writer = os.pipe()
+    try:
+        with os.fdopen(writer, 'wb') as channel:
+            with pytest.raises(TimeoutError):
+                write_input(channel, b'x' * (1024 * 1024), monotonic() + 0.02)
+    finally:
+        os.close(reader)
+
+
+@pytest.mark.skipif('PCG_RSI_TEST_IMAGE' not in os.environ, reason='Requires the pinned RSI Docker image')
+def test_denied_live_route_stops_opencode_and_preserves_the_seal(tmp_path):
+    from private_client_graph.research.artifacts import BudgetExceeded
+    from private_client_graph.rsi.implementation import implement
+
+    repository = tmp_path / 'candidate'
+    repository.mkdir()
+    parent = _repository(repository)
+    request = ImplementationRequest(parent=parent, intervention='Fixture intervention',
+                                    acceptance=('Fixture acceptance',), allowed_paths=('tracked',),
+                                    model='rsi/deepseek-v4-pro',
+                                    resources=Resources(seconds=20, substituted_calls=0))
+    denials = []
+
+    def deny(body, _):
+        denials.append(body['model'])
+        raise BudgetExceeded('Fixture allowance exhausted')
+
+    result = implement(repository, tmp_path / 'receipts', os.environ['PCG_RSI_TEST_IMAGE'], request, [], live=deny)
+    assert denials == ['deepseek-v4-pro']
+    assert result.disposition == 'harness_failed' and result.tests is None
+    assert result.paid_calls == 0 and result.changed_files == ()
+    assert git(repository, 'rev-parse', f'{result.candidate}^').decode().strip() == parent
