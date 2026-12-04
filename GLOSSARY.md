@@ -69,7 +69,7 @@ A named, persistent research workspace containing independently configured Runs 
 _Avoid_: Single execution, frozen study plan
 
 **Research Coordinator**:
-The Benchmark v5 research role that turns a human-specified research objective, desired benchmark size and resource envelope into hypothesis-driven Experiments on registered Agent Designs. It chooses hypotheses, experimental controls and Benchmark Case allocation.
+The research role that turns an owner-defined objective and resource envelope into hypothesis-driven Experiments on Agent Designs. It chooses hypotheses, controls and comparative evaluations. Where the grant permits commissioning, it also allocates Benchmark Cases.
 
 **Run**:
 One immutable execution of a selected Shared Analysis Pipeline configuration within an Experiment, retaining its input identities, configuration, provenance, results and available cost.

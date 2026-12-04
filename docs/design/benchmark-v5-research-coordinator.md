@@ -367,3 +367,31 @@ to investigate the circumstances behind those outcomes. The retained-child
 interface isolates the added review stage over the same upstream publication.
 [V4 matched Reflector ablation](../agent_architectures/reflector-no-echo-ablation.md#full-matched-comparison) ·
 [V5 retained-upstream evaluation](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/docs/design/benchmark-v5-retained-upstream.md)
+
+## Implementation amendments · 4 December 2026
+
+The decisions above record the commissioned-case Coordinator and its first
+Reflector study. Shared infrastructure landed at `609b3257` through #255,
+#275 and #279. The [operating workflow](../workflows/benchmark-v5-research-coordinator.md)
+defines the supported CLI and records both retained development studies.
+
+The first study reached its exploratory stop after 136 inspections across 21
+distinct queries and no Case commissions. The subsequent progress protections
+retain stable notebook observations, return duplicate-read feedback, and
+require a decision after eight stalled turns or when protected capacity
+tightens. Six further stalled turns move the workflow to interpretation.
+The grant protects a viable standard Case, both Evaluation arms, and
+interpretation. A committed control stays protected while its target Case is
+active. These are operational protections for Q5 and Q7.
+
+The shared ledger verifies native Case and Evaluation charges against
+reservations. Verified, priced reasoning receipts can release unused capacity.
+Uncertain dispatches retain their reserved charge. A retained comparison with
+unequal semantic allowances or judgment donors may support a compatible
+graph comparison while its Evidence deltas remain descriptive.
+
+The later [RSI design](rsi-autonomous-architecture-improvement.md) reuses this
+Coordinator. RSI fixed-benchmark development uses owner-pinned development
+Cases and baseline-only context under its own grant. The Reflector objective,
+registered-design context and Case commissioning decisions above continue to
+describe the original Coordinator study.
