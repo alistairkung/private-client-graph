@@ -7,6 +7,7 @@ from private_client_graph.models.evaluation_result import SemanticEdge
 from private_client_graph.models.source import Source
 
 from .contracts import Adjudication, CaseCriterion, CriterionResult, FormalTarget, MultiSource, Reference, Vote
+from .vote_comparison import documentary_vote_reviews
 
 
 def exact(citation: Citation, sources: dict[str, str]) -> bool:
@@ -24,13 +25,25 @@ def votes(reviews: dict[str, Review]) -> tuple[Vote, ...]:
     }) for edge, counts in sorted(propositions.items()))
 
 
+def majority_edges(reviews: dict[str, Review], threshold: int, families: dict[str, str] | None = None) -> set[SemanticEdge]:
+    majority = {vote.edge for vote in votes(reviews) if vote.counts['support'] >= threshold}
+    if families is None:
+        return majority
+    supporting_families: dict[SemanticEdge, set[str]] = defaultdict(set)
+    for seat, review in reviews.items():
+        for opinion in review.relationships:
+            if opinion.position == 'support':
+                supporting_families[opinion.edge].add(families[seat])
+    return {edge for edge in majority if len(supporting_families[edge]) >= 2}
+
+
 def adjudication_input(reviews: dict[str, Review], sources: tuple[Source, ...],
-                       threshold: int) -> list[dict]:
+                       threshold: int, *, families: dict[str, str] | None = None) -> list[dict]:
     texts = {source.id: source.text for source in sources}
-    matrix = votes(reviews)
+    eligible = majority_edges(reviews, threshold, families)
     propositions: dict[SemanticEdge, dict] = {
-        row.edge: {'edge': row.edge, 'proposed_routes': [], 'documentary_objections': []}
-        for row in matrix if row.counts['support'] >= threshold
+        edge: {'edge': edge, 'proposed_routes': [], 'documentary_objections': []}
+        for edge in sorted(eligible)
     }
     for review in reviews.values():
         for opinion in review.relationships:
@@ -51,9 +64,11 @@ def adjudication_input(reviews: dict[str, Review], sources: tuple[Source, ...],
 
 
 def qualify(sources: tuple[Source, ...], cutoff, reviews: dict[str, Review],
-            threshold: int, adjudication: Adjudication, *, derive_single_source: bool = False) -> Reference:
-    matrix = votes(reviews)
-    expected = {row.edge for row in matrix if row.counts['support'] >= threshold}
+            threshold: int, adjudication: Adjudication, *, derive_single_source: bool = False,
+            families: dict[str, str] | None = None) -> Reference:
+    comparison = documentary_vote_reviews(reviews, sources) if families is not None else reviews
+    matrix = votes(comparison)
+    expected = majority_edges(comparison, threshold, families)
     rulings = {row.edge: row for row in adjudication.rulings}
     if set(rulings) != expected or len(rulings) != len(adjudication.rulings):
         raise ValueError('Adjudication must rule exactly once on every majority proposition')

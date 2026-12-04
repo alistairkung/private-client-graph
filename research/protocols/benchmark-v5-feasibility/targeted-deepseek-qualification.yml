@@ -1,0 +1,54 @@
+# One fresh standalone Case, after provider-free qualification recovery checks.
+# This commitment requires separate owner authorization.
+objective: relationship_coverage
+visibility: development
+terminal_diagnostics: pcg-v5-terminal-diagnostics-v1
+preferences:
+  - Construct a realistic synthetic family or trust history with three independently purposeful pre-cutoff Sources.
+  - Give at least one supported relationship a clear operative record and stable participant identification.
+  - Preserve the ordinary uncertainty that arises from the purposes and dates of the documents.
+criteria:
+  - {unit: sources, minimum: 3, maximum: 3}
+  - {unit: formal_targets, minimum: 1}
+qualification:
+  citation_selection: pcg-v5-citation-selection-v1
+  vote_comparison: pcg-v5-documentary-casing-v1
+  max_sources: 3
+  threshold: 3
+  search_followup: true
+  designer:
+    model: deepseek/deepseek-v4-pro
+    provider: deepinfra/fp8
+    family: deepseek
+    output_limit: 24576
+    timeout_seconds: 240
+  adjudicator: {model: google/gemini-3.8-flash, provider: google-ai-studio, family: google}
+  seats:
+    - {id: r1}
+    - {id: r2}
+    - {id: r3, route: {model: openai/gpt-5-mini, provider: openai, family: openai, output_limit: 8192}}
+    - {id: r4, route: {model: openai/gpt-5-mini, provider: openai, family: openai, output_limit: 8192}}
+    - {id: r5, route: {model: anthropic/claude-haiku-4.5, provider: anthropic, family: anthropic, output_limit: 8192}}
+coordination:
+  decisions_per_revision: 2
+  reflection:
+    findings: pcg-v5-reflection-findings-v1
+    draft_turns: 5
+    draft_repairs: 1
+    execution: {version: pcg-v5-reflection-execution-v1, max_inspections: 3}
+limits:
+  attempts: 55
+  max_usd: '7.956480'
+  total_input_tokens: 1802240
+  total_output_tokens: 700416
+  seconds: 9000
+  repairs: 0
+  native_construction: true
+  construction_handoff: pcg-v5-construction-handoff-v1
+  tool_execution:
+    stages: [design, author, review]
+    reviewer_reconsideration: true
+    stage_limits:
+      design: {model_turns: 3, tool_actions: 3, input_tokens: 98304, output_tokens: 73728, seconds: 1800}
+      author: {model_turns: 1, tool_actions: 1, input_tokens: 32768, output_tokens: 8192, seconds: 900}
+      review: {model_turns: 4, tool_actions: 4, input_tokens: 131072, output_tokens: 32768, seconds: 1200}

@@ -7,7 +7,7 @@ from private_client_graph.models.source import Source
 from private_client_graph.research.retained_inputs import value_digest
 
 from .artifact_tools import ArtifactTools, ReadSource, RejectedAction
-from .construction_tools import (ConstructionFinding, decode_tool, issue, rejected_submission, submission,
+from .construction_tools import (ConstructionFinding, FindingDisposition, decode_tool, issue, rejected_submission, submission,
                                  tool_definitions, tool_prompt, unwrap_object, validation_errors)
 from .contracts import (BenchmarkUtility, CaseRequest, Contract, CriterionResult, DisputeReview, Key, MatterPlan,
                         Reference, ReflectionExecution, SourceBrief, Text)
@@ -15,9 +15,10 @@ from .qualification import criteria_results, exact
 from .providers import Packet, ProviderResponse
 from .reflection_execution import decode_reflection, inspect_sources, reflection_rejection
 from .remediation import OutputContractFailure, validate_stage_output
+from .reflection_findings import PendingFinding, RepairAttempt, disposition_findings, record_findings, record_repair
 from .storage import Cancelled, Journal, JournalIntegrityError, locked, read_record
 from .workflow import (EvidenceSearch, PhraseHint, State, _ask, _authored_documentary, _design_input,
-                       _documentary_input, require_path_capacity, scan_case_sources, stage_packet)
+                       _documentary_input, require_draft_repair_capacity, require_path_capacity, scan_case_sources, stage_packet)
 
 
 class AssessmentRead(Contract):
@@ -26,7 +27,7 @@ class AssessmentRead(Contract):
 
 
 class ConstructionDecision(Contract):
-    action: Literal['inspect', 'inspect_assessment', 'investigate', 'verify', 'repair', 'reauthor', 'extend', 'accept', 'stop']
+    action: Literal['inspect', 'inspect_assessment', 'investigate', 'verify', 'repair', 'reauthor', 'extend', 'accept', 'stop', 'record_finding', 'disposition_findings']
     rationale: Text
     terms: tuple[Annotated[str, Field(min_length=1, max_length=160, pattern=r'\S')], ...] = Field(
         default=(), max_length=4)
@@ -35,6 +36,8 @@ class ConstructionDecision(Contract):
     briefs: tuple[SourceBrief, ...] = Field(default=(), max_length=5)
     targets: tuple[Key, ...] = Field(default=(), max_length=5)
     assessment_read: AssessmentRead | None = None
+    dispositions: tuple[FindingDisposition, ...] = Field(default=(), exclude_if=lambda value: not value)
+    accept: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class VerifiedFinding(ConstructionFinding):
@@ -76,6 +79,8 @@ def reflect_draft(request: CaseRequest, journal: Journal, state: State) -> State
     context = {**_construction_context(request, documentary), 'feedback': state.get('draft_feedback', {}),
                'turns_remaining': policy.draft_turns - turn,
                'repairs_remaining': policy.draft_repairs - state.get('draft_revision', 0)}
+    if policy.findings:
+        context['outstanding_findings'] = [row for row in state.get('draft_findings', ()) if row['disposition'] is None]
     if policy.execution:
         update, feedback = _reflect_with_execution(request, journal, slot, documentary, context, policy.execution)
         return {'draft_turn': turn, 'draft_feedback': feedback, **update}
@@ -94,6 +99,11 @@ def reflect_draft(request: CaseRequest, journal: Journal, state: State) -> State
 
 def _draft_tools(context: dict) -> list[str]:
     tools = ['inspect_source', 'search_sources', 'accept', 'stop']
+    if 'outstanding_findings' in context:
+        tools.append('record_finding')
+        if context['outstanding_findings']:
+            tools.remove('accept')
+            tools.append('disposition_findings')
     if context['repairs_remaining'] and context['turns_remaining']:
         tools.append('repair_draft')
     return tools
@@ -137,13 +147,50 @@ def _reflect_with_execution(request: CaseRequest, journal: Journal, slot: str, d
             feedback, errors = inspect_sources(reads, follow_up)
         elif decoded:
             decision = ConstructionDecision.model_validate(decoded[0])
-            update, feedback = _apply_draft_action(documentary, context, decision)
+            if 'outstanding_findings' in context:
+                update, feedback = _apply_tracked_action(request, journal, slot, documentary, context, decision)
+            else:
+                update, feedback = _apply_draft_action(documentary, context, decision)
             if feedback['status'] == 'rejected':
                 errors = [_scoped_reflection_error(decision, feedback)]
         if errors:
             record['rejection'], feedback = reflection_rejection(response, errors, slot, follow_up)
+        if 'outstanding_findings' in context:
+            record['findings'] = update.get('draft_findings', documentary.get('draft_findings', []))
         journal.retain(f'{slot}.decision.json', {**record, 'feedback': feedback})
     return update, feedback
+
+
+def _apply_tracked_action(request: CaseRequest, journal: Journal, slot: str, documentary: State,
+                          context: dict, decision: ConstructionDecision) -> tuple[State, dict]:
+    records = [PendingFinding.model_validate(row) for row in documentary.get('draft_findings', ())]
+    documents = {source['id']: source['text'] for source in documentary['sources']}
+    try:
+        if decision.action in {'record_finding', 'repair'}:
+            records = record_findings(records, decision.findings, documents, slot)
+        elif decision.action == 'disposition_findings':
+            records = disposition_findings(records, decision.dispositions, documents, accept=decision.accept)
+    except ValueError as error:
+        return {'draft_route': 'reflect'}, _rejected(str(error))
+
+    update: State
+    if decision.action == 'record_finding':
+        update, feedback = {'draft_route': 'reflect'}, {'status': 'recorded'}
+    elif decision.action == 'disposition_findings':
+        update = {'draft_route': 'freeze' if decision.accept else 'reflect'}
+        feedback = {'status': 'accepted' if decision.accept else 'recorded'}
+    else:
+        update, feedback = _apply_draft_action(documentary, context, decision)
+    if decision.action == 'repair':
+        if feedback['status'] == 'authorized':
+            refusal = require_draft_repair_capacity(request, journal, slot, update)
+            if refusal:
+                update, feedback = {'draft_route': 'reflect'}, _rejected(refusal)
+        records = record_repair(records, RepairAttempt(
+            slot=slot, status='authorized' if feedback['status'] == 'authorized' else 'rejected',
+            targets=tuple(finding.source_id for finding in decision.findings),
+            brief_replacements=tuple(brief.id for brief in decision.briefs)))
+    return {**update, 'draft_findings': [row.model_dump(mode='json') for row in records]}, feedback
 
 
 def _check_reflection_cancellation(journal: Journal, slot: str, record: dict) -> None:
@@ -190,8 +237,14 @@ def _decision(request: CaseRequest, journal: Journal, slot: str, stage: Literal[
 
 def _native_packet(request: CaseRequest, stage: Literal['reflect', 'coordinate'], context: dict, tools: list[str],
                    *, max_inspections: int | None = None) -> Packet:
+    prompt = tool_prompt(stage, max_inspections=max_inspections)
+    if stage == 'reflect' and 'outstanding_findings' in context:
+        prompt += (' Track outstanding findings across reads. Supply only replacement briefs for named repair targets. '
+                   'Omit unchanged briefs. After a rewrite, inspect the changed documentary record. Resolve with '
+                   'current exact Source basis, refute with exact Source basis, or defer with a concrete reason. '
+                   'Use disposition_findings to accept and close pending findings in the same action.')
     return Packet(stage=stage, route=request.qualification.designer, payload=context, output_schema={},
-                  tools=tool_definitions(tools), prompt=tool_prompt(stage, max_inspections=max_inspections))
+                  tools=tool_definitions(tools), prompt=prompt)
 
 
 def _rejected_action(feedback: dict, raw: dict, action: str) -> dict:

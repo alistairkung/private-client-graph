@@ -12,12 +12,13 @@ from typing import Literal
 from langgraph.checkpoint.sqlite import SqliteSaver
 from pydantic import TypeAdapter
 
+from private_client_graph.models.source import Source
 from private_client_graph.research.artifacts import BudgetExceeded, checksum
 from private_client_graph.research.fixtures import ROOT
 from private_client_graph.research.retained_inputs import value_digest
 
 from .contracts import (Admission, CaseRequest, CaseResult, Contract, Disposition, DisputeReview, Key, MatterPlan,
-                        ObjectiveOutcome, PanelDiagnostics, Qualification, Reference)
+                        ObjectiveOutcome, PanelDiagnostics, Qualification, QualificationDiagnostic, Reference)
 from .evidence_resources import CaseOpenRouter, native_evidence_route
 from .providers import (
     PRICE_POLICY, CaseProvider, OpenRouter, ProviderResponse, committed_construction_route,
@@ -28,6 +29,8 @@ from .remediation import RemediationFailure
 from .reviewer import REVIEWER_CONTRACT, ReviewerResponse, canonicalize_review
 from .storage import (AttemptFailure, Cancelled, CaseCapacity, Journal, JournalIntegrityError, LiveAuthority,
                       bind_live_authority, case_dir, locked, private_root, put_record, read_record, retry_slot)
+from .terminal_diagnostics import qualification_diagnostics
+from .vote_comparison import documentary_vote_reviews
 from .workflow import PROMPTS, case_graph, validate_stage_output
 
 
@@ -46,12 +49,17 @@ class CasePlan(Contract):
 
 def preflight_case(request: CaseRequest) -> CasePlan:
     _check_coordination(request)
+    if request.qualification.citation_selection:
+        tool_policy = request.limits.tool_execution
+        if tool_policy is None or 'review' not in tool_policy.stages:
+            raise ValueError('Citation selection requires the retained reviewer correction loop')
     for criterion in request.criteria:
         if criterion.unit == 'sources' and criterion.minimum > request.qualification.max_sources:
             raise ValueError('Minimum Source count exceeds the qualification configuration')
     case_files = ('agent_execution.py', 'artifact_tools.py', 'case.py', 'contracts.py', 'coordination.py', 'construction_tools.py',
                   'evidence_resources.py', 'provider_errors.py', 'providers.py',
-                  'qualification.py', 'reflection_execution.py', 'remediation.py', 'reviewer.py', 'storage.py', 'workflow.py')
+                  'qualification.py', 'reflection_execution.py', 'reflection_findings.py', 'remediation.py', 'reviewer.py', 'storage.py',
+                  'terminal_diagnostics.py', 'vote_comparison.py', 'workflow.py')
     shared_files = ('benchmark_v3/exploratory_consensus.py', 'private_client_graph/evaluation.py',
                     'private_client_graph/graph.py', 'private_client_graph/extraction/recovery_search.py',
                     'pyproject.toml', 'uv.lock')
@@ -74,6 +82,10 @@ def _check_coordination(request: CaseRequest) -> None:
     if not request.coordination:
         return
     reflection = request.coordination.reflection
+    if reflection and reflection.findings and not reflection.execution:
+        raise ValueError('Tracked reflection findings require bounded native reflection execution')
+    if reflection and reflection.findings and reflection.draft_repairs and reflection.draft_turns < 2:
+        raise ValueError('Tracked draft repair requires a subsequent reflection turn')
     if reflection and reflection.execution and not request.limits.native_construction:
         raise ValueError('Reflection execution requires native construction tools')
     profile = request.qualification
@@ -309,7 +321,8 @@ def _execute(root, identity, plan, journal, saver=None) -> CaseResult:
         if state.get('draft_route') == 'stop':
             disposition, reason, admission = 'failed', state['draft_feedback']['reason'], None
         elif state['diagnostic']:
-            disposition, reason, admission = 'diagnostic_only', 'material documentary issue', None
+            reason = (state.get('qualification_failure') if plan.request.terminal_diagnostics else None)
+            disposition, reason, admission = 'diagnostic_only', reason or 'material documentary issue', None
         else:
             disposition, reason, admission = _admit(root, identity, plan, journal, state)
     except Cancelled as error:
@@ -338,10 +351,19 @@ def _execute(root, identity, plan, journal, saver=None) -> CaseResult:
                                      for panel in panels),
             reserved_input_tokens=reserved_inputs, reserved_output_tokens=reserved_outputs,
         )
+    disputes = tuple(DisputeReview.model_validate(read_record(path))
+                     for path in sorted(journal.directory.glob('disputes-*.json')))
+    diagnostics: tuple[QualificationDiagnostic, ...] = ()
+    if plan.request.terminal_diagnostics:
+        diagnostics = qualification_diagnostics(
+            journal.directory, panels, disputes, threshold=plan.request.qualification.threshold,
+            needs_proposition=plan.request.objective == 'relationship_coverage',
+            utility=objective.utility if objective else None,
+            qualification_failure=state.get('qualification_failure'),
+            objective_completed=objective.status == 'completed' if objective else admission is not None)
     return CaseResult(case_id=identity, disposition=disposition, reason=reason, admission=admission,
-                      criteria=criteria, panels=panels, objective_outcome=objective,
-                      disputes=tuple(DisputeReview.model_validate(read_record(path))
-                                     for path in sorted(journal.directory.glob('disputes-*.json'))),
+                      criteria=criteria, panels=panels, objective_outcome=objective, disputes=disputes,
+                      diagnostics=diagnostics,
                       attempts=attempts, reserved_usd=reserved, reported_usd=reported,
                       receipt_digests=journal.digests())
 
@@ -383,6 +405,9 @@ def _panels(journal: Journal, profile: Qualification) -> tuple[PanelDiagnostics,
                 statuses[seat.id] = 'malformed'
             else:
                 statuses[seat.id] = 'valid'
+        if profile.vote_comparison:
+            sources = tuple(Source.model_validate(row) for row in read_record(frozen)['sources'])
+            valid = documentary_vote_reviews(valid, sources)
         panels.append(PanelDiagnostics.model_validate({'revision': revision, 'seats': statuses,
                                                       'votes': votes(valid)}))
     return tuple(panels)
