@@ -927,7 +927,7 @@ def cancel_study(root: Path, *, owner: bool = True, settle_implementation: bool 
         for key in implementation_jobs(directory):
             reconcile_implementation(root, directory, plan, key=key)
     for child in _active_children(directory):
-        if child['kind'] == 'rsi_implementation':
+        if child['kind'] in {'rsi_implementation', 'rsi_graph'}:
             continue
         cancel = cancel_case if child['kind'] == 'case' else cancel_evaluation
         cancel(root, child['id'])

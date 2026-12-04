@@ -39,7 +39,7 @@ from test_rsi_improvement_study import _authorization, intervention_plan
     for profile in ('gpt-5.5', DIRECT_PROFILE)
     for scenario in ('normal', 'cancel', 'tamper', 'native_resume')
 ] + [(DIRECT_PROFILE, scenario) for scenario in ('reason_resume', 'stream_disconnect', 'stream_no_usage', 'stream_cancel', 'wrong_stream_model',
-    'active_evaluation_resume', 'active_graph_resume')])
+    'active_evaluation_resume', 'active_graph_resume', 'active_graph_cancel')])
 def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted_comparator(
         tmp_path, monkeypatch, v4_archive, scenario, profile):
     root = tmp_path / 'study'
@@ -266,9 +266,10 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         assert len(judgments) == before
         return
 
-    if scenario in ('active_evaluation_resume', 'active_graph_resume'):
+    if scenario in ('active_evaluation_resume', 'active_graph_resume', 'active_graph_cancel'):
         interrupted_pair = []
-        if scenario == 'active_graph_resume':
+        graph_phase = scenario != 'active_evaluation_resume'
+        if graph_phase:
             observe_case = rsi_live_graphs._observe_case
 
             def interrupt_candidate_graph_once(job, *args, **kwargs):
@@ -292,13 +293,22 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         with pytest.raises(KeyboardInterrupt):
             cli._dispatch(command)
         active_id, = interrupted_pair
-        kind = 'rsi_graph' if scenario == 'active_graph_resume' else 'evaluation'
+        kind = 'rsi_graph' if graph_phase else 'evaluation'
         assert {'kind': kind, 'id': active_id} in study_status(root)['active_children']
         with ThreadPoolExecutor(max_workers=1) as executor:
             study = Study(root, executor=executor, case_provider=lambda _: None, candidate=lambda _: None)
             with pytest.raises(ValueError, match='Resume the active fixed Evaluation'):
                 study.close_round(CloseRound(round_id='first', rationale='Try to close an unsettled round.'))
         assert not (study_directory(root) / 'rounds' / 'first' / 'closed.json').exists()
+        if scenario == 'active_graph_cancel':
+            cli._dispatch(Namespace(action='cancel', root=root))
+            graph_calls = list(graphs)
+            status = cli._dispatch(command)
+            assert status['terminal']['reason'] == 'owner_cancelled'
+            assert not status['active_children']
+            assert graphs == graph_calls
+            assert not verify_study(root)['rounds']
+            return
 
     if scenario == 'reason_resume':
         with pytest.raises(KeyboardInterrupt):

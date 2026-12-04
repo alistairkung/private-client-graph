@@ -367,7 +367,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
             raise
         if (study.directory / 'cancel.json').exists():
             raise CapacityError('Owner cancellation was received') from error
-        if isinstance(error, ToolValidationError):
+        if rsi and isinstance(error, ToolValidationError):
             return error.rejection()
         return {'status': 'rejected', 'reason': str(error)[:1600]}
 
@@ -520,6 +520,8 @@ def _decode(response: ProviderResponse, names: tuple[str, ...], *, rsi: bool = F
             action = RoundPlan.model_validate(action.model_dump())
         return name, action
     except ValidationError as invalid:
+        if not rsi:
+            raise
         raise ToolValidationError.from_validation(name, invalid) from invalid
 
 
