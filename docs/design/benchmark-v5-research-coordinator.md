@@ -44,3 +44,52 @@ The case-first Benchmark v5 specification places research planning with the
 caller of Case Generation and Evaluation. This design specifies that caller's
 research responsibilities.
 [Benchmark v5 specification](https://github.com/alistairkung/private-client-graph/blob/505e878752c01751f2a376f4d9ea246c114a930a/docs/design/benchmark-v5.md)
+
+## Q2 · Research context and information boundaries
+
+The Coordinator starts with a versioned research brief and has bounded,
+read-only drill-down into approved development artifacts. Build the brief from
+authoritative PCG resources at the pinned revision. Use direct repository reads
+and existing artifact views as the v1 knowledge base. The thin read layer
+resolves follow-up reads from those same sources.
+
+### Research context
+
+The brief brings together the human research mandate, existing PCG application
+documentation, GLOSSARY.md, Agent Design specifications,
+relevant implementation code and prompts, registered design eligibility,
+evaluation methodology, historical benchmark results and per-Condition
+diagnostics. Use brief summaries and references for larger artifacts so the
+Coordinator can retrieve the relevant detail on demand. Bind the context to
+exact repository revisions, snapshot commitments and Run identities where they
+apply. [PCG glossary](../../GLOSSARY.md)
+
+The Coordinator decides which architecture mechanisms, historical failures and
+documentary Cases warrant investigation. Historical findings carry any
+compatibility limits from different populations, scoring or lineage. A failed
+delivery informs operational reliability. A measured performance deficiency
+under a compatible evaluation can motivate a scientific hypothesis.
+
+### Access boundaries
+
+Untouched populations stay under the existing owner custody and release rules.
+The Coordinator receives only the projections the owner approves for
+disclosure. Candidate execution receives ordered Sources and permitted upstream
+artifacts through the existing Evaluation projection. Hypotheses and answer
+keys stay with the research and evaluation roles authorized to use them.
+
+Expose the relevant controlled results to the Coordinator only after Q1
+precommitment. Apply the same custody, projection and precommitment checks to
+partial status responses, which may contain scores and per-Case diagnostics.
+
+### Rationale
+
+The v3 Research Architect established a precedent for staged development
+findings. The v4 Workbench inspection and v5 Case and Evaluation result
+interfaces provide existing views for drill-down. These sources retain the
+lineage needed to judge whether a historical experiment informs the current
+question.
+[V3 commissioning](../workflows/benchmark-v3-packets.md#research-architect-commissioning) ·
+[V4 inspection workflow](../workflows/benchmark-v4.md) ·
+[V5 workflow](https://github.com/alistairkung/private-client-graph/blob/505e878752c01751f2a376f4d9ea246c114a930a/docs/workflows/benchmark-v5.md) ·
+[V5 evaluation status](https://github.com/alistairkung/private-client-graph/blob/505e878752c01751f2a376f4d9ea246c114a930a/private_client_graph/research/benchmark_v5/evaluation.py#L310-L321)
