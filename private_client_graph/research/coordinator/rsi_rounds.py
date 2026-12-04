@@ -23,6 +23,7 @@ from private_client_graph.rsi.test_authority import TestAuthority
 
 from .authority import RSI_IMPLEMENTATION, Budget, ProviderLimits, StudyPlan, reserve_capacity
 from .contracts import RoundPlan
+from .rsi_acceptance import live_acceptance
 from .rsi_contracts import ImplementationAdmission, RsiImplementationGrant, RsiStudyPolicy
 from .rsi_implementation import ImplementationTransport, verify_implementation
 
@@ -95,13 +96,16 @@ def prepare_implementation(directory: Path, policy: RsiStudyPolicy, plan: RoundP
     lineage = read_record(round_dir / 'lineage.json')
     path = directory / job_key(plan.round_id) / 'grant.json'
     if not path.exists():
-        if transport.acceptance is None:
-            raise ValueError('The independent intervention acceptance compiler is unavailable')
         parent = lineage['parent']
         tree = git(policy.repository, 'rev-parse', f'{parent}^{{tree}}').decode().strip()
-        authority = TestAuthority(baseline=policy.baseline, baseline_tree=policy.baseline_tree,
-                                  regression_tests=policy.regression_tests,
-                                  acceptance=transport.acceptance(intervention))
+        if policy.live is not None:
+            authority = live_acceptance(policy)
+        else:
+            if transport.acceptance is None:
+                raise ValueError('The independent intervention acceptance compiler is unavailable')
+            authority = TestAuthority(baseline=policy.baseline, baseline_tree=policy.baseline_tree,
+                                      regression_tests=policy.regression_tests,
+                                      acceptance=transport.acceptance(intervention))
         request = ImplementationRequest(parent=parent, intervention=intervention.specification,
             acceptance=intervention.acceptance, model='rsi/deepseek-v4-pro',
             resources=Resources(seconds=policy.implementation_seconds, substituted_calls=0))
@@ -125,7 +129,8 @@ def verify_intervention_grant(path: Path, policy: RsiStudyPolicy, plan: RoundPla
             or grant.request.allowed_paths or grant.request.edit_scope is not None
             or authority is None or authority.baseline != policy.baseline
             or authority.baseline_tree != policy.baseline_tree or authority.regression_tests != policy.regression_tests
-            or authority.acceptance == 'retry_pilot'):
+            or authority.acceptance == 'retry_pilot'
+            or (policy.live is not None and authority != live_acceptance(policy))):
         raise JournalIntegrityError('Implementation authority differs from the round and standing policy')
 
 

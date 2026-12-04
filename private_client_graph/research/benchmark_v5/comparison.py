@@ -9,7 +9,7 @@ from private_client_graph.research.semantic_evidence.comparison import compare_r
 
 from .contracts import Contract, Key, Text
 from .evaluation import EvaluationPlan, _open_verified, verify_evaluation
-from .protected_rsi import protected_pair, read_rsi_publication, runtime_digest
+from .protected_rsi import protected_pair, read_protected_pair, read_rsi_publication, runtime_digest
 from .storage import locked, private_root, put_record, read_record
 
 
@@ -115,7 +115,11 @@ def compare_runs(root: Path, incumbent: str, candidate: str, *, owner_reference:
     if not evidence['comparable'] or bounds is None:
         result['withheld'].append('Semantic Evidence requires compatible settled assessments')
         return result
-    if any(change.path in ('judge_calls', 'reuse_from', 'seconds') for change in controls):
+    fixed_live_pair = (treatment.request.rsi_pair is not None
+                       and result['classification'] == 'complete_architectures')
+    # The fixed study reuses only native hash-matched judgments in its own grant.
+    unequal = {'judge_calls', 'seconds'} if fixed_live_pair else {'judge_calls', 'reuse_from', 'seconds'}
+    if any(change.path in unequal for change in controls):
         result['evidence_classification'] = 'descriptive_unequal_assessment'
         result['withheld'].append('Formal Evidence deltas require equal assessment allowances, donor commitments and time limits')
         return result
@@ -137,7 +141,7 @@ def _verify_controls(root, plan, *, owner_reference=None):
     _, incumbent, _ = _open_verified(root, plan.incumbent, owner_reference=owner_reference)
     candidate = plan.candidate
     if incumbent.run.protected_rsi_graph is not None or candidate.run.protected_rsi_graph is not None:
-        _verify_protected_pair(root, incumbent.run.protected_rsi_graph, candidate.run.protected_rsi_graph)
+        _verify_protected_pair(root, incumbent, candidate)
         if plan.comparison_kind != 'complete_architectures':
             raise ValueError('Protected RSI pairs compare complete sealed architectures')
     if (incumbent.request.snapshot != candidate.request.snapshot
@@ -165,14 +169,24 @@ def _verify_controls(root, plan, *, owner_reference=None):
             raise ValueError('Design changes across execution stages require a common parent or complete architecture comparison')
 
 
-def _verify_protected_pair(root: Path, before: str | None, after: str | None) -> None:
+def _verify_protected_pair(root: Path, incumbent: EvaluationPlan, candidate: EvaluationPlan) -> None:
+    before, after = incumbent.run.protected_rsi_graph, candidate.run.protected_rsi_graph
     if before is None or after is None:
         raise ValueError('Precommitted comparisons require registered native Agent Designs or both protected arms')
     baseline = read_rsi_publication(root, before)
     treatment = read_rsi_publication(root, after)
-    pair = protected_pair(root, baseline)
-    if (pair is None or pair != protected_pair(root, treatment)
-            or baseline.admission != runtime_digest(pair.baseline)
+    if baseline.live is None or treatment.live is None:
+        pair = protected_pair(root, baseline)
+        valid_pair = (baseline.live is None and treatment.live is None
+                      and pair is not None and pair == protected_pair(root, treatment))
+    else:
+        identity = candidate.request.rsi_pair
+        if identity is None:
+            raise ValueError('Live protected comparison requires the precommitted runtime pair')
+        pair = read_protected_pair(root, identity)
+        valid_pair = (pair.digest == identity and baseline.live.grant == treatment.live.grant
+                      and pair.snapshot == baseline.snapshot == treatment.snapshot)
+    if (not valid_pair or pair is None or baseline.admission != runtime_digest(pair.baseline)
             or treatment.admission != runtime_digest(pair.treatment)):
         raise ValueError('Protected Evaluation differs from the precommitted paired architectures')
 

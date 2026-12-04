@@ -28,11 +28,14 @@ class AcceptanceScenario(Contract):
     responses: tuple[tuple[dict, ...], ...] = Field(max_length=8)
     outcome: Literal['scored', 'validation_failure', 'parse_failure']
     prediction: SourcedExtractionResult | None = None
+    maximum_calls: int | None = Field(default=None, ge=1, le=8, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def require_expected_prediction(self):
         if (self.outcome == 'scored') != (self.prediction is not None):
             raise ValueError('A scored acceptance scenario requires an expected prediction')
+        if self.maximum_calls is not None and not 0 < len(self.responses) <= self.maximum_calls:
+            raise ValueError('Flexible acceptance requires a repeatable response within its call ceiling')
         return self
 
 
@@ -123,11 +126,18 @@ def _check_acceptance(repository: Path, authority: TestAuthority, target: Admiss
 
 def _passed_scenario(repository: Path, target: Admission, scenario: AcceptanceScenario) -> bool:
     responses = iter(scenario.responses)
-    result = execute(repository, target, list(scenario.sources), 'deepseek-flash', len(scenario.responses),
-                     monotonic() + 20, lambda _: _completion(list(next(responses))))
+    maximum = scenario.maximum_calls if scenario.maximum_calls is not None else len(scenario.responses)
+
+    def complete(_):
+        if scenario.maximum_calls is None:
+            return _completion(list(next(responses)))
+        return _completion(list(next(responses, scenario.responses[-1])))
+
+    result = execute(repository, target, list(scenario.sources), 'deepseek-flash', maximum, monotonic() + 20, complete)
+    used = len(result.exchanges)
+    calls_match = used <= maximum if scenario.maximum_calls is not None else used == maximum
     return (result.outcome == scenario.outcome and result.prediction == scenario.prediction
-            and len(result.exchanges) == len(scenario.responses)
-            and all(exchange.disposition == 'substituted' for exchange in result.exchanges))
+            and calls_match and all(exchange.disposition == 'substituted' for exchange in result.exchanges))
 
 
 def _regress_application(repository: Path, authority: TestAuthority,

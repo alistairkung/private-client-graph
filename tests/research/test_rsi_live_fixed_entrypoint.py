@@ -1,0 +1,160 @@
+"""Exercise the production CLI with all chargeable transports substituted."""
+
+from argparse import Namespace
+from decimal import Decimal
+import json
+
+import httpx
+
+from private_client_graph.models import SourcedExtractionResult
+from private_client_graph.research.artifacts import checksum
+from private_client_graph.research.benchmark_v5.providers import ProviderResponse
+from private_client_graph.research.benchmark_v5.snapshot import SnapshotSelection, publish_snapshot
+from private_client_graph.research.coordinator import __main__ as cli, rsi_contracts, rsi_live_graphs
+from private_client_graph.research.coordinator.rsi_contracts import LiveFixedPolicy, RsiStudyPolicy, StandingRequirements
+from private_client_graph.research.coordinator.study import verify_study
+from private_client_graph.research.retained_inputs import value_digest
+from private_client_graph.research.semantic_evidence import assessment
+from private_client_graph.rsi.execution import Exchange, Observation
+
+from test_benchmark_v5_fixed_development import BENEFICIARY, ROUTES, v4_archive
+from test_benchmark_v5_semantic_evidence import observation
+from test_coordinator_rsi_implementation import _owner_grant, _stubs
+from test_research_coordinator import call
+from test_rsi_improvement_study import _authorization, intervention_plan
+
+
+def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted_comparator(
+        tmp_path, monkeypatch, v4_archive):
+    root = tmp_path / 'study'
+    custody, _, _ = v4_archive
+    scope = publish_snapshot(root, SnapshotSelection(v4_development=('v4_a0',),
+                            rationale='Owner-selected original-qualified fixture'), v4_custody=custody)
+    template = _owner_grant(tmp_path)
+    baseline = template.request.parent
+    monkeypatch.setattr(rsi_contracts, 'HACKATHON_BASELINE', baseline)
+    acceptance = tmp_path / 'acceptance.json'
+    acceptance.write_text(json.dumps({key: scenario.model_dump(mode='json')
+                                      for key, scenario in template.test_authority.acceptance.items()}))
+    acceptance.chmod(0o600)
+    live = LiveFixedPolicy(acceptance_file=acceptance, acceptance_sha256=checksum(acceptance.read_bytes()),
+                           judge_calls_per_architecture=8, evaluation_seconds=60, max_rounds=2)
+    policy = RsiStudyPolicy(mode='fixed', fixed_snapshot=scope.digest, repository=template.repository,
+                            baseline=baseline, baseline_tree=template.parent_tree, image=template.image,
+                            regression_tests=3, implementation_attempts=2, live=live,
+                            standing=StandingRequirements(graph_f1=0, evidence_adjusted_f1=0, maximum_unavailable=0))
+    _authorization(root, policy)
+    _stubs(monkeypatch)
+    monkeypatch.setattr(cli, '_clean_checkout', lambda: None)
+    monkeypatch.setenv('OPENROUTER_API_KEY', 'substituted-router')
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'substituted-deepseek')
+    timeline: list[str] = []
+    graphs: list[str] = []
+    judgments = []
+    responses = iter(_actions(baseline))
+
+    def reasoning(packet):
+        timeline.append(packet.stage)
+        assert 'approved_history' not in packet.payload.get('brief', {})
+        assert not packet.payload.get('permitted_designs')
+        assert 'commission' not in {tool['function']['name'] for tool in packet.tools}
+        if packet.stage == 'diagnose_development':
+            assert packet.payload['case_id'] == 'v4_a0'
+            answer = ProviderResponse(output={'hypotheses': [], 'limitation': 'Fixture evidence only.'})
+        else:
+            assert packet.payload['study_status']['rsi']['fixed_baseline']['state'] == 'complete'
+            answer = next(responses)
+        return answer.model_copy(update={'model': packet.route.model, 'provider': 'OpenAI',
+            'generation_id': f'transport-fixture-{len(timeline)}', 'usd': Decimal('0.001')})
+
+    def deepseek(request):
+        data = json.loads(request.content)
+        assert request.url.host == 'api.deepseek.com'
+        assert request.headers['Authorization'] == 'Bearer substituted-deepseek'
+        packet = {'model': data['model'], 'choices': [],
+                  'usage': {'prompt_tokens': 100, 'completion_tokens': 20}}
+        if data['stream']:
+            timeline.append('coding')
+            return httpx.Response(200, content=f'data: {json.dumps(packet)}\n\ndata: [DONE]\n\n')
+        timeline.append('graph')
+        return httpx.Response(200, json=packet)
+
+    def graph(repository, runtime, sources, model, limit, deadline, completion):
+        assert repository == policy.repository
+        graphs.append(runtime.candidate)
+        body = {'model': model, 'messages': [{'role': 'user', 'content': 'Bound documentary input.'}]}
+        reply = completion(body)
+        rows = [] if runtime.candidate == baseline else _candidate_rows()
+        return Observation(sources_sha256=value_digest([source.model_dump(mode='json') for source in sources]),
+            prediction=SourcedExtractionResult.model_validate({'relationships': rows}), outcome='scored',
+            exchanges=(Exchange(request=body, response=reply, disposition='substituted'),))
+
+    native_invoke = assessment._invoke
+
+    def substitute_judge(plan, item, api_key, http_client, *, judge=None):
+        assert api_key == 'substituted-deepseek' and judge is None
+        judgments.append(item.id)
+        return native_invoke(plan, item, api_key, http_client, judge=_judge_packet)
+
+    monkeypatch.setattr(cli, 'OpenRouter', lambda key: reasoning)
+    monkeypatch.setattr(cli.httpx, 'HTTPTransport', lambda **_: httpx.MockTransport(deepseek))
+    monkeypatch.setattr(rsi_live_graphs, 'execute', graph)
+    monkeypatch.setattr(assessment, '_invoke', substitute_judge)
+    status = cli._dispatch(Namespace(action='run', root=root))
+    assert status['terminal']['reason'] == 'no_useful_action', status
+    assert timeline[0] == 'graph'
+    assert timeline.count('diagnose_development') == 1
+    assert timeline.count('coding') == 2
+    assert len(graphs) == len(set(graphs)) == 3 and graphs[0] == baseline
+    assert judgments
+    result = verify_study(root)
+    first, second = result['rounds']['first'], result['rounds']['second']
+    assert first['hypothesis_disposition'] == 'supported'
+    assert first['incumbent_scope'] == 'provisional_development'
+    assert first['scientific_promotion'] == 'fresh_confirmation_required'
+    assert second['baseline'] == first['treatment']
+    assert second['lineage']['parent'] == baseline
+    assert status['rsi']['incumbent'] == first['candidate']
+
+
+def _actions(baseline):
+    first = intervention_plan() | {'run_seconds': 60, 'judge_calls': 8}
+    second = first | {'round_id': 'second', 'intervention': {
+        **first['intervention'], 'parent': baseline, 'comparator': 'incumbent',
+        'parent_rationale': 'Isolate the competing mechanism from the original baseline.',
+    }}
+    return [
+        call('diagnose_development', case_id='v4_a0'),
+        call('check_capability', name='sentence-transformers'),
+        call('commit_round', **first),
+        call('implement_rsi', stage='implementation', round_id='first'),
+        call('evaluate', round_id='first'),
+        call('promote_candidate', round_id='first', rationale='Adopt this fixed-roster development improvement.'),
+        call('commit_round', **second),
+        call('implement_rsi', stage='implementation', round_id='second'),
+        call('evaluate', round_id='second'),
+        call('finish', reason='no_useful_action', interpretation='Both authorized development comparisons are settled.'),
+    ]
+
+
+def _candidate_rows():
+    trustee = {'source_name': 'Marta Bell', 'relationship_type': 'trustee_of', 'target_name': 'Alder Trust'}
+    beneficiary = {'source_name': 'Sam Bell', 'relationship_type': 'beneficiary_of', 'target_name': 'Alder Trust'}
+    return [
+        trustee | {'source_id': ROUTES[0][0][0], 'supporting_text': 'Marta Bell'},
+        trustee | {'source_id': ROUTES[0][1][0], 'supporting_text': ROUTES[0][1][1]},
+        beneficiary | {'source_id': BENEFICIARY[0], 'supporting_text': BENEFICIARY[1]},
+    ]
+
+
+def _judge_packet(packet):
+    return observation({
+        'decisions': [
+            {**pair.model_dump(), 'verdict': 'Equivalent', 'reason': 'Substituted response.',
+             'material_differences': [],
+             'occurrences': [{'id': occurrence.id, 'basis': 'standalone', 'citations': []}
+                             for occurrence in packet.occurrences[pair.quotation_id]]}
+            for pair in packet.pairs
+        ],
+        'exact_context_reviews': [{**pair.model_dump(), 'flags': []} for pair in packet.exact_context_pairs],
+    })

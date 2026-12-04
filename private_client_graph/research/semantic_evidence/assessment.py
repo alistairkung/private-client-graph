@@ -553,9 +553,21 @@ def execute_for_run(run: Bundle, directory: Path, *, api_key: str, should_stop: 
     if not plan.run_plan_sha256 or _bound_run(plan).path != run.path:
         raise ValueError('Expected the assessment bound to this Workbench Run')
     validate_authorization(run)
-    if (isinstance(run.plan, RunPlan) and run.plan.protected_rsi_graph is not None
-            and (api_key or (plan.payable and judge is None))):
-        raise ValueError('Protected RSI Evidence accepts only a substituted judge')
+    if isinstance(run.plan, RunPlan) and run.plan.protected_rsi_graph is not None:
+        from private_client_graph.research.benchmark_v5.protected_rsi import read_rsi_publication
+
+        publication = read_rsi_publication(run.path.parent, run.plan.protected_rsi_graph)
+        if publication.live is not None and judge is not None:
+            raise ValueError('A substituted judge cannot establish a live protected result')
+        if api_key:
+            from private_client_graph.research.benchmark_v5.evaluation import require_live_rsi_judge
+
+            try:
+                require_live_rsi_judge(run)
+            except ValueError as error:
+                raise ValueError('Protected RSI Evidence accepts only a substituted judge or a bound live judge') from error
+        elif plan.payable and judge is None:
+            raise ValueError('Protected RSI Evidence requires an authorized judge transport')
     if dependency_versions() != plan.dependencies or (plan.payable and judge is None and not api_key.strip()):
         raise ValueError('Judge credentials or transport environment are unavailable')
     with (run.execution_lock() if plan.derivation_version else nullcontext()), task_lock(directory):

@@ -24,6 +24,7 @@ from private_client_graph.research.live_accounting import (
 from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.research.semantic_evidence.assessment import Judge
+from private_client_graph.rsi.live_authority import IMAGE
 
 from .authority import (
     Budget, CapacityError, ProviderLimits, available, open_grant, preview_study, reasoning_charge, release_unused_capacity,
@@ -35,9 +36,11 @@ from .contracts import (
     CloseRound, Commission, Eligibility, Finish, InspectDocument, NotebookRef, ResearchNote, RoundPlan, RoundRef, RunRef, Slot,
 )
 from .notebook import INVESTIGATION_TOOLS, READ_TOOLS, Notebook
-from .rsi_contracts import FixedCase, PromoteCandidate, RsiAdmissionRequest, RsiImplementationDispatch
+from .rsi_contracts import CapabilityQuery, FixedCase, PromoteCandidate, RsiAdmissionRequest, RsiImplementationDispatch
 from .rsi_implementation import ImplementationTransport, implementation_active, reconcile_implementation
 from .rsi_rounds import GraphTransport
+from .rsi_live_graphs import LiveGraphTransport
+from .rsi_diagnostics import DevelopmentFailureRequest, development_failure_packet, development_failure_result
 from .study import Study, cancel_study, implementation_jobs, read_round_plan, study_directory, study_status
 
 
@@ -126,6 +129,9 @@ _TOOLS: dict[str, tuple[type[Contract], str]] = {
     'implement_rsi': (RsiImplementationDispatch, 'Implement the committed RSI intervention in a sealed candidate.'),
     'promote_candidate': (PromoteCandidate, 'Promote a candidate using its eligible paired incumbent evidence.'),
     'inspect_fixed_case': (FixedCase, 'Read an owner-pinned development Case or Source.'),
+    'check_capability': (CapabilityQuery, 'Check an engineering capability in the pinned development runtime.'),
+    'diagnose_development': (DevelopmentFailureRequest,
+                             'Delegate one bounded failure analysis from the independently evaluated baseline.'),
     'finish': (Finish, 'Finish the study with a scientific interpretation and terminal rationale.'),
 }
 
@@ -133,14 +139,19 @@ _TOOLS: dict[str, tuple[type[Contract], str]] = {
 def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, candidate: Provider,
               judge: Judge | None = None, api_key: str = '',
               rsi_transport: ImplementationTransport | None = None,
-              rsi_graphs: GraphTransport | None = None) -> dict:
+              rsi_graphs: GraphTransport | LiveGraphTransport | None = None) -> dict:
     """Resume the owner-approved study with provider transport as the only external seam."""
     plan, _ = open_grant(root)
     if preview_study(plan.spec) != plan:
         raise ValueError('Use the study’s approved code and repository revision for live continuation')
     policy = plan.spec.rsi_study
-    if policy is not None and (not policy.fixture or api_key or rsi_graphs is None or rsi_transport is None or judge is None):
-        raise ValueError('Shared RSI execution currently requires explicitly substituted graph, coding and judge transports')
+    if policy is not None:
+        if policy.live is not None:
+            if (not api_key or not isinstance(rsi_graphs, LiveGraphTransport) or rsi_transport is None
+                    or rsi_graphs.api_key != api_key or rsi_transport.api_key != api_key or judge is not None):
+                raise ValueError('Live fixed RSI requires the authorized direct DeepSeek graph, coding and judge transports')
+        elif not (policy.fixture and not api_key and isinstance(rsi_graphs, GraphTransport) and rsi_transport and judge):
+            raise ValueError('Shared RSI fixtures require substituted graph, coding and judge transports')
     directory = study_directory(root)
     with locked(directory / '.worker.lock'), ThreadPoolExecutor(max_workers=1) as worker:
         study = Study(root, executor=worker, case_provider=case_provider, candidate=candidate,
@@ -149,6 +160,7 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
             for key in implementation_jobs(directory):
                 if implementation_active(directory, key):
                     reconcile_implementation(root, directory, plan, key=key)
+            study.initial_fixed_baseline()
             _work(study, reason)
         except (CapacityError, BudgetExceeded) as error:
             terminal = _stop_reason(study)
@@ -218,12 +230,21 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     if (study.plan.spec.rsi_implementation is None and policy is None) or study.rsi_transport is None:
         unavailable.add('implement_rsi')
     if policy is None:
-        unavailable.update(('promote_candidate', 'inspect_fixed_case'))
+        unavailable.update(('promote_candidate', 'inspect_fixed_case', 'diagnose_development', 'check_capability'))
     else:
+        if policy.live is None:
+            unavailable.update(('diagnose_development', 'check_capability'))
         unavailable.add('inspect_history')
         if policy.mode == 'fixed':
             unavailable.update(('commission', 'case_status', 'await_case', 'cancel_case', 'inspect_case', 'assess_case'))
             state['rsi']['fixed_cases'] = [key for key, _ in study.fixed_snapshot().roster]
+            if policy.live is not None:
+                remaining_rounds = max(0, policy.live.max_rounds - len(state['rounds']))
+                state['rsi']['envelope'] = {'judge_calls': policy.live.judge_calls_per_architecture,
+                    'run_seconds': policy.live.evaluation_seconds, 'remaining_rounds': remaining_rounds,
+                    'runtime': 'Pinned offline Python, standard library and baseline application dependencies.'}
+                if remaining_rounds == 0 and not state['open_rounds']:
+                    unavailable.update(('commit_round', 'implement_rsi'))
         else:
             unavailable.add('inspect_fixed_case')
     names = tuple(name for name in names if name not in unavailable)
@@ -268,7 +289,14 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                 return {'status': 'retained_observation', 'tool': name, 'arguments': arguments,
                         'result': notebook.recall(previous_read['turn']),
                         'feedback': 'This observation is already in the notebook. Use it to advance a decision.'}
-        result = _apply(study, directory, name, action, notebook)
+        if isinstance(action, DevelopmentFailureRequest):
+            analysis = development_failure_packet(study, action)
+            analysis_directory = directory.with_name(f'{directory.name}-diagnostic')
+            analysis, observation = _reason(study, analysis_directory, analysis, reason, protected,
+                                           protected_providers=study.protected_providers())
+            result = development_failure_result(analysis, observation)
+        else:
+            result = _apply(study, directory, name, action, notebook)
         return {'status': 'accepted', 'tool': name, 'arguments': arguments, 'result': result}
     except CapacityError as error:
         if (study.directory / 'cancel.json').exists() or not available(study.root, study.plan).attempts:
@@ -412,6 +440,8 @@ def _apply(study: Study, directory: Path, name: str, action: Contract, notebook:
         'inspect_round': lambda request: inspect_round(study, request),
         'inspect_history': lambda request: inspect_history(study, request),
     }
+    if isinstance(action, CapabilityQuery):
+        return _check_capability(study, action)
     if isinstance(action, NotebookRef):
         return notebook.recall(action.turn)
     if isinstance(action, ResearchNote):
@@ -432,8 +462,29 @@ def _apply(study: Study, directory: Path, name: str, action: Contract, notebook:
             for progress in status['round_progress'].values()
         ):
             raise ValueError('An achieved research objective needs a completed controlled round')
+        study.reconcile_terminal()
         return _terminal(study, action.reason, action.interpretation)
     return tools[name](action)
+
+
+_VERIFIED_CAPABILITIES = {
+    'opencode': 'OpenCode with the trusted completion relay.',
+    'python': 'Offline Python and the default standard library.',
+    'sqlite-fts5': 'Isolated SQLite and full-text search.',
+    'pydantic': 'Pydantic structured data validation.',
+    'httpx': 'HTTP client library with sandbox networking denied.',
+    'langchain-core': 'Installed LangChain Core primitives.',
+}
+
+
+def _check_capability(study: Study, action: CapabilityQuery) -> dict:
+    policy = study.plan.spec.rsi_study
+    assert policy is not None and policy.live is not None
+    description = _VERIFIED_CAPABILITIES.get(action.name) if policy.image == IMAGE else None
+    if description is None:
+        return {'name': action.name, 'state': 'unavailable',
+                'detail': 'Use admitted runtime capabilities or select another intervention.'}
+    return {'name': action.name, 'state': 'available', 'detail': description}
 
 
 def _stop_reason(study: Study) -> str:

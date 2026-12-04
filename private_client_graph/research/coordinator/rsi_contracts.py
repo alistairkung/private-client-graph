@@ -123,6 +123,20 @@ class StandingRequirements(Contract):
     maximum_unavailable: int = Field(ge=0)
 
 
+class LiveFixedPolicy(Contract):
+    acceptance_file: Path
+    acceptance_sha256: Digest
+    judge_calls_per_architecture: int = Field(gt=0, le=512)
+    evaluation_seconds: int = Field(ge=30, le=3600)
+    max_rounds: int = Field(gt=0, le=12)
+
+    @model_validator(mode='after')
+    def absolute_acceptance(self):
+        if not self.acceptance_file.is_absolute():
+            raise ValueError('Live intervention acceptance requires a private absolute manifest path')
+        return self
+
+
 class RsiStudyPolicy(Contract):
     mode: Literal['fixed', 'generated']
     repository: Path
@@ -137,6 +151,7 @@ class RsiStudyPolicy(Contract):
     graph_calls_per_case: int = Field(default=4, ge=1, le=12)
     fixed_snapshot: Digest | None = None
     fixture: bool = False
+    live: LiveFixedPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def validate_custody(self):
@@ -146,6 +161,8 @@ class RsiStudyPolicy(Contract):
             raise ValueError('A genuine RSI study must start at the sealed Hackathon Baseline')
         if (self.mode == 'fixed') != bool(self.fixed_snapshot):
             raise ValueError('Only fixed mode requires one owner-pinned development snapshot')
+        if self.live is not None and (self.fixture or self.mode != 'fixed'):
+            raise ValueError('Live fixed authority requires the genuine sealed fixed-benchmark study')
         return self
 
 
@@ -168,3 +185,7 @@ class FixedCase(Contract):
     case_id: Key
     source_id: str = ''
     offset: int = Field(default=0, ge=0)
+
+
+class CapabilityQuery(Contract):
+    name: Key

@@ -17,6 +17,7 @@ from .authority import REPOSITORY
 from .contracts import InspectDocument, RoundRef, Slot
 from .history import inspect_retained_history
 from .rsi_contracts import FixedCase
+from .rsi_diagnostics import case_failure_evidence
 from .rsi_rounds import admitted_runtime
 from .study import Study
 
@@ -141,8 +142,14 @@ def inspect_round(study: Study, action: InspectRound) -> dict:
     result = read_record(study.directory / 'rounds' / action.round_id / 'result.json')
     if action.index >= len(result['cases']):
         raise ValueError('Choose a Case index from the completed round')
-    return {'case': bounded(result['cases'][action.index], 5200), 'snapshot': result['snapshot'],
-            'parent': result['baseline'], 'treatment': result['treatment']}
+    case = result['cases'][action.index]
+    diagnostic = {'snapshot': result['snapshot'], 'parent': result['baseline'], 'treatment': result['treatment']}
+    policy = study.plan.spec.rsi_study
+    if policy is not None and policy.mode == 'fixed' and result['snapshot'] == policy.fixed_snapshot:
+        for label, arm in (('parent_failures', 'left'), ('treatment_failures', 'right')):
+            row = next(row for row in result['comparison'][arm]['cases'] if row['case_id'] == case['case_id'])
+            diagnostic[label] = case_failure_evidence(row)
+    return {**diagnostic, 'case': bounded(case, 5200)}
 
 
 def bounded(value: Any, length: int) -> Any:

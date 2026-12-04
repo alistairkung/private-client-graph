@@ -253,15 +253,10 @@ under the owner reference. Release makes the cohort unavailable for a new
 untouched claim. A study with no eligible promotion returns
 `no_eligible_finalist` before final dispatch.
 
-The integrated Python entry point currently requires substituted graph,
-coding and judge transports. The test sequence verifies the Coordinator
-tool loop and ledger with controlled responses. The pinned Docker boundary
-suite verifies the existing candidate sandbox, OpenCode and runtime checks
-separately. A genuine study still requires the live protected graph and
-judge adapters, independently authored acceptance for production research,
-autonomous capability admission under the shared grant, and verification
-of broad regression coverage and documentary exposure for the chosen
-research population.
+The shared fixture entry point uses substituted graph, coding and judge
+transports. Live fixed mode has a separate owner-approved binding on the
+same loop. Live generated Case studies and live untouched final Evaluation
+require their own verified execution bindings and authority.
 
 ### Resource preflight
 
@@ -289,3 +284,79 @@ and Evaluation allowances protected. Authorizing a generated study still
 requires a separately verified, scientifically sufficient profile that
 fits the provider ceilings, including the actual final Case commissioning
 bounds. The small native fixture demonstrates control flow only.
+
+## Live fixed-benchmark development
+
+A live fixed study starts at the original Hackathon Baseline. The CLI binds
+the exact reviewed code, private v4 development snapshot, isolated candidate
+checkout, pinned runtime, owner acceptance manifest, funded provider limits
+and deadline to the approved digest. Preflight neither authorizes execution
+nor dispatches requests. Development Case Generation is outside this grant.
+
+The first operation evaluates the sealed baseline using protected Graph
+execution and native semantic Evaluation. The Coordinator receives the
+baseline report and the committed development context. A separate
+`diagnose_development` tool uses one bounded call on the existing reasoning
+route to analyze a selected baseline Case. It returns hypotheses, rival
+explanations and distinguishing observations linked to supplied evidence.
+Completed round inspection exposes the matched arms' missing and spurious
+edges, proof gaps and delivery status. Neither agent has a tool to read
+historical Runs or final custody.
+
+Each committed intervention uses OpenCode through the trusted DeepSeek
+relay. Admission checks the sealed changes, independent application
+regression and the owner-frozen acceptance scenarios. The Coordinator's
+intervention-specific criteria and thresholds are judged in the canonical
+comparison. Accepted runtime capabilities for this study include OpenCode,
+offline Python, SQLite with FTS5, Pydantic, HTTPX and LangChain Core. Unknown
+capability requests return an unavailable result and the agent can adapt.
+Package or model downloads and local service provisioning require additional
+reviewed admission.
+
+The study retains one native Evaluation per admitted runtime and can reuse
+its verified report as a later comparator. Semantic receipt reuse requires
+exact native packet matches from the same grant. The original baseline
+anchors graph, Evidence and availability non-regression across iterations.
+A successful fixed-roster decision establishes a provisional development
+incumbent. Fresh confirmation and untouched final Evaluation are separate
+scientific outcomes.
+
+### First fixed-study proposal
+
+The proposed complete development roster contains 34 conditions from 19
+original-qualified documentary histories. The public v4 roster digest is
+`c2229f19876fed20c16584196d0f2485baead5ce5e47a519a904d4f0901046f1`.
+The owner-side fixed snapshot digest is
+`655afd114ad674a413780c4d364470745e2878bf7641cb6e0b9b1de7a0b61284`.
+It retains 113 canonical relationships and 71 formal Evidence targets.
+The owner keeps the admission register, exact ordered Case commitments and
+family map together in private custody.
+
+The proposed limit is the original baseline plus up to three intervention
+rounds. Reserve three graph attempts per condition, 128 semantic judgments
+per architecture and up to twelve coding attempts per intervention. These
+are authorization bounds. An incomplete assessment preserves its narrower
+findings and can block a provisional incumbent decision.
+
+| Provider | Development authorization | Independent final allowance |
+| --- | ---: | ---: |
+| DeepSeek | USD 35 | USD 12 |
+| OpenRouter | USD 16 | USD 12 |
+
+At the frozen peak rates the original baseline reserves USD 5.308416.
+Each additional candidate reserves at most USD 6.02210304 across coding,
+Graph execution and semantic Evaluation. The baseline plus three candidates
+therefore requires at most USD 23.37472512 before verified release or
+semantic receipt reuse. The OpenRouter cap covers reasoning and bounded
+diagnostics. It retains protected interpretation capacity. Metered costs
+and remaining time determine how many useful interventions can finish.
+Use a two-hour dispatch window measured from explicit owner approval.
+[DeepSeek pricing](https://api-docs.deepseek.com/quick_start/pricing/)
+
+A read-only account check on 4 December 2026 showed USD 93.65 on DeepSeek.
+The OpenRouter USD 30 figure is owner-reported and needs a current account
+and execution-key cap check before signing live authority. Preserve the
+final allowance on each account. Live final Evaluation remains separately
+reviewed and authorized.
+[DeepSeek balance](https://api-docs.deepseek.com/api/get-user-balance/) ·
+[OpenRouter credits](https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits)

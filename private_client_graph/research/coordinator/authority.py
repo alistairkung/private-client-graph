@@ -210,9 +210,19 @@ def _verify_rsi_study_budget(plan: StudyPlan) -> None:
     implementation = implementation_budget(policy.implementation_attempts)
     selection = Budget(attempts=1, usd=plan.route.reservation)
     openrouter = selection + plan.interpretation
-    if not (implementation + openrouter).fits(plan.spec.budget) or (
-            implementation.usd > provider_limits.deepseek or openrouter.usd > provider_limits.openrouter):
-        raise ValueError('RSI study capacity must cover implementation, selection and protected interpretation')
+    required = implementation
+    if policy.live is not None:
+        from .rsi_acceptance import live_acceptance
+        from private_client_graph.research.evidence_stage import JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT, JUDGE_PRICING, _maximum
+
+        live_acceptance(policy)
+        calls = policy.live.judge_calls_per_architecture
+        semantic = Budget(attempts=calls, usd=calls * _maximum(JUDGE_PRICING, JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT))
+        arm = graph_budget(policy.graph_calls_per_case * plan.spec.desired_cases) + semantic
+        required += arm + arm
+    if not (required + openrouter).fits(plan.spec.budget) or (
+            required.usd > provider_limits.deepseek or openrouter.usd > provider_limits.openrouter):
+        raise ValueError('RSI study capacity must cover baseline, implementation, Evaluation and protected interpretation')
 
 
 def _case_path_capacity(plan: CasePlan, *, staged: bool) -> CasePathCapacity:
@@ -261,6 +271,15 @@ def authorize_study(root: Path, spec: StudySpec, *, approved_digest: str, approv
     if approved_digest != plan.digest or not approval_reference.strip():
         raise ValueError('Owner approval must bind the exact Coordinator plan')
     root = private_root(root)
+    policy = plan.spec.rsi_study
+    if policy is not None and policy.live is not None:
+        from private_client_graph.research.benchmark_v5.snapshot import verify_snapshot
+
+        assert policy.fixed_snapshot is not None
+        snapshot = verify_snapshot(root, policy.fixed_snapshot)
+        if (not snapshot.selection.v4_development or len(snapshot.roster) != plan.spec.desired_cases
+                or not snapshot.weight.numerator):
+            raise ValueError('Live fixed mode requires the exact qualified Benchmark v4 development roster')
     if not (root / 'live-task.json').exists():
         initialize_task(root, 'Benchmark v5 Research Coordinator')
     ledger = study_ledger(root)
@@ -326,10 +345,10 @@ def available(root: Path, plan: StudyPlan) -> Budget:
 
 
 ProviderName = Literal['deepseek', 'openrouter']
-OperationKind = Literal['case', 'evaluation', 'reasoning', 'recorded_rsi', 'rsi_implementation']
+OperationKind = Literal['case', 'evaluation', 'reasoning', 'recorded_rsi', 'rsi_implementation', 'rsi_graph']
 OPERATION_PROVIDER: dict[OperationKind, ProviderName | None] = {
     'case': 'openrouter', 'reasoning': 'openrouter',
-    'evaluation': 'deepseek', 'rsi_implementation': 'deepseek', 'recorded_rsi': None,
+    'evaluation': 'deepseek', 'rsi_implementation': 'deepseek', 'rsi_graph': 'deepseek', 'recorded_rsi': None,
 }
 RSI_IMPLEMENTATION = 'rsi-live-implementation'
 
@@ -354,6 +373,10 @@ def _provider_remaining(limits: ProviderLimits, ledger: Path) -> ProviderLimits:
 
 def implementation_budget(attempts: int) -> Budget:
     return Budget(attempts=attempts, usd=attempts * allowance('coding').reserve_usd)
+
+
+def graph_budget(attempts: int) -> Budget:
+    return Budget(attempts=attempts, usd=attempts * allowance('candidate').reserve_usd)
 
 
 def reserve_capacity(root: Path, key: str, digest: str, bound: Budget, *,
@@ -412,6 +435,11 @@ def _check_operation(plan: StudyPlan, kind: OperationKind, key: str, bound: Budg
             raise CapacityError('RSI implementation requires an owner-approved study or individual grant')
         if bound != implementation_budget(attempts):
             raise CapacityError('RSI implementation requires the exact owner-approved capacity')
+    if kind == 'rsi_graph':
+        policy = plan.spec.rsi_study
+        if (policy is None or policy.live is None or not key.startswith('rsi-graph-')
+                or bound != graph_budget(policy.graph_calls_per_case * plan.spec.desired_cases)):
+            raise CapacityError('Protected graph dispatch requires the exact live fixed study bound')
     if kind == 'case':
         if not bound.attempts:
             raise CapacityError('Case Generation requires a funded attempt allowance')
@@ -539,7 +567,7 @@ def _verify_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Bud
 
 def _verify_provider_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Budget) -> None:
     kind = hold['kind']
-    if kind in {'case', 'evaluation', 'rsi_implementation'}:
+    if kind in {'case', 'evaluation', 'rsi_implementation', 'rsi_graph'}:
         rows = _operation_reservations(ledger, key, kind)
         if used.attempts != len(rows):
             raise JournalIntegrityError('Provider settlement differs from the shared attempt inventory')
@@ -550,6 +578,8 @@ def _verify_provider_settlement(root: Path, ledger: Path, key: str, hold: dict, 
             expected = _verified_case_charge(root, ledger, key, hold)
         elif kind == 'evaluation':
             expected = _verified_evaluation_charge(root, key, hold['digest'], rows)
+        elif kind == 'rsi_graph':
+            expected = graph_budget(len(rows))
         else:
             expected = implementation_budget(len(rows))
         if used != expected:
@@ -601,7 +631,7 @@ def _operation_authorization(ledger: Path, key: str, kind: str) -> str | None:
         return f'v5-{_native_identity(kind, key)}'
     if kind == 'evaluation':
         return f'{_native_identity(kind, key)}-v5-authorized'
-    if kind in {'reasoning', 'rsi_implementation'}:
+    if kind in {'reasoning', 'rsi_implementation', 'rsi_graph'}:
         path = base / 'reason-authority.json' if kind == 'reasoning' else base / key / 'authority.json'
         return read_record(path)['authorization'] if path.exists() else None
     return None

@@ -134,7 +134,8 @@ class OpenRouter:
         else:
             body['response_format'] = response_format
         if route.model == CONSTRUCTION_MODEL:
-            body['reasoning'] = {'effort': CONSTRUCTION_REASONING, 'exclude': True}
+            effort = 'low' if packet.stage == 'diagnose_development' else CONSTRUCTION_REASONING
+            body['reasoning'] = {'effort': effort, 'exclude': True}
         elif packet.stage == 'verify_construction' and native_schema and route.family == 'google':
             body['reasoning'] = {'effort': 'low', 'exclude': True}
         if native_schema or packet.tools or route.model == CONSTRUCTION_MODEL:
