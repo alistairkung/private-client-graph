@@ -1,6 +1,8 @@
 """Typed V5 task actions and their documentary mutation boundaries."""
 from collections.abc import Callable
 from copy import deepcopy
+from difflib import SequenceMatcher
+import re
 from dataclasses import dataclass
 from typing import Generic, Literal, TypeVar
 
@@ -61,6 +63,16 @@ class CorrectQuotations(Contract):
     edits: list[QuoteEdit] = Field(min_length=1, max_length=32)
 
 
+class CitationSelection(Contract):
+    citation: str = Field(min_length=1, max_length=16)
+    passage_id: str = Field(min_length=1, max_length=160)
+
+
+class SelectQuotations(Contract):
+    tool: Literal['select_quotations']
+    edits: list[CitationSelection] = Field(min_length=1, max_length=32)
+
+
 class Consolidate(Contract):
     tool: Literal['consolidate']
 
@@ -84,9 +96,16 @@ class DeclareInability(Contract):
 Tool = Inspect | ReadSource | SearchSources | Validate | CorrectQuotations | Consolidate | Reconsider | Restore | DeclareInability
 
 
-class AgentTurn(Contract):
+class AgentReflection(Contract):
     reflection: str = Field(min_length=1, max_length=1600, pattern=r'\S')
+
+
+class AgentTurn(AgentReflection):
     action: Tool
+
+
+class ReviewerSelectionTurn(AgentReflection):
+    action: Tool | SelectQuotations
 
 
 class RejectedAction(ValueError):
@@ -128,7 +147,7 @@ class ArtifactTools(Generic[T]):
         if self.validator and self.stage != 'review':
             self.validator(value)
 
-    def apply(self, action: Tool, draft: dict, issue: Diagnostic | None) -> ToolResult:
+    def apply(self, action: Tool | SelectQuotations, draft: dict, issue: Diagnostic | None) -> ToolResult:
         if isinstance(action, (Inspect, Validate)):
             return ToolResult('observed', {'diagnostic': issue.model_dump(mode='json') if issue else None}, draft)
         if isinstance(action, (ReadSource, SearchSources)):
@@ -146,6 +165,8 @@ class ArtifactTools(Generic[T]):
         if issue is None:
             raise RejectedAction('The current artifact already validates')
         allowed = _permitted_action(issue, reviewer_reconsideration=self.reviewer_reconsideration, texts=self.sources)
+        if isinstance(action, SelectQuotations) and self.stage == 'review' and allowed == 'correct_quotations':
+            return self._select_citations(draft, action, issue)
         if isinstance(action, CorrectQuotations) and allowed == 'correct_quotations':
             return self._correct_citations(draft, action.edits, issue)
         if isinstance(action, Reconsider) and self.stage == 'review' and allowed == 'reconsider_own_review':
@@ -153,6 +174,40 @@ class ArtifactTools(Generic[T]):
         if isinstance(action, Restore) and (allowed == 'resubmit_artifact' or issue.kind == 'connection'):
             return ToolResult('applied', {}, self._restore(draft, action, issue))
         raise RejectedAction('This action is outside the authorized scope of the current diagnostic')
+
+    def _select_citations(self, draft: dict, action: SelectQuotations, issue: Diagnostic) -> ToolResult:
+        choices = {handle: (path, citation['source_id'])
+                   for handle, path, citation in self._citation_handles(draft, issue)}
+        edits = []
+        for edit in action.edits:
+            if edit.citation not in choices:
+                raise RejectedAction('Unknown or stale citation handle. Select a handle from the current draft.')
+            path, source_id = choices[edit.citation]
+            if source_id not in self.sources:
+                raise RejectedAction('A same-Source selection requires an existing citation Source ID')
+            edits.append(QuoteEdit(path=list(path), selection=PassageSelection(passage_id=edit.passage_id)))
+        return self._correct_citations(draft, edits, issue)
+
+    def citation_choices(self, draft: dict, issue: Diagnostic, *, include_passages: bool = True) -> list[dict]:
+        choices = []
+        for index, (handle, path, citation) in enumerate(self._citation_handles(draft, issue)):
+            source_id = citation['source_id']
+            passages = []
+            if include_passages and index < 24 and source_id in self.sources:
+                spans = _rank_passages(self.sources[source_id], citation['quote'])
+                passages = [self._passage(SourceSpan(source_id=source_id, start=start, end=end))
+                            for start, end in spans]
+            choices.append({'citation': handle, 'path': list(path), 'source_id': source_id, 'passages': passages})
+        return choices
+
+    def _citation_handles(self, draft: dict, issue: Diagnostic):
+        draft_digest = value_digest(draft)
+        for index, path in enumerate(issue.paths):
+            citation = draft
+            for part in path:
+                citation = citation[part]
+            handle = f'c{index}-{value_digest([draft_digest, path])[:8]}'
+            yield handle, path, citation
 
     def _documentary_tool(self, action: ReadSource | SearchSources) -> dict:
         if isinstance(action, ReadSource):
@@ -263,3 +318,25 @@ class ArtifactTools(Generic[T]):
             _validate_scope(draft, revised, issue, action, self.sources, self.stage)
         except RemediationFailure as error:
             raise RejectedAction(str(error)) from error
+
+
+def _rank_passages(text: str, quote: str) -> list[tuple[int, int]]:
+    # Similarity only presents choices. Selected text always comes from the frozen Source.
+    expected = ' '.join(re.findall(r"\w+", quote.casefold()))
+    if not expected:
+        return []
+    terms = set(expected.split())
+    ranked = []
+    for line in re.finditer(r'[^\n]+', text):
+        for sentence in re.finditer(r'[^.!?]+(?:[.!?](?=\s|$)|$)', line.group()):
+            start, end = (line.start() + offset for offset in sentence.span())
+            start += len(text[start:end]) - len(text[start:end].lstrip())
+            end -= len(text[start:end]) - len(text[start:end].rstrip())
+            if not 0 < end - start <= 480:
+                continue
+            words = re.findall(r"\w+", text[start:end].casefold())
+            overlap = len(terms.intersection(words))
+            if overlap >= min(len(terms), 2):
+                similarity = SequenceMatcher(None, expected, ' '.join(words), autojunk=False).ratio()
+                ranked.append((-similarity, -overlap, start, end))
+    return [(start, end) for _, _, start, end in sorted(ranked)[:2]]

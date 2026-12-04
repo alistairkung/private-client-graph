@@ -67,6 +67,18 @@ class VerifyConstruction(Rationale):
     findings: tuple[CitedFinding, ...] = Field(min_length=1, max_length=5)
 
 
+class FindingDisposition(Contract):
+    finding_id: Text
+    status: Literal['resolved', 'refuted', 'deferred']
+    reason: Text
+    basis: tuple[Citation, ...] = Field(max_length=6)
+
+
+class DisposeFindings(Rationale):
+    dispositions: tuple[FindingDisposition, ...] = Field(min_length=1, max_length=8)
+    accept: bool
+
+
 class RepairSources(Rationale):
     targets: tuple[Key, ...] = Field(min_length=1, max_length=5)
 
@@ -83,6 +95,9 @@ TOOLS: dict[str, tuple[type[Rationale], str, str]] = {
     'verify_construction': (VerifyConstruction, 'verify', 'Submit concrete defects and exact Source citations for independent verification.'),
     'repair_sources': (RepairSources, 'repair', 'Request participant-local rewrites of already authorized Source IDs.'),
     'repair_draft': (RepairDraft, 'repair', 'Correct targeted pre-freeze Sources. Use an empty briefs list to retain all briefs.'),
+    'record_finding': (VerifyConstruction, 'record_finding', 'Record suspected documentary defects with exact Source basis.'),
+    'disposition_findings': (DisposeFindings, 'disposition_findings',
+                             'Resolve, refute, or defer outstanding findings. Accept only after every finding is addressed.'),
     'reauthor': (RepairSources, 'reauthor', 'Request the authorized broader reauthoring scoped to an independently confirmed defect.'),
     'extend': (Rationale, 'extend', 'Request a same-history Source extension on the independently approved basis.'),
     'accept': (Rationale, 'accept', 'Accept the construction when the applicable independent gates have passed.'),

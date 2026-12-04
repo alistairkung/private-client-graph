@@ -1,0 +1,2271 @@
+{
+  "case_id": "f5e5887c1324e9078d57438ac6c90240",
+  "historical_result": {
+    "disposition": "diagnostic_only",
+    "reason": "material documentary issue",
+    "admission": null,
+    "attempts": 30
+  },
+  "sources": [
+    {
+      "id": "S1",
+      "title": "Pembroke Family Trust Deed",
+      "text": "THIS TRUST DEED is made the 15th day of June 2005\nBETWEEN:\n(1) ARTHUR PEMBROKE of 12 St. James’s Square, London, SW1Y 4JG (the “Settlor”)\n(2) PEMBROKE TRUST COMPANY LTD, a company incorporated in England and Wales with registered number 04567891 and having its registered office at 12 St. James’s Square, London, SW1Y 4JG (the “Original Trustee”)\n\nWHEREAS:\n(A) The Settlor wishes to make provision for his family.\n(B) The Original Trustee has agreed to act as trustee of the trust created by this deed.\n\nNOW THIS DEED WITNESSETH as follows:\n\n1. DEFINITIONS\nIn this deed, unless the context otherwise requires:\n“the Trust Fund” means the sum of £10,000 paid by the Settlor to the Original Trustee on the execution of this deed and all property from time to time representing the same and any further property added hereto;\n“the Beneficiaries” means:\n   (a) the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978) and Charles Pembroke (born on 5 July 1981); and\n   (b) any grandchildren of the Settlor born before the Vesting Day.\n   No other person may be added as a beneficiary.\n“the Vesting Day” means the date which is eighty years after the date of this deed or such earlier date as the Trustee may appoint by deed.\n\n2. TRUST DECLARATION\nThe Original Trustee shall hold the Trust Fund upon trust for the Beneficiaries as a discretionary trust.\n\n3. POWERS OF THE TRUSTEE\nThe Trustee shall have the following powers in addition to any powers conferred by law:\n   (a) To pay or apply the whole or any part of the income or capital of the Trust Fund to or for the benefit of any one or more of the Beneficiaries in such proportions and at such times as the Trustee shall in its absolute discretion think fit.\n   (b) To accumulate any income not so applied for a period not exceeding twenty-one years from the date of this deed.\n\n4. BENEFICIARIES\nNo person other than those defined in clause 1 shall be a beneficiary under this trust, and the Trustee shall have no power to add any other person or class of persons to the class of Beneficiaries.\n\n5. APPOINTMENT OF NEW TRUSTEES\nThe power of appointing new trustees shall be vested in the Settlor during his lifetime and after his death in the surviving or continuing trustees.\n\n6. GOVERNING LAW AND JURISDICTION\nThis deed shall be governed by and construed in accordance with the laws of England and Wales.\n\nIN WITNESS WHEREOF the parties have executed this deed as a deed on the date first above written.\n\nSIGNED as a DEED by\nARTHUR PEMBROKE\nin the presence of:\n\nSIGNED as a DEED by\nPEMBROKE TRUST COMPANY LTD\nacting by a director and its secretary:"
+    },
+    {
+      "id": "S2",
+      "title": "Deed of Appointment of Capital",
+      "text": "THIS DEED OF APPOINTMENT is made the 3rd day of April 2018\n\nBETWEEN:\n(1) PEMBROKE TRUST COMPANY LTD (the “Trustee”)\n(2) BEATRICE PEMBROKE (the “Beneficiary”)\n\nWHEREAS:\n(A) By a Trust Deed dated 15 June 2005 (the “Trust Deed”) made between Arthur Pembroke (the “Settlor”) and the Trustee, the Settlor created the Pembroke Family Trust under which the Trustee holds the Trust Fund on discretionary trusts for the Beneficiaries as defined therein.\n(B) The Beneficiary is a child of the Settlor and accordingly a Beneficiary under the Trust Deed.\n(C) The Trustee has determined that it is for the benefit of the Beneficiary to advance a sum of £100,000 from the Trust Fund to enable her to purchase a residential property.\n\nNOW THIS DEED WITNESSETH as follows:\n\n1. In exercise of the power of appointment conferred on the Trustee by Clause 3(a) of the Trust Deed and of every other power it enabling, the Trustee hereby irrevocably appoints that the sum of £100,000 (one hundred thousand pounds) shall be held on trust for the Beneficiary absolutely and shall be paid to her forthwith.\n\n2. The Trustee declares that the said sum shall be paid out of the capital of the Trust Fund and that the said sum shall no longer form part of the Trust Fund.\n\n3. The Trustee confirms that it has given due consideration to the interests of all potential beneficiaries and that this appointment is within the limits of its powers under the Trust Deed.\n\nIN WITNESS WHEREOF the Trustee has executed this deed as a deed on the date first above written.\n\nSIGNED as a DEED by\nPEMBROKE TRUST COMPANY LTD\nacting by a director and its secretary:\n\nDirector: ___________________________\nSecretary: __________________________\n\nACKNOWLEDGED AND AGREED by\nBEATRICE PEMBROKE\n\nSigned: ___________________________"
+    },
+    {
+      "id": "S3",
+      "title": "Instruction for 2021/22 Tax Compliance",
+      "text": "Dear Tax Advisors LLP,\n\nFurther to our recent conversation, I enclose herewith the Pembroke Family Trust’s financial statements for the year ended 5 April 2022. Please prepare the trust’s self-assessment tax return for 2021/22 and advise on any tax payable.\n\nFor this tax year, the beneficiaries currently entitled to receive income are Beatrice Pembroke and Charles Pembroke, the Settlor’s children. No other individuals are entitled to income at present.\n\nPlease let me know if you require any further information.\n\nYours sincerely,\n\nPembroke Trust Company Ltd"
+    }
+  ],
+  "design": {
+    "cutoff": "2023-12-31",
+    "setting": "England, modern era. A wealthy family with a discretionary trust established for succession planning.",
+    "contribution": "synthetic_private_client",
+    "documentary_independence": "No prior histories or inventories were supplied; this plan is created entirely from scratch. The documentary mechanisms (a trust deed with a closed class of named children, a subsequent deed of appointment to one child, and a routine tax letter) are designed to produce a specific pattern of evidential support and silence. The names, dates, and family dynamics are original and not derived from any supplied summary.",
+    "coverage_reflection": "The proposed history fits the private-client legal/advisory domain, featuring a trust deed, a deed of appointment, and trustee correspondence. Three independently purposeful sources provide complementary information, allowing robust assessment of multiple in-scope relationships (parent_of, sibling_of, settlor_of, trustee_of, beneficiary_of). The positive formal target (Beatrice beneficiary_of Trust) is supported by all three sources with consistent identification. The negative control (Arthur parent_of Diana) is entirely absent from the documentary record, creating a credible test of insufficient support. Ordinary uncertainty is preserved: the trustee's letter lists only the two known beneficiary children and does not comment on non-beneficiaries; the trust deed's definition does not address parentage directly. No artificial shortcuts or copies are used. A limitation is that the negative control relationship, while unsupported, is not explicitly contradicted -- a reviewer might observe that the 2005 deed's list of children was true at the time, leaving open the possibility of later-born children. This is appropriate for a realistic negative control.",
+    "sources": [
+      {
+        "id": "S1",
+        "participant": "Arthur Pembroke (Settlor) and Pembroke Trust Company Ltd (Original Trustee)",
+        "date": "2005-06-15",
+        "purpose": "To create the Pembroke Family Trust, a discretionary trust for the settlor's descendants. The deed defines the trust fund, powers, and beneficiary class.",
+        "known_facts": [
+          "Arthur Pembroke is the settlor.",
+          "Pembroke Trust Company Ltd is the original trustee.",
+          "The 'Beneficiaries' are defined as: (a) the Settlor's children, namely Beatrice Pembroke (born 1978-03-12) and Charles Pembroke (born 1981-07-05); (b) any grandchildren of the Settlor born before the Vesting Day (80 years from the date of the deed). No other persons may be added as beneficiaries.",
+          "The deed recites that the Settlor wishes to make provision for his family."
+        ],
+        "received": []
+      },
+      {
+        "id": "S2",
+        "participant": "Pembroke Trust Company Ltd (Trustee) and Beatrice Pembroke (Beneficiary)",
+        "date": "2018-04-03",
+        "purpose": "To exercise the trustee's power of appointment to advance £100,000 to Beatrice Pembroke for the purchase of a residential property. The deed records the trustee's decision and effects the distribution.",
+        "known_facts": [
+          "Refers to the Pembroke Family Trust dated 2005-06-15.",
+          "Recites that Beatrice Pembroke is a beneficiary as a child of the Settlor.",
+          "Appoints £100,000 to Beatrice absolutely from the trust fund.",
+          "Does not refer to any other children or potential beneficiaries."
+        ],
+        "received": [
+          "S1"
+        ]
+      },
+      {
+        "id": "S3",
+        "participant": "Pembroke Trust Company Ltd (Trustee) to Tax Advisors LLP (Accountants)",
+        "date": "2022-01-10",
+        "purpose": "To instruct the trust's accountants for annual tax compliance. The letter encloses the trust's financial statements and identifies the beneficiaries entitled to income for the tax year 2021/22.",
+        "known_facts": [
+          "The trustee states that the beneficiaries currently entitled to receive income are Beatrice Pembroke and Charles Pembroke.",
+          "Both are described as the Settlor's children.",
+          "No other individuals are mentioned.",
+          "The letter is business correspondence, not a formal legal document."
+        ],
+        "received": [
+          "S1",
+          "S2"
+        ]
+      }
+    ]
+  },
+  "reviews": {
+    "r1": {
+      "relationships": [
+        {
+          "source": "Arthur Pembroke",
+          "predicate": "parent_of",
+          "target": "Beatrice Pembroke",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Relationship existed at the cutoff (2023-12-31).",
+          "reason": "Trust Deed identifies Beatrice Pembroke as a child of the Settlor Arthur Pembroke; Deed of Appointment of Capital (recital B) also states 'the Beneficiary is a child of the Settlor'.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "(a) the children of the Settlor, namely Beatrice Pembroke"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "t Deed”) made between Arthur Pembroke "
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Pembroke",
+          "predicate": "parent_of",
+          "target": "Charles Pembroke",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Relationship existed at the cutoff (2023-12-31).",
+          "reason": "Trust Deed identifies Charles Pembroke as a child of the Settlor Arthur Pembroke; Instruction for Tax Compliance also refers to 'the Settlor’s children'.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "e “Original Trustee”)\n\nWHEREAS:\n(A) The Settlor wishes t"
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Beatrice Pembroke and Charles Pembroke, the Settlor’s children"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Beatrice Pembroke",
+          "predicate": "sibling_of",
+          "target": "Charles Pembroke",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Relationship existed at the cutoff (2023-12-31).",
+          "reason": "Both are named as children of the same settlor, Arthur Pembroke, and therefore are siblings; no contrary evidence.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978) and Charles Pembroke (born on 5 July 1981)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Pembroke",
+          "predicate": "settlor_of",
+          "target": "Pembroke Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Settlement occurred on 2005-06-15, before the cutoff.",
+          "reason": "Trust Deed explicitly names Arthur Pembroke as the Settlor who created the trust and paid the initial sum.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "RTHUR PEMBROKE of 12 St. James’s"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": ") By a Trust Deed dated 15 June 2005 (the “Trus"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Pembroke Trust Company Ltd",
+          "predicate": "trustee_of",
+          "target": "Pembroke Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Role as original trustee from 2005-06-15, continuing at the cutoff.",
+          "reason": "Trust Deed appoints Pembroke Trust Company Ltd as the Original Trustee; later deeds confirm its ongoing role.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "“Settlor”)\n(2) PEMBROKE TRUST COMPANY LTD, a company inc"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "\n(1) PEMBROKE TRUST COMPANY LTD (the “Trustee”)\n(2) BEAT"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Beatrice Pembroke",
+          "predicate": "beneficiary_of",
+          "target": "Pembroke Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Status as beneficiary continued until at least the 2021/22 tax year and the cutoff.",
+          "reason": "Trust Deed defines Beatrice as a beneficiary; Deed of Appointment of Capital (2018) advances funds to her as a beneficiary; Tax instruction (2021/22) lists her as currently entitled to income.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "(a) the children of the Settlor, namely Beatrice Pembroke"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "e “Settlor”) and the Trustee,"
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "the beneficiaries currently entitled to receive income are Beatrice Pembroke"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Pembroke",
+          "predicate": "beneficiary_of",
+          "target": "Pembroke Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Status as beneficiary continued until at least the 2021/22 tax year and the cutoff.",
+          "reason": "Trust Deed defines Charles as a beneficiary; Tax instruction (2021/22) lists him as currently entitled to income.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "A) The Settlor wishes t"
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "the beneficiaries currently entitled to receive income are Beatrice Pembroke and Charles Pembroke"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    },
+    "r3": {
+      "relationships": [
+        {
+          "source": "ARTHUR PEMBROKE",
+          "predicate": "settlor_of",
+          "target": "Pembroke Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Established by the 15 June 2005 trust deed and referenced subsequently (2018, 2022); true at cutoff 2023-12-31.",
+          "reason": "S1 identifies ARTHUR PEMBROKE as the “Settlor” to the trust deed and S2 expressly states the Settlor created the Pembroke Family Trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "(1) ARTHUR PEMBROKE of 12 St. James’s Square, London, SW1Y 4JG (the “Settlor”)"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "By a Trust Deed dated 15 June 2005 (the “Trust Deed”) made between Arthur Pembroke (the “Settlor”) and the Trustee, the Settlor created the Pembroke Family Trust under which the Trustee holds the Trust Fund on discretionary trusts for the Beneficiaries as defined therein."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "PEMBROKE TRUST COMPANY LTD",
+          "predicate": "trustee_of",
+          "target": "Pembroke Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Named as Original Trustee in the 2005 deed and acting as Trustee in later documents up to 2022; true at cutoff 2023-12-31.",
+          "reason": "S1 names PEMBROKE TRUST COMPANY LTD as the “Original Trustee” and S1 clause 2 gives the Original Trustee the duty to hold the Trust Fund; S2 and S3 refer to the Trustee acting for the Pembroke Family Trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "(2) PEMBROKE TRUST COMPANY LTD, a company incorporated in England and Wales with registered number 04567891 and having its registered office at 12 St. James’s Square, London, SW1Y 4JG (the “Original Trustee”)"
+                },
+                {
+                  "source_id": "S1",
+                  "quote": "2. TRUST DECLARATION\nThe Original Trustee shall hold the Trust Fund upon trust for the Beneficiaries as a discretionary trust."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "By a Trust Deed dated 15 June 2005 (the “Trust Deed”) made between Arthur Pembroke (the “Settlor”) and the Trustee, the Settlor created the Pembroke Family Trust under which the Trustee holds the Trust Fund on discretionary trusts for the Beneficiaries as defined therein."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "I enclose herewith the Pembroke Family Trust’s financial statements for the year ended 5 April 2022."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Beatrice Pembroke",
+          "predicate": "beneficiary_of",
+          "target": "Pembroke Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Named as a beneficiary in the 2005 deed and referenced in 2018 and 2022 documents; true at cutoff 2023-12-31.",
+          "reason": "S1 defines the Beneficiaries as the Settlor’s children, naming Beatrice Pembroke; S2 and S3 identify Beatrice as a Beneficiary and as a current income beneficiary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "“the Beneficiaries” means:\n   (a) the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978) and Charles Pembroke (born on 5 July 1981);"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(B) The Beneficiary is a child of the Settlor and accordingly a Beneficiary under the Trust Deed."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "For this tax year, the beneficiaries currently entitled to receive income are Beatrice Pembroke and Charles Pembroke, the Settlor’s children."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Pembroke",
+          "predicate": "beneficiary_of",
+          "target": "Pembroke Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Named as a beneficiary in the 2005 deed and referenced in 2022; true at cutoff 2023-12-31.",
+          "reason": "S1 defines the Beneficiaries as the Settlor’s children, naming Charles Pembroke; S3 lists Charles as a current income beneficiary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "“the Beneficiaries” means:\n   (a) the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978) and Charles Pembroke (born on 5 July 1981);"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "For this tax year, the beneficiaries currently entitled to receive income are Beatrice Pembroke and Charles Pembroke, the Settlor’s children."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "ARTHUR PEMBROKE",
+          "predicate": "parent_of",
+          "target": "Beatrice Pembroke",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Parent-child relationship recorded in the 2005 trust deed and referenced in later documents; true at cutoff 2023-12-31.",
+          "reason": "S1 lists Beatrice as one of the children of the Settlor (ARTHUR PEMBROKE); S2 reiterates that the Beneficiary is a child of the Settlor.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "“the Beneficiaries” means:\n   (a) the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978) and Charles Pembroke (born on 5 July 1981);"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(B) The Beneficiary is a child of the Settlor and accordingly a Beneficiary under the Trust Deed."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "ARTHUR PEMBROKE",
+          "predicate": "parent_of",
+          "target": "Charles Pembroke",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Parent-child relationship recorded in the 2005 trust deed and referenced in later documents; true at cutoff 2023-12-31.",
+          "reason": "S1 lists Charles as one of the children of the Settlor (ARTHUR PEMBROKE); S3 and S2 reiterate Charles as the Settlor’s child and a beneficiary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "“the Beneficiaries” means:\n   (a) the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978) and Charles Pembroke (born on 5 July 1981);"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "For this tax year, the beneficiaries currently entitled to receive income are Beatrice Pembroke and Charles Pembroke, the Settlor’s children."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Beatrice Pembroke",
+          "predicate": "sibling_of",
+          "target": "Charles Pembroke",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Both named as the Settlor's children in the 2005 deed and referenced together in 2022; true at cutoff 2023-12-31.",
+          "reason": "S1 explicitly names both Beatrice and Charles as the children of the Settlor, which supports that they are siblings; S3 lists them together as the Settlor’s children and current income beneficiaries.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "“the Beneficiaries” means:\n   (a) the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978) and Charles Pembroke (born on 5 July 1981);"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "For this tax year, the beneficiaries currently entitled to receive income are Beatrice Pembroke and Charles Pembroke, the Settlor’s children."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    },
+    "r5": {
+      "relationships": [
+        {
+          "source": "Arthur Pembroke",
+          "predicate": "settlor_of",
+          "target": "Pembroke Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Established 15 June 2005",
+          "reason": "Arthur Pembroke explicitly identified as the Settlor in the Trust Deed who created the trust and paid the initial Trust Fund.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "are, London, SW1Y 4JG (the “Settlor”)\n(2) PEMBROKE TRUST COMPANY LTD, a company"
+                },
+                {
+                  "source_id": "S1",
+                  "quote": "office at 12 St. James’s Square, London, SW1Y 4JG (the “Original Trustee”)\n\nWHEREAS:\n(A) The Settlor wishes "
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Pembroke Trust Company Ltd",
+          "predicate": "trustee_of",
+          "target": "Pembroke Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Appointed 15 June 2005, continuing as of cutoff",
+          "reason": "Pembroke Trust Company Ltd identified as Original Trustee in the Trust Deed and continues to act as Trustee in subsequent deeds through 2022.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "corporated in England and Wales with registered number 04567891 and having its registered office at 12 St. James’s Square, London, "
+                },
+                {
+                  "source_id": "S1",
+                  "quote": "The Original Trustee shall hold the Trust Fund upon trust for the Beneficiaries as a discretionary trust."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "WHEREAS:\n(A) By a Trust Deed dated 15 June 2005 (the “Trust Deed”) made between Arthur Pembroke (the “Settlor”) and the Trustee, the Settlor created th"
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Pembroke Trust Company Ltd"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "rd day of April 2018\n\nBETWEEN:\n(1) PEMBROKE TRUST C"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Pembroke",
+          "predicate": "parent_of",
+          "target": "Beatrice Pembroke",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Relationship established before cutoff; Beatrice born 12 March 1978",
+          "reason": "Trust Deed defines Beatrice Pembroke as a child of the Settlor Arthur Pembroke and specifies her birth date. Deed of Appointment confirms she is a child of the Settlor.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978) and Charles Pembroke (born on 5 July 1981)"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Beneficiary is a child of the Settlor and accordingly a Beneficiary under the Trust Deed."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Pembroke",
+          "predicate": "parent_of",
+          "target": "Charles Pembroke",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Relationship established before cutoff; Charles born 5 July 1981",
+          "reason": "Trust Deed defines Charles Pembroke as a child of the Settlor Arthur Pembroke and specifies his birth date.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978) and Charles Pembroke (born on 5 July 1981)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Beatrice Pembroke",
+          "predicate": "sibling_of",
+          "target": "Charles Pembroke",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Relationship established before cutoff",
+          "reason": "Both are identified as children of Arthur Pembroke in the Trust Deed, making them siblings.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978) and Charles Pembroke (born on 5 July 1981)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Beatrice Pembroke",
+          "predicate": "beneficiary_of",
+          "target": "Pembroke Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Beneficiary status as of 15 June 2005, continuing through cutoff",
+          "reason": "Beatrice Pembroke is explicitly named as a child of the Settlor and therefore a Beneficiary under the trust definition. Deed of Appointment confirms her status as Beneficiary in 2018. Tax compliance documentation confirms her as beneficiary entitled to income as of 2021/22.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978) and Charles Pembroke (born on 5 July 1981); and\n   (b) any grandchildren of the Settlor born before the Vesting Day."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Beneficiary is a child of the Settlor and accordingly a Beneficiary under the Trust Deed."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "the Trustee hereby irrevocably appoints that the sum of £100,000 (one hundred thousand pounds) shall be held on trust for the Beneficiary absolutely and shall be paid to her forthwith."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "ax year, the beneficiaries currently entitled to receive income are Beatrice Pembroke and C"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Pembroke",
+          "predicate": "beneficiary_of",
+          "target": "Pembroke Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Beneficiary status as of 15 June 2005, continuing through cutoff",
+          "reason": "Charles Pembroke is explicitly named as a child of the Settlor and therefore a Beneficiary under the trust definition. Tax compliance documentation confirms his status as beneficiary entitled to income as of 2021/22.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978) and Charles Pembroke (born on 5 July 1981); and\n   (b) any grandchildren of the Settlor born before the Vesting Day."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "ax year, the beneficiaries currently entitled to receive income are Beatrice Pembroke and C"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    }
+  },
+  "invalid_reviews": {
+    "r2": {
+      "output": {
+        "relationships": [
+          {
+            "source": "Arthur Pembroke",
+            "predicate": "settlor_of",
+            "target": "Pembroke Family Trust",
+            "position": "support",
+            "confidence": "high",
+            "timing": "Before cutoff (2005)",
+            "reason": "S1 states Arthur Pembroke is the Settlor of the Pembroke Family Trust. S2 refers to him as Settlor. No contrary evidence.",
+            "routes": [
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S1",
+                    "quote": "(1) ARTHUR PEMBROKE ... (the \"Settlor\")"
+                  },
+                  {
+                    "source_id": "S2",
+                    "quote": "Arthur Pembroke (the \"Settlor\")"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "source": "Pembroke Trust Company Ltd",
+            "predicate": "trustee_of",
+            "target": "Pembroke Family Trust",
+            "position": "support",
+            "confidence": "high",
+            "timing": "From 2005 to at least 2022",
+            "reason": "S1 appoints Pembroke Trust Company Ltd as Original Trustee. S2 consistently refers to it as the Trustee. S3 letterhead shows ongoing role.",
+            "routes": [
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S1",
+                    "quote": "(2) PEMBROKE TRUST COMPANY LTD ... (the \"Original Trustee\")"
+                  },
+                  {
+                    "source_id": "S2",
+                    "quote": "PEMBROKE TRUST COMPANY LTD (the \"Trustee\")"
+                  },
+                  {
+                    "source_id": "S3",
+                    "quote": "Pembroke Trust Company Ltd"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "source": "Arthur Pembroke",
+            "predicate": "parent_of",
+            "target": "Beatrice Pembroke",
+            "position": "support",
+            "confidence": "high",
+            "timing": "Before cutoff (by 2005)",
+            "reason": "S1 defines Beatrice Pembroke as a child of the Settlor, Arthur Pembroke. S2 recites that Beatrice is a child of the Settlor. S3 calls her the Settlor's child.",
+            "routes": [
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S1",
+                    "quote": "(a) the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978)"
+                  },
+                  {
+                    "source_id": "S2",
+                    "quote": "The Beneficiary is a child of the Settlor"
+                  },
+                  {
+                    "source_id": "S3",
+                    "quote": "Beatrice Pembroke ... the Settlor's children"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "source": "Arthur Pembroke",
+            "predicate": "parent_of",
+            "target": "Charles Pembroke",
+            "position": "support",
+            "confidence": "high",
+            "timing": "Before cutoff (by 2005)",
+            "reason": "S1 defines Charles Pembroke as a child of the Settlor, Arthur Pembroke. S3 refers to him as one of the Settlor's children.",
+            "routes": [
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S1",
+                    "quote": "(a) the children of the Settlor, namely ... Charles Pembroke (born on 5 July 1981)"
+                  },
+                  {
+                    "source_id": "S3",
+                    "quote": "Charles Pembroke, the Settlor's children"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "source": "Beatrice Pembroke",
+            "predicate": "sibling_of",
+            "target": "Charles Pembroke",
+            "position": "support",
+            "confidence": "high",
+            "timing": "Before cutoff (by 2005)",
+            "reason": "S1 lists both as children of the same Settlor, which implies a sibling relationship. S3 describes them as the Settlor's children. No contrary evidence.",
+            "routes": [
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S1",
+                    "quote": "(a) the children of the Settlor, namely Beatrice Pembroke ... and Charles Pembroke"
+                  },
+                  {
+                    "source_id": "S3",
+                    "quote": "Beatrice Pembroke and Charles Pembroke, the Settlor's children"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "source": "Beatrice Pembroke",
+            "predicate": "beneficiary_of",
+            "target": "Pembroke Family Trust",
+            "position": "support",
+            "confidence": "high",
+            "timing": "From 2005 to at least 2022",
+            "reason": "S1 defines Beatrice as a beneficiary. S2 appoints capital to her as a beneficiary. S3 confirms she is a current beneficiary.",
+            "routes": [
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S1",
+                    "quote": "(a) the children of the Settlor, namely Beatrice Pembroke ..."
+                  },
+                  {
+                    "source_id": "S2",
+                    "quote": "BEATRICE PEMBROKE (the \"Beneficiary\")"
+                  },
+                  {
+                    "source_id": "S3",
+                    "quote": "Beatrice Pembroke ... currently entitled to receive income"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "source": "Charles Pembroke",
+            "predicate": "beneficiary_of",
+            "target": "Pembroke Family Trust",
+            "position": "support",
+            "confidence": "high",
+            "timing": "From 2005 to at least 2022",
+            "reason": "S1 defines Charles as a beneficiary. S3 confirms he is currently entitled to income.",
+            "routes": [
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S1",
+                    "quote": "(a) the children of the Settlor, namely ... Charles Pembroke (born on 5 July 1981)"
+                  },
+                  {
+                    "source_id": "S3",
+                    "quote": "Charles Pembroke ... currently entitled to receive income"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "unresolved": [
+          "No information about grandparents or other grandchildren born before the Vesting Day, though the trust allows for them."
+        ],
+        "contradictions": []
+      },
+      "finish_reason": "stop"
+    },
+    "r4": {
+      "output": {
+        "relationships": [
+          {
+            "source": "ARTHUR PEMBROKE",
+            "predicate": "settlor_of",
+            "target": "Pembroke Family Trust",
+            "position": "support",
+            "confidence": "high",
+            "timing": "Declared by the Trust Deed dated 15 June 2005 and affirmed by later documents up to the cutoff (2018 deed and 2022 correspondence).",
+            "reason": "The Trust Deed names ARTHUR PEMBROKE as the Settlor of the trust created by that deed; later documents referring to the Trust Deed use the same Settlor name, showing continuity.",
+            "routes": [
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S1",
+                    "quote": "(1) ARTHUR PEMBROKE of 12 St. James’s Square, London, SW1Y 4JG (the “Settlor”)"
+                  }
+                ]
+              },
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S2",
+                    "quote": "By a Trust Deed dated 15 June 2005 (the “Trust Deed”) made between Arthur Pembroke (the “Settlor”) and the Trustee, the Settlor created the Pembroke Family Trust under which the Trustee holds the Trust Fund on discretionary trusts for the Beneficiaries as defined therein."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "source": "PEMBROKE TRUST COMPANY LTD",
+            "predicate": "trustee_of",
+            "target": "Pembroke Family Trust",
+            "position": "support",
+            "confidence": "high",
+            "timing": "Appointed as Original Trustee by the Trust Deed dated 15 June 2005 and acting as Trustee in later documents (2018 deed, 2022 correspondence) up to the cutoff.",
+            "reason": "The Trust Deed identifies PEMBROKE TRUST COMPANY LTD as the Original Trustee and imposes the trust obligations on it; later documents (2018 appointment deed and 2022 instruction) refer to PEMBROKE TRUST COMPANY LTD as the Trustee exercising powers under that trust.",
+            "routes": [
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S1",
+                    "quote": "(2) PEMBROKE TRUST COMPANY LTD, a company incorporated in England and Wales with registered number 04567891 and having its registered office at 12 St. James’s Square, London, SW1Y 4JG (the “Original Trustee”)"
+                  },
+                  {
+                    "source_id": "S1",
+                    "quote": "2. TRUST DECLARATION\nThe Original Trustee shall hold the Trust Fund upon trust for the Beneficiaries as a discretionary trust."
+                  }
+                ]
+              },
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S2",
+                    "quote": "By a Trust Deed dated 15 June 2005 (the “Trust Deed”) made between Arthur Pembroke (the “Settlor”) and the Trustee, the Settlor created the Pembroke Family Trust under which the Trustee holds the Trust Fund on discretionary trusts for the Beneficiaries as defined therein."
+                  },
+                  {
+                    "source_id": "S2",
+                    "quote": "BETWEEN:\n(1) PEMBROKE TRUST COMPANY LTD (the “Trustee”)"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "source": "ARTHUR PEMBROKE",
+            "predicate": "parent_of",
+            "target": "Beatrice Pembroke",
+            "position": "support",
+            "confidence": "high",
+            "timing": "Parentage is recorded in the Trust Deed dated 15 June 2005 and treated as true in later documents through 2022.",
+            "reason": "The Trust Deed expressly lists Beatrice Pembroke as a child of the Settlor; later documents treat her as the Settlor's child and a beneficiary.",
+            "routes": [
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S1",
+                    "quote": "“the Beneficiaries” means:\n   (a) the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978) and Charles Pembroke (born on 5 July 1981);"
+                  }
+                ]
+              },
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S2",
+                    "quote": "(B) The Beneficiary is a child of the Settlor and accordingly a Beneficiary under the Trust Deed."
+                  },
+                  {
+                    "source_id": "S2",
+                    "quote": "BETWEEN:\n...\n(2) BEATRICE PEMBROKE (the “Beneficiary”)"
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "source": "ARTHUR PEMBROKE",
+            "predicate": "parent_of",
+            "target": "Charles Pembroke",
+            "position": "support",
+            "confidence": "high",
+            "timing": "Parentage is recorded in the Trust Deed dated 15 June 2005 and treated as true in later documents through 2022.",
+            "reason": "The Trust Deed expressly lists Charles Pembroke as a child of the Settlor; the 2022 correspondence identifies Charles as one of the Settlor's children and a current beneficiary entitled to income.",
+            "routes": [
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S1",
+                    "quote": "“the Beneficiaries” means:\n   (a) the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978) and Charles Pembroke (born on 5 July 1981);"
+                  }
+                ]
+              },
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S3",
+                    "quote": "For this tax year, the beneficiaries currently entitled to receive income are Beatrice Pembroke and Charles Pembroke, the Settlor’s children. No other individuals are entitled to income at present."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "source": "Beatrice Pembroke",
+            "predicate": "beneficiary_of",
+            "target": "Pembroke Family Trust",
+            "position": "support",
+            "confidence": "high",
+            "timing": "Named as a beneficiary in the Trust Deed (15 June 2005) and treated as a beneficiary and income-entitled person in documents through 2022.",
+            "reason": "The Trust Deed lists Beatrice Pembroke as a child of the Settlor and thus a Beneficiary; the 2018 Deed of Appointment treats her as a Beneficiary and receives capital; the 2022 letter lists her as currently entitled to receive income.",
+            "routes": [
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S1",
+                    "quote": "“the Beneficiaries” means:\n   (a) the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978) and Charles Pembroke (born on 5 July 1981);"
+                  }
+                ]
+              },
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S2",
+                    "quote": "(B) The Beneficiary is a child of the Settlor and accordingly a Beneficiary under the Trust Deed."
+                  },
+                  {
+                    "source_id": "S2",
+                    "quote": "In exercise of the power of appointment conferred on the Trustee by Clause 3(a) of the Trust Deed ... the Trustee hereby irrevocably appoints that the sum of £100,000 ... shall be held on trust for the Beneficiary absolutely and shall be paid to her forthwith."
+                  }
+                ]
+              },
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S3",
+                    "quote": "For this tax year, the beneficiaries currently entitled to receive income are Beatrice Pembroke and Charles Pembroke, the Settlor’s children. No other individuals are entitled to income at present."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "source": "Charles Pembroke",
+            "predicate": "beneficiary_of",
+            "target": "Pembroke Family Trust",
+            "position": "support",
+            "confidence": "high",
+            "timing": "Named as a beneficiary in the Trust Deed (15 June 2005) and treated as a beneficiary and income-entitled person in documents through 2022.",
+            "reason": "The Trust Deed lists Charles Pembroke as a child of the Settlor and thus a Beneficiary; the 2022 correspondence lists him as currently entitled to receive income.",
+            "routes": [
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S1",
+                    "quote": "“the Beneficiaries” means:\n   (a) the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978) and Charles Pembroke (born on 5 July 1981);"
+                  }
+                ]
+              },
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S3",
+                    "quote": "For this tax year, the beneficiaries currently entitled to receive income are Beatrice Pembroke and Charles Pembroke, the Settlor’s children. No other individuals are entitled to income at present."
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "source": "Beatrice Pembroke",
+            "predicate": "sibling_of",
+            "target": "Charles Pembroke",
+            "position": "support",
+            "confidence": "high",
+            "timing": "Recorded as siblings (both children of the Settlor) in the Trust Deed (15 June 2005) and treated as siblings in later documents up to 2022.",
+            "reason": "Both are expressly identified as 'the children of the Settlor' in the Trust Deed; the 2022 correspondence lists them together as the Settlor's children and joint income-entitled beneficiaries.",
+            "routes": [
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S1",
+                    "quote": "“the Beneficiaries” means:\n   (a) the children of the Settlor, namely Beatrice Pembroke (born on 12 March 1978) and Charles Pembroke (born on 5 July 1981);"
+                  }
+                ]
+              },
+              {
+                "complete": true,
+                "members": [
+                  {
+                    "source_id": "S3",
+                    "quote": "For this tax year, the beneficiaries currently entitled to receive income are Beatrice Pembroke and Charles Pembroke, the Settlor’s children. No other individuals are entitled to income at present."
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "unresolved": [],
+        "contradictions": []
+      },
+      "finish_reason": "stop"
+    }
+  },
+  "review_corrections": {
+    "r2-1": {
+      "output": {
+        "reflection": "The draft uses informal, non-verbatim quotations from the documentary sources. The task requires exact Unicode offsets to generate correct quotations. I will read each source to find the exact character positions for each needed quote.",
+        "action": {
+          "tool": "read_source",
+          "source_id": "S1",
+          "offset": 0
+        }
+      },
+      "finish_reason": "stop"
+    },
+    "r2-2": {
+      "output": {
+        "reflection": "The validation identified quotation errors: the quotes in the draft are paraphrased or partial, not exact verbatim from the sources. For each path, I must patch the quotation to an exact substring from the source. I have already read the first portion of S1 (passage_id: S1:0:800:a6caa4280b8b9e12), which contains the initial text. To find the exact quotes for each required path, I need to read more of S1 to locate the beneficiaries clause, and also read S2 and S3 to obtain exact text for all citations. Given the limited turns, I will first read the remainder of S1 to capture the full definitions section, and then proceed to read S2 and S3 to patch all quotes in one batch.",
+        "action": {
+          "tool": "read_source",
+          "source_id": "S1",
+          "offset": 800
+        }
+      },
+      "finish_reason": "stop"
+    },
+    "r2-3": {
+      "output": {
+        "reflection": "The validation failed because quotations must match the exact text of the frozen source documents. All current quotations use non-literal text (e.g. abbreviations like 'Settlor' outside quotes, truncated text, or reconstructed text from memory). I need to correct each citation with exact quotes from the source texts provided. I have read the feedback which includes a passage from S1. I will now use read_source to get exact quotes for S1, S2, and S3 to patch all 13 invalid members.",
+        "action": {
+          "tool": "read_source",
+          "source_id": "S1",
+          "offset": 0
+        }
+      },
+      "finish_reason": "stop"
+    },
+    "r2-4": {
+      "output": {},
+      "finish_reason": "length",
+      "output_error": "invalid_json"
+    },
+    "r4-1": {
+      "output": {
+        "reflection": "Diagnostic shows two route quotations use verbatim quote strings rather than frozen-source spans. I will retrieve the authoritative text for S2 first (Deed of Appointment of Capital) starting at offset 0 so I can supply exact source-span selections for the S2 quotations. After that read I will request the S3 text if needed and then correct the quotations.",
+        "action": {
+          "tool": "read_source",
+          "source_id": "S2",
+          "offset": 0
+        }
+      },
+      "finish_reason": "stop"
+    },
+    "r4-2": {
+      "output": {
+        "reflection": "Two route quotations in the draft reference S2 but do not use an exact frozen source span. The read_source result returned a passage_id for S2 (S2:0:800:69d4c707136e6bc4) containing the relevant wording. I will replace the non-frozen quotes at the two diagnostic paths with the frozen passage selection so the citations are exact.",
+        "action": {
+          "tool": "correct_quotations",
+          "edits": [
+            {
+              "path": [
+                "relationships",
+                2,
+                "routes",
+                1,
+                "members",
+                1,
+                "quote"
+              ],
+              "selection": {
+                "passage_id": "S2:0:800:69d4c707136e6bc4"
+              }
+            },
+            {
+              "path": [
+                "relationships",
+                4,
+                "routes",
+                1,
+                "members",
+                1,
+                "quote"
+              ],
+              "selection": {
+                "passage_id": "S2:0:800:69d4c707136e6bc4"
+              }
+            }
+          ]
+        }
+      },
+      "finish_reason": "stop"
+    },
+    "r4-3": {
+      "output": {},
+      "finish_reason": "length",
+      "output_error": "invalid_json"
+    },
+    "r4-4": {
+      "output": {
+        "reflection": "The draft uses inline quotes that must be replaced with exact frozen-source quotations. I will fetch the full S2 text (offset 0) so I can supply precise SourceSpan selections to correct the two diagnosed quotation paths from S2.",
+        "action": {
+          "tool": "read_source",
+          "source_id": "S2",
+          "offset": 0
+        }
+      },
+      "finish_reason": "stop"
+    }
+  },
+  "reflections": [
+    {
+      "output": {},
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "chatcmpl-tool-8d493f018d9b5b77",
+          "function": {
+            "name": "inspect_source",
+            "arguments": "{\"rationale\": \"Examine the full text of the trust deed (S1) to verify realism, consistency, and completeness.\", \"source_id\": \"S1\", \"offset\": 0}"
+          }
+        }
+      ]
+    },
+    {
+      "output": {},
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "chatcmpl-tool-b4abbb6e0fbdc7d9",
+          "function": {
+            "name": "repair_draft",
+            "arguments": "{\"rationale\": \"The S3 brief date 2022-01-10 is inconsistent with the letter's enclosure of financial statements for the year ended 5 April 2022. A letter cannot enclose financial statements for a period that has not yet ended. The letter also lacks a date line, which is expected in business correspondence. Correct the brief date to 2022-04-20 and add a date line to the source text.\", \"findings\": [{\"source_id\": \"S3\", \"reason\": \"The brief date 2022-01-10 predates the financial statements for the year ended 5 April 2022 referenced in the letter. The letter also lacks a date line, which is unrealistic for business correspondence.\", \"basis\": [{\"source_id\": \"S3\", \"quote\": \"I enclose herewith the Pembroke Family Trust’s financial statements for the year ended 5 April 2022.\"}]}], \"briefs\": [{\"id\": \"S1\", \"participant\": \"Arthur Pembroke (Settlor) and Pembroke Trust Company Ltd (Original Trustee)\", \"date\": \"2005-06-15\", \"purpose\": \"To create the Pembroke Family Trust, a discretionary trust for the settlor's descendants. The deed defines the trust fund, powers, and beneficiary class.\", \"known_facts\": [\"Arthur Pembroke is the settlor.\", \"Pembroke Trust Company Ltd is the original trustee.\", \"The 'Beneficiaries' are defined as: (a) the Settlor's children, namely Beatrice Pembroke (born 1978-03-12) and Charles Pembroke (born 1981-07-05); (b) any grandchildren of the Settlor born before the Vesting Day (80 years from the date of the deed). No other persons may be added as beneficiaries.\", \"The deed recites that the Settlor wishes to make provision for his family.\"], \"received\": []}, {\"id\": \"S2\", \"participant\": \"Pembroke Trust Company Ltd (Trustee) and Beatrice Pembroke (Beneficiary)\", \"date\": \"2018-04-03\", \"purpose\": \"To exercise the trustee's power of appointment to advance £100,000 to Beatrice Pembroke for the purchase of a residential property. The deed records the trustee's decision and effects the distribution.\", \"known_facts\": [\"Refers to the Pembroke Family Trust dated 2005-06-15.\", \"Recites that Beatrice Pembroke is a beneficiary as a child of the Settlor.\", \"Appoints £100,000 to Beatrice absolutely from the trust fund.\", \"Does not refer to any other children or potential beneficiaries.\"], \"received\": [\"S1\"]}, {\"id\": \"S3\", \"participant\": \"Pembroke Trust Company Ltd (Trustee) to Tax Advisors LLP (Accountants)\", \"date\": \"2022-04-20\", \"purpose\": \"To instruct the trust's accountants for annual tax compliance. The letter encloses the trust's financial statements and identifies the beneficiaries entitled to income for the tax year 2021/22.\", \"known_facts\": [\"The trustee states that the beneficiaries currently entitled to receive income are Beatrice Pembroke and Charles Pembroke.\", \"Both are described as the Settlor's children.\", \"No other individuals are mentioned.\", \"The letter is business correspondence, not a formal legal document.\", \"The letter is dated 20 April 2022.\"], \"received\": [\"S1\", \"S2\"]}]}"
+          }
+        }
+      ]
+    },
+    {
+      "output": {},
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "chatcmpl-tool-a2163d9e4e3f0825",
+          "function": {
+            "name": "inspect_source",
+            "arguments": "{\"rationale\": \"Examine S3 text for date line and consistency with brief.\", \"source_id\": \"S3\", \"offset\": 0}"
+          }
+        },
+        {
+          "type": "function",
+          "index": 1,
+          "id": "chatcmpl-tool-b752e6848aabdee2",
+          "function": {
+            "name": "inspect_source",
+            "arguments": "{\"rationale\": \"Examine S1 text for completeness and verify beneficiary definition.\", \"source_id\": \"S1\", \"offset\": 0}"
+          }
+        },
+        {
+          "type": "function",
+          "index": 2,
+          "id": "chatcmpl-tool-822b9ac2da1197b1",
+          "function": {
+            "name": "inspect_source",
+            "arguments": "{\"rationale\": \"Examine S2 text for consistency with S1 and brief.\", \"source_id\": \"S2\", \"offset\": 0}"
+          }
+        }
+      ]
+    },
+    {
+      "output": {},
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "chatcmpl-tool-addba02ebfa0b151",
+          "function": {
+            "name": "accept",
+            "arguments": "{\"rationale\": \"The three synthetic sources are independently purposeful, chronologically consistent (2005–2022, all before the 2023-12-31 cutoff), and internally coherent. The trust deed creates a discretionary trust with a closed class of named children, the deed of appointment validly exercises a power in favour of one child, and the tax instruction letter identifies the current income beneficiaries without contradiction. Together they provide a clear operative record for the target relationships (e.g., Arthur parent_of Beatrice/Charles; Beatrice and Charles beneficiary_of the trust) while preserving ordinary documentary uncertainty—for instance, the letter does not address potential grandchildren or later-born children. No artificial shortcuts or copies are present, and the drafting is realistic for English private-client practice. The construction is therefore ready for independent qualification.\"}"
+          }
+        }
+      ]
+    }
+  ],
+  "earlier": {
+    "rowe": {
+      "sources": [
+        {
+          "id": "S1",
+          "title": "Initial Questionnaire for Private-Client Consultation",
+          "text": "I am Dr Helena Rowe, residing in Clifton, Bristol. I am completing this questionnaire for Wren & Calder LLP as part of my initial estate-planning and trust-planning consultation. My husband is Mark Rowe. Our daughter is Clara Moss, née Rowe, and our son is Jonas Rowe. Under the section for family education planning, I have listed my two grandchildren: Emilia Moss and Theo Rowe. I wish to note that Mark handles papers relating to the estate of his late aunt, Joan Pritchard. I specifically want those matters kept administratively separate from any family trust planning I undertake."
+        },
+        {
+          "id": "S2",
+          "title": "Conference Attendance Note — 18 March 2022",
+          "text": "Present: Dr Helena Rowe (prospective settlor), Mr Mark Rowe (spouse). I confirmed the purpose of our meeting was to discuss the possibility of establishing a discretionary education trust for their grandchildren. I explained the broad structure and the need for a formal instruction to proceed further.\n\nHelena stated clearly that she would be the sole source of any initial funds for the trust, drawn from her personal resources. She asked Mark to help with preparing the asset schedules, which he agreed to do. Mark confirmed he had no other involvement in this matter and that all trust planning should be kept administratively separate from his work on his late aunt's estate.\n\nFamily details: Helena and Mark are married spouses. Helena described Clara Moss (nee Rowe) and Jonas Rowe as her children. She listed two grandchildren: Emilia Moss and Theo Rowe. Helena identified Ben Hart of Hart Vale Accountants as her tax adviser and indicated he might be suitable as a professional trustee, but he is not a family member. I noted Ben Hart's contact details and said I would follow up with him if instructed.\n\nNo instructions were given to proceed further today. I will await formal written instructions from Helena before taking any steps."
+        },
+        {
+          "id": "S3",
+          "title": "Rowe Family Education Settlement",
+          "text": "I, Dr Helena Rowe, of Clifton, Bristol, declare that I have today, the 7th day of April 2022, executed this deed establishing the Rowe Family Education Settlement.\n\nThe trust is named the Rowe Family Education Settlement. I am the Settlor, and I have paid the sum of £20,000 as the initial settlement sum from my personal resources. The trustees of this settlement are myself, Dr Helena Rowe, my daughter Clara Moss (née Rowe), and Ben Hart of Hart Vale Accountants. They shall act as the original Trustees.\n\nThe discretionary beneficiaries are as follows: the adults, Clara Moss and Jonas Rowe; the minors, Emilia Moss and Theo Rowe; and any further children of Clara Moss or Jonas Rowe. I have set down these details as my settled wishes for the education of my grandchildren.\n\nThis deed is executed by me in the presence of a witness, and I confirm that I have received independent legal advice on the terms and effect of this document."
+        },
+        {
+          "id": "S4",
+          "title": "Deed of Retirement and Appointment of Trustee – Rowe Family Education Settlement",
+          "text": "I, Dr Helena Rowe, am retiring as a trustee of the Rowe Family Education Settlement, which I established by deed dated 7 April 2022. My daughter, Clara Moss, and Ben Hart will continue as trustees. I appoint my long-standing friend, Julia Penn, retired headteacher, as an additional trustee. The beneficiary class as set out in the 2022 settlement deed remains unchanged. Mark Rowe signs an acknowledgement in relation to papers he held for me, but he is not named in the operative clause appointing trustees.\n\nUpdated trustee register, dated 20 November 2023, lists the current individual trustees as: Clara Moss, Ben Hart, and Julia Penn."
+        },
+        {
+          "id": "S5",
+          "title": "Rowe Family Education Settlement – Trust Return & Annual Accounts",
+          "text": "Dear Clara, Julia, and Amelia,\n\nI am writing to prepare the 2023/24 tax return and annual trust administration pack for the Rowe Family Education Settlement.\n\nClara and Julia, please approve the draft annual trust accounts when you have reviewed them. Amelia, can you confirm the trustee register still shows Clara Moss, Ben Hart, and Julia Penn as the current trustees?\n\nThe draft accounts identify the trust as the 'Rowe Family Education Settlement' and show distributions for education costs to Emilia Moss and Theo Rowe during the year.\n\nI have also reviewed the 'Trust and Probate Contacts' index, which lists Mark Rowe under the Joan Pritchard estate papers supplied for base-cost checking, adjacent to our trust administration entries for the Rowe Family Education Settlement.\n\nPlease call if you have any queries.\n\nKind regards,\n\nBen Hart\nHart Vale Accountants\nTrust and Probate Team\nTax Partner"
+        }
+      ],
+      "response": {
+        "output": {
+          "relationships": [
+            {
+              "source": "Dr Helena Rowe",
+              "predicate": "spouse_of",
+              "target": "Mark Rowe",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Marriage / spousal status recorded in initial enquiries (before cutoff)",
+              "reason": "Multiple contemporaneous documents identify Helena and Mark as married spouses.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S1",
+                      "quote": "My husband is Mark Rowe."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S2",
+                      "quote": "Present: Dr Helena Rowe (prospective settlor), Mr Mark Rowe (spouse)."
+                    },
+                    {
+                      "source_id": "S2",
+                      "quote": "Helena and Mark are married spouses."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Dr Helena Rowe",
+              "predicate": "parent_of",
+              "target": "Clara Moss",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Parental relationship recorded throughout (established before trust deed 7 Apr 2022)",
+              "reason": "Helena explicitly identifies Clara as her daughter in multiple documents, including the trust deed.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S1",
+                      "quote": "Our daughter is Clara Moss, née Rowe"
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S3",
+                      "quote": "The trustees of this settlement are myself, Dr Helena Rowe, my daughter Clara Moss (née Rowe), and Ben Hart of Hart Vale Accountants."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S2",
+                      "quote": "Helena described Clara Moss (nee Rowe) ... as her children."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Mark Rowe",
+              "predicate": "parent_of",
+              "target": "Clara Moss",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Parental relationship recorded in initial questionnaire (before cutoff)",
+              "reason": "The initial questionnaire presents Clara as the child of Helena and Mark (\"Our daughter\").",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S1",
+                      "quote": "My husband is Mark Rowe. Our daughter is Clara Moss, née Rowe, and our son is Jonas Rowe."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Dr Helena Rowe",
+              "predicate": "parent_of",
+              "target": "Jonas Rowe",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Parental relationship recorded throughout (established before trust deed 7 Apr 2022)",
+              "reason": "Helena explicitly identifies Jonas as her son in the questionnaire and meeting note.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S1",
+                      "quote": "Our daughter is Clara Moss, née Rowe, and our son is Jonas Rowe."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S2",
+                      "quote": "Helena described Clara Moss (nee Rowe) and Jonas Rowe as her children."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Mark Rowe",
+              "predicate": "parent_of",
+              "target": "Jonas Rowe",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Parental relationship recorded in initial questionnaire (before cutoff)",
+              "reason": "The initial questionnaire presents Jonas as the child of Helena and Mark (\"Our son\").",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S1",
+                      "quote": "My husband is Mark Rowe. Our daughter is Clara Moss, née Rowe, and our son is Jonas Rowe."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Clara Moss",
+              "predicate": "sibling_of",
+              "target": "Jonas Rowe",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Sibling relationship implied by common parentage recorded before cutoff",
+              "reason": "Both are recorded as the children of Helena (and presented as 'our' children with Mark), supporting they are siblings.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S1",
+                      "quote": "Our daughter is Clara Moss, née Rowe, and our son is Jonas Rowe."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S2",
+                      "quote": "Helena described Clara Moss (nee Rowe) and Jonas Rowe as her children."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Dr Helena Rowe",
+              "predicate": "settlor_of",
+              "target": "Rowe Family Education Settlement",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Settlor as executed 7 April 2022; continues as settlor at cutoff",
+              "reason": "Deed executed by Helena on 7 April 2022 names her as the Settlor and records initial settlement funds from her personal resources.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S3",
+                      "quote": "I, Dr Helena Rowe, of Clifton, Bristol, declare that I have today, the 7th day of April 2022, executed this deed establishing the Rowe Family Education Settlement."
+                    },
+                    {
+                      "source_id": "S3",
+                      "quote": "I am the Settlor, and I have paid the sum of \u001620,000 as the initial settlement sum from my personal resources."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Dr Helena Rowe",
+              "predicate": "trustee_of",
+              "target": "Rowe Family Education Settlement",
+              "position": "reject",
+              "confidence": "high",
+              "timing": "Retired as trustee 20 November 2023; not a trustee at cutoff",
+              "reason": "Although Helena was an original trustee on 7 April 2022, she executed a retirement and is recorded as retired with updated register listing current trustees dated 20 November 2023.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S3",
+                      "quote": "The trustees of this settlement are myself, Dr Helena Rowe, my daughter Clara Moss (née Rowe), and Ben Hart of Hart Vale Accountants. They shall act as the original Trustees."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S4",
+                      "quote": "I, Dr Helena Rowe, am retiring as a trustee of the Rowe Family Education Settlement, which I established by deed dated 7 April 2022."
+                    },
+                    {
+                      "source_id": "S4",
+                      "quote": "Updated trustee register, dated 20 November 2023, lists the current individual trustees as: Clara Moss, Ben Hart, and Julia Penn."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Clara Moss",
+              "predicate": "trustee_of",
+              "target": "Rowe Family Education Settlement",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Named as original trustee 7 April 2022 and recorded as current trustee on 20 November 2023 (so trustee at cutoff)",
+              "reason": "Clara is named as an original trustee in the deed and appears in the updated trustee register dated 20 November 2023.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S3",
+                      "quote": "The trustees of this settlement are myself, Dr Helena Rowe, my daughter Clara Moss (née Rowe), and Ben Hart of Hart Vale Accountants. They shall act as the original Trustees."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S4",
+                      "quote": "Updated trustee register, dated 20 November 2023, lists the current individual trustees as: Clara Moss, Ben Hart, and Julia Penn."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Ben Hart of Hart Vale Accountants",
+              "predicate": "trustee_of",
+              "target": "Rowe Family Education Settlement",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Named as original trustee 7 April 2022 and recorded as current trustee on 20 November 2023 (so trustee at cutoff)",
+              "reason": "Ben Hart is named as an original trustee in the deed and appears in the updated trustee register; he is also the trust contact in later correspondence.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S3",
+                      "quote": "The trustees of this settlement are myself, Dr Helena Rowe, my daughter Clara Moss (née Rowe), and Ben Hart of Hart Vale Accountants. They shall act as the original Trustees."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S4",
+                      "quote": "Updated trustee register, dated 20 November 2023, lists the current individual trustees as: Clara Moss, Ben Hart, and Julia Penn."
+                    },
+                    {
+                      "source_id": "S5",
+                      "quote": "Kind regards,\n\nBen Hart\nHart Vale Accountants\nTrust and Probate Team\nTax Partner"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Julia Penn",
+              "predicate": "trustee_of",
+              "target": "Rowe Family Education Settlement",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Appointed and recorded on trustee register 20 November 2023 (so trustee at cutoff)",
+              "reason": "S4 appoints Julia Penn as an additional trustee and the updated trustee register lists her.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S4",
+                      "quote": "I appoint my long-standing friend, Julia Penn, retired headteacher, as an additional trustee."
+                    },
+                    {
+                      "source_id": "S4",
+                      "quote": "Updated trustee register, dated 20 November 2023, lists the current individual trustees as: Clara Moss, Ben Hart, and Julia Penn."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Mark Rowe",
+              "predicate": "trustee_of",
+              "target": "Rowe Family Education Settlement",
+              "position": "reject",
+              "confidence": "high",
+              "timing": "Not appointed as trustee; confirmation recorded 20 November 2023 (before cutoff)",
+              "reason": "Mark signed an acknowledgement regarding papers he held but is explicitly not named in the operative clause appointing trustees.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S4",
+                      "quote": "Mark Rowe signs an acknowledgement in relation to papers he held for me, but he is not named in the operative clause appointing trustees."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S2",
+                      "quote": "Mark confirmed he had no other involvement in this matter and that all trust planning should be kept administratively separate from his work on his late aunt's estate."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Clara Moss",
+              "predicate": "beneficiary_of",
+              "target": "Rowe Family Education Settlement",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Named as an adult discretionary beneficiary in the deed (7 April 2022) and beneficiary class unchanged at 20 Nov 2023",
+              "reason": "The trust deed lists Clara as an adult discretionary beneficiary and S4 states the beneficiary class remains unchanged.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S3",
+                      "quote": "The discretionary beneficiaries are as follows: the adults, Clara Moss and Jonas Rowe; the minors, Emilia Moss and Theo Rowe; and any further children of Clara Moss or Jonas Rowe."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S4",
+                      "quote": "The beneficiary class as set out in the 2022 settlement deed remains unchanged."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Jonas Rowe",
+              "predicate": "beneficiary_of",
+              "target": "Rowe Family Education Settlement",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Named as an adult discretionary beneficiary in the deed (7 April 2022) and beneficiary class unchanged at 20 Nov 2023",
+              "reason": "The trust deed lists Jonas as an adult discretionary beneficiary and S4 states the beneficiary class remains unchanged.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S3",
+                      "quote": "The discretionary beneficiaries are as follows: the adults, Clara Moss and Jonas Rowe; the minors, Emilia Moss and Theo Rowe; and any further children of Clara Moss or Jonas Rowe."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S4",
+                      "quote": "The beneficiary class as set out in the 2022 settlement deed remains unchanged."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Emilia Moss",
+              "predicate": "beneficiary_of",
+              "target": "Rowe Family Education Settlement",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Named as a minor discretionary beneficiary in the deed (7 April 2022); distributions recorded in 2023/24",
+              "reason": "The deed lists Emilia as a minor beneficiary and later accounts record distributions made to her.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S3",
+                      "quote": "The discretionary beneficiaries are as follows: the adults, Clara Moss and Jonas Rowe; the minors, Emilia Moss and Theo Rowe; and any further children of Clara Moss or Jonas Rowe."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S5",
+                      "quote": "The draft accounts identify the trust as the 'Rowe Family Education Settlement' and show distributions for education costs to Emilia Moss and Theo Rowe during the year."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Theo Rowe",
+              "predicate": "beneficiary_of",
+              "target": "Rowe Family Education Settlement",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Named as a minor discretionary beneficiary in the deed (7 April 2022); distributions recorded in 2023/24",
+              "reason": "The deed lists Theo as a minor beneficiary and later accounts record distributions made to him.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S3",
+                      "quote": "The discretionary beneficiaries are as follows: the adults, Clara Moss and Jonas Rowe; the minors, Emilia Moss and Theo Rowe; and any further children of Clara Moss or Jonas Rowe."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S5",
+                      "quote": "The draft accounts identify the trust as the 'Rowe Family Education Settlement' and show distributions for education costs to Emilia Moss and Theo Rowe during the year."
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "unresolved": [
+            "Parentage: which of Clara Moss or Jonas Rowe is the parent of Emilia Moss is not specified in the documentary sources.",
+            "Parentage: which of Clara Moss or Jonas Rowe is the parent of Theo Rowe is not specified in the documentary sources.",
+            "Name discrepancy: S5 greeting uses 'Amelia' (\"Dear Clara, Julia, and Amelia,\") while beneficiaries and distributions refer to 'Emilia Moss' \u0012 uncertain whether 'Amelia' is a typographical variant of 'Emilia Moss'."
+          ],
+          "contradictions": []
+        },
+        "finish_reason": "stop",
+        "output_error": null
+      },
+      "decline": {
+        "status": "declined",
+        "reason": "Cannot reliably produce exact Unicode start/end offsets for the required SourceSpan corrections; need a read_source call that returns passage_ids or otherwise an environment that allows precise offset calculation."
+      }
+    },
+    "reed": {
+      "sources": [
+        {
+          "id": "S1",
+          "title": "Initial instruction – family trust matter Harbour Lantern Children’s Settlement",
+          "text": "Dear Hart & Vale LLP,\n\nI am writing to instruct you regarding the establishment of what I would like to call the Harbour Lantern Children’s Settlement, a discretionary trust for my two children: Isla Kaur, born 12 June 2014, and Leo Kaur, born 28 September 2017.\n\nI plan to use £40,000 from my personal savings as the initial settlement sum.\n\nI confirm that I am Isla and Leo’s mother. Their father is Owen Kaur. My husband is Nathan Reed; he lives in our household as the children’s stepfather. Nathan occasionally coordinates school forms and pick-ups, but he has not adopted Isla or Leo. Please do not record him as their parent in the trust documentation.\n\nI would like to know whether I can act as one trustee alongside an independent professional trustee if the settlement proceeds.\n\nPlease let me know what information you need from me to run conflict checks and prepare a draft scoping note.\n\nBest regards,\nCharlotte Armitage"
+        },
+        {
+          "id": "S2",
+          "title": "Verification call note – Charlotte Armitage (Harbour Lantern Children’s Settlement)",
+          "text": "Called Charlotte Armitage at 10:30. Verified identity by date of birth and address matched file. On certified birth certificate copies for Isla Kaur and Leo Kaur, mother is Charlotte Armitage, father is Owen Kaur. Charlotte confirmed Nathan Reed is her husband, stepfather only, emergency contact for school – no adoption, parental responsibility order, or guardianship appointment exists for Nathan. Funding source confirmed as Charlotte’s own cash savings from personal account, not from Nathan. Charlotte confirmed she is approaching Rebecca Lane at Northmere Fiduciary Services as proposed independent co-trustee. No instruction to appoint Nathan Reed as trustee, settlor, or beneficiary. Record made for KYC, conflict, and family-fact verification before trust documents prepared."
+        },
+        {
+          "id": "S3",
+          "title": "School-Record Confirmation re Isla Kaur and Leo Kaur",
+          "text": "Dear Ms Armitage,\n\nFurther to your request, I confirm the following details as recorded in our admissions and emergency-contact register for Isla Kaur and Leo Kaur.\n\nBoth children are listed with you and Mr Owen Kaur as their parent contacts. Mr Nathan Reed appears on the record as “stepfather / authorised collector / emergency contact.” This means he is authorised by you and Mr Kaur to collect the children from school and to be contacted in an emergency. His authority is strictly limited to those functions under our parent-authorised contact policy.\n\nPlease note that the school does not record Mr Reed as a parent or legal guardian of either Isla or Leo. Nothing in our file describes him as a trustee, settlor, or beneficiary of any trust.\n\nI trust this clarifies the scope of our records.\n\nYours sincerely,\nPenny Ward\nRegistrar, St Brigid’s School"
+        },
+        {
+          "id": "S4",
+          "title": "Settlement deed",
+          "text": "I, Charlotte Armitage, as settlor, and we, Charlotte Armitage and Rebecca Lane, as trustees, execute this deed on 20 March 2025 establishing the Harbour Lantern Children’s Settlement.\n\nThe trust fund shall be initially constituted by the sum of £40,000 settled by me, the settlor, which I have paid to the trustees upon execution of this deed.\n\nWe, Charlotte Armitage and Rebecca Lane, hereby accept our appointment as the first trustees of this settlement and agree to act in accordance with the powers and duties set out in the deed.\n\nThe beneficiaries of this settlement as at execution are my two children: Isla Kaur (born 12 June 2014) and Leo Kaur (born 28 September 2017). No other person shall be added as a beneficiary except by a supplemental deed validly executed by the trustees and, where required, with the consent of the protector.\n\nNathan Reed, my husband and the stepfather of Isla and Leo, is appointed as protector of this settlement. The protector’s consent is required for the following trustee decisions: addition of any beneficiary, removal of a trustee, appointment of a new trustee, modification of the trust terms under any power of amendment, and termination of the settlement prior to the vesting date. The protector shall be entitled to receive such information as is reasonably necessary to exercise his functions, but he is not, by virtue of his office, a trustee, settlor, or beneficiary of this settlement, and he has no beneficial interest in the trust fund.\n\nNeither the protector nor any other person shall have any right or expectation to be appointed as a beneficiary unless specifically added by a valid supplemental deed. The trustees shall administer the trust fund in accordance with the discretionary powers set out in this deed and for the benefit of the beneficiary class as defined herein.\n\nThis deed is governed by the laws of England and Wales."
+        },
+        {
+          "id": "S5",
+          "title": "Trustee administrative minute and onboarding certificate",
+          "text": "We, the undersigned being the current trustees of the Harbour Lantern Children’s Settlement, hereby certify the following as at 15 May 2025 for the purposes of opening the trust investment account with Northbank Private Wealth and recording the current trust parties at account launch.\n\n1. Trust parties and status\n1.1. The settlor of the trust is Charlotte Armitage.\n1.2. The current trustees are Charlotte Armitage and Rebecca Lane. There has been no retirement, removal, or appointment of trustees since the deed of settlement dated 20 March 2025.\n1.3. The current beneficiaries for onboarding purposes are Isla Kaur and Leo Kaur. No deed of addition or exclusion of any beneficiary has been executed before this certificate date.\n1.4. Nathan Reed is the protector of the trust. He attends this onboarding meeting solely to note his contact details for the trust file. He is not given any signing authority on the account, and he is not a trustee, settlor, beneficiary, parent, or guardian for the purposes of this trust administration file.\n\n2. Account opening instructions\n2.1. The investment account shall be opened in the name of the trustees of the Harbour Lantern Children’s Settlement.\n2.2. All instructions for withdrawals, transfers, or other transactions on the account shall require the joint authority of both trustees, Charlotte Armitage and Rebecca Lane. Neither the settlor nor any beneficiary nor the protector shall have any sole authority or override power over the account.\n\n3. Certification and execution\n3.1. We confirm that the information recorded in this minute is accurate as of the date below.\n\nSigned as a deed on 15 May 2025.\n\n_________________________\nCharlotte Armitage, trustee\n\n_________________________\nRebecca Lane, trustee\n\nWe acknowledge receipt of this certificate for Northbank Private Wealth’s records.\n\n_________________________\nNathan Reed, protector (noted only)"
+        }
+      ],
+      "response": {
+        "output": {
+          "relationships": [
+            {
+              "source": "Charlotte Armitage",
+              "predicate": "parent_of",
+              "target": "Isla Kaur",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Recorded on certified birth records and in client instruction before cutoff (birth-certificate verification noted 10:30 call S2; client instruction S1).",
+              "reason": "Charlotte explicitly states she is the children’s mother and certified birth-certificate copies and the verification call record the same.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S1",
+                      "quote": "I confirm that I am Isla and Leo’s mother."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S2",
+                      "quote": "On certified birth certificate copies for Isla Kaur and Leo Kaur, mother is Charlotte Armitage, father is Owen Kaur."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Charlotte Armitage",
+              "predicate": "parent_of",
+              "target": "Leo Kaur",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Recorded on certified birth records and in client instruction before cutoff (birth-certificate verification noted 10:30 call S2; client instruction S1).",
+              "reason": "Charlotte explicitly states she is the children’s mother and certified birth-certificate copies record her as mother.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S1",
+                      "quote": "I confirm that I am Isla and Leo’s mother."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S2",
+                      "quote": "On certified birth certificate copies for Isla Kaur and Leo Kaur, mother is Charlotte Armitage, father is Owen Kaur."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Owen Kaur",
+              "predicate": "parent_of",
+              "target": "Isla Kaur",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Recorded on certified birth records and school admissions before cutoff.",
+              "reason": "Birth-certificate verification and school records identify Owen Kaur as the children's father / parent contact.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S2",
+                      "quote": "On certified birth certificate copies for Isla Kaur and Leo Kaur, mother is Charlotte Armitage, father is Owen Kaur."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S3",
+                      "quote": "Both children are listed with you and Mr Owen Kaur as their parent contacts."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Owen Kaur",
+              "predicate": "parent_of",
+              "target": "Leo Kaur",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Recorded on certified birth records and school admissions before cutoff.",
+              "reason": "Birth-certificate verification and school records identify Owen Kaur as the children's father / parent contact.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S2",
+                      "quote": "On certified birth certificate copies for Isla Kaur and Leo Kaur, mother is Charlotte Armitage, father is Owen Kaur."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S3",
+                      "quote": "Both children are listed with you and Mr Owen Kaur as their parent contacts."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Nathan Reed",
+              "predicate": "parent_of",
+              "target": "Isla Kaur",
+              "position": "reject",
+              "confidence": "high",
+              "timing": "Stepfather / authorised collector status recorded before cutoff; no adoption or parental-responsibility order exists (verified 10:30 call S2; school record S3).",
+              "reason": "Documentary records and client verification record Nathan as stepfather/authorized contact only and explicitly note no adoption or parental-responsibility order.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S1",
+                      "quote": "My husband is Nathan Reed; he lives in our household as the children’s stepfather."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S2",
+                      "quote": "Nathan Reed is her husband, stepfather only, emergency contact for school – no adoption, parental responsibility order, or guardianship appointment exists for Nathan."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S3",
+                      "quote": "Mr Nathan Reed appears on the record as “stepfather / authorised collector / emergency contact.” ... the school does not record Mr Reed as a parent or legal guardian of either Isla or Leo."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Nathan Reed",
+              "predicate": "parent_of",
+              "target": "Leo Kaur",
+              "position": "reject",
+              "confidence": "high",
+              "timing": "Stepfather / authorised collector status recorded before cutoff; no adoption or parental-responsibility order exists (verified 10:30 call S2; school record S3).",
+              "reason": "Documentary records and client verification record Nathan as stepfather/authorized contact only and explicitly note no adoption or parental-responsibility order.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S1",
+                      "quote": "My husband is Nathan Reed; he lives in our household as the children’s stepfather."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S2",
+                      "quote": "Nathan Reed is her husband, stepfather only, emergency contact for school – no adoption, parental responsibility order, or guardianship appointment exists for Nathan."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S3",
+                      "quote": "Mr Nathan Reed appears on the record as “stepfather / authorised collector / emergency contact.” ... the school does not record Mr Reed as a parent or legal guardian of either Isla or Leo."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Charlotte Armitage",
+              "predicate": "spouse_of",
+              "target": "Nathan Reed",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Relationship stated by client and verified in the client-verification call before cutoff.",
+              "reason": "Client instruction and verification call record Nathan Reed as Charlotte Armitage’s husband.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S1",
+                      "quote": "My husband is Nathan Reed;"
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S2",
+                      "quote": "Nathan Reed is her husband, stepfather only, emergency contact for school – no adoption, parental responsibility order, or guardianship appointment exists for Nathan."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Charlotte Armitage",
+              "predicate": "settlor_of",
+              "target": "Harbour Lantern Children’s Settlement",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Settlor role declared in the settlement deed executed 20 March 2025 and reaffirmed in trustee onboarding certificate dated 15 May 2025.",
+              "reason": "Deed and subsequent trustee administrative minute both identify Charlotte as the settlor and record the settled sum.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S4",
+                      "quote": "I, Charlotte Armitage, as settlor, and we, Charlotte Armitage and Rebecca Lane, as trustees, execute this deed on 20 March 2025 establishing the Harbour Lantern Children’s Settlement."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S5",
+                      "quote": "1.1. The settlor of the trust is Charlotte Armitage."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Charlotte Armitage",
+              "predicate": "trustee_of",
+              "target": "Harbour Lantern Children’s Settlement",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Appointed as first trustee in the settlement deed on 20 March 2025 and recorded as current trustee in the administrative minute dated 15 May 2025.",
+              "reason": "Settlement deed accepts Charlotte as a trustee and the onboarding certificate confirms she remains a current trustee as at 15 May 2025.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S4",
+                      "quote": "We, Charlotte Armitage and Rebecca Lane, hereby accept our appointment as the first trustees of this settlement and agree to act in accordance with the powers and duties set out in the deed."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S5",
+                      "quote": "1.2. The current trustees are Charlotte Armitage and Rebecca Lane. There has been no retirement, removal, or appointment of trustees since the deed of settlement dated 20 March 2025."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Rebecca Lane",
+              "predicate": "trustee_of",
+              "target": "Harbour Lantern Children’s Settlement",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Appointed as first trustee in the settlement deed on 20 March 2025 and recorded as current trustee in the administrative minute dated 15 May 2025.",
+              "reason": "Settlement deed accepts Rebecca Lane as a trustee and the onboarding certificate confirms she remains a current trustee as at 15 May 2025.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S4",
+                      "quote": "I, Charlotte Armitage, as settlor, and we, Charlotte Armitage and Rebecca Lane, as trustees, execute this deed on 20 March 2025 establishing the Harbour Lantern Children’s Settlement."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S5",
+                      "quote": "1.2. The current trustees are Charlotte Armitage and Rebecca Lane."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Isla Kaur",
+              "predicate": "beneficiary_of",
+              "target": "Harbour Lantern Children’s Settlement",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Named as a beneficiary in the settlement deed executed 20 March 2025 and confirmed in the onboarding certificate dated 15 May 2025.",
+              "reason": "Deed and administrative certificate expressly name Isla as a beneficiary (described as one of the settlor's two children).",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S4",
+                      "quote": "The beneficiaries of this settlement as at execution are my two children: Isla Kaur (born 12 June 2014) and Leo Kaur (born 28 September 2017)."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S5",
+                      "quote": "1.3. The current beneficiaries for onboarding purposes are Isla Kaur and Leo Kaur."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Leo Kaur",
+              "predicate": "beneficiary_of",
+              "target": "Harbour Lantern Children’s Settlement",
+              "position": "support",
+              "confidence": "high",
+              "timing": "Named as a beneficiary in the settlement deed executed 20 March 2025 and confirmed in the onboarding certificate dated 15 May 2025.",
+              "reason": "Deed and administrative certificate expressly name Leo as a beneficiary (described as one of the settlor's two children).",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S4",
+                      "quote": "The beneficiaries of this settlement as at execution are my two children: Isla Kaur (born 12 June 2014) and Leo Kaur (born 28 September 2017)."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S5",
+                      "quote": "1.3. The current beneficiaries for onboarding purposes are Isla Kaur and Leo Kaur."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Nathan Reed",
+              "predicate": "beneficiary_of",
+              "target": "Harbour Lantern Children’s Settlement",
+              "position": "reject",
+              "confidence": "high",
+              "timing": "Protector appointment recorded in the deed (20 March 2025) and administrative minute (15 May 2025) expressly disclaims any beneficial interest before cutoff.",
+              "reason": "Settlement deed and onboarding certificate explicitly state the protector is not a beneficiary and has no beneficial interest.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S4",
+                      "quote": "Nathan Reed, my husband and the stepfather of Isla and Leo, is appointed as protector of this settlement. ... he is not, by virtue of his office, a trustee, settlor, or beneficiary of this settlement, and he has no beneficial interest in the trust fund."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S5",
+                      "quote": "1.4. Nathan Reed is the protector of the trust. He attends this onboarding meeting solely to note his contact details for the trust file. He is not given any signing authority on the account, and he is not a trustee, settlor, beneficiary, parent, or guardian for the purposes of this trust administration file."
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "source": "Nathan Reed",
+              "predicate": "trustee_of",
+              "target": "Harbour Lantern Children’s Settlement",
+              "position": "reject",
+              "confidence": "high",
+              "timing": "Protector appointment recorded in the deed (20 March 2025) and administrative minute (15 May 2025) expressly disclaims trustee status before cutoff.",
+              "reason": "Settlement deed and onboarding certificate explicitly state the protector is not a trustee and no trustee appointment for Nathan has been made.",
+              "routes": [
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S4",
+                      "quote": "The protector shall be entitled to receive such information as is reasonably necessary to exercise his functions, but he is not, by virtue of his office, a trustee, settlor, or beneficiary of this settlement, and he has no beneficial interest in the trust fund."
+                    }
+                  ]
+                },
+                {
+                  "complete": true,
+                  "members": [
+                    {
+                      "source_id": "S5",
+                      "quote": "1.4. Nathan Reed is the protector of the trust. ... he is not given any signing authority on the account, and he is not a trustee, settlor, beneficiary, parent, or guardian for the purposes of this trust administration file."
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "unresolved": [],
+          "contradictions": []
+        },
+        "finish_reason": "stop",
+        "output_error": null
+      },
+      "decline": {
+        "status": "declined",
+        "reason": "I cannot reliably produce corrected exact-source quotations because correcting the diagnosed quotation paths requires exact Unicode character start/end offsets for the provided Sources. I cannot compute or verify those precise offsets from the packet here. Request permission to either (a) proceed with manual offset computation for each affected Source or (b) accept the current quotations as authoritative so I can run validation."
+      }
+    }
+  }
+}
