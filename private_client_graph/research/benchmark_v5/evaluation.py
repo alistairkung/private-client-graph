@@ -575,7 +575,8 @@ def _assess(root: Path, bundle: Bundle, plan: EvaluationPlan, snapshot: Snapshot
             if recovery is not None:
                 donors = (assessment_directory(recovery.source_root, recovery.source_run),)
             freeze(directory, inputs, task_root=root, task_call_ceiling=plan.request.task_cap,
-                   pricing=stage.pricing, max_usd=stage.judge_max_usd, run=bundle, donors=donors)
+                   pricing=stage.pricing, max_usd=stage.judge_max_usd, run=bundle, donors=donors,
+                   carry_settled_failures=recovery is not None and recovery.settled)
         retained, _, _ = open_plan(directory)
         _verify_recovered_assessment(bundle, directory)
         if judge is not None or api_key or not retained.payable:
@@ -651,6 +652,13 @@ def _verified_graphs(root: Path, bundle: Bundle, snapshot: Snapshot
     return assessment_inputs(bundle, snapshot, cases, items), cases, origin
 
 
+def replay_bound_evaluation(bundle: Bundle, snapshot: Snapshot) -> EvaluationResult:
+    """Recompute a separately verified source binding under the canonical scoring contract."""
+    root = bundle.path.parent
+    inputs, cases, origin = _verified_graphs(root, bundle, snapshot)
+    return _report(root, bundle, snapshot, inputs, cases, origin)
+
+
 def _origin_for_retained_run(bundle: Bundle) -> DiscoveryOrigin | ReflectionOrigin | None:
     if not isinstance(bundle.plan, RunPlan) or bundle.plan.retained_discovery_lineage is None:
         return None
@@ -673,14 +681,14 @@ def _verify_recovered_assessment(bundle: Bundle, directory: Path) -> None:
         return
     plan, _, _ = open_plan(directory)
     donor = assessment_directory(recovery.source_root, recovery.source_run)
-    if (plan.carried_failures
-            or len(plan.reused) != recovery.reused_judgments
-            or len(plan.payable) != recovery.payable_judgments
-            or any((sealed.origin_run, sealed.origin_plan_sha256) != (recovery.source_run, recovery.source_assessment)
-                   for sealed in plan.reused.values())):
+    if (len(plan.carried_failures) != recovery.carried_judgments
+            or len(plan.reused) != recovery.reused_judgments or len(plan.payable) != recovery.payable_judgments
+            or (not recovery.settled and any(
+                (sealed.origin_run, sealed.origin_plan_sha256) != (recovery.source_run, recovery.source_assessment)
+                for sealed in plan.reused.values()))):
         raise JournalIntegrityError('Baseline Evidence recovery differs from the committed judgments and remaining work')
     try:
-        verify_judgment_donor(plan, donor)
+        verify_judgment_donor(plan, donor, carry_settled_failures=recovery.settled)
     except (OSError, ValueError, KeyError) as error:
         raise JournalIntegrityError('Baseline Evidence recovery differs from the original sealed judgments') from error
 

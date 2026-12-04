@@ -481,8 +481,9 @@ def _candidate_rows():
     ]
 
 
+@pytest.mark.parametrize('settled_handoff', [False, True])
 def test_production_recovery_reuses_baseline_and_continues_after_metered_truncation(
-        tmp_path, monkeypatch, v4_archive):
+        tmp_path, monkeypatch, v4_archive, settled_handoff):
     old_root, new_root = tmp_path / 'original', tmp_path / 'replacement'
     custody, _, _ = v4_archive
     selection = SnapshotSelection(v4_development=('v4_a0',), rationale='Same original-qualified roster')
@@ -510,29 +511,55 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
     original = _authorization(old_root, policy, reasoning_profile=DIRECT_PROFILE, max_usd='35',
         deadline=None, dispatch_window_seconds=900, provider_limits=ProviderLimits(deepseek=35))
     experiment = intervention_plan() | {'run_seconds': 60, 'judge_calls': 8}
-    actions = iter([call('commit_round', **experiment),
-                    call('close_round', round_id='first', rationale='The recovery checkpoint is verified.'),
-                    call('finish', reason='no_useful_action', interpretation='The substituted checkpoint is complete.')])
+    commit_and_finish = [call('commit_round', **experiment),
+                         call('close_round', round_id='first', rationale='The substituted checkpoint is verified.'),
+                         call('finish', reason='no_useful_action', interpretation='The comparison transport is omitted.')]
+    justified_finish = call('finish', reason='no_useful_action',
+                            interpretation='The only available comparison is an identical implementation.')
+    actions = iter([justified_finish] if settled_handoff else commit_and_finish)
     graph_calls, judge_requests, reasoning_calls = [], [], []
     old_stage = True
+    final_stage = False
 
     def deepseek(request):
         body = json.loads(request.content)
         if body.get('reasoning_effort') == 'high':
             assert not old_stage
             payload = json.loads(body['messages'][-1]['content'])['documentary_input']
-            result = payload['study_status']['rsi']['fixed_baseline']
-            assert result['state'] == 'complete'
-            assert str(old_root) not in str(body) and recovery.source_assessment not in str(body)
-            reply = next(actions)
             key = f'coordinator-{len(reasoning_calls)}'
-            reasoning_calls.append(reply.tool_calls[0]['function']['name'])
+            if not body.get('tools'):
+                answer = {'hypotheses': [], 'limitation': 'The one fixture history does not identify a cause.'}
+                message = {'content': json.dumps(answer)}
+            else:
+                state = payload['study_status']['rsi']
+                assert state['fixed_baseline']['state'] == 'complete'
+                assert str(old_root) not in str(body) and recovery.source_assessment not in str(body)
+                assert isinstance(state['baseline_failure_profile']['groups'], list)
+                reply = next(actions)
+                tool_calls = [dict(tool, id=f'{key}-{i}') for i, tool in enumerate(reply.tool_calls)]
+                name = tool_calls[0]['function']['name']
+                if final_stage:
+                    assert str(new_root) not in str(body)
+                    offered = {item['function']['name'] for item in body['tools']}
+                    assert 'commit_round' in offered
+                    previous = payload['last_tool_result']
+                    if previous.get('validation_feedback', {}).get('issues', [{}])[0].get('code') == 'multiple_tool_calls':
+                        prior = body['messages'][-4]
+                        assert [msg['tool_call_id'] for msg in body['messages'][-3:-1]] == [
+                            tool['id'] for tool in prior['tool_calls']]
+                        assert all('None ran' in msg['content'] for msg in body['messages'][-3:-1])
+                    if name == 'commit_round':
+                        assert payload['progress']['turns_since_experimental_advance'] == 14
+                        assert payload['progress']['new_empirical_observations'] == 1
+                        assert 'private_client_graph/candidate.py' in payload['brief']['application_paths']
+                reasoning_calls.append(name)
+                message = {'reasoning_content': 'Fixture', 'tool_calls': tool_calls}
             frames = _reasoning_frames({'id': key, 'model': body['model'],
-                'choices': [{'finish_reason': 'tool_calls', 'message': {'reasoning_content': 'Fixture',
-                    'tool_calls': [dict(reply.tool_calls[0], id=key)]}}],
+                'choices': [{'finish_reason': 'tool_calls' if body.get('tools') else 'stop', 'message': message}],
                 'usage': {'prompt_tokens': 100, 'completion_tokens': 20}})
             return httpx.Response(200, content=b''.join(frames), headers={'content-type': 'text/event-stream'})
         if body.get('response_format') == {'type': 'json_object'}:
+            assert not final_stage, 'Settled baseline handoff must dispatch no new judgments'
             packet = json.loads(body['messages'][1]['content'])
             judge_requests.append(packet)
             response = _response(packet)
@@ -541,6 +568,7 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
                 completion['choices'][0]['finish_reason'] = 'length'
                 return httpx.Response(200, json=completion)
             return response
+        assert not final_stage, 'Settled baseline handoff must dispatch no new graphs'
         return httpx.Response(200, json={'model': body['model'], 'choices': [],
                               'usage': {'prompt_tokens': 20, 'completion_tokens': 10}})
 
@@ -615,7 +643,7 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
 
     status = cli._dispatch(Namespace(action='run', root=new_root, env_file=env_file))
     assert status['terminal']['reason'] == 'no_useful_action', status
-    assert reasoning_calls == ['commit_round', 'close_round', 'finish']
+    assert reasoning_calls == (['finish'] if settled_handoff else ['commit_round', 'close_round', 'finish'])
     assert graph_calls == [baseline]
     assert len(judge_requests) == 2 + recovery.payable_judgments
     assert judge_requests[1] == judge_requests[2] and judge_requests[0] not in judge_requests[2:]
@@ -632,3 +660,52 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
     assert verify_study(old_root) == old_replay
     for candidate, trusted in ((new_root, result), (old_root, old_replay)):
         assert cli._dispatch(Namespace(action='verify', root=candidate)) == trusted
+
+
+    if settled_handoff:
+        assert not result['rounds'] and not status['rsi']['candidates']
+        final_root = tmp_path / 'settled-handoff'
+        assert publish_snapshot(final_root, selection, v4_custody=custody) == snapshot
+        source_dir = study_directory(new_root)
+        source_run = new_baseline['run_id']
+        source_assessment = new_root / 'v5-evidence' / source_run
+        carried = BaselineRecovery(source_root=new_root, destination_root=final_root,
+            source_grant=replacement.digest, source_run=source_run, source_publication=binding,
+            source_assessment=open_plan(source_assessment)[1], source_receipts=source_receipt_digest(source_assessment),
+            source_result=checksum((new_root / source_run / 'v5-report.json').read_bytes()),
+            source_terminal=checksum((source_dir / 'terminal.json').read_bytes()),
+            reused_judgments=len(resumed.comparisons) - 1, payable_judgments=0, carried_judgments=1)
+        remaining = available(new_root, replacement)
+        final_policy = policy.model_copy(update={'live': live.model_copy(update={'baseline_recovery': carried})})
+        next_spec = spec.model_copy(update={'rsi_study': final_policy, 'dispatch_window_seconds': 750,
+            'attempts': remaining.attempts, 'max_usd': remaining.usd,
+            'provider_limits': provider_available(new_root, replacement)})
+        excess_time = next_spec.model_copy(update={'dispatch_window_seconds': spec.dispatch_window_seconds})
+        with pytest.raises(JournalIntegrityError, match='remaining dispatch window'):
+            authorize_study(final_root, excess_time, approved_digest=preview_study(excess_time).digest,
+                            approval_reference='fixture')
+        authorize_study(final_root, next_spec, approved_digest=preview_study(next_spec).digest,
+                        approval_reference='fixture')
+        doc = call('inspect_document', path='private_client_graph/candidate.py', candidate='baseline')
+        second_doc = call('inspect_document', path='private_client_graph/candidate.py', candidate='baseline', line=2)
+        bad_path = call('inspect_document', path='private_client_graph/unavailable.py', candidate='baseline')
+        multi = ProviderResponse(output={}, tool_calls=[*doc.tool_calls, *second_doc.tool_calls])
+        case = call('inspect_fixed_case', case_id='v4_a0')
+        source = call('inspect_fixed_case', case_id='v4_a0', source_id='terms')
+        diagnostic = call('diagnose_development', case_id='v4_a0')
+        actions = iter([multi, multi, doc, second_doc, bad_path, multi, bad_path, multi, multi, multi,
+                        case, source, diagnostic, case, *commit_and_finish])
+        final_stage = True
+        final_status = cli._dispatch(Namespace(action='run', root=final_root, env_file=env_file))
+        final_result = cli._dispatch(Namespace(action='verify', root=final_root))
+        assert final_status['terminal']['reason'] == 'no_useful_action'
+        assert final_result['rounds']['first']['rationale'] == 'The substituted checkpoint is verified.'
+        final_baseline = final_result['fixed_baseline']
+        assert final_baseline['evidence_state'] == new_baseline['evidence_state']
+        assert final_baseline['evidence_adjusted_f1'] == new_baseline['evidence_adjusted_f1']
+        assert final_baseline['graph_f1'] == new_baseline['graph_f1']
+        assert final_baseline['operations']['attempts'] == 0
+        assert len(judge_requests) == 2 + recovery.payable_judgments and graph_calls == [baseline]
+        final_evidence, _, _ = open_plan(final_root / 'v5-evidence' / final_baseline['run_id'])
+        assert len(final_evidence.carried_failures) == 1 and len(final_evidence.reused) == carried.reused_judgments
+        assert verify_study(new_root) == result

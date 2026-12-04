@@ -44,7 +44,12 @@ class BaselineRecovery(Contract):
     source_result: Digest
     source_terminal: Digest
     reused_judgments: int = Field(gt=0)
-    payable_judgments: int = Field(gt=0)
+    payable_judgments: int = Field(ge=0)
+    carried_judgments: int = Field(default=0, ge=0, exclude_if=lambda count: count == 0)
+
+    @property
+    def settled(self) -> bool:
+        return self.payable_judgments == 0
 
 
 class GraphPublication(Contract):

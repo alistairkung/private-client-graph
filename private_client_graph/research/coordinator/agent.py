@@ -48,7 +48,9 @@ from .rsi_rounds import GraphTransport, architecture_references
 from .rsi_tooling import FixedRoundTerms, VerifyReference, describe_architectures, resolve_document, resolve_round
 from .rsi_live_fixed import BaselineEvaluationError
 from .rsi_live_graphs import LiveGraphTransport
-from .rsi_diagnostics import DevelopmentFailureRequest, development_failure_packet, development_failure_result
+from .rsi_diagnostics import (
+    DevelopmentFailureRequest, development_failure_packet, development_failure_result,
+)
 from .study import Study, cancel_study, implementation_jobs, read_round_plan, study_directory, study_status
 from .tool_feedback import ToolValidationError
 
@@ -109,6 +111,21 @@ Fixed mode uses the complete pinned development roster. Findings apply to that
 roster. Generated mode can commission independently qualified Cases. Untouched
 final Evaluation stays in owner custody. Respect the study resource envelope
 and close only for a granted stopping condition or a genuine limit.
+""".strip()
+
+
+_FIXED_RESEARCH_GUIDANCE = """
+Return exactly one complete native tool call in each reply, even when several reads seem useful.
+Use the sealed application file index and baseline failure profile before commissioning more diagnosis.
+A Case diagnosis offers a possible mechanism, while the failure profile shows how often a symptom
+appears across Conditions and documentary families. Similar symptoms can have different causes.
+Use a small number of contrasting observations to choose what to test. A bounded exploratory
+comparison can discriminate between mechanisms on this development roster without establishing
+independent generalization. Commit a feasible architectural change with a primary outcome, a rival,
+and an observation that would disconfirm it. If the first direction is inconclusive, consider a
+different direction supported by the existing profile. If neither is informative or feasible, explain
+which alternatives you considered and what evidence or capability is missing. Do not invent support
+or continue reading one history merely to eliminate all uncertainty.
 """.strip()
 
 
@@ -223,6 +240,10 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     notebook = Notebook(study.directory)
     state = study_status(study.root)
     route = study.plan.route
+    policy = study.plan.spec.rsi_study
+    fixed = policy is not None and policy.live is not None and route.provider == DIRECT_PROVIDER
+    progress = notebook.fixed_progress
+    focus = progress.focus if fixed else notebook.stalled >= _EXPLORATION_TURNS
     turn = Budget(attempts=1, usd=route.reservation)
     execution = study.protected_capacity()
     remaining = available(study.root, study.plan)
@@ -234,28 +255,35 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     accounts_can_continue = (required_accounts is None or
                              (provider_remaining is not None and required_accounts.fits(provider_remaining)))
     can_continue = (turn + protected).fits(remaining) and accounts_can_continue
-    must_wait = notebook.stalled >= _EXPLORATION_TURNS or not can_continue
+    must_wait = focus or not can_continue
     if must_wait and state['active_children'] and not (directory / 'request.json').exists():
         completed = study.await_active_case()
         if completed is not None:
             return {'status': 'accepted', 'tool': 'await_case', 'result': completed}
     limit = _EXPLORATION_TURNS + _RECOVERY_TURNS
-    recovery_exhausted = notebook.stalled >= limit + study.plan.spec.interpretation_turns
+    turns = progress.turns if fixed else notebook.stalled
+    limit = progress.maximum_turns if fixed else limit
+    recovery_exhausted = turns >= limit + study.plan.spec.interpretation_turns
     if recovery_exhausted and not (directory / 'request.json').exists():
         if state['active_children']:
             cancel_study(study.root, owner=False)
             study.reconcile_terminal()
-        finished = _terminal(study, 'no_useful_action',
-                             'No experimental progress was made within the available exploration and recovery turns.')
+        finished = _terminal(study, 'progress_limit' if fixed else 'no_useful_action',
+                             'The bounded exploration and decision turns ended without an experimental advance.')
         return {'status': 'progress_stopped', 'result': finished}
-    closing = not can_continue or notebook.stalled >= limit
+    closing = not can_continue or turns >= limit
     working = Budget(attempts=_ACTION_TURNS, usd=_ACTION_TURNS * route.reservation)
-    decide = notebook.stalled >= _EXPLORATION_TURNS or not (working + protected).fits(remaining)
+    decide = focus or not (working + protected).fits(remaining)
     names, feedback = _turn_policy(state, closing=closing, decide=decide)
     unavailable = set()
     if study.plan.spec.rsi_recorded is None:
         unavailable.add('admit_recorded_rsi')
-    policy = study.plan.spec.rsi_study
+    if fixed and not closing and decide:
+        feedback = ('Use the baseline failure profile and notebook to choose one feasible intervention, '
+                    'investigate a contrasting direction, or explain which opportunities are infeasible. '
+                    'Return only one native tool call.')
+    if fixed and closing and not state['rounds']:
+        unavailable.add('promote_candidate')
     references: dict[str, str] = {}
     fixed_terms = None
     if (study.plan.spec.rsi_implementation is None and policy is None) or study.rsi_transport is None:
@@ -300,7 +328,11 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     names = tuple(name for name in names if name not in unavailable)
     case_policy = study.plan.spec.case_policy
     rsi = policy is not None
-    packet = Packet(stage='coordinate', prompt=_RSI_PROMPT if policy else _PROMPT, route=route, output_schema={},
+    prompt = _RSI_PROMPT if policy else _PROMPT
+    if fixed:
+        prompt = f'{prompt}\n\n{_FIXED_RESEARCH_GUIDANCE}'
+        state['rsi']['baseline_failure_profile'] = study.fixed_failure_profile
+    packet = Packet(stage='coordinate', prompt=prompt, route=route, output_schema={},
                     payload={'research_objective': study.plan.spec.objective,
                              'desired_independent_cases': study.plan.spec.desired_cases,
                              'dispatch_deadline': study.deadline.isoformat(),
@@ -317,14 +349,15 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                                                             for key in state['open_rounds']], 11000),
                              'last_tool_result': bounded(previous, 6500),
                              'research_notebook': notebook.context(),
-                             'progress': {'turns_without_experimental_progress': notebook.stalled,
+                             'progress': {**(progress.context() if fixed else
+                                             {'turns_without_experimental_progress': notebook.stalled}),
                                           'protected_execution': execution.model_dump(mode='json'),
                                           'protected_interpretation': study.plan.interpretation.model_dump(mode='json'),
                                           'next_action_feedback': feedback}},
                     tools=tuple(_definition(name, rsi=rsi, references=references, fixed_terms=fixed_terms,
                                             explicit_fields=not rsi or route.provider != DIRECT_PROVIDER)
                                 for name in names))
-    packet = with_previous_tool(packet, directory, previous)
+    packet = with_previous_tool(packet, directory, previous, replay_rejection=fixed)
     if closing:
         # An interpretation turn may spend its own allowance and keep still-viable execution protected.
         required_accounts = study.protected_providers(interpretation=False, reasoning_extra=turn)
@@ -341,7 +374,8 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
         advertised = packet.payload['study_status']['rsi']['architecture_references'] if rsi else {}
         name, action = _decode(response, tuple(tool['function']['name'] for tool in packet.tools), rsi=rsi,
                                references=advertised, fixed_terms=fixed_terms,
-                               verify_reference=study.verify_architecture_reference if rsi else None)
+                               verify_reference=study.verify_architecture_reference if rsi else None,
+                               corrective_feedback=fixed)
         if rsi:
             fixed_cases = packet.payload['study_status']['rsi'].get('fixed_cases', [])
             _require_rsi_handle(study, notebook, name, action, fixed_cases)
@@ -359,7 +393,10 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                                            protected_providers=study.protected_providers())
             result = development_failure_result(analysis, observation)
         else:
-            result = _apply(study, directory, name, action, notebook)
+            terminal_override = None
+            if fixed and closing:
+                terminal_override = 'progress_limit' if can_continue else 'limits_reached'
+            result = _apply(study, directory, name, action, notebook, terminal_override=terminal_override)
         return {'status': 'accepted', 'tool': name, 'arguments': arguments, 'result': result}
     except CapacityError as error:
         if (study.directory / 'cancel.json').exists() or not available(study.root, study.plan).attempts:
@@ -497,14 +534,23 @@ def _definition(name: str, *, rsi: bool = False, references: Mapping[str, str] |
 def _decode(response: ProviderResponse, names: tuple[str, ...], *, rsi: bool = False,
             references: Mapping[str, str] | None = None,
             fixed_terms: FixedRoundTerms | None = None,
-            verify_reference: VerifyReference | None = None) -> tuple[str, Contract]:
+            verify_reference: VerifyReference | None = None, corrective_feedback: bool = False
+            ) -> tuple[str, Contract]:
     calls = response.tool_calls
-    if response.finish_reason not in (None, 'stop', 'tool_calls') or not isinstance(calls, list) or len(calls) != 1:
+    complete = response.finish_reason in (None, 'stop', 'tool_calls')
+    if corrective_feedback and complete and isinstance(calls, list) and len(calls) > 1:
+        raise ToolValidationError(None, field='tool_calls', code='multiple_tool_calls',
+            message=f'Received {len(calls)} calls. None ran. Return one call for the highest-value action, '
+                    'then use its result before choosing another.')
+    if not complete or not isinstance(calls, list) or len(calls) != 1:
         raise ToolValidationError(None, field='tool_calls', code='incomplete_tool_call',
                                   message='Return one complete native tool call')
     call = calls[0]
     function = call.get('function') if isinstance(call, dict) and call.get('type') == 'function' else None
     if not isinstance(function, dict) or function.get('name') not in names:
+        if corrective_feedback:
+            raise ToolValidationError(None, field='tool_calls', code='unavailable_tool',
+                                      message=f'Choose one of the current tools: {", ".join(names)}.')
         raise ToolValidationError(None, field='tool_calls', code='unknown_tool',
                                   message='Select a tool offered in the current turn')
     name = function['name']
@@ -556,7 +602,8 @@ def _require_rsi_handle(study: Study, notebook: Notebook, name: str, action: Con
                                   message='Inspect Case positions only in a completed round.')
 
 
-def _apply(study: Study, directory: Path, name: str, action: Contract, notebook: Notebook) -> dict:
+def _apply(study: Study, directory: Path, name: str, action: Contract, notebook: Notebook, *,
+           terminal_override: str | None = None) -> dict:
     tools: dict[str, Callable[[Any], dict]] = {
         'commit_round': study.commit_round, 'commission': study.commission, 'case_status': study.case_progress,
         'await_case': study.await_case, 'cancel_case': study.cancel_commission, 'assess_case': study.assess_case,
@@ -592,7 +639,7 @@ def _apply(study: Study, directory: Path, name: str, action: Contract, notebook:
         ):
             raise ValueError('An achieved research objective needs a completed controlled round')
         study.reconcile_terminal()
-        return _terminal(study, action.reason, action.interpretation)
+        return _terminal(study, terminal_override or action.reason, action.interpretation)
     return tools[name](action)
 
 

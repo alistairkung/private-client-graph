@@ -85,9 +85,13 @@ def direct_input_fits(packet: Packet, body: dict | None = None) -> bool:
     return len(json.dumps(wire_body, ensure_ascii=False).encode()) + 512 <= wire_limit(packet.route)
 
 
-def with_previous_tool(packet: Packet, directory: Path, previous: dict) -> Packet:
-    """Continue the complete native transcript or start a fresh conversation at the retained notebook."""
-    if packet.route.provider != DIRECT_PROVIDER or previous.get('status') not in ('accepted', 'retained_observation'):
+def with_previous_tool(packet: Packet, directory: Path, previous: dict, *, replay_rejection: bool = False) -> Packet:
+    """Continue validated native history, including complete calls explicitly rejected by the Coordinator."""
+    status = previous.get('status')
+    rejected = status == 'rejected' and replay_rejection and any(
+        issue['code'] in ('multiple_tool_calls', 'unavailable_tool', 'unknown_application_path')
+        for issue in previous.get('validation_feedback', {}).get('issues', ()))
+    if packet.route.provider != DIRECT_PROVIDER or (status not in ('accepted', 'retained_observation') and not rejected):
         return packet
     prior = directory.with_name(f'{int(directory.name) - 1:06d}')
     request, response = prior / 'request.json', prior / 'response.json'
@@ -95,19 +99,23 @@ def with_previous_tool(packet: Packet, directory: Path, previous: dict) -> Packe
         return packet
     retained = Packet.model_validate(read_record(request))
     observed = ProviderResponse.model_validate(read_record(response))
-    if retained.route != packet.route or not observed.reasoning_content or not observed.tool_calls:
+    calls = observed.tool_calls or []
+    if (retained.route != packet.route or not observed.reasoning_content
+            or observed.finish_reason not in (None, 'stop', 'tool_calls') or not 1 <= len(calls) <= 8):
         return packet
-    call, = observed.tool_calls
-    call_id = call.get('id')
-    if not isinstance(call_id, str) or not call_id or call['function']['name'] != previous.get('tool'):
+    if not rejected and (len(calls) != 1 or calls[0]['function']['name'] != previous.get('tool')):
+        return packet
+    ids = [call.get('id') for call in calls]
+    if any(not isinstance(key, str) or not key for key in ids) or len(set(ids)) != len(ids):
         return packet
     user, _ = packet_wire_input(retained)
+    content = json.dumps(packet.payload['last_tool_result'], ensure_ascii=False)
     continuation = packet.model_copy(update={'native_history': (
         *retained.native_history,
         {'role': 'user', 'content': user},
         {'role': 'assistant', 'content': observed.raw_content, 'reasoning_content': observed.reasoning_content,
-         'tool_calls': observed.tool_calls},
-        {'role': 'tool', 'tool_call_id': call_id, 'content': json.dumps(packet.payload['last_tool_result'], ensure_ascii=False)},
+         'tool_calls': calls},
+        *({'role': 'tool', 'tool_call_id': call_id, 'content': content} for call_id in ids),
     )})
     return continuation if direct_input_fits(continuation) else packet
 
