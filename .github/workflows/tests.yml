@@ -193,6 +193,7 @@ jobs:
       - name: Build and smoke-test deployment image
         run: |
           docker build -t pcg-test .
+          docker run --rm --network none -i pcg-test python - < tests/production_dense_boundary.py
           docker exec "${{ job.services.postgres.id }}" createdb -U pcg pcg_image
           export DATABASE_URL='postgresql://pcg:test-only@127.0.0.1:5432/pcg_image'
           docker run --rm --network host -e DATABASE_URL pcg-test sh -c 'alembic upgrade head && python -m private_client_graph.persistence.seeds.evergreen'

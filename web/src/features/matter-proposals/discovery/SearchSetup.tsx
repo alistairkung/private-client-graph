@@ -5,9 +5,11 @@ export function SearchSetup({
   folder,
   label,
   start,
+  fixedCollection = false,
 }: {
   folder: string;
   label: string;
+  fixedCollection?: boolean;
   start: (terms: string, first: string, last: string) => void;
 }) {
   const { t } = useLocale();
@@ -19,10 +21,11 @@ export function SearchSetup({
       className="discovery-panel discovery-setup"
       onSubmit={(e) => {
         e.preventDefault();
-        start(terms, first, last);
+        if (fixedCollection) start("", "", "");
+        else start(terms, first, last);
       }}
     >
-      <h2 className="intake-section-title">{t("Search Workspace")}</h2>
+      <h2 className="intake-section-title">{t(fixedCollection ? "Find approved PDFs" : "Search Workspace")}</h2>
       <section className="discovery-locations">
         <h3>{t("Where you’re searching")}</h3>
         <dl className="discovery-scope">
@@ -30,13 +33,15 @@ export function SearchSetup({
             <dt>{t("Drive folder")}</dt>
             <dd>{folder}</dd>
           </div>
-          <div>
+          {!fixedCollection && <div>
             <dt>{t("Gmail label")}</dt>
             <dd>{label}</dd>
-          </div>
+          </div>}
         </dl>
       </section>
-      <div className="discovery-search-fields">
+      {fixedCollection ? <p className="discovery-caption">
+        {t("Review the complete synthetic Drive folder before starting experimental analysis.")}
+      </p> : <div className="discovery-search-fields">
         <label>
           {t("Initial search terms")}
           <input
@@ -74,13 +79,13 @@ export function SearchSetup({
             "Search up to 50 matching emails and PDFs in these locations. Emails are checked for leads as results arrive. Nothing is published until you approve.",
           )}
         </p>
-        <button
-          className="button primary"
-          disabled={!terms.trim() || Boolean(first && last && first > last)}
-        >
-          {t("Start private discovery")}
-        </button>
-      </div>
+      </div>}
+      <button
+        className="button primary"
+        disabled={!fixedCollection && (!terms.trim() || Boolean(first && last && first > last))}
+      >
+        {t(fixedCollection ? "Find approved PDFs" : "Start private discovery")}
+      </button>
     </form>
   );
 }

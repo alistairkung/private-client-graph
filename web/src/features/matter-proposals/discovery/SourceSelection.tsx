@@ -6,6 +6,7 @@ import { DiscoveryResults } from "./DiscoveryResults";
 import { useSourceDrag } from "./useSourceDrag";
 
 export function SourceSelection({
+  fixedCollection = false,
   headingRef,
   options,
   selected,
@@ -18,6 +19,7 @@ export function SourceSelection({
   followups,
   approve,
 }: {
+  fixedCollection?: boolean;
   headingRef: Ref<HTMLHeadingElement>;
   options: Candidate[];
   selected: Candidate[];
@@ -76,7 +78,7 @@ export function SourceSelection({
   }
 
   return (
-    <div className="discovery-columns discovery-find">
+    <div className={fixedCollection ? "discovery-find" : "discovery-columns discovery-find"}>
       <section className="discovery-panel discovery-selection">
         <h2 className="intake-section-title" ref={headingRef} tabIndex={-1}>
           {t("Select Sources")}
@@ -104,7 +106,7 @@ export function SourceSelection({
           </p>
           <button
             className="button primary"
-            disabled={!selected.length || removed.length > 0}
+            disabled={!selected.length || removed.length > 0 || (fixedCollection && selected.length !== options.length)}
             onClick={read}
           >
             {t(selected.length === 1 ? "Preview 1 Source" : "Preview {count} Sources", { count: selected.length })}
@@ -120,7 +122,7 @@ export function SourceSelection({
           {onlySelected ? (
             <>
               <p className="discovery-list-hint">
-                {t(selected.length ? "Drag Sources or use the arrows to set publication order." : "Choose Sources from All results to preview them here.")}
+                {t(fixedCollection ? "Select all approved PDFs. The preview follows the frozen collection order." : selected.length ? "Drag Sources or use the arrows to set publication order." : "Choose Sources from All results to preview them here.")}
               </p>
               <ul className="discovery-source-list" aria-label={t("Publication order")}>
                 {selected.map((source, index) => {
@@ -142,7 +144,7 @@ export function SourceSelection({
                       sorting={sorting}
                       dropEdge={dropEdge}
                     >
-                      {selected.length > 1 && (
+                      {!fixedCollection && selected.length > 1 && (
                         <div className="discovery-order-controls">
                           <span className="discovery-grip" aria-hidden="true" {...handle(index)}>
                             <Icon name="grip" />
@@ -194,7 +196,7 @@ export function SourceSelection({
         </div>
         <p className="discovery-sr" role="status">{announcement}</p>
       </section>
-      <DiscoveryResults
+      {!fixedCollection && <DiscoveryResults
         view={view}
         followups={followups}
         options={options}
@@ -203,7 +205,7 @@ export function SourceSelection({
           setOnlySelected(false);
           setJump({ query });
         }}
-      />
+      />}
     </div>
   );
 }

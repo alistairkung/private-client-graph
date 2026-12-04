@@ -315,6 +315,7 @@ class Pilot:
                 "folder": scope.folder,
                 "label_name": self.config.label_name,
                 "folder_name": self.config.folder_name,
+                **({"dense_experiment": True} if request.app.state.workspace_dense else {}),
             }
 
         @router.post(root + "disconnect")

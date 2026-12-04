@@ -15,7 +15,9 @@ from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 from private_client_graph.extraction import (ExtractorVersion, extraction_messages, build_relationship_extraction_chain,
     sourced_extraction_messages, build_sourced_relationship_extraction_chain)
 from private_client_graph.extraction.retrieved_reconciliation import RETRIEVED_HYBRID_PROMPT, RetrievedReconciliationPacket
-from private_client_graph.extraction.parallel_discovery import WORKER_ROLES, WorkerOutput, WorkerRole, worker_messages
+from private_client_graph.extraction.parallel_discovery import (
+    WORKER_ROLES, WorkerOutput, WorkerPromptVersion, WorkerRole, worker_messages,
+)
 from private_client_graph.extraction.final_supported_relationships import (
     FINAL_SUPPORTED_PROMPT, FinalSupportedResponse, final_supported_prompt_for_commitment,
 )
@@ -92,6 +94,8 @@ class ModelRequest(BaseModel):
     hybrid_reconciliation: bool = Field(default=False, exclude_if=lambda value: not value)
     # Preserve the on-disk request shape of existing v1 receipts.
     extractor_version: ExtractorVersion = Field(default='v1', exclude_if=lambda value: value == 'v1')
+    worker_prompt_version: WorkerPromptVersion = Field(default='research-v1',
+                                                       exclude_if=lambda value: value == 'research-v1')
 
     @model_validator(mode="after")
     def stage_input(self) -> "ModelRequest":
@@ -129,6 +133,8 @@ class ModelRequest(BaseModel):
             raise ValueError('Reflection Sources must come from its packet')
         if self.extractor_version == 'v2' and self.sources is None:
             raise ValueError('Extractor v2 requires a Source-aware extraction request')
+        if self.worker_prompt_version != 'research-v1' and self.stage not in WORKER_ROLES:
+            raise ValueError('Only discovery worker requests can specify a worker prompt version')
         if self.stage in WORKER_ROLES:
             if not self.sources or self.source or self.extractor_version != 'v1':
                 raise ValueError('Worker requests require only the ordered Sources')
@@ -175,7 +181,7 @@ def request_messages(request: ModelRequest) -> list[tuple[str, str]]:
         return extraction_messages(request.source)
     if request.stage in WORKER_ROLES:
         assert request.sources is not None
-        return worker_messages(request.stage, request.sources)
+        return worker_messages(request.stage, request.sources, version=request.worker_prompt_version)
     if request.completeness_search is not None:
         return [('system', COMPLETENESS_SEARCH_PROMPT), ('human', request.completeness_search.model_dump_json())]
     if request.completeness_selection is not None:
