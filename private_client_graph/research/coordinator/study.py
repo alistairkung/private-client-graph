@@ -855,15 +855,19 @@ def implementation_jobs(directory: Path) -> tuple[str, ...]:
     return tuple(sorted(path.name for path in directory.glob(f'{RSI_IMPLEMENTATION}*') if path.is_dir()))
 
 
-def _fixed_evaluation_pending(directory: Path) -> list[Path]:
-    return [path for path in (directory / 'fixed-evaluations').glob('*/run.json')
-            if not (path.parent / 'result.json').exists()]
+def _fixed_evaluation_pending(directory: Path) -> list[dict]:
+    semantic = [{'kind': 'evaluation', 'id': read_record(path)['run_id']}
+                for path in sorted((directory / 'fixed-evaluations').glob('*/run.json'))
+                if not (path.parent / 'result.json').exists()]
+    graphs = [{'kind': 'rsi_graph', 'id': path.parent.name}
+              for path in sorted(directory.glob('rsi-graph-*/request.json'))
+              if not (directory / 'settled' / f'{path.parent.name}.json').exists()]
+    return graphs + semantic
 
 
 def _active_children(directory: Path) -> list[dict]:
     native = [child for round_dir in _open_rounds(directory) for child in _round_active_children(round_dir)]
-    native.extend({'kind': 'evaluation', 'id': read_record(path)['run_id']}
-                  for path in _fixed_evaluation_pending(directory))
+    native.extend(_fixed_evaluation_pending(directory))
     native.extend({'kind': 'rsi_implementation', 'id': key}
                   for key in implementation_jobs(directory) if implementation_active(directory, key))
     return native + active_rsi_jobs(directory)

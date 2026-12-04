@@ -276,7 +276,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                 unavailable.add('cancel_run')
                 if not any(row['runs_by_arm'] for row in state['rsi']['round_references'].values()):
                     unavailable.add('run_status')
-                if any(child['kind'] == 'evaluation' for child in state['active_children']):
+                if any(child['kind'] in {'rsi_graph', 'evaluation'} for child in state['active_children']):
                     state['rsi']['evaluation_recovery'] = (
                         'Resume the unsettled protected Evaluation with evaluate and its open round_id. '
                         'Owner study cancellation can stop protected execution.')

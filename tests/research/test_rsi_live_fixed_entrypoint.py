@@ -23,7 +23,7 @@ from private_client_graph.research.coordinator.authority import ProviderLimits
 from private_client_graph.research.coordinator.contracts import CloseRound
 from private_client_graph.research.coordinator.deepseek_reasoning import DIRECT_PROFILE
 from private_client_graph.research.coordinator.rsi_contracts import LiveFixedPolicy, RsiStudyPolicy, StandingRequirements
-from private_client_graph.research.coordinator.study import Study, study_directory, verify_study
+from private_client_graph.research.coordinator.study import Study, study_directory, study_status, verify_study
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.rsi.execution import Exchange, Observation
 
@@ -39,7 +39,7 @@ from test_rsi_improvement_study import _authorization, intervention_plan
     for profile in ('gpt-5.5', DIRECT_PROFILE)
     for scenario in ('normal', 'cancel', 'tamper', 'native_resume')
 ] + [(DIRECT_PROFILE, scenario) for scenario in ('reason_resume', 'stream_disconnect', 'stream_no_usage', 'stream_cancel', 'wrong_stream_model',
-    'active_evaluation_resume')])
+    'active_evaluation_resume', 'active_graph_resume')])
 def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted_comparator(
         tmp_path, monkeypatch, v4_archive, scenario, profile):
     root = tmp_path / 'study'
@@ -266,21 +266,34 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
         assert len(judgments) == before
         return
 
-    if scenario == 'active_evaluation_resume':
-        native_continue = rsi_live_fixed.continue_evaluation
+    if scenario in ('active_evaluation_resume', 'active_graph_resume'):
         interrupted_pair = []
+        if scenario == 'active_graph_resume':
+            observe_case = rsi_live_graphs._observe_case
 
-        def interrupt_pair_once(run_root, run_id, **kwargs):
-            binding = json.loads((run_root / run_id / 'v5-binding.json').read_text())
-            if binding['request'].get('rsi_pair') and not interrupted_pair:
-                interrupted_pair.append(run_id)
-                raise KeyboardInterrupt
-            return native_continue(run_root, run_id, **kwargs)
+            def interrupt_candidate_graph_once(job, *args, **kwargs):
+                observe_case(job, *args, **kwargs)
+                if job.binding.round_id and not interrupted_pair:
+                    interrupted_pair.append(job.binding.operation)
+                    raise KeyboardInterrupt
 
-        monkeypatch.setattr(rsi_live_fixed, 'continue_evaluation', interrupt_pair_once)
+            monkeypatch.setattr(rsi_live_graphs, '_observe_case', interrupt_candidate_graph_once)
+        else:
+            native_continue = rsi_live_fixed.continue_evaluation
+
+            def interrupt_pair_once(run_root, run_id, **kwargs):
+                binding = json.loads((run_root / run_id / 'v5-binding.json').read_text())
+                if binding['request'].get('rsi_pair') and not interrupted_pair:
+                    interrupted_pair.append(run_id)
+                    raise KeyboardInterrupt
+                return native_continue(run_root, run_id, **kwargs)
+
+            monkeypatch.setattr(rsi_live_fixed, 'continue_evaluation', interrupt_pair_once)
         with pytest.raises(KeyboardInterrupt):
             cli._dispatch(command)
-        assert len(interrupted_pair) == 1
+        active_id, = interrupted_pair
+        kind = 'rsi_graph' if scenario == 'active_graph_resume' else 'evaluation'
+        assert {'kind': kind, 'id': active_id} in study_status(root)['active_children']
         with ThreadPoolExecutor(max_workers=1) as executor:
             study = Study(root, executor=executor, case_provider=lambda _: None, candidate=lambda _: None)
             with pytest.raises(ValueError, match='Resume the active fixed Evaluation'):
