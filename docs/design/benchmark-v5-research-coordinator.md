@@ -334,3 +334,36 @@ bindings enforced through the same ledger.
 [Research authority ADR](../adr/0010-keep-research-artifacts-authoritative.md) ·
 [Case batch authority](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/private_client_graph/research/benchmark_v5/batch.py#L64-L114) ·
 [Shared reservation implementation](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/private_client_graph/research/live_accounting.py#L283-L319)
+
+## Q8 · First autonomous development study
+
+Use Exact-Edge Reflector v2 against its own sealed Parallel Discovery v1
+parent. The human research objective is to determine under what documentary
+circumstances reflection removes unsupported relationships while preserving
+supported relationships, Evidence quality and graph delivery.
+
+The Coordinator independently inspects architecture specifications,
+implementation code and historical benchmark results. It formulates and
+prioritizes hypotheses, discovers adversarial axes, designs controls and
+allocates independent Cases. The objective guides the study. The Coordinator
+derives the mechanisms and shortlist from the available research context.
+
+Keep the study in development custody. Precommit the contrast, lineage,
+eligibility and interpretation criteria. Use one immutable snapshot and
+verify that the Reflector consumes the comparison parent's exact sealed
+publication. Canonical evaluation supplies the outcomes and any Evidence
+bounds. Preserve the distinction between correct false-positive removals,
+incorrect true-positive removals, Evidence changes and unavailable graphs.
+The separate untouched generalisation study retains its own population and
+authorization.
+
+### Rationale
+
+Exact-Edge v2 removed 54 false positives and three true positives in the
+full matched v4 ablation. It published 49 of 52 eligible graphs across two
+retained parents. The v4 Conditions had informed development. Fresh v5
+histories give the Coordinator independent documentary evidence with which
+to investigate the circumstances behind those outcomes. The retained-child
+interface isolates the added review stage over the same upstream publication.
+[V4 matched Reflector ablation](../agent_architectures/reflector-no-echo-ablation.md#full-matched-comparison) ·
+[V5 retained-upstream evaluation](https://github.com/alistairkung/private-client-graph/blob/5231a699eadcb94acc02a68538e2f1949635646a/docs/design/benchmark-v5-retained-upstream.md)
