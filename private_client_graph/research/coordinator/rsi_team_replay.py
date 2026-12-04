@@ -24,8 +24,7 @@ def verify_team(root: Path, directory: Path, plan: StudyPlan, history: dict) -> 
     for path in sorted((directory / 'turns').glob('*/outcome.json')):
         outcome = read_record(path)
         if outcome.get('status') == 'team_exhausted':
-            if outcome['team_phase'] != team.phase or team.remaining(team.phase):
-                raise JournalIntegrityError('Research phase stopped before exhausting its protected allowance')
+            _verify_exhaustion(path, team, outcome)
             previous = outcome
             break
         packet = Packet.model_validate(read_record(path.with_name('request.json')))
@@ -54,6 +53,15 @@ def verify_team(root: Path, directory: Path, plan: StudyPlan, history: dict) -> 
         previous = outcome
     _verify_team_terminal(directory, previous, decision)
     return decision
+
+
+def _verify_exhaustion(path: Path, team: TeamState, outcome: dict) -> None:
+    if outcome['team_phase'] != team.phase or team.remaining(team.phase):
+        raise JournalIntegrityError('Research phase stopped before exhausting its protected allowance')
+    turn = path.parent
+    if (any(item != path for item in turn.iterdir())
+            or any(item.name > turn.name for item in turn.parent.iterdir())):
+        raise JournalIntegrityError('Unexpected request or trailing turns after the exhausted research phase')
 
 
 def _verify_selection(root: Path, directory: Path, path: Path, history: dict, plan: StudyPlan, team: TeamState,

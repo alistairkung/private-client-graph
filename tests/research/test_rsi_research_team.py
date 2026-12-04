@@ -135,3 +135,27 @@ def test_team_terminal_cannot_claim_a_scientific_decline_without_native_handoff(
         _verify_team_terminal(tmp_path, record('selection', status='rejected'), None)
     previous = record('selection', 'decide_research', {'team_decline': True, 'interpretation': 'A conclusion.'})
     _verify_team_terminal(tmp_path, previous, None)
+
+
+@pytest.mark.parametrize('trailing', ['following-outcome', 'undispatched-request', 'same-turn-response'])
+def test_exhaustion_replay_rejects_unverified_trailing_artifacts(tmp_path, trailing):
+    from private_client_graph.research.coordinator.rsi_team_replay import _verify_exhaustion
+
+    team = TeamState(ALLOWANCE)
+    team.consume(record('direction', status='rejected'))
+    team.consume(record('direction', status='rejected'))
+    stop = tmp_path / '000002'
+    stop.mkdir()
+    outcome = {'status': 'team_exhausted', 'team_phase': 'direction'}
+    receipt = stop / 'outcome.json'
+    receipt.write_text('{}')
+    _verify_exhaustion(receipt, team, outcome)
+    if trailing == 'same-turn-response':
+        artifact = stop / 'response.json'
+    else:
+        later = tmp_path / '000003'
+        later.mkdir()
+        artifact = later / ('outcome.json' if trailing == 'following-outcome' else 'request.json')
+    artifact.write_text('{}')
+    with pytest.raises(JournalIntegrityError, match='trailing turns'):
+        _verify_exhaustion(receipt, team, outcome)
