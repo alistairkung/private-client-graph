@@ -1,0 +1,116 @@
+import json
+from decimal import Decimal
+from time import monotonic
+
+import httpx
+import pytest
+
+from private_client_graph.research.artifacts import BudgetExceeded
+from private_client_graph.rsi.deepseek_relay import DeepSeekRelay, constrained_request
+from private_client_graph.rsi.live_authority import Approval, LiveLedger, LivePlan, maximum_usd
+
+
+def _plan():
+    return LivePlan(snapshot='a' * 64, synthetic_cases=('a', 'b', 'c'), implementation_sha256='b' * 64,
+                    independent_contract_sha256='c' * 64, run_code_sha256='d' * 64)
+
+
+def _body(model='deepseek-v4-pro'):
+    return {'model': model, 'messages': [{'role': 'user', 'content': 'A synthetic request.'}]}
+
+
+def _success(request):
+    body = json.loads(request.content)
+    packet = {'id': 'fixture', 'model': body['model'], 'choices': [],
+              'usage': {'prompt_tokens': 100, 'completion_tokens': 20, 'prompt_cache_hit_tokens': 10}}
+    if body['stream']:
+        return httpx.Response(200, content=f'data: {json.dumps(packet)}\n\ndata: [DONE]\n\n')
+    return httpx.Response(200, json=packet)
+
+
+def test_phase_reserves_all_attempts_and_keeps_evaluation_capacity(tmp_path):
+    plan = _plan()
+    with pytest.raises(ValueError, match='Explicit owner approval'):
+        LiveLedger.authorize(tmp_path, plan, Approval(plan_sha256='e' * 64, owner_reference='test'))
+    ledger = LiveLedger.authorize(tmp_path, plan, Approval(plan_sha256=plan.digest, owner_reference='mock'))
+    dispatched = []
+
+    def substitute(request):
+        before = ledger.summary()
+        assert before['attempts'] == len(dispatched) + 1
+        assert before['receipted_attempts'] == len(dispatched)
+        assert len(list((tmp_path / 'receipts').glob('*.request.json'))) == before['attempts']
+        assert request.url == 'https://api.deepseek.com/chat/completions'
+        assert request.headers['Authorization'] == 'Bearer fixture-key'
+        assert 'fixture-key' not in request.content.decode()
+        dispatched.append(json.loads(request.content))
+        return _success(request)
+
+    with httpx.Client(transport=httpx.MockTransport(substitute)) as client:
+        relay = DeepSeekRelay(client, 'fixture-key', ledger)
+        with pytest.raises(BudgetExceeded, match='phase is closed'):
+            relay.send('coding', _body(), deadline=monotonic() + 5)
+        ledger.begin('coding')
+        for _ in range(12):
+            relay.send('coding', _body(), deadline=monotonic() + 5)
+        with pytest.raises(BudgetExceeded, match='allowance exhausted'):
+            relay.send('coding', _body(), deadline=monotonic() + 5)
+        assert len(dispatched) == 12
+        for phase, calls in [('parent', 3), ('candidate', 6)]:
+            ledger.begin(phase)
+            for _ in range(calls):
+                relay.send(phase, _body('deepseek-flash'), deadline=monotonic() + 5)
+        with pytest.raises(BudgetExceeded):
+            relay.send('candidate', _body('deepseek-flash'), deadline=monotonic() + 5)
+    report = ledger.summary()
+    assert report['attempts'] == 21 and report['usage_reconciled']
+    assert report['reported_input_tokens'] == 2100 and report['reported_output_tokens'] == 420
+    assert maximum_usd() == Decimal('0.82427904')
+    assert 'fixture-key' not in ''.join(path.read_text() for path in (tmp_path / 'receipts').glob('*.json'))
+
+
+@pytest.mark.parametrize('provider_response', [httpx.Response(429), httpx.Response(200, content='data: [DONE]')])
+def test_uncertain_or_rejected_dispatch_is_never_retried(tmp_path, provider_response):
+    plan = _plan()
+    ledger = LiveLedger.authorize(tmp_path, plan, Approval(plan_sha256=plan.digest, owner_reference='mock'))
+    ledger.begin('coding')
+    called = []
+
+    def mock(request):
+        called.append(request.url)
+        return provider_response
+
+    with httpx.Client(transport=httpx.MockTransport(mock)) as client:
+        relay = DeepSeekRelay(client, 'fixture-key', ledger)
+        for _ in range(2):
+            with pytest.raises(BudgetExceeded):
+                relay.send('coding', _body(), deadline=monotonic() + 5)
+    assert len(called) == ledger.summary()['attempts'] == 1
+    assert not ledger.summary()['usage_reconciled']
+    assert (tmp_path / 'stop.json').is_file()
+
+
+def test_gateway_limits_model_tools_content_and_completion_tokens():
+    forwarded = constrained_request('coding', {**_body(), 'max_tokens': 100_000, 'thinking': {'type': 'enabled'},
+                                               'base_url': 'https://ignored.invalid'})
+    assert forwarded['thinking'] == {'type': 'disabled'} and forwarded['max_tokens'] == 4096
+    assert forwarded['stream_options'] == {'include_usage': True}
+    assert 'base_url' not in forwarded
+    with pytest.raises(BudgetExceeded, match='model'):
+        constrained_request('coding', _body('deepseek-flash'))
+    with pytest.raises(BudgetExceeded, match='function tools'):
+        constrained_request('coding', {**_body(), 'tools': [{'type': 'web_search'}]})
+    with pytest.raises(BudgetExceeded, match='envelope'):
+        constrained_request('coding', {**_body(), 'messages': [{'role': 'user', 'content': 'x' * 32768}]})
+
+
+def test_receipt_without_expected_usage_is_closed(tmp_path):
+    plan = _plan()
+    ledger = LiveLedger.authorize(tmp_path, plan, Approval(plan_sha256=plan.digest, owner_reference='mock'))
+    ledger.begin('parent')
+    with httpx.Client(transport=httpx.MockTransport(
+            lambda _: httpx.Response(200, json={'model': 'deepseek-flash', 'choices': []}))) as client:
+        relay = DeepSeekRelay(client, 'fixture-key', ledger)
+        with pytest.raises(BudgetExceeded, match='reconcile'):
+            relay.send('parent', _body('deepseek-flash'), deadline=monotonic() + 5)
+    assert ledger.summary()['attempts'] == 1 and not ledger.summary()['usage_reconciled']
