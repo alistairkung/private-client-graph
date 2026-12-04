@@ -2,7 +2,7 @@
 
 Design draft. The owner resolves one consequential question at a time. Each
 agreed decision, rationale, constraint and implication is recorded here and
-pushed before the next question. Q1 through Q5 are agreed. Q6 is open.
+pushed before the next question. Q1 through Q6 are agreed. Q7 is open.
 
 ## Research objective
 
@@ -384,3 +384,79 @@ Evaluation. The Coordinator justifies the amount and breadth of confirmation
 and regression coverage for each claim and promotion decision. If independent
 evidence falls short within the grant, preserve the narrower findings and
 apply the original promotion and generalization requirements.
+
+## Q6 — What engineering authority does RSI have?
+
+**Agreed decision**. Give OpenCode broad modification authority across the
+candidate application by default, within the standing research mandate.
+Keep prior human-developed PCG solutions outside the agent research context
+and trusted research infrastructure outside the editable environment. Keep
+the application contract, protected semantics,
+trusted tests, Evaluation, credentials, authorization and accounting under
+their existing authority. Candidate code may refactor architecture, add or
+remove modules, change internal data structures, prompts and orchestration,
+and add or revise development tests. The pilot's file-by-file allowlist is
+specific to that feasibility intervention.
+
+The Coordinator owns the hypothesis, intervention specification, experimental
+controls and observable acceptance criteria. OpenCode owns implementation,
+debugging, refactoring and development testing within those commitments. It
+can return capability requirements and blockers. The Coordinator may request
+provisioning, revise implementation guidance or choose another authorized
+recovery. A material change to the scientific intervention requires an
+appropriately revised experimental commitment.
+
+### Independent test authority
+
+Candidate-owned development tests provide engineering feedback. Independently
+controlled application regression tests protect the application contract.
+Independently controlled intervention acceptance tests verify the agreed
+observable behavior. The trusted controller determines admission from the
+required checks on the sealed candidate and exact runtime. Candidate-authored
+test outcomes are separate from that admission evidence.
+
+### Capability provisioning
+
+Let RSI discover and request general-purpose libraries, model assets and local
+services within the standing policy and research grant. Supply neutral
+documentation and capability discovery. Keep subsequent PCG architectures,
+human research findings and historical dependency choices out of the candidate
+context. The initial catalogue describes available capabilities and leaves
+the choice of engineering techniques to RSI. The catalogue can grow through
+requests under the standing policy.
+
+Trusted provisioning verifies approved sources, artifact identities and
+hashes, dependency closure, runtime compatibility, resource limits and
+service configuration. Bind admitted capabilities to the immutable
+candidate runtime and independent test receipts. Use isolated, bounded
+local services and disposable execution state consistent with Q5. Account
+for provider calls, local compute, provisioning overhead, initialization,
+storage and service usage under the applicable research and operational
+measurement contracts.
+
+### Recovery and authority
+
+Return actionable diagnostics for denied capabilities, failed builds and
+failed tests, filtered for the receiving role. Allow autonomous recovery
+within existing authority. The trusted host owns provisioning policy,
+isolation, protected contracts and permission grants. Expanding standing
+authority requires explicit owner approval. Routine decisions within the
+grant belong to RSI.
+
+V1 prioritizes a useful, extensible capability environment. Record which
+capabilities are unavailable and give the Coordinator a chance to adapt the
+research direction within the grant.
+
+### Rationale and implementation implications
+
+PR #278 provides hash-locked CPU package provisioning and runtime admission.
+Local model asset and vector service rehearsals at `798abb48` and `c265e373`
+exercise pinned offline assets and a disposable service. The local native
+dispatch at `d60bcc9f` can launch an owner-precommitted coding job and settle
+it on the Coordinator ledger. The test-authority follow-up at `fd668e69`
+separates development, regression and acceptance testing after a live
+attempt sealed an implementation whose test edit exceeded the pilot's scope.
+Reuse these boundaries and integrate them through the Coordinator. Treat
+the limits of the standalone lanes as capability evidence for the design.
+[Published package provisioning](https://github.com/alistairkung/private-client-graph/blob/cda54e8be44a612dcc737b4cd6b0a15c2c2b0592/docs/workflows/rsi-capability-provisioning.md#owner-command-and-protected-evaluation) ·
+[Published implementation contract](https://github.com/alistairkung/private-client-graph/blob/2e5411a3a294a267270e687e7c1ceeb59f98d6ea/private_client_graph/rsi/contracts.py#L23-L43)
