@@ -15,8 +15,10 @@ from private_client_graph.research.retained_inputs import value_digest
 
 from .contracts import Commit, Contract, Digest, Resources
 from .sandbox import OutputLimit, Pipe, isolated, write_input
+from .provisioning.model_assets import StagedModelAssets
 
 Completion = Callable[[dict[str, Any]], dict[str, Any]]
+LocalSearch = Callable[[dict[str, Any]], list[dict[str, Any]]]
 
 
 class Admission(Contract):
@@ -56,19 +58,20 @@ class Observation(Contract):
 
 
 def execute(repository: Path, admission: Admission, sources: list[Source], model: str,
-            remaining_calls: int, deadline: float, provider: Completion) -> Observation:
+            remaining_calls: int, deadline: float, provider: Completion, *,
+            model_assets: StagedModelAssets | None = None, vector_search: LocalSearch | None = None) -> Observation:
     source_payload = [item.model_dump(mode='json') for item in sources]
     commitment = value_digest(source_payload)
     exchanges: list[Exchange] = []
     outcome: Outcome = 'validation_failure'
     prediction = None
     try:
-        with isolated(repository, admission.candidate, f'sha256:{admission.image}') as sandbox:
+        with _candidate_sandbox(repository, admission, model_assets) as sandbox:
             with sandbox.exec('python', '-m', 'private_client_graph.candidate', interactive=True,
                               stderr=subprocess.DEVNULL) as process:
                 try:
                     prediction = _conversation(process, source_payload, model, remaining_calls, provider,
-                                               exchanges, deadline)
+                                               exchanges, deadline, vector_search)
                     build_canonical_state(prediction.relationships, sources=sources)
                     outcome = 'scored'
                 finally:
@@ -86,8 +89,16 @@ def execute(repository: Path, admission: Admission, sources: list[Source], model
                        outcome=outcome, exchanges=tuple(exchanges))
 
 
+def _candidate_sandbox(repository: Path, admission: Admission, model_assets: StagedModelAssets | None):
+    image = f'sha256:{admission.image}'
+    if model_assets is None:
+        return isolated(repository, admission.candidate, image)
+    return isolated(repository, admission.candidate, image, model_assets=model_assets)
+
+
 def _conversation(process: subprocess.Popen, sources: list[dict], model: str, cap: int,
-                  provider: Completion, exchanges: list[Exchange], deadline: float) -> SourcedExtractionResult:
+                  provider: Completion, exchanges: list[Exchange], deadline: float,
+                  vector_search: LocalSearch | None = None) -> SourcedExtractionResult:
     assert process.stdout is not None and process.stdin is not None
     _send(process, {'sources': sources}, deadline)
     output = Pipe(process.stdout, deadline)
@@ -102,6 +113,10 @@ def _conversation(process: subprocess.Popen, sources: list[dict], model: str, ca
             if exchange.disposition != 'substituted':
                 raise subprocess.CalledProcessError(1, 'candidate model request declined')
             _send(process, {'response': exchange.response}, deadline)
+        elif set(packet) == {'kind', 'body'} and packet['kind'] == 'vector_search':
+            if vector_search is None or not isinstance(packet['body'], dict):
+                raise ValueError('Vector service is outside the case authority')
+            _send(process, {'hits': vector_search(packet['body'])}, deadline)
         elif set(packet) == {'kind', 'prediction'} and packet['kind'] == 'prediction':
             prediction = SourcedExtractionResult.model_validate(packet['prediction'])
             process.stdin.close()

@@ -99,3 +99,33 @@ commitments to the model manifest and exact image, and independent
 verification and accounting at the mount boundary. Any future fetcher
 would need pinned public source and redirect policy, bounded ingress, and
 a scratch-volume quota.
+
+## Bound case capability rehearsal
+
+The trusted owner-side `rsi.capability_binding` module can prepare one
+exact binding for an already admitted candidate. The binding commits the
+candidate, tree, runtime, existing test identity, approved model manifest
+and optional pinned synthetic vector service. The case entry point
+revalidates the admission and compares the whole binding with the owner
+digest before starting workers.
+
+Model files come from hash verification and mount read-only at
+`/rsi-model-assets` in a network-disabled candidate sandbox. The image
+must match the catalogue platform. The candidate can ask for a bounded
+vector search over its existing stdio protocol. The trusted owner process
+mediates that request through a separate network-disabled service with
+a fixed worker, configuration and synthetic seed. The candidate receives
+no Docker socket, service endpoint or host path. The remaining Case time
+also bounds the service request.
+
+The case receipt records the immutable capability binding, model storage,
+search dispositions and hits, and the validated graph observation. Each
+Case starts fresh capability state. A protected Docker rehearsal used the
+pinned Linux Arm64 runtime, verified the retained tokenizer in the
+candidate, and reproduced the same receipt across two isolated Cases.
+
+This capability path only receives substituted model responses. It
+mounts approved data and exercises the synthetic service without changing
+the executable Python startup-hook policy. Integrating it with a live
+Evaluation grant requires resource and capability-specific test admission,
+a reusable service seed policy, and operational resource accounting.

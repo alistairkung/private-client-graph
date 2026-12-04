@@ -18,7 +18,7 @@ from ..sandbox import Pipe, write_input
 from . import _vector_worker as worker
 
 _IMAGE = '4f5d923c9dcea037f57bda425dd209f3ec643da2f0b74227f68d09dab0b3bb36'
-_PLATFORM = 'linux/arm64'
+_PLATFORM: Literal['linux/arm64'] = 'linux/arm64'
 _WORKER_SHA256 = '3e6d1c31e28b1974cec132fbf048c1f55b5279b019e3f7474f11d0e25d0b84db'
 _WORKER_BYTES = 32 * 1024
 _CONFIG_SHA256 = '5d846e43bc43c3dae9e1ca00203a36130765568fb819a6647f32de59ea007956'
@@ -62,12 +62,18 @@ class VectorService:
         assert process.stdout is not None
         self._output = Pipe(process.stdout, deadline, worker.FRAME_BYTES * (worker.MAX_QUERIES + 1))
 
-    def search(self, vector: list[float] | tuple[float, ...], top_k: int) -> tuple[VectorHit, ...]:
+    def search(self, vector: list[float] | tuple[float, ...], top_k: int, *,
+               case_deadline: float | None = None) -> tuple[VectorHit, ...]:
         if self._remaining == 0:
             raise ValueError('Vector-service query ceiling reached')
         query, limit = worker.request({'kind': 'search', 'vector': vector, 'top_k': top_k})
+        now = monotonic()
+        deadline = min(self._deadline, now + worker.REQUEST_SECONDS)
+        if case_deadline is not None:
+            deadline = min(deadline, case_deadline)
+        if now >= deadline:
+            raise TimeoutError('Vector-service deadline reached before dispatch')
         self._remaining -= 1
-        deadline = min(self._deadline, monotonic() + worker.REQUEST_SECONDS)
         assert self._process.stdin is not None
         write_input(self._process.stdin,
                     worker.frame({'kind': 'search', 'vector': query, 'top_k': limit}), deadline)
@@ -100,6 +106,10 @@ class VectorService:
             raise ValueError('Vector service emitted an unsolicited frame')
         if self._process.wait(timeout=max(0, self._deadline - monotonic())):
             raise RuntimeError('Vector service exited unsuccessfully')
+
+
+def synthetic_vector_service_identity() -> VectorServiceIdentity:
+    return _rehearsal_inputs()[3]
 
 
 @contextmanager
@@ -166,7 +176,7 @@ def _verify_image(docker: list[str], identity: VectorServiceIdentity) -> None:
 
 
 def _stage_mounts(workspace: Path, config: bytes, seed: bytes) -> list[str]:
-    mounts = []
+    mounts: list[str] = []
     for basename, content in (('service-config.json', config), ('service-seed.bin', seed)):
         file = workspace / basename
         file.write_bytes(content)
