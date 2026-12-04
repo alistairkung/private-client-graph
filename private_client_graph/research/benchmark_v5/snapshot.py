@@ -127,7 +127,7 @@ def release_snapshot(root: Path, digest: str, *, owner_reference: str) -> None:
         raise ValueError('Only untouched populations require an exposure record')
     root = private_root(root)
     path = root / 'v5-releases' / f'{digest}.json'
-    with locked(root / '.v5-snapshot.lock'):
+    with locked(root / '.v5-untouched-execution.lock'), locked(root / '.v5-snapshot.lock'):
         put_record(path, {'snapshot': digest, 'cases': [identity for identity, _ in snapshot.roster],
                           'owner_reference': owner_reference, 'scope': 'development'})
 
