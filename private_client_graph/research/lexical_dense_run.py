@@ -83,6 +83,7 @@ class LexicalDenseDerivation:
     prepared: PreparedReconciliation | None = None
     trace: RetrievedContext | None = None
     timing: LexicalDenseTiming | None = None
+    fused: tuple[FusedQuery, ...] = ()
 
 
 _VERIFICATION_TIMINGS: ContextVar[dict[str, LexicalDenseTiming] | None] = ContextVar(
@@ -199,7 +200,7 @@ def _derive(
         ),
     )
     receipt = _receipt(base, ranked, trace, prepared, tuple(source.id for source in packet.sources))
-    return LexicalDenseDerivation(receipt, replace(prepared, retrieval_timings=trace.timings), trace, timing)
+    return LexicalDenseDerivation(receipt, replace(prepared, retrieval_timings=trace.timings), trace, timing, ranked.fused)
 
 
 @dataclass(frozen=True)
@@ -272,6 +273,7 @@ def _native_ranking_digest(rankings: dict[str, tuple[RankedPassage, ...]]) -> st
 
 
 def _relationship_rank_digest(rankings: tuple[RankedQuery, ...], source_ids: tuple[str, ...]) -> str:
+    # The shared fusion supplies assembly order. Commit the numeric best ranks as well without changing its contract.
     ordered = best_rank_fusion(rankings, {source_id: index for index, source_id in enumerate(source_ids)})
     best: dict[RelationshipTriple, dict[SourceInterval, int]] = {relationship: {} for relationship in ordered}
     for row in rankings:

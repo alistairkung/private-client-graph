@@ -124,11 +124,13 @@ def _characterize_arm(bundle: Bundle, plan: RunPlan, retrieval: FrozenLexicalDen
     scores = {name: _metric_bounds(row.qualified_graph.f1, row.semantic.score_bounds.model_dump())
               for name, row in controls.items()}
     scores['lexical_dense'] = _metric_bounds(summary.qualified.f1, semantic.get('score_bounds', {}))
+    settled = _semantic_settled(semantic)
     cache_cost, uncached_cost = _normalized_costs(attempts, controls, plan)
     savings = _matched_input_savings(attempts['hybrid'], attempts['lexical_dense'], arm.input_savings_exclusions)
     compatible = _serving_models_match(attempts['hybrid'], attempts['lexical_dense'])
     comparison = ArmComparison(
-        scores['hybrid'], scores['lexical_dense'], cache_cost['hybrid'], cache_cost['lexical_dense'], savings,
+        scores['hybrid'], _progression_treatment_scores(scores['lexical_dense'], settled=settled),
+        cache_cost['hybrid'], cache_cost['lexical_dense'], savings,
         summary.consensus.f1 == controls['hybrid'].u8.f1 == 1,
         tuple(transitions['hybrid']['newly_unavailable']), compatible_model=compatible,
     )
@@ -137,7 +139,7 @@ def _characterize_arm(bundle: Bundle, plan: RunPlan, retrieval: FrozenLexicalDen
         'condition_count': summary.combined.inputs, 'qualified_condition_count': summary.qualified.inputs,
         'scores': {name: {key: asdict(bound) for key, bound in values.items()} for name, values in scores.items()},
         'deltas': {name: _deltas(scores[name], scores['lexical_dense']) for name in COMPARATORS},
-        'semantic_state': semantic['state'], 'semantic_settled': _semantic_settled(semantic),
+        'semantic_state': semantic['state'], 'semantic_settled': settled,
         'unsettled_credit_bounds': semantic.get('score_bounds'),
         'availability': transitions,
         'publication': {name: {key: asdict(value) for key, value in _publication(detail).items()}
@@ -160,6 +162,10 @@ def _characterize_arm(bundle: Bundle, plan: RunPlan, retrieval: FrozenLexicalDen
         'semantic_operations': semantic.get('operations'),
         'retrieval': _retrieval_diagnostics(bundle, plan, retrieval, details),
     }, comparison
+
+
+def _progression_treatment_scores(scores: dict[str, Bounds], *, settled: bool) -> dict[str, Bounds]:
+    return scores if settled else {'qualified_graph_f1': scores['qualified_graph_f1']}
 
 
 def _normalized_costs(attempts: dict[str, dict[str, dict]], controls: dict[str, ArchitectureBaselineRow], plan: RunPlan

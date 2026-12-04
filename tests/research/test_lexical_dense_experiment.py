@@ -3,6 +3,20 @@ from private_client_graph.research.evidence_quality import ProofMatch, ProofRout
 from private_client_graph.research.source_passages import SourceInterval
 
 
+def test_pending_semantic_bounds_cannot_pass_q8_quality_gates():
+    from decimal import Decimal
+
+    from private_client_graph.research.retrieval_progression import ArmComparison, Bounds, evaluate_progression
+    from private_client_graph.workbench.lexical_dense_experiment import _progression_treatment_scores
+
+    perfect = {key: Bounds.point('1') for key in ('qualified_graph_f1', 'evidence_adjusted_f1',
+        'evidence_support', 'proof_completion', 'multi_source_coverage')}
+    treatment = _progression_treatment_scores(perfect, settled=False)
+    pending = ArmComparison(perfect, treatment, Bounds.point('1'), Bounds.point('.7'), Decimal('.2'), True, ())
+    assert evaluate_progression((pending, pending)).outcome == 'inconclusive'
+    assert _progression_treatment_scores(perfect, settled=True) == perfect
+
+
 def test_retrieval_comparison_distinguishes_recovered_combined_proof_and_rendered_span_overlap():
     from private_client_graph.research.lexical_dense_diagnostics import compare_retrieval_coverage
 

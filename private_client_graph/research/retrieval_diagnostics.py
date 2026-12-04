@@ -1,4 +1,4 @@
-"""Evaluator-only documentary coverage over a replayed BM25 Condition."""
+"""Evaluator-only documentary coverage over a replayed retrieval Condition."""
 import argparse
 import json
 from collections.abc import Sequence, Set
@@ -14,6 +14,7 @@ from .benchmark_v4 import BenchmarkWorkload, configured_custody, load_workload
 from .benchmark_v4_discovery_origin import DiscoveryOrigin
 from .evidence_quality import ProofMatch, match_proof_routes
 from .dense_contracts import DenseRetrievalReceipt, FrozenDenseRetrievalPlan
+from .lexical_dense_run import LexicalDenseDerivation
 from .retrieval_execution import inspect_registered_retrieval
 from .retrieved_context_strategy import RetrievedContext
 from .source_passages import SourceInterval
@@ -75,6 +76,12 @@ def diagnose_condition(bundle: Bundle, workload: BenchmarkWorkload, condition_id
     if isinstance(receipt, DenseRetrievalReceipt):
         report.pop('relationships_with_selected_hits')
         report.update(_dense_selection_diagnostics(trace, len(query_keys)))
+    if isinstance(derived, LexicalDenseDerivation):
+        report['rankings'] = [
+            {'query_id': row.query.id, 'hits': [dict(interval=asdict(hit.interval),
+                score=[hit.score.numerator, hit.score.denominator]) for hit in row.passages]}
+            for row in derived.fused
+        ]
     qualified_by_sample = dict(zip((item.sample_id for item in workload.roster.inputs[:-1]), workload.qualified, strict=True))
     if condition_id in qualified_by_sample:
         proofs = match_proof_routes(qualified_by_sample[condition_id].frozen.saved, None)
@@ -156,6 +163,8 @@ def _recorded_timing(bundle: Bundle, condition_id: str) -> dict | None:
 
 
 def main() -> None:
+    from private_client_graph.workbench.historical_retrieval import read_historical_diagnostics
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run', type=Path)
     parser.add_argument('condition', help='Frozen sample ID, such as v4_a0')
@@ -163,8 +172,11 @@ def main() -> None:
     custody = configured_custody()
     if custody is None:
         parser.error('Configure the private Benchmark v4 custody before inspecting retrieval')
-    print(json.dumps(diagnose_condition(Bundle.open(args.run), load_workload(custody), args.condition),
-                     indent=2, ensure_ascii=False, allow_nan=False))
+    bundle = Bundle.open(args.run)
+    historical = read_historical_diagnostics(bundle, [args.condition])
+    result = (historical[args.condition] if historical is not None
+              else diagnose_condition(bundle, load_workload(custody), args.condition))
+    print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))
 
 
 if __name__ == '__main__':

@@ -15,29 +15,40 @@ if TYPE_CHECKING:
     from .run_inspection import RunDetail
 
 _UNAVAILABLE = 'Exact historical retrieval replay is unavailable. Sealed canonical results remain in the architecture leaderboard.'
+_RUNTIME_UNAVAILABLE = 78
 _READ = """
 import json
 from pathlib import Path
 import sys
 sys.path.insert(0, str(Path.cwd()))
 from private_client_graph.research.artifacts import Bundle
+from private_client_graph.research.retrieval_execution import verify_registered_binding
 from private_client_graph.workbench.artifacts import artifact_digest
 
 view, root, run_id, experiment, conditions = sys.argv[1:]
 root = Path(root)
+bundle = Bundle.open(root / run_id)
+try:
+    verify_registered_binding(bundle.plan.retrieval)
+except (OSError, ValueError):
+    sys.exit(78)
 if view == 'detail':
     from private_client_graph.workbench.run_inspection import read_run
     print(read_run(root, experiment, run_id).model_dump_json())
 elif view == 'diagnostics':
     from private_client_graph.research.benchmark_v4 import configured_custody, load_workload
     from private_client_graph.research.retrieval_diagnostics import diagnose_condition
-    bundle = Bundle.open(root / run_id)
     workload = load_workload(configured_custody())
     rows = {condition: diagnose_condition(bundle, workload, condition) for condition in json.loads(conditions)}
     print(json.dumps({'digest': artifact_digest(bundle.path), 'rows': rows}, allow_nan=False))
 else:
     raise ValueError('Unknown historical replay view')
 """
+
+
+class HistoricalReplayUnavailable(ValueError):
+    def __init__(self) -> None:
+        super().__init__(_UNAVAILABLE)
 
 
 def read_historical_run(bundle: Bundle, experiment_id: str, digest: str) -> 'RunDetail | None':
@@ -73,7 +84,7 @@ def _needs_original_verifier(bundle: Bundle) -> bool:
         return False
     try:
         verify_registered_binding(plan.retrieval)
-    except ValueError:
+    except (OSError, ValueError):
         return True
     return False
 
@@ -82,7 +93,7 @@ def _read_original(bundle: Bundle, view: str, experiment: str, conditions: Seque
     checkout = Path(os.getenv('PCG_HISTORICAL_RETRIEVAL_CHECKOUT', ''))
     interpreter = Path(os.getenv('PCG_HISTORICAL_RETRIEVAL_PYTHON', ''))
     if not (checkout.is_absolute() and checkout.is_dir() and interpreter.is_absolute() and interpreter.is_file()):
-        raise ValueError(_UNAVAILABLE)
+        raise HistoricalReplayUnavailable()
     environment = {name: os.environ[name] for name in ('PATH', 'PCG_BENCHMARK_V4_CUSTODY', 'PCG_DENSE_MODEL_DIR')
                    if name in os.environ}
     try:
@@ -91,7 +102,9 @@ def _read_original(bundle: Bundle, view: str, experiment: str, conditions: Seque
              bundle.path.name, experiment, json.dumps(list(conditions))],
             cwd=checkout, env=environment, capture_output=True, text=True, check=False, timeout=300)
     except (OSError, subprocess.TimeoutExpired) as error:
-        raise ValueError(_UNAVAILABLE) from error
+        raise HistoricalReplayUnavailable() from error
+    if process.returncode == _RUNTIME_UNAVAILABLE:
+        raise HistoricalReplayUnavailable()
     if process.returncode != 0:
-        raise ValueError(_UNAVAILABLE)
+        raise ValueError('Historical retrieval integrity verification failed in the configured original verifier')
     return process.stdout

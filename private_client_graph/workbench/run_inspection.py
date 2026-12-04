@@ -110,6 +110,19 @@ class RunDetail(BaseModel):
         json_schema_extra={'x-typescript-optional': True})
 
 
+def read_available_runs(root: Path, experiment_id: str) -> list[RunDetail]:
+    from .historical_retrieval import HistoricalReplayUnavailable
+
+    runs = []
+    for identity in read_experiment(root, experiment_id).run_ids:
+        try:
+            runs.append(read_run(root, experiment_id, identity))
+        except HistoricalReplayUnavailable:
+            # The individual Run read explains the unavailable runtime and links to its sealed evaluation.
+            continue
+    return runs
+
+
 def read_run(root: Path, experiment_id: str, identity: str) -> RunDetail:
     workspace = read_experiment(root, experiment_id)
     if identity not in workspace.run_ids:

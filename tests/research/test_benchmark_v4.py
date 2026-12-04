@@ -1117,6 +1117,12 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
             saved = save_draft(tmp_path, workspace.id, DraftUpdate(request_id=f'dense-draft-{arm}',
                 expected_revision=revision, configuration=configuration))
             revision = saved.revision
+            if judge_mode == 'lexical_dense' and arm == 'A':
+                from private_client_graph.workbench.run_planning import preview_run
+
+                preview_timing = {}
+                preview_run(configuration, tmp_path, retrieval_profile=preview_timing)
+                assert preview_timing['phase'] == 'preview' and preview_timing['matrix_builds'] == 35
             frozen = create_and_approve(f'dense-{arm}', revision)
             bundle = Bundle.open(tmp_path / frozen.id)
             assert len(bundle.plan.retrieval.conditions) == 35
@@ -1147,16 +1153,48 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
             detail = read_run(tmp_path, workspace.id, frozen.id)
             assert len(detail.observations) == 35 and detail.lifecycle == 'complete'
             assert detail.benchmark_v4.consensus.inputs == 1
+            if judge_mode == 'lexical_dense' and arm == 'A':
+                from private_client_graph.research.digests import value_digest
+                from private_client_graph.research.retrieval_diagnostics import diagnose_condition
+
+                report = diagnose_condition(bundle, workload, 'v4_u8')
+                assert report['rankings']
+                ranks = [(row['query_id'], [(hit['interval'], hit['score']) for hit in row['hits']])
+                         for row in report['rankings']]
+                assert value_digest(ranks) == report['receipt']['rankings_sha256']
         assert len(extraction_calls) == 140 and len(reconciliations) == 70
+        if judge_mode == 'lexical_dense':
+            from private_client_graph.research.live_accounting import task_state
+
+            tampered = create_and_approve('tampered-after-approval', revision)
+            bundle = Bundle.open(tmp_path / tampered.id)
+            task_before = task_state(bundle.task_ledger)
+            encode = encoder.encode
+
+            def changed_rows(texts):
+                rows = encode(texts)
+                rows.vectors[:, 0] = 0
+                rows.vectors[:, 1] = 1
+                return rows
+
+            # Preserve agent, package and runtime identity. Replace native results at worker dispatch.
+            with monkeypatch.context() as scoped:
+                scoped.setattr(encoder, 'encode', changed_rows)
+                run_launched()
+            assert events[-1][0] == 'failed'
+            assert bundle.attempt_count == 0 and task_state(bundle.task_ledger) == task_before
+            assert len(extraction_calls) == 140 and len(reconciliations) == 70 and len(judge_calls) == 3
         if judge_mode == 'dense':
             import shlex
             import sys
+            from private_client_graph.workbench.run_inspection import read_available_runs
 
             monkeypatch.setattr(encoder, 'environment', {'fixture': 'different-runtime'})
             monkeypatch.delenv('PCG_HISTORICAL_RETRIEVAL_CHECKOUT', raising=False)
             monkeypatch.delenv('PCG_HISTORICAL_RETRIEVAL_PYTHON', raising=False)
             with pytest.raises(ValueError, match='Exact historical retrieval replay is unavailable'):
                 read_run(tmp_path, workspace.id, frozen.id)
+            assert first.id in {run.id for run in read_available_runs(tmp_path, workspace.id)}
 
             # Substitute only the external archived verifier process.
             legacy_detail = tmp_path / 'legacy-detail.json'

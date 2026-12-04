@@ -33,8 +33,8 @@ from .workspace_contracts import CopyRunDraft, DraftUpdate, FreezeRun, RunConfig
 from .workspaces import experiment_path, read_experiment, run_is_archived, save_draft, workspace_lock, read_record, write_record
 
 
-def preview_run(configuration: RunConfiguration, root: Path) -> Preview:
-    return _planned_run(configuration, root)[0]
+def preview_run(configuration: RunConfiguration, root: Path, *, retrieval_profile: dict | None = None) -> Preview:
+    return _planned_run(configuration, root, retrieval_profile=retrieval_profile)[0]
 
 
 def _planned_run(configuration: RunConfiguration, root: Path, *, run_id: str = 'preview',
