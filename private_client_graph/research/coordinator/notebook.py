@@ -14,12 +14,70 @@ _ADVANCES = frozenset({'commit_round', 'commission', 'await_case', 'assess_case'
                        'implement_rsi', 'promote_candidate'})
 
 
+class FixedProgress:
+    """Recognize new empirical evidence while bounding each uncommitted research interval."""
+
+    maximum_turns = 28
+    _focus_after_turns = 16
+    _focus_after_drift = 8
+    _focus_after_corrections = 6
+
+    def __init__(self) -> None:
+        self.turns = 0
+        self.drift = 0
+        self.corrections = 0
+        self.observations = 0
+        self._empirical: set[tuple[str, str, str]] = set()
+
+    def record(self, outcome: dict, *, advanced: bool) -> None:
+        if advanced:
+            self.turns = self.drift = self.corrections = self.observations = 0
+            return
+        self.turns += 1
+        rejected = outcome.get('status') in ('rejected', 'provider_attempt_unavailable')
+        self.corrections = self.corrections + 1 if rejected else 0
+        evidence = _empirical_key(outcome)
+        if evidence is not None and evidence not in self._empirical:
+            self._empirical.add(evidence)
+            self.observations += 1
+            self.drift = 0
+        else:
+            self.drift += 1
+
+    @property
+    def focus(self) -> bool:
+        return (self.turns >= self._focus_after_turns or self.drift >= self._focus_after_drift
+                or self.corrections >= self._focus_after_corrections)
+
+    @property
+    def closing(self) -> bool:
+        return self.turns >= self.maximum_turns
+
+    def context(self) -> dict:
+        return {'turns_since_experimental_advance': self.turns, 'unproductive_turns': self.drift,
+                'consecutive_corrections': self.corrections, 'new_empirical_observations': self.observations,
+                'remaining_turns_before_progress_closure': max(0, self.maximum_turns - self.turns)}
+
+
+def _empirical_key(outcome: dict) -> tuple[str, str, str] | None:
+    if outcome.get('status') != 'accepted':
+        return None
+    result = outcome['result']
+    if outcome['tool'] == 'diagnose_development' and result.get('status') == 'analyzed':
+        return ('baseline_failure', result['run_id'], result['case_id'])
+    if outcome['tool'] == 'inspect_round' and 'parent_failures' in result and 'treatment_failures' in result:
+        request = outcome['arguments']
+        return ('paired_case', request['round_id'], str(request['index']))
+    return None
+
+
 class Notebook:
     def __init__(self, directory: Path):
         self.reads: dict[str, dict] = {}
         self.entries: dict[int, dict] = {}
         self.stalled = 0
         self.rejections: list[dict] = []
+        self.fixed_progress = FixedProgress()
         advances = set()
         for path in sorted((directory / 'turns').glob('*/outcome.json')):
             turn = int(path.parent.name)
@@ -28,6 +86,7 @@ class Notebook:
             if outcome.get('status') == 'rejected':
                 self.rejections.append({'turn': turn, 'reason': outcome['reason'][:300]})
             if outcome.get('status') != 'accepted':
+                self.fixed_progress.record(outcome, advanced=False)
                 continue
             tool, result = outcome['tool'], outcome['result']
             arguments = outcome.get('arguments', {})
@@ -38,11 +97,14 @@ class Notebook:
                 self.entries[turn] = entry
             if tool == 'record_research':
                 self.entries[turn] = {'turn': turn, 'tool': tool, 'research_note': result}
+            advanced = False
             if tool in _ADVANCES:
                 identity = value_digest([tool, arguments, result])
                 if identity not in advances:
                     advances.add(identity)
                     self.stalled = 0
+                    advanced = _fixed_advance(tool, result)
+            self.fixed_progress.record(outcome, advanced=advanced)
 
     @staticmethod
     def read_key(tool: str, arguments: dict) -> str:
@@ -73,3 +135,11 @@ class Notebook:
             'research_notes': [{**entry, 'research_note': bounded(entry['research_note'], 1500)} for entry in notes],
             'recent_rejections': self.rejections[-4:],
         }
+
+
+def _fixed_advance(tool: str, result: dict) -> bool:
+    if tool == 'evaluate':
+        return 'hypothesis_disposition' in result
+    if tool == 'implement_rsi':
+        return (result.get('implementation') or {}).get('disposition') == 'passed'
+    return tool in ('commit_round', 'promote_candidate')

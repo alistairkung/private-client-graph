@@ -20,6 +20,7 @@ from .rsi_contracts import FixedCase
 from .rsi_diagnostics import case_failure_evidence
 from .rsi_rounds import admitted_runtime
 from .study import Study
+from .tool_feedback import ToolValidationError
 
 
 BRIEF = (
@@ -61,11 +62,20 @@ def brief(study: Study) -> dict:
                 continue
             references[name] = text[:1100]
         if policy is not None:
-            put_record(path, {'revision': policy.baseline, 'references': references, 'guidance': _RSI_CONTEXT})
+            put_record(path, {'revision': policy.baseline, 'references': references, 'guidance': _RSI_CONTEXT,
+                              'application_paths': _application_paths(study, policy.baseline)})
         else:
             history = [run.model_dump(mode='json', exclude={'root', 'custody'}) for run in study.plan.spec.approved_history]
             put_record(path, {'revision': study.plan.revision, 'references': references, 'approved_history': history})
     return read_record(path)
+
+
+def _application_paths(study: Study, revision: str) -> list[str]:
+    policy = study.plan.spec.rsi_study
+    assert policy is not None
+    paths = git(policy.repository, 'ls-tree', '-r', '--name-only', '-z', revision, '--',
+                'README.md', 'private_client_graph', 'docs').decode().split('\0')
+    return [path for path in paths if path.endswith(('.md', '.py'))][:80]
 
 
 def _repository_text(study: Study, name: str, candidate: str | None = None) -> str:
@@ -82,7 +92,9 @@ def _repository_text(study: Study, name: str, candidate: str | None = None) -> s
         try:
             return git(policy.repository, 'show', f'{revision}:{name}').decode()
         except (subprocess.CalledProcessError, UnicodeDecodeError):
-            raise ValueError('No text file matches that path in the admitted application') from None
+            raise ToolValidationError('inspect_document', field='path', code='unknown_application_path',
+                message='That file is absent from the selected architecture. Use an exact path from application_paths, '
+                        'or investigate the development failure profile.') from None
     if candidate is not None:
         raise ValueError('This Coordinator grant has no RSI candidate context')
     allowed = ('docs/', 'private_client_graph/', 'research/results/', 'benchmark_v3/planning/')

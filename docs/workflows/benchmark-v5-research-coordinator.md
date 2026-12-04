@@ -122,6 +122,40 @@ discretionary allowance reaches the working reserve, the worker offers
 decision and execution tools. Six further turns without progress shift the
 study to interpretation. An in-flight Case can settle before that decision.
 
+Live fixed RSI with direct DeepSeek uses a separate progress policy. It
+projects a roster-wide summary of delivery, graph and Evidence symptoms from
+the canonical baseline, with representative Cases drawn from distinct
+documentary families. The summary supports investigation of recurring
+symptoms. Case diagnosis supplies possible mechanisms and does not establish
+recurrence or causality. The repository file index comes from the sealed
+application checkout.
+
+The first usable diagnosis of a baseline Case or first canonical paired
+diagnostic for a round and Case resets the unproductive-turn counter.
+Repeated reads, routine document inspection and rejected calls do not receive
+that credit. Six consecutive corrections, eight unproductive turns, or
+sixteen turns since an experimental advance focus the menu on decisions and
+decision-relevant empirical checks. The Coordinator may commit a bounded
+comparison, try a different direction, or explain why the available
+comparisons are uninformative. Twenty-eight turns without a committed
+intervention, admitted implementation, settled Evaluation or promotion stop
+new work and leave the protected interpretation turns. Such a forced stop is
+recorded as `progress_limit`. A voluntary, justified finish can still record
+`no_useful_action`. Hard financial and deadline gates continue to apply.
+
+The Coordinator accepts one complete native tool call per turn. A complete
+rejected batch retains the original calls and sends an explicit rejection
+back for each call ID after verifying the sealed provider completion. No action from the batch is executed.
+
+An owner may separately authorize a single-use handoff from the closed
+baseline-recovery study when it produced no experimental round and its
+canonical baseline is settled. The handoff carries exact graph observations,
+valid judgments and unresolved judgments under their original contracts. It
+uses only the source's remaining authority and dispatch time and starts with a
+fresh research notebook. The approved handoff records a conservative used-time
+debit bound to the final sealed reasoning receipt. Filesystem timestamps do
+not affect the accepted allowance.
+
 Before the first round, the worker protects a standard Case, conservative
 paired evaluation capacity and final interpretation. As the study advances,
 it protects both precommitted evaluation arms and the next required serial

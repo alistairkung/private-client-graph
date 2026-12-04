@@ -3,6 +3,7 @@
 from collections.abc import Callable
 from concurrent.futures import Executor, Future
 from datetime import datetime, timezone
+from functools import cached_property
 from pathlib import Path
 from typing import Any
 
@@ -310,6 +311,12 @@ class Study:
         result['commissioning'] = _commissioning(directory)
         put_record(directory / 'result.json', result)
         return round_summary(result)
+
+    @cached_property
+    def fixed_failure_profile(self) -> dict:
+        from .rsi_diagnostics import development_failure_profile
+
+        return development_failure_profile(self)
 
     def initial_fixed_baseline(self) -> None:
         policy = self.plan.spec.rsi_study

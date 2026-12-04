@@ -1,13 +1,16 @@
 """Verify and adopt a stopped fixed RSI baseline without reopening its grant."""
 
+from datetime import datetime
+from math import ceil
 from pathlib import Path
 
 from private_client_graph.research.artifacts import Bundle, checksum
-from private_client_graph.research.benchmark_v5.evaluation import EvaluationResult, verify_native_binding
+from private_client_graph.research.benchmark_v5.evaluation import EvaluationResult, replay_bound_evaluation, verify_native_binding
 from private_client_graph.research.benchmark_v5.evidence import assessment_directory
 from private_client_graph.research.benchmark_v5.protected_rsi import (
     BaselineRecovery, GraphPublication, LiveGraphBinding, publish_rsi_graph, read_rsi_publication, runtime_digest,
 )
+from private_client_graph.research.benchmark_v5.providers import Packet, ProviderResponse
 from private_client_graph.research.benchmark_v5.snapshot import Snapshot
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, locked, put_record, read_record
 from private_client_graph.research.live_accounting import read_run_authorization
@@ -15,6 +18,7 @@ from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.research.semantic_evidence.assessment import Plan, Receipt, open_plan, read_receipt, reservation_snapshot
 
 from .authority import StudyPlan, available, open_grant, provider_available, study_ledger, verify_capacity
+from .deepseek_reasoning import sealed_reason_completion, verify_reason_request
 from .rsi_rounds import baseline_runtime
 
 
@@ -41,7 +45,7 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
     before, after = original.spec, owner.spec
     policy, current = before.rsi_study, after.rsi_study
     if (original.digest != recovery.source_grant or policy is None or policy.live is None
-            or policy.live.baseline_recovery is not None or current is None or current.live is None
+            or current is None or current.live is None
             or current.live.baseline_recovery != recovery or owner.route != original.route
             or owner.rsi_runtime != original.rsi_runtime):
         raise JournalIntegrityError('Baseline recovery differs from the original and replacement grants')
@@ -53,16 +57,11 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
             or before.dispatch_window_seconds is None or after.dispatch_window_seconds > before.dispatch_window_seconds
             or current.model_copy(update={'repository': policy.repository, 'live': policy.live}) != policy
             or current.live.model_copy(update={
-                'acceptance_file': policy.live.acceptance_file, 'baseline_recovery': None,
+                'acceptance_file': policy.live.acceptance_file, 'baseline_recovery': policy.live.baseline_recovery,
             }) != policy.live):
         raise JournalIntegrityError('Replacement changed original study commitments')
-    terminal = directory / 'terminal.json'
-    outcome = read_record(terminal)
-    if (checksum(terminal.read_bytes()) != recovery.source_terminal
-            or outcome['reason'] not in ('limits_reached', 'baseline_evaluation_failed')
-            or outcome['rounds'] or outcome['partial_rounds'] or (directory / 'cancel.json').exists()
-            or any((directory / 'turns').glob('*/request.json'))):
-        raise JournalIntegrityError('Baseline recovery requires a sealed pre-research termination')
+    _verify_source_termination(source, directory, policy.live.baseline_recovery, recovery,
+                               before.dispatch_window_seconds, after.dispatch_window_seconds)
     verify_capacity(source, original, terminal=True)
     providers = provider_available(source, original)
     if (providers is None or after.provider_limits is None or not after.provider_limits.fits(providers)
@@ -76,6 +75,54 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
         raise JournalIntegrityError('Baseline recovery differs from the original independent Evaluation')
 
 
+def _verify_source_termination(source: Path, directory: Path, prior: BaselineRecovery | None, recovery: BaselineRecovery,
+                               original_seconds: int, replacement_seconds: int) -> None:
+    terminal = directory / 'terminal.json'
+    outcome = read_record(terminal)
+    if (checksum(terminal.read_bytes()) != recovery.source_terminal or outcome['rounds'] or outcome['partial_rounds']
+            or (directory / 'cancel.json').exists() or any((directory / 'rounds').glob('*/plan.json'))):
+        raise JournalIntegrityError('Baseline recovery requires a sealed termination without an experimental round')
+    if not recovery.settled:
+        if (prior is not None or recovery.carried_judgments or recovery.source_clock is not None
+                or outcome['reason'] not in ('limits_reached', 'baseline_evaluation_failed')
+                or any((directory / 'turns').glob('*/request.json'))):
+            raise JournalIntegrityError('Baseline recovery requires a sealed pre-research termination')
+        return
+    if prior is None or prior.settled or outcome['reason'] != 'no_useful_action':
+        raise JournalIntegrityError('Settled baseline handoff requires the closed recovery study')
+    minimum_elapsed, completion_digest = settled_source_clock(source)
+    clock = recovery.source_clock
+    if clock is None or clock.final_reason_completion != completion_digest or clock.elapsed_seconds < minimum_elapsed:
+        raise JournalIntegrityError('Settled baseline handoff requires the approved used-time debit and sealed closing receipt')
+    if replacement_seconds > original_seconds - clock.elapsed_seconds:
+        raise JournalIntegrityError('Settled baseline handoff exceeds the remaining dispatch window')
+    if any(read_record(path)['kind'] not in ('evaluation', 'reasoning')
+           for path in (directory / 'capacity').glob('*.json')):
+        raise JournalIntegrityError('Settled baseline handoff requires an investigation-only study')
+
+
+def settled_source_clock(source: Path) -> tuple[int, str]:
+    """Verify the last native decision as a lower bound for the owner's sealed time debit."""
+    directory = study_ledger(source) / 'coordinator'
+    terminal = read_record(directory / 'terminal.json')
+    turns = sorted((directory / 'turns').glob('*/outcome.json'))
+    if not turns:
+        raise JournalIntegrityError('Settled handoff is missing the retained closing decision')
+    last = turns[-1]
+    outcome = read_record(last)
+    if outcome.get('tool') != 'finish' or outcome.get('status') != 'accepted' or outcome.get('result') != terminal:
+        raise JournalIntegrityError('Settled handoff does not bind the last native decision to its termination')
+    request = Packet.model_validate(read_record(last.with_name('request.json')))
+    verify_reason_request(last.parent, request)
+    observed = ProviderResponse.model_validate(read_record(last.with_name('response.json')))
+    receipt, digest = sealed_reason_completion(source, last.parent, observed)
+    started = datetime.fromisoformat(read_record(directory / 'grant.json')['authorized_at'])
+    elapsed = (datetime.fromisoformat(receipt['finished_at']) - started).total_seconds()
+    if elapsed < 0:
+        raise JournalIntegrityError('Closing reasoning receipt predates the source dispatch window')
+    return ceil(elapsed), digest
+
+
 def _verify_source_evaluation(source: Path, snapshot: Snapshot, recovery: BaselineRecovery) -> GraphPublication:
     path = source / recovery.source_run
     evidence = assessment_directory(source, recovery.source_run)
@@ -83,28 +130,37 @@ def _verify_source_evaluation(source: Path, snapshot: Snapshot, recovery: Baseli
             or any(item.is_symlink() for directory in (path, evidence) for item in directory.rglob('*'))):
         raise JournalIntegrityError('Baseline recovery requires native receipts inside the source custody')
     publication = read_rsi_publication(source, recovery.source_publication)
-    if (publication.baseline_recovery is not None or publication.live is None
-            or publication.live.grant != recovery.source_grant):
+    prior = publication.baseline_recovery
+    if ((prior is not None) != recovery.settled or (prior is not None and prior.settled)
+            or publication.live is None or publication.live.grant != recovery.source_grant):
         raise JournalIntegrityError('Baseline recovery requires the original graph publication and grant')
     bundle = Bundle.open(path)
     evaluation, original_snapshot, _ = verify_native_binding(bundle)
     read_run_authorization(bundle, 'v5-authorized')
     report_path = path / 'v5-report.json'
     report = EvaluationResult.model_validate(read_record(report_path))
-    stopped = read_record(path / 'v5-stop.json')
     if (original_snapshot != snapshot or evaluation.request.rsi_pair is not None
             or evaluation.request.protected_rsi_graph != recovery.source_publication
             or checksum(report_path.read_bytes()) != recovery.source_result
-            or report.run_id != recovery.source_run or report.state != 'partial' or report.graph_state != 'complete'
-            or report.evidence_state != 'pending' or stopped['reason'] != report.execution_stop):
-        raise JournalIntegrityError('Baseline recovery requires the stopped native baseline on the exact development snapshot')
+            or report.run_id != recovery.source_run or report.graph_state != 'complete'):
+        raise JournalIntegrityError('Baseline recovery requires the native baseline on the exact development snapshot')
     assessment, digest, receipts = _source_receipts(evidence)
-    if (digest != recovery.source_assessment or assessment.inputs.extractor_run != recovery.source_run
-            or len(assessment.payable) != recovery.reused_judgments + recovery.payable_judgments
-            or assessment.reused or assessment.carried_failures):
+    if digest != recovery.source_assessment or assessment.inputs.extractor_run != recovery.source_run:
         raise JournalIntegrityError('Donor Evidence assessment differs from the frozen recovery source')
     if _receipt_digest(receipts) != recovery.source_receipts:
         raise JournalIntegrityError('Original Evidence receipts differ from the approved recovery inventory')
+    if recovery.settled:
+        if (report.state != 'complete' or report.evidence_state not in ('complete', 'complete_with_failures')
+                or report.execution_stop or len(receipts) != len(assessment.payable)
+                or len(assessment.comparisons) != recovery.reused_judgments + recovery.carried_judgments
+                or replay_bound_evaluation(bundle, snapshot).model_dump(mode='json') != report.model_dump(mode='json')):
+            raise JournalIntegrityError('Settled baseline differs from complete canonical source replay')
+        return publication
+    stopped = read_record(path / 'v5-stop.json')
+    if (report.state != 'partial' or report.evidence_state != 'pending' or stopped['reason'] != report.execution_stop
+            or len(assessment.payable) != recovery.reused_judgments + recovery.payable_judgments
+            or assessment.reused or assessment.carried_failures):
+        raise JournalIntegrityError('Baseline recovery requires the stopped native baseline assessment')
     errors = [receipt for receipt in receipts.values() if receipt.provider_error is not None]
     if (len(errors) != 1 or errors[0].provider_error != 'LengthFinishReasonError'
             or errors[0].response is not None or errors[0].provider_status_code is not None):

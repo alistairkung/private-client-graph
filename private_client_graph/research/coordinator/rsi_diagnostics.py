@@ -6,12 +6,12 @@ from pydantic import Field, ValidationError, WithJsonSchema
 
 from private_client_graph.models.evaluation_result import SemanticEdge
 from private_client_graph.research.benchmark_v5.contracts import Admission, Contract, Key, ModelRoute
-from private_client_graph.research.benchmark_v5.evaluation import evaluation_result
+from private_client_graph.research.benchmark_v5.evaluation import EvaluationResult, evaluation_result
 from private_client_graph.research.benchmark_v5.fixed_development import FixedDevelopmentCase
 from private_client_graph.research.benchmark_v5.protected_rsi import read_rsi_publication, runtime_digest
 from private_client_graph.research.benchmark_v5.providers import Packet, ProviderResponse, input_fits, packet_wire_input
 from private_client_graph.research.benchmark_v5.remediation import portable_schema
-from private_client_graph.research.benchmark_v5.snapshot import load_cases
+from private_client_graph.research.benchmark_v5.snapshot import Snapshot, load_cases
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, read_record
 
 from .deepseek_reasoning import DIRECT_PROVIDER
@@ -105,7 +105,7 @@ def _describe_evidence_citations(schema: dict, payload: dict) -> None:
     citations['uniqueItems'] = True
 
 
-def baseline_case_diagnostic(study: 'Study', request: DevelopmentFailureRequest) -> dict:
+def _verified_development_baseline(study: 'Study', case_id: str | None = None) -> tuple[Snapshot, EvaluationResult]:
     policy = study.plan.spec.rsi_study
     if policy is None or policy.mode != 'fixed':
         raise ValueError('Development failure analysis requires a fixed RSI study')
@@ -113,7 +113,7 @@ def baseline_case_diagnostic(study: 'Study', request: DevelopmentFailureRequest)
     if snapshot.selection.purpose == 'untouched':
         raise JournalIntegrityError('Development analysis cannot read an untouched snapshot')
     case_ids = tuple(identity for identity, _ in snapshot.roster)
-    if request.case_id not in case_ids:
+    if case_id is not None and case_id not in case_ids:
         raise ValueError('Choose a Case in the owner-pinned development roster')
     directory = study.directory / 'fixed-baseline'
     completed = directory / 'baseline-result.json'
@@ -131,6 +131,12 @@ def baseline_case_diagnostic(study: 'Study', request: DevelopmentFailureRequest)
             or report.operations.get('protected_rsi_graph') != run['publication']
             or tuple(row['case_id'] for row in report.cases) != case_ids):
         raise JournalIntegrityError('The original baseline Evaluation differs from the committed development run')
+
+    return snapshot, report
+
+
+def baseline_case_diagnostic(study: 'Study', request: DevelopmentFailureRequest) -> dict:
+    snapshot, report = _verified_development_baseline(study, request.case_id)
     case = next(case for case in load_cases(study.root, snapshot) if case.case_id == request.case_id)
     if case.visibility != 'development':
         raise JournalIntegrityError('Development analysis cannot read untouched Cases')
@@ -143,6 +149,39 @@ def baseline_case_diagnostic(study: 'Study', request: DevelopmentFailureRequest)
             'sources': [{'id': f'source-{index}', 'source_id': _excerpt(source.id, 96),
                          'title': _excerpt(source.title, 120), 'excerpt': _excerpt(source.text, 650)}
                         for index, source in enumerate(case.reference.sources[:_MAX_SOURCE_EXCERPTS], 1)]}
+
+
+def development_failure_profile(study: 'Study') -> dict:
+    """Summarize recurring canonical symptoms across the complete development roster."""
+    snapshot, report = _verified_development_baseline(study)
+    families = {case.case_id: case.setting for case in load_cases(study.root, snapshot)}
+    groups: dict[tuple[str, str], dict[str, int]] = {}
+    for row in report.cases:
+        case_id = row['case_id']
+        if row['outcome'] != 'scored':
+            groups.setdefault(('delivery', row['outcome']), {})[case_id] = 1
+            continue
+        for label, edges in (('missing_edge', row['fn']), ('spurious_edge', row['fp'])):
+            for edge in edges:
+                cases = groups.setdefault((label, edge[1]), {})
+                cases[case_id] = cases.get(case_id, 0) + 1
+        for proof in row['proofs']:
+            if proof['coverage_bounds']['lower'] < 1:
+                label = ('evidence_gap' if proof['coverage_bounds']['upper'] < 1 else 'evidence_uncertainty')
+                cases = groups.setdefault((label, proof['edge'][1]), {})
+                cases[case_id] = cases.get(case_id, 0) + 1
+    rows: list[dict[str, Any]] = []
+    for (symptom, category), counts in sorted(groups.items()):
+        representatives: dict[str, str] = {}
+        for case_id in counts:
+            representatives.setdefault(families[case_id], case_id)
+        rows.append({'symptom': symptom, 'category': category, 'conditions': len(counts),
+                     'families': len(representatives), 'occurrences': sum(counts.values()),
+                     'example_cases': list(representatives.values())[:3]})
+    ranked = sorted(rows, key=lambda row: (-row['families'], -row['conditions'], row['symptom'], row['category']))
+    return {'baseline_run': report.run_id, 'conditions': len(families), 'families': len(set(families.values())),
+            'groups': ranked[:24], 'omitted_groups': max(0, len(ranked) - 24),
+            'scope': 'Canonical symptoms on reused development Cases. A recurring symptom does not establish a mechanism.'}
 
 
 def development_failure_result(packet: Packet, response: ProviderResponse | None) -> dict:

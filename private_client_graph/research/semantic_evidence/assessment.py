@@ -224,17 +224,17 @@ def plan_retained_run(run_directory: Path, directory: Path, *, task_root: Path, 
 def freeze(directory: Path, inputs: AssessmentInputs, *, task_root: Path, task_call_ceiling: int,
            donors: Sequence[Path] = (), pricing: Pricing = PRICING, max_usd: Decimal = MAX_USD,
            run: Bundle | None = None, version: EvidenceContract = PAIR_EVIDENCE_CONTRACT,
-           reliability_policy: ReliabilityPolicy | None = None) -> str:
+           reliability_policy: ReliabilityPolicy | None = None, carry_settled_failures: bool = False) -> str:
     plan = _build_plan(directory, inputs, task_root=task_root, task_call_ceiling=task_call_ceiling, donors=donors,
                        pricing=pricing, max_usd=max_usd, run=run, version=version, system_prompt=SYSTEM_PROMPT,
-                       reliability_policy=reliability_policy)
+                       reliability_policy=reliability_policy, carry_settled_failures=carry_settled_failures)
     return _publish_plan(plan)
 
 
 def _build_plan(directory: Path, inputs: AssessmentInputs, *, task_root: Path, task_call_ceiling: int,
                 donors: Sequence[Path], pricing: Pricing, max_usd: Decimal, run: Bundle | None,
                 version: EvidenceContract, system_prompt: str, historical_plan_sha256: str | None = None,
-                reliability_policy: ReliabilityPolicy | None = None) -> Plan:
+                reliability_policy: ReliabilityPolicy | None = None, carry_settled_failures: bool = False) -> Plan:
     directory = directory.resolve()
     stage = run.plan.evidence_stage if run and isinstance(run.plan, (RunPlan, RetainedGraphPlan)) else None
     if stage is not None:
@@ -259,7 +259,7 @@ def _build_plan(directory: Path, inputs: AssessmentInputs, *, task_root: Path, t
     if plan.derivation_version:
         plan = plan.model_copy(update={'donor_directories': tuple(str(path) for path in donors)})
     reused, failures = _reuse_judgments(plan, donors, strict=run is None or bool(plan.derivation_version)
-                                       or inputs.population is not None)
+                                       or inputs.population is not None, carry_settled_failures=carry_settled_failures)
     plan = plan.model_copy(update={'reused': reused, 'carried_failures': failures})
     plan = plan.model_copy(update={'max_calls': len(plan.payable)})
     _validate_plan(plan)
@@ -946,7 +946,7 @@ def _require_within_envelope(directory: Path, plan: Plan, reservations: Reservat
             raise ValueError('Reported token usage exceeded the approved envelope. Further dispatch stopped')
 
 
-def _reuse_judgments(plan: Plan, donors: Sequence[Path], *, strict: bool
+def _reuse_judgments(plan: Plan, donors: Sequence[Path], *, strict: bool, carry_settled_failures: bool = False
                      ) -> tuple[dict[str, ReusedJudgment], dict[str, ReusedJudgment]]:
     reused: dict[str, ReusedJudgment] = {}
     failures: dict[str, ReusedJudgment] = {}
@@ -988,7 +988,8 @@ def _reuse_judgments(plan: Plan, donors: Sequence[Path], *, strict: bool
                     continue
                 existing = ReusedJudgment(origin_run=origin.inputs.extractor_run, origin_plan_sha256=digest,
                     origin_receipt_sha256=checksum(_receipt_path(directory, donor).read_bytes()), receipt=receipt)
-            if (plan.reliability_policy and isinstance(item, Comparison) and (origin.task_id == plan.task_id or plan.derivation_version)
+            if (plan.reliability_policy and isinstance(item, Comparison)
+                    and (origin.task_id == plan.task_id or plan.derivation_version or carry_settled_failures)
                     and not dispatch_outcome(plan, existing.receipt).hard_stop):
                 if reliable_judgment(plan, item, existing) is None:
                     if item.id not in reused:
@@ -1012,9 +1013,10 @@ def _reuse_judgments(plan: Plan, donors: Sequence[Path], *, strict: bool
     return reused, failures
 
 
-def verify_judgment_donor(plan: Plan, donor: Path) -> None:
+def verify_judgment_donor(plan: Plan, donor: Path, *, carry_settled_failures: bool = False) -> None:
     """Recompute the exact native receipt reuse recorded for one committed donor."""
-    if _reuse_judgments(plan, (donor,), strict=True) != (plan.reused, plan.carried_failures):
+    if _reuse_judgments(plan, (donor,), strict=True, carry_settled_failures=carry_settled_failures) != (
+            plan.reused, plan.carried_failures):
         raise ValueError('Recorded judgments differ from the verified donor receipts')
 
 
