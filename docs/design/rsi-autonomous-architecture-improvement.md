@@ -2,7 +2,7 @@
 
 Design draft. The owner resolves one consequential question at a time. Each
 agreed decision, rationale, constraint and implication is recorded here and
-pushed before the next question. Q1 and Q2 are agreed. Q3 is open.
+pushed before the next question. Q1 through Q3 are agreed. Q4 is open.
 
 ## Research objective
 
@@ -134,8 +134,8 @@ observations and records provider usage, latency and estimated expenditure.
 The experiment record needs to bind the primary outcome, meaningful effect,
 regression limits and measurement scope before treatment results are visible.
 Operational claims need an end-to-end measurement alongside the existing
-provider receipts. Detailed promotion policy, numerical owner-level tolerances
-and candidate evolution strategy remain open.
+provider receipts. Detailed promotion policy and numerical owner-level
+tolerances remain open. Q3 records the candidate evolution strategy.
 
 ## Q2 — How does RSI discover and select interventions?
 
@@ -193,3 +193,54 @@ remain open for Q7.
 [Hypothesis design](https://github.com/alistairkung/private-client-graph/blob/b68dd2744b5f92dfd279e543fcb56c690b2c1a20/docs/design/benchmark-v5-research-coordinator.md#q3--hypothesis-generation-and-prioritization) ·
 [Coordinator research contracts](https://github.com/alistairkung/private-client-graph/blob/7371933a06363687afb28831bf1ec7326ee6b598/private_client_graph/research/coordinator/contracts.py#L16-L96) ·
 [Progress recovery](https://github.com/alistairkung/private-client-graph/blob/7c7335ed854ea39a658ac40ef00d15f96a990903/docs/workflows/benchmark-v5-research-coordinator.md#progress-recovery)
+
+## Q3 — How do candidates evolve within a study?
+
+**Agreed decision**. Start each genuine study from the sealed Hackathon
+Baseline. Maintain one incumbent as the default parent for implementation.
+The Coordinator may autonomously branch from any verified, admitted candidate
+that originated within the same study. This includes candidates from refuted
+or inconclusive experiments. Explain an alternative parent choice in terms
+of expected information gain, application impact and resource requirements.
+The standing grant authorizes this choice without routine owner approval.
+The Coordinator may abandon an architectural direction when the evidence
+warrants it.
+
+### Admission, experiment and promotion
+
+Record implementation admission, experimental success and incumbent promotion
+as separate decisions. Failed or unadmitted implementations remain available
+for bounded diagnosis and recovery. Independent admission is required before
+one can become an ordinary research parent. If recovery earns admission,
+retain the original failed disposition alongside the later evidence.
+
+The Coordinator may combine useful ideas from authorized branches. In v1,
+each implementation attempt has one exact Git parent. Record additional
+intellectual or implementation ancestry so later readers can see where the
+combined changes came from. Evaluate the resulting candidate independently to
+test how the changes behave together.
+
+Improvement relative to a branch parent supports a finding about that
+comparison. Q4 will define the evidence required to replace the incumbent.
+
+### Research memory
+
+Retain all attempted candidates, hypotheses, implementation receipts, runtime
+commitments, test outcomes, Evaluation results and scientific dispositions.
+Reuse the research notebook to locate this history and the candidate registry
+to verify admissions and lineage. The Coordinator selects research directions
+using the same qualitative judgment agreed in Q2. A separate evolutionary
+search framework, population management algorithm or mandatory numerical
+ranking is outside the v1 design.
+
+### Rationale and implications
+
+The standalone implementation already seals an attempt against one Git parent
+and retains its disposition. The registry verifies lineage, the runtime and
+passing tests. The provisioning path can re-test an eligible sealed attempt
+under a verified runtime while keeping the original result. These records
+support branching and recovery. The study still needs a trusted record of
+which admitted candidate is incumbent and why it was selected.
+[Implementation receipts](https://github.com/alistairkung/private-client-graph/blob/cda54e8be44a612dcc737b4cd6b0a15c2c2b0592/private_client_graph/rsi/implementation.py#L27-L75) ·
+[Candidate admission](https://github.com/alistairkung/private-client-graph/blob/cda54e8be44a612dcc737b4cd6b0a15c2c2b0592/private_client_graph/rsi/registry.py#L18-L72) ·
+[Coordinator notebook](https://github.com/alistairkung/private-client-graph/blob/7c7335ed854ea39a658ac40ef00d15f96a990903/private_client_graph/research/coordinator/notebook.py#L16-L74)
