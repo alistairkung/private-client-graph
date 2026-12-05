@@ -50,7 +50,7 @@ def _audit_inputs():
     empty = _observation()
     assigned = {key: substantive for key in roster}
     assigned['watch'] = empty
-    report = {'true_positive': 3, 'false_positive': 0, 'cases': [
+    report = {'state': 'complete', 'true_positive': 3, 'false_positive': 0, 'cases': [
         {'case_id': key, 'outcome': 'scored', 'tp': int(key != 'watch'), 'fp': [], 'proofs': [],
          'fn': []} for key in roster]}
     limits = ConfirmedGuardrails(minimum_true_positives=3, maximum_false_positives=0, delivery_cases=('delivery',),
@@ -69,7 +69,7 @@ def test_empty_publication_neither_hides_a_delivery_regression_nor_earns_credit(
     item = right['cases'][0]
     item.update(tp=0, fn=[['A', 'parent_of', 'B']])
     right['true_positive'] = 2
-    result = {'comparison': {'left': left, 'right': right}, 'verdict': 'supports', 'guardrails': {}}
+    result = {'comparison': {'classification': 'complete_architectures', 'left': left, 'right': right}, 'verdict': 'supports', 'guardrails': {}}
     apply_confirmed_guardrails(result, limits, baseline, candidate)
     assert result['primary_metric_verdict'] == 'supports'
     assert result['hypothesis_disposition'] == 'inconclusive'
@@ -89,7 +89,7 @@ def test_condition_and_false_positive_disconfirmation_are_applied_beside_primary
     right = deepcopy(left)
     right['cases'][1]['fn'] = [['A', 'parent_of', 'B']]
     right['false_positive'] = 1
-    result = {'comparison': {'left': left, 'right': right}, 'verdict': 'supports', 'guardrails': {}}
+    result = {'comparison': {'classification': 'complete_architectures', 'left': left, 'right': right}, 'verdict': 'supports', 'guardrails': {}}
     apply_confirmed_guardrails(result, limits, baseline, baseline)
     assert result['primary_metric_verdict'] == 'supports'
     assert result['hypothesis_disposition'] == 'refuted'
@@ -123,3 +123,21 @@ def test_prompt_scope_allows_only_append_to_existing_sourced_prompt(tmp_path):
         git(tmp_path, 'commit', '--quiet', '-m', 'candidate')
         candidate = git(tmp_path, 'rev-parse', 'HEAD').decode().strip()
         assert bool(scope_problems(tmp_path, request, candidate, (Change(path=SOURCED_PROMPT, status='modified'),))) != accepted
+
+
+
+def test_incomplete_evaluation_does_not_establish_a_scientific_refutation():
+    from copy import deepcopy
+
+    from private_client_graph.research.coordinator.rsi_follow_on_checks import apply_confirmed_guardrails
+
+    limits, baseline, left = _audit_inputs()
+    right = deepcopy(left)
+    right['state'] = 'partial'
+    right['false_positive'] = 1
+    result = {'comparison': {'classification': 'complete_architectures', 'left': left, 'right': right},
+              'verdict': 'disconfirms', 'guardrails': {}}
+    apply_confirmed_guardrails(result, limits, baseline, baseline)
+    assert result['guardrails']['aggregate_false_positive_ceiling'] == 'fail'
+    assert result['hypothesis_disposition'] == 'inconclusive'
+    assert 'incomplete_canonical_comparison' in result['confirmed_diagnostics']['inconclusive_reasons']

@@ -70,6 +70,9 @@ def apply_confirmed_guardrails(result: dict, limits: ConfirmedGuardrails,
         empty_publication_with_missing_edges='inconclusive' if empty_losses else 'pass',
     )
     reasons = []
+    if (comparison['classification'] not in ('controlled_intervention', 'complete_architectures')
+            or any(report['state'] != 'complete' for report in (before, after))):
+        reasons.append('incomplete_canonical_comparison')
     if empty_losses:
         reasons.append('empty_publication_with_missing_edges')
     if unresolved and watched_improvement:
