@@ -281,7 +281,7 @@ export function Run({
         params={params}
         historyLink="#browse=1"
         embedded
-        refresh={data.completed_observations + data.attempts + retry}
+        refresh={`${data.state}:${data.completed_observations}:${data.attempts}:${retry}`}
       />
     </>
   );
