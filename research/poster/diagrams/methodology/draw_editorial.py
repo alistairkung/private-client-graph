@@ -104,12 +104,18 @@ def proof_figure(reference, colors, fonts):
     for x, label, attached in (
         (1, "No Evidence", ()), (361, "Partial Evidence", ("A",)), (721, "Complete Evidence", ("A", "B")),
     ):
-        figure.text(x + 11, 130, label, size=17, weight=600)
+        complete = len(attached) == 2
+        tone = "workspace_action" if complete else "retrieval" if attached else "isolation"
+        if complete:
+            figure.rect(x, 111, 344, 25, fill="qualification_fill", border="qualification_fill", radius=4)
+        figure.text(x + 11, 130, label, size=17, weight=600, tone=tone)
         for position, letter in enumerate(("A", "B")):
             included = letter in attached
             center = x + 218 + position * 29
-            figure.text(center, 130, letter if included else "–", size=17, weight=600, anchor="middle",
-                        tone="workspace_action" if included else "isolation")
+            fill = "workspace_action" if complete else "retrieval_fill" if included else "paper"
+            figure.rect(center - 10, 114, 20, 18, fill=fill, border=tone if included else "rule", radius=4)
+            figure.text(center, 128, letter if included else "–", size=14, weight=600, anchor="middle",
+                        tone="paper" if complete else tone if included else "isolation")
 
     figure.text(1, 177, "Evidence-Adjusted F1 =", size=25, weight=600, tone="forest")
     figure.text(465, 164, "2TP", size=22, weight=600, anchor="middle")
@@ -143,11 +149,15 @@ def case_figure(colors, fonts):
         figure.route(flow, tone="workspace_action", arrow=True)
     figure.agent(154, 1, "designer")
     figure.agent(center, 1, "authors")
+    figure.text(134, 19, CASE_AGENTS["designer"][0], size=14.5, weight=600, anchor="end")
+    figure.text(246, 19, CASE_AGENTS["authors"][0], size=14.5, weight=600)
     figure.rect(100, 33, 250, 21)
     figure.text(center, 49, "Frozen Sources", weight=600, anchor="middle")
+    figure.text(4, 52, "Blind reviewers", size=12.5, weight=600, tone="workspace_action")
     figure.rect(74, 117, 302, 23, fill="workspace_paper", border="workspace_action")
     figure.text(center, 134, "Majority vote · ≥3 of 5", size=16, weight=600, anchor="middle")
     figure.agent(center, 147, "evidence")
+    figure.text(246, 165, CASE_AGENTS["evidence"][0], size=14.5, weight=600)
     figure.rect(74, 180, 302, 18, fill="workspace_action", border="workspace_action")
     figure.text(center, 194, "Qualified ground truth", size=15.5, weight=600, tone="paper", anchor="middle")
     return figure
@@ -181,7 +191,7 @@ def population_figure(reference, colors, fonts):
     for x, value, label in (
         (1, q["histories"], "Independent histories"),
         (310, q["conditions"], "Qualified Conditions"),
-        (620, q["expected_relationships"], "Expected relationships"),
+        (620, q["expected_relationships"], "Expected relationship instances"),
         (930, q["formal_targets"], "Formal proof targets"),
         (1240, q["multi_source_targets"], "Multi-Source targets"),
     ):
@@ -202,7 +212,7 @@ def method_figure(colors, fonts):
         figure.route(f"M{x} 14 H{x + 44}", arrow=True)
     blocks = (
         (1, "Define success"),
-        (490, "Build evaluation and run baseline"),
+        (490, "Construct benchmark & evaluate baseline"),
         (979, "Change architecture"),
         (1468, "Compare with control"),
     )
@@ -215,7 +225,7 @@ def method_figure(colors, fonts):
                     tone="paper" if emphasis else "forest", anchor="middle")
     figure.rect(1048, 41, 389, 25, fill="qualification_fill", border="workspace_action")
     figure.text(1242, 59, "Reflection", size=18, weight=600, tone="forest", anchor="middle")
-    figure.text(726, 48, "Adversarial testing for later versions", size=16, tone="workspace_action")
+    figure.text(726, 48, "Expand benchmark coverage", size=16, tone="workspace_action")
     for d in ("M1684 27 V54 H1437", "M1048 54 H704 V27", "M1242 41 V27"):
         figure.route(d, tone="workspace_action", arrow=True)
     return figure

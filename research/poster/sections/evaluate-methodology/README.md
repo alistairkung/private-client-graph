@@ -1,6 +1,6 @@
 # Section II.A · Evaluation methodology
 
-**Draft awaiting approval.** [Editable layout](section.html) · [180 dpi preview](previews/section-ii-a-evaluation-methodology.png) · [Print PDF](previews/section-ii-a-evaluation-methodology.pdf)
+**Finalized standalone module.** [Editable layout](section.html) · [180 dpi preview](previews/section-ii-a-evaluation-methodology.png) · [Print PDF](previews/section-ii-a-evaluation-methodology.pdf)
 
 ## Physical allocation
 

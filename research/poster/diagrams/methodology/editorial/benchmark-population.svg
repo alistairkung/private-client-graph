@@ -18,7 +18,7 @@ text { font-variant-ligatures: none; }</style>
   <text x="310" y="27" fill="#173f31" text-anchor="start" font-family="Public Sans, Arial, sans-serif" font-size="29" font-weight="600">34</text>
   <text x="310" y="43" fill="#20372b" text-anchor="start" font-family="Public Sans, Arial, sans-serif" font-size="16.5" font-weight="400">Qualified Conditions</text>
   <text x="620" y="27" fill="#173f31" text-anchor="start" font-family="Public Sans, Arial, sans-serif" font-size="29" font-weight="600">113</text>
-  <text x="620" y="43" fill="#20372b" text-anchor="start" font-family="Public Sans, Arial, sans-serif" font-size="16.5" font-weight="400">Expected relationships</text>
+  <text x="620" y="43" fill="#20372b" text-anchor="start" font-family="Public Sans, Arial, sans-serif" font-size="16.5" font-weight="400">Expected relationship instances</text>
   <text x="930" y="27" fill="#173f31" text-anchor="start" font-family="Public Sans, Arial, sans-serif" font-size="29" font-weight="600">71</text>
   <text x="930" y="43" fill="#20372b" text-anchor="start" font-family="Public Sans, Arial, sans-serif" font-size="16.5" font-weight="400">Formal proof targets</text>
   <text x="1240" y="27" fill="#173f31" text-anchor="start" font-family="Public Sans, Arial, sans-serif" font-size="29" font-weight="600">30</text>

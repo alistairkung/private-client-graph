@@ -49,12 +49,16 @@ text { font-variant-ligatures: none; }</style>
   <path d="M9 2 H15 V8 H9 Z M2 16 H8 V22 H2 Z M16 16 H22 V22 H16 Z M12 8 V12 M5 16 V12 H19 V16" fill="none" stroke="#15584d" transform="translate(145.5 5.5) scale(0.7083333333333334)" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" />
   <rect x="212.0" y="1" width="26" height="26" rx="4" fill="#eff4ed" stroke="#15584d" stroke-width="1.25" />
   <path d="M5 2 H15 L20 7 V22 H5 Z M15 2 V7 H20 M8 12 H17 M8 16 H17" fill="none" stroke="#15584d" transform="translate(216.5 5.5) scale(0.7083333333333334)" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" />
+  <text x="134" y="19" fill="#20372b" text-anchor="end" font-family="Public Sans, Arial, sans-serif" font-size="14.5" font-weight="600">Matter Designer</text>
+  <text x="246" y="19" fill="#20372b" text-anchor="start" font-family="Public Sans, Arial, sans-serif" font-size="14.5" font-weight="600">Source Authors</text>
   <rect x="100" y="33" width="250" height="21" rx="6" fill="#f9fbf8" stroke="#c7d3c8" stroke-width="1.25" />
   <text x="225" y="49" fill="#20372b" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="17" font-weight="600">Frozen Sources</text>
+  <text x="4" y="52" fill="#15584d" text-anchor="start" font-family="Public Sans, Arial, sans-serif" font-size="12.5" font-weight="600">Blind reviewers</text>
   <rect x="74" y="117" width="302" height="23" rx="6" fill="#f9fbf8" stroke="#15584d" stroke-width="1.25" />
   <text x="225" y="134" fill="#20372b" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="16" font-weight="600">Majority vote · ≥3 of 5</text>
   <rect x="212.0" y="147" width="26" height="26" rx="4" fill="#e7f1ec" stroke="#15584d" stroke-width="1.25" />
   <path d="M12 3 V21 M7 21 H17 M4 7 H20 M6 7 L2 15 H10 Z M18 7 L14 15 H22 Z" fill="none" stroke="#15584d" transform="translate(216.5 151.5) scale(0.7083333333333334)" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" />
+  <text x="246" y="165" fill="#20372b" text-anchor="start" font-family="Public Sans, Arial, sans-serif" font-size="14.5" font-weight="600">Evidence Adjudicator</text>
   <rect x="74" y="180" width="302" height="18" rx="6" fill="#15584d" stroke="#15584d" stroke-width="1.25" />
   <text x="225" y="194" fill="#ffffff" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="15.5" font-weight="600">Qualified ground truth</text>
 </svg>

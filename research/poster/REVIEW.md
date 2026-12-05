@@ -23,8 +23,8 @@ The editorial Flow-led A0 composition is the selected working baseline. Each sec
 | Act | Status | Draft and decision |
 | --- | --- | --- |
 | I · Build | **Provisionally approved** | [Standalone proof and source](sections/build/README.md) at 793 × 305 mm. [Editorial lanes](diagrams/architecture/pilots/README.md) is the approved diagram style. |
-| II.A · Evaluation methodology | **Provisionally approved** | [Standalone proof, source and space budget](sections/evaluate-methodology/README.md) at 793 × 239 mm. |
-| II.B · Experimental results | **Drafted · awaiting approval** | [Standalone proof, measurements and revised A0 budget](sections/evaluate-results/README.md) at 793 × 260 mm. Review matched v4 quality, whole-architecture cost and latency, and the separate live U8 strip. |
+| II.A · Evaluation methodology | **Finalized** | [Standalone proof, source and space budget](sections/evaluate-methodology/README.md) at 793 × 239 mm. |
+| II.B · Architecture Evolution and Experimental Results | **Narrative and layout proposed** | [Review the lineage, five interventions and consolidated comparison](sections/evaluate-results/PROPOSAL.md). The [current standalone proof and space budget](sections/evaluate-results/README.md) remains the 793 × 260 mm reference. |
 
 ## Open scientific measurements
 
