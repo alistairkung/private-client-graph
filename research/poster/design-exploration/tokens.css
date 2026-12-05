@@ -1,0 +1,38 @@
+@font-face {
+  font-family: "Public Sans";
+  src: url("../../../web/src/styles/fonts/public-sans-latin-400-normal.woff2") format("woff2");
+  font-weight: 400;
+}
+
+@font-face {
+  font-family: "Public Sans";
+  src: url("../../../web/src/styles/fonts/public-sans-latin-600-normal.woff2") format("woff2");
+  font-weight: 600;
+}
+
+:root {
+  --forest: #173f31;
+  --ink: #20372b;
+  --action: #1e6249;
+  --paper: #ffffff;
+  --frame: #e9f0ea;
+  --chalk: #f2f5ef;
+  --soft-chalk: #c5d8c8;
+  --evidence: #d4e6a5;
+  --rule: #c7d3c8;
+  --muted: #52665f;
+  --font: "Public Sans", Arial, sans-serif;
+  --title-size: 103pt;
+  --subtitle-size: 37pt;
+  --section-size: 34pt;
+  --body-size: 24pt;
+  --caption-size: 19pt;
+  --small-size: 16pt;
+  --stat-size: 62pt;
+  --body-leading: 1.29;
+  --caption-leading: 1.23;
+  --space-xs: 2mm;
+  --space-s: 4mm;
+  --space-m: 7mm;
+  --space-l: 12mm;
+}

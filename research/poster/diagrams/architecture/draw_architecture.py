@@ -135,8 +135,11 @@ def draw():
 def main():
     parser = ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--png", action="store_true", help="Also render a 2× PNG using CairoSVG")
+    parser.add_argument("--output", type=Path, default=Path(__file__).resolve().parent,
+                        help="Write the SVG and any preview to this directory")
     args = parser.parse_args()
-    output = Path(__file__).with_name("pcg-architecture.svg")
+    args.output.mkdir(parents=True, exist_ok=True)
+    output = args.output / "pcg-architecture.svg"
     svg = draw()
     output.write_bytes(svg)
     if args.png:

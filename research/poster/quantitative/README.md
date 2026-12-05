@@ -26,4 +26,4 @@ uv run --locked --with matplotlib==3.10.8 python research/poster/render_quantita
 uv run --locked --with matplotlib==3.10.8 pytest research/poster/test_poster.py research/poster/test_quantitative.py
 ```
 
-The [M1/M2 workspace](../README.md) retains its existing datasets and first-pass figures. M1/M2 extraction can be rerun separately with the private Benchmark v4 input custody.
+The [poster workspace](../README.md#canonical-extracts) retains the M1/M2 datasets and first-pass figures. M1/M2 extraction can be rerun separately with the private Benchmark v4 input custody.

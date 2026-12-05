@@ -2,7 +2,7 @@
 
 All Benchmark v4 quality comparisons show equal-weight means across two arms. Capped quality marks indicate unresolved semantic credit. Availability counts refer to published qualified graphs.
 
-**Architecture figure.** Parallel Discovery uses **Parallelization** and **Multi-Agent Collaboration**. **Prompt chaining** passes the collection outputs to Hybrid reconciliation, where **Knowledge Retrieval** adds documentary context for **Reasoning**. Deterministic validation provides **Guardrails**. **Human in the Loop** applies to confirmation or discard in the current Matter Proposal workflow. Original Case 01 review was read-only. [Architecture figure](../../docs/artifacts/poster-architecture/pcg-architecture.svg) · [Verified pattern mapping](PATTERN_MAPPING.md)
+**Architecture figure.** Parallel Discovery uses **Parallelization** and **Multi-Agent Collaboration**. **Prompt chaining** passes the collection outputs to Hybrid reconciliation, where **Knowledge Retrieval** adds documentary context for **Reasoning**. Deterministic validation provides **Guardrails**. **Human in the Loop** applies to confirmation or discard in the current Matter Proposal workflow. Original Case 01 review was read-only. [Architecture figure](diagrams/architecture/pcg-architecture.svg) · [Verified pattern mapping](PATTERN_MAPPING.md)
 
 | Figure | Caption |
 | --- | --- |
