@@ -1,0 +1,86 @@
+@page { size: 793mm 192mm; margin: 0; }
+* { box-sizing: border-box; }
+html, body, h1, h2, h3, p, figure { margin: 0; }
+body {
+  width: 793mm;
+  height: 191.7mm;
+  color: var(--ink);
+  background: var(--paper);
+  font: 400 20pt/1.15 var(--font);
+  print-color-adjust: exact;
+}
+h1, h2, h3 { color: var(--forest); font-weight: 600; line-height: 1.05; }
+img { display: block; width: 100%; height: auto; }
+
+.sheet {
+  height: 100%;
+  display: grid;
+  grid-template-rows: 23mm 101mm minmax(0, 1fr);
+  gap: 3mm;
+}
+.act {
+  border-block-start: .8mm solid var(--action);
+  padding-block-start: 1.25mm;
+  display: flex;
+  align-items: baseline;
+  gap: 11mm;
+}
+.act h1 { font-size: 54pt; line-height: 1; letter-spacing: -.035em; }
+.act h1 span { font-size: 46pt; color: var(--action); margin-inline-end: 5mm; }
+.act h2 { font-size: 34pt; letter-spacing: -.025em; }
+.act p { font-size: 23pt; color: var(--muted); }
+
+.research {
+  display: grid;
+  grid-template-columns: 506mm minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 16mm;
+  align-items: start;
+}
+.results { height: 100%; padding-block-start: 1.5mm; padding-inline-start: 8mm; border-inline-start: .35mm solid var(--rule); }
+.results h2 { font-size: 29pt; letter-spacing: -.024em; }
+.lead-results {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6mm;
+  margin-block: 2.5mm 1mm;
+}
+.lead-results strong {
+  color: var(--forest);
+  font-size: 55pt;
+  font-weight: 600;
+  line-height: .98;
+  letter-spacing: -.035em;
+}
+.lead-results p { font-weight: 600; }
+.scope { font-size: 17pt; color: var(--muted); }
+.metric { margin-block: 1.4mm .7mm; color: var(--forest); font-size: 20pt; font-weight: 600; }
+.trials > div {
+  border-block-start: .35mm solid var(--rule);
+  display: grid;
+  grid-template-columns: 110mm 53mm minmax(0, 1fr);
+  align-items: center;
+  gap: 3mm;
+  padding-block: .8mm;
+}
+.trials h3 { font-size: 19pt; }
+.trials strong { color: var(--forest); font-size: 32pt; font-weight: 600; line-height: 1.05; white-space: nowrap; }
+.trials p { font-size: 18pt; }
+.status { margin-block-start: .6mm; font-size: 17pt; color: var(--muted); }
+
+.future {
+  background: var(--forest);
+  color: var(--paper);
+  padding: 3mm 13mm 1mm;
+  position: relative;
+}
+.future img {
+  position: absolute;
+  inset-inline: 21mm;
+  bottom: 4mm;
+  width: calc(100% - 42mm);
+}
+.future header { display: flex; align-items: baseline; gap: 9mm; }
+.future h2 { color: var(--paper); font-size: 28pt; letter-spacing: -.02em; }
+.future p { font-size: 18pt; }
+.future .proposal { color: var(--soft-chalk); font-size: 17pt; font-weight: 600; }

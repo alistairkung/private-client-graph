@@ -18,8 +18,8 @@ ICONS = {
 
 
 def crop_markup(capture, region):
-    width, height = capture["source_px"]
     crop = capture[region]
+    width, height = crop.get("source_px", capture["source_px"])
     x1, y1, x2, y2 = crop["box_px"]
     if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
         raise ValueError(f"Crop outside the source capture: {crop['box_px']}")
@@ -29,7 +29,7 @@ def crop_markup(capture, region):
         f"--crop-left: {-100 * x1 / crop_w:.6f}%; --crop-top: {-100 * y1 / crop_h:.6f}%"
     )
     return (f'<div class="capture-pane capture-{region}" style="{style}">'
-            f'<img src="{escape(capture["path"])}" alt="{escape(crop["alt"])}"></div>')
+            f'<img src="{escape(crop.get("path", capture["path"]))}" alt="{escape(crop["alt"])}"></div>')
 
 
 def showcase_markup(data, insight):

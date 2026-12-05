@@ -163,11 +163,16 @@ def case_figure(colors, fonts):
     return figure
 
 
-def case_key(colors, fonts):
+def case_key(colors, fonts, *, model_labels=False):
     figure = Figure(305, 170, "Case qualification agent key",
                     "Matter Designer, Source Authors, Blind Reviewers and Evidence Adjudicator.",
                     colors, fonts)
     roles = (
+        ("designer", ("DeepSeek V4 Flash · both roles",)),
+        ("authors", ("Draft participant documents",)),
+        ("reviewers", ("2 DeepSeek V4 Flash · 2 GPT-5 mini", "1 Claude Haiku 4.5")),
+        ("evidence", ("Gemini 3.8 Flash",)),
+    ) if model_labels else (
         ("designer", ("Plans the history and briefs",)),
         ("authors", ("Draft participant documents",)),
         ("reviewers", ("Read independently", "with intended answers withheld")),
@@ -181,7 +186,7 @@ def case_key(colors, fonts):
     return figure
 
 
-def population_figure(reference, colors, fonts):
+def population_figure(reference, colors, fonts, *, benchmark_runs=False):
     q, u8 = reference["qualified"], reference["u8"]
     arms = " and ".join(reference["arms"])
     figure = Figure(1550, 65, "Benchmark v4 population",
@@ -197,14 +202,19 @@ def population_figure(reference, colors, fonts):
     ):
         figure.text(x, 27, value, size=29, weight=600, tone="forest")
         figure.text(x, 43, label, size=16.5)
-    figure.text(1, 62, f"Matched arms {arms} reuse the same frozen roster. "
-                  f"The separate {u8['sources']}-Source U8 challenge is outside formal proof scoring.",
-                size=15.5, tone="isolation")
+    note = (
+        "Two matched benchmark runs use the same frozen population. Comparisons reuse upstream outputs where required. "
+        f"The separate {u8['sources']}-Source U8 challenge is outside formal proof scoring."
+        if benchmark_runs else
+        f"Matched arms {arms} reuse the same frozen roster. "
+        f"The separate {u8['sources']}-Source U8 challenge is outside formal proof scoring."
+    )
+    figure.text(1, 62, note, size=15.5, tone="isolation")
     return figure
 
 
-def method_figure(colors, fonts):
-    figure = Figure(1900, 68, "Human-led evaluation-driven development",
+def method_figure(colors, fonts, *, adversarial=False):
+    figure = Figure(1900, 70 if adversarial else 68, "Human-led evaluation-driven development",
                     "Researchers set success criteria, qualify and freeze the benchmark, run a baseline, "
                     "change the architecture, and compare against its control. Reflection informs the next "
                     "intervention and adversarial testing for later benchmark versions.", colors, fonts)
@@ -224,11 +234,32 @@ def method_figure(colors, fonts):
         figure.text(x + 212, 20, title, size=18, weight=600,
                     tone="paper" if emphasis else "forest", anchor="middle")
     figure.rect(1048, 41, 389, 25, fill="qualification_fill", border="workspace_action")
-    figure.text(1242, 59, "Reflection", size=18, weight=600, tone="forest", anchor="middle")
-    figure.text(726, 48, "Expand benchmark coverage", size=16, tone="workspace_action")
-    for d in ("M1684 27 V54 H1437", "M1048 54 H704 V27", "M1242 41 V27"):
-        figure.route(d, tone="workspace_action", arrow=True)
+    reflection = "Reflection · Analyze failure modes" if adversarial else "Reflection"
+    figure.text(1242, 59, reflection, size=18, weight=600, tone="forest", anchor="middle")
+    routes = ["M1684 27 V54 H1437"]
+    if adversarial:
+        _adversarial_feedback(figure)
+    else:
+        figure.text(726, 48, "Expand benchmark coverage", size=16, tone="workspace_action")
+        routes.append("M1048 54 H704 V27")
+    routes.append("M1242 41 V27")
+    for route in routes:
+        figure.route(route, tone="workspace_action", arrow=True)
     return figure
+
+
+def _adversarial_feedback(figure):
+    colors = figure.colors
+    element(figure.root, "rect", x=1, y=33, width=1001, height=36, rx=5,
+            fill=colors["workspace_paper"], stroke=colors["workspace_action"],
+            stroke_width=1.25, stroke_dasharray="3 4")
+    figure.text(14, 48, "Aliases and identity ambiguity · Distracting relationships", size=16, tone="forest")
+    figure.text(14, 64, "Superseded roles · Multi-Source proof · Large Source collections", size=16, tone="forest")
+    figure.rect(551, 39, 444, 24, fill="workspace_band", border="workspace_action", radius=5)
+    figure.text(773, 56, "Adversarial Testing · Build targeted Cases", size=18, weight=600,
+                tone="forest", anchor="middle")
+    figure.route("M1048 54 H996", tone="workspace_action", arrow=True)
+    figure.route("M773 39 V27", tone="workspace_action", arrow=True)
 
 
 def main():

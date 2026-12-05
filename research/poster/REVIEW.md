@@ -1,6 +1,6 @@
 # FTEC5660 poster section review
 
-The editorial Flow-led A0 composition is the selected working baseline. Each section below is queued for individual review. Record an approval and its revision here before treating wording, figure selection or a claim as final. Review work continues on [draft PR #304](https://github.com/alistairkung/private-client-graph/pull/304).
+The editorial Flow-led A0 composition is the selected working baseline. Each section below is queued for individual review. Record an approval and its revision here before treating wording, figure selection or a claim as final. The [final A0 assembly proof and verification notes](assembly/final/README.md) are ready for pre-print review. Review work continues on [draft PR #304](https://github.com/alistairkung/private-client-graph/pull/304).
 
 | # | Section | Assets and source of record | Decision for review |
 | --- | --- | --- | --- |
@@ -16,7 +16,7 @@ The editorial Flow-led A0 composition is the selected working baseline. Each sec
 | 10 | Recursive Self-Improvement | [RSI architecture](diagrams/methodology/autonomous-architecture-research.svg), [fixed-roster trajectory](quantitative/rsi/fixed_roster_trajectory.svg), [hypotheses and findings](quantitative/rsi/hypotheses_and_findings.md) | Retain the R2 refutation, the R4 inconclusive follow-on and zero promotions. Distinguish blocked attempts and pending final Evaluation from scored interventions. [Section III verification](sections/automate/README.md#recursive-self-improvement) |
 | 11 | Conclusion and integrated future vision | [Future-state diagram](diagrams/methodology/integrated-future-state.svg), [proposed caption](diagrams/methodology/integrated-future-state-caption.md) | Keep integrated operation framed as proposed. Confirm protected scoring, frozen snapshots and independent human approval. |
 | 12 | Headline findings | [Provisional headline copy](design-exploration/flow-content.json), [Hybrid decomposition](quantitative/collaboration/decomposition.svg), [reconciliation savings](quantitative/retrieval/reconciliation_savings.svg), [live U8 paired table](quantitative/live-u8/paired_comparison.md) | Approve the headline selection and independently check precision, denominators, comparator identities and measurement scope. |
-| 13 | Final scientific verification and print preparation | [Reproduction instructions](README.md#reproduce), [measurement gaps](quantitative/COVERAGE.md#missing-evidence-and-smallest-useful-follow-ups), [A0 proof](design-exploration/previews/flow-led.pdf) | Complete the source-by-source claim review, inspect a print proof at actual size, and confirm fonts, final figure contrast and byline. |
+| 13 | Final scientific verification and print preparation | [A0 proof](assembly/final/print/pcg-a0.pdf), [reproduction and typography](assembly/final/README.md), [claim-to-source manifest](assembly/final/scientific-verification.json), [model audit](assembly/final/MODEL-MAPPING.md), [preflight](assembly/final/PRINT-PREFLIGHT.md) | Digital proof verified. Review the smallest annotations on a 100% print sample and approve the final print file. |
 
 ## Standalone act review
 
@@ -32,12 +32,12 @@ The editorial Flow-led A0 composition is the selected working baseline. Each sec
 - Use the compact agent key for role names and remove the duplicated labels beside the Case Generation icons. Restore a small **Parallelization · Multi-Agent Collaboration** annotation beneath the figure.
 - Define **α** as the proportion of expected relationship instances with formal proof targets. Preserve the verified v4 weight of 71/113.
 - Keep the population counts visually consistent with the benchmark-wide improvement statistics. Check both at actual A0 print size.
-- Keep **Expand benchmark coverage** in the evaluation loop as the link to Autonomous Benchmark Authoring in Act III. Keep the benchmark-wide documentary gains in Section II.B or the poster headline strip.
+- The final loop labels **Adversarial Testing** as the feedback path to later benchmark versions and connects it to Autonomous Benchmark Authoring in II.C. The proof records the overfitting risk and frozen comparison inputs. Keep the benchmark-wide documentary gains in Section II.B or the poster headline strip.
 
 ## Open scientific measurements
 
 - Benchmark v4 retains unresolved semantic Evidence bounds, incomplete provider usage in some comparisons and missing reconstructed clocks. The original Dense Q8 failure remains recorded.
 - Live U8 is an observation on one synthetic Matter. Blinded practitioner utility, review effort and formal Proof Completion were not measured.
 - Benchmark v5 development cohorts vary by protocol. Admitted Cases do not establish autonomous goal completion or held-out generalization.
-- The fixed-roster RSI series has one completed paired comparison, a refutation. The prepared R4 follow-on has no retained completed evaluation in the cited custody.
+- The fixed-roster RSI series has two completed paired comparisons. Round 2 was disconfirmed, and the recovered Round 4 was inconclusive and failed guardrails. The incumbent was retained. Independent final Evaluation is pending.
 - The proposed integration remains untested as a combined loop. Outstanding measurements are documented for scope, with no experiments planned as part of this working baseline.

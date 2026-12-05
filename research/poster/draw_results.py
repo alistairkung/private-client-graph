@@ -163,19 +163,28 @@ def _tradeoff_point(ax, row, x, y, *, anchor_upper=False):
     return x_high if anchor_upper else center_x, center_y, color
 
 
-def tradeoff_chart(rows, basis):
-    fig = plt.figure(figsize=(350 / 25.4, 68 / 25.4))
+def tradeoff_chart(rows, basis, *, larger_labels=False):
+    height = 72 if larger_labels else 68
+    fig = plt.figure(figsize=(350 / 25.4, height / 25.4))
     ax = fig.add_axes((.096, .228, .888, .718))
     cost = basis == "cost"
+    if larger_labels:
+        xlabel = "Provider cost (USD / benchmark run)" if cost else "Reconstructed runtime (seconds / benchmark run)"
+    else:
+        xlabel = "Reference provider cost (USD per arm)" if cost else "Reconstructed operational latency (s per arm)"
     ax.set(xlim=(0, .418) if cost else (0, 450), ylim=(.30, 1),
-           xlabel="Reference provider cost (USD per arm)" if cost else "Reconstructed operational latency (s per arm)",
+           xlabel=xlabel,
            ylabel="Evidence-Adjusted F1")
     ax.set_xticks([0, .1, .2, .3, .4] if cost else [0, 100, 200, 300, 400])
     if cost:
         ax.set_xticklabels(["$0", "$0.10", "$0.20", "$0.30", "$0.40"])
     ax.set_yticks([.3, .5, .7, .9, 1])
     ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
-    ax.tick_params(length=0, pad=5, labelsize=15)
+    ax.tick_params(length=0, pad=5, labelsize=17 if larger_labels else 15)
+    if larger_labels:
+        ax.xaxis.label.set_size(18)
+        ax.yaxis.label.set_size(18)
+        ax.yaxis.set_label_coords(-.064, .44)
     ax.grid(axis="y", alpha=.8)
     for index, row in rows:
         x = row["cache_aware_cost"] if cost else point(row["reconstructed_seconds"])
@@ -186,8 +195,9 @@ def tradeoff_chart(rows, basis):
         dx, dy, align = LABEL_OFFSETS[basis][index]
         featured = FEATURED.get(row["design_id"])
         label = f"{index:02d} {featured}" if featured else f"{index:02d}"
+        label_size = (17 if featured else 16) if larger_labels else (15 if featured else 13.7)
         ax.annotate(label, (anchor_x, anchor_y), xytext=(dx, dy), textcoords="offset points",
-                    ha=align, va="center", color=color, fontsize=15 if featured else 13.7, weight="semibold",
+                    ha=align, va="center", color=color, fontsize=label_size, weight="semibold",
                     bbox={"facecolor": "white", "pad": .6, "edgecolor": "none"},
                     arrowprops={"arrowstyle": "-", "color": color, "linewidth": .7, "shrinkB": 3})
     return fig
@@ -204,14 +214,18 @@ def save_svg(fig, target, fonts):
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=SECTION / "figures")
-    output = parser.parse_args().output
+    parser.add_argument("--poster-scatter", action="store_true", help="Render the two larger-label A0 scatter plots.")
+    args = parser.parse_args()
+    output = args.output
     output.mkdir(parents=True, exist_ok=True)
     rows = design_rows(load_data())
     with TemporaryDirectory() as temp:
         colors, fonts = print_style(Path(temp))
-        save_svg(quality_chart(rows, colors), output / "architecture-quality.svg", fonts)
+        if not args.poster_scatter:
+            save_svg(quality_chart(rows, colors), output / "architecture-quality.svg", fonts)
         for basis in ("cost", "latency"):
-            save_svg(tradeoff_chart(rows, basis), output / f"evidence-f1-vs-{basis}.svg", fonts)
+            figure = tradeoff_chart(rows, basis, larger_labels=args.poster_scatter)
+            save_svg(figure, output / f"evidence-f1-vs-{basis}.svg", fonts)
 
 
 if __name__ == "__main__":

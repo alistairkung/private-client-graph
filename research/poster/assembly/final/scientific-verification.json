@@ -1,0 +1,153 @@
+{
+  "review_date": "2026-12-05",
+  "review_timezone": "Asia/Hong_Kong",
+  "publication_scope": "Completed records for the agreed poster populations, checked on the review date.",
+  "model_details": "MODEL-MAPPING.md",
+  "claims": [
+    {
+      "poster_region": "Headline gains",
+      "verified_statement": "Hackathon Baseline to full-context Hybrid Reconciliation: +3.6 pp Evidence-Adjusted F1, +21.8 pp Proof Completion and +30.2–30.5 pp Multi-Source Coverage. Calculated before display rounding.",
+      "source_groups": [
+        "poster-quantitative",
+        "V4"
+      ]
+    },
+    {
+      "poster_region": "Sections I and II.B models",
+      "verified_statement": "The compared v4 generation stages used the direct deepseek-flash alias. The separate semantic judge used deepseek-v4-pro. Dense uses local BAAI/bge-small-en-v1.5 at revision 5c38ec7c405ec4b44b94cc5a9bb96e735b38267a. Hosted aliases do not identify immutable weight snapshots.",
+      "source_groups": [
+        "V4",
+        "REF",
+        "RET"
+      ]
+    },
+    {
+      "poster_region": "Section II.A methodology",
+      "verified_statement": "Graph F1 and Evidence-Adjusted F1 use the frozen qualified cohort. α=71/113. B1 requires two linked Sources. Later coverage responds to documentary failure modes, with overfitting risk.",
+      "source_groups": [
+        "editorial-reference"
+      ]
+    },
+    {
+      "poster_region": "Sections II.A and II.B populations",
+      "verified_statement": "19 histories, 34 qualified Conditions, 113 expected relationship instances, 71 formal proof targets and 30 multi-Source proof targets. The two matched benchmark runs use the same population and reuse upstream outputs where required. The cost and reconstructed-runtime roster includes U8, so it has 35 Conditions per run.",
+      "source_groups": [
+        "editorial-reference",
+        "poster-quantitative"
+      ]
+    },
+    {
+      "poster_region": "Section II.A v5 Case qualification",
+      "verified_statement": "Both retained admissions used DeepSeek V4 Flash for design and Source authoring. The mixed panel has two DeepSeek V4 Flash, two GPT-5 mini and one Claude Haiku 4.5 seats, with threshold three. Gemini 3.8 Flash adjudicated Evidence. This profile does not apply to v4 reference qualification.",
+      "source_groups": [
+        "V5",
+        "DEV",
+        "editorial-reference"
+      ]
+    },
+    {
+      "poster_region": "Section II.B comparative results",
+      "verified_statement": "14 retained Agent Designs. Availability totals pool both benchmark runs, with semantic and cost bounds preserved and incomparable runtime omitted. Exact-only status remains visible. All retrieval variants failed the original Q8 progression criteria.",
+      "source_groups": [
+        "poster-quantitative",
+        "V4",
+        "REF",
+        "RET"
+      ]
+    },
+    {
+      "poster_region": "Section II.B live U8",
+      "verified_statement": "Both designs recovered 6/6 adjudicated relationships. Exact citation matches went from 6/87 to 15/87 and observed time to private result from 2.25 to 22.56 seconds. The initial Dense attempt failed and practitioner utility remains unmeasured. The successful comparison used direct deepseek-flash.",
+      "source_groups": [
+        "U8",
+        "poster-quantitative"
+      ]
+    },
+    {
+      "poster_region": "Section II.C authoring",
+      "verified_statement": "9 live development cohorts, with 16 commissioned, 9 frozen, 9 reaching review and 2 admitted. The two admissions had 0 and 17 formal proof targets. The first and progress Coordinator studies used GPT-5.5. Case design varied by cohort. Live study goal attainment remains unverified.",
+      "source_groups": [
+        "poster-quantitative",
+        "V5",
+        "DEV"
+      ]
+    },
+    {
+      "poster_region": "Section III RSI",
+      "verified_statement": "Two completed live pairs, zero promotions and baseline retained. R2 −5.09 pp disconfirmed. R4 −2.04 pp inconclusive with failed guardrails. Independent final Evaluation remains pending. The DeepSeek V4 Pro research route used high reasoning. OpenCode bound the V4 Pro coding route with thinking disabled.",
+      "source_groups": [
+        "poster-quantitative",
+        "RSI"
+      ]
+    }
+  ],
+  "source_groups": {
+    "editorial-reference": {
+      "research/poster/diagrams/methodology/reference.json": "81a2500671c5a256cabcfa3cb361ef1b788af853e21cf97199dd7807a68bd86d",
+      "docs/evaluation-methodology.md": "3738df8a57d1d30524d07184abf961b0ba36bbbeefc54ff4396efcb331197e33",
+      "docs/workflows/benchmark-v4.md": "cc1349dea0e80b499917afce007a80592c90f02110768b5a8e33dc961438dec4",
+      "benchmark_v3/RESEARCH-CATALOGUE.md": "c0567a2103545b94b8d82e34d5df828843605505661ab08c76fa552a2a056fa0",
+      "benchmark_v3/admissions/2026-11-24.json": "e9b74b6ac4a5c4d3191531fd4aae3161dcf4ac40f18b9087d29a1d26c8cb3e4a"
+    },
+    "poster-quantitative": {
+      "research/poster/data/poster.json": "00dfaaae24fb2ee46c359c49e859c7434ed80e3a9677928f8f5c777aadd1794b",
+      "research/poster/quantitative/COVERAGE.md": "acfbc808aa32204b03df7ac73dfa14273ad4f964ec6a2974a61acc1bec556246",
+      "research/poster/sections/automate/outcomes.json": "b85afdf5bb3caf0c8080fcd11a0715b2d11c6a9bb9c8ac569f03b0ac0c46f5c1",
+      "research/poster/quantitative/live-u8/paired_comparison.md": "94f4f4771d254670e7652ec02bcdde6022a68694cc61efaa3d1a97f8a05eb5cf"
+    },
+    "V4": {
+      "runs/benchmark-v4-architecture-baseline/preapproval-v1/inventory-and-execution-matrix.json": "fdb4eae6ba5e272a41d97045b332b3101458534e794483e21c0436d74974f840"
+    },
+    "REF": {
+      "runs/parallel-discovery-2026-11-30/reports/parallel-discovery-exact-edge-reflector-full-benchmark-v4-frozen-plans-75be6e9b.json": "8acc0810be00e04ee312f1d16b11b28892cd19fa77702359cffec61bae4e003f",
+      "runs/parallel-discovery-2026-11-30/reports/evidence-recovery-planning-repair/frozen-run-bindings.json": "8fece22fc713185939e15ba563f3e937716a05c8700b4ac5103fff3812f2b295",
+      "runs/parallel-discovery-2026-11-30/reports/evidence-completeness/full-matched-v4/planner-requests.json": "5a80b1c115db725c8908bbf7fae56da1c09874d4ea5a2d1bd10d8875be49b51c",
+      "runs/hybrid-child-semantic-final-2026-12-04/semantic-receipt-accounting.json": "86bce449302cd3a06651951749ae54d380ebdf04f7b848bd044339e22e9cf07f"
+    },
+    "RET": {
+      "runs/bm25-hybrid-proposal-2026-12-04/209ce05a75/authorized-execution/benchmark-report.json": "f375852678ab80014d20ab16e0de1120a8fc545b83b37802fa68c195609d6ed4",
+      "runs/dense-workbench-runtime-274/packets/arm-a-06fb446581ed.json": "fa0c7ff4827e15ef9f41273991c66e29e68ce5cdf1e8f081bba5a9211e9d00a0",
+      "runs/dense-workbench-runtime-274/packets/arm-b-06fb446581ed.json": "c993e74bdbf738d91893e5b4538bc6f49f8e96dd150aa7d40780348940d576e4",
+      "runs/lexical-dense-workbench-runtime/packets/arm-a-325028c2fa3a.json": "4e497ed2979c162ed23af07b5cb63dd55619ff4ea3f386a84fd819f27ebd36bc",
+      "runs/lexical-dense-workbench-runtime/packets/arm-b-325028c2fa3a.json": "b5a5a2a9dbba6e78850de3dc861409abd3a3c58b455de96f2335979795d586a1",
+      "private_client_graph/research/dense_encoder.py": "37ab82be8d3095d6e8138ab0732bfac39131c4fd9194f46bbbe4109a3cd174b1"
+    },
+    "U8": {
+      "runs/live-dense-rag-integration-2026-12-04/comparison-v2/paid/results/sanitized-evaluation.json": "ce61b749f13f5545f04976f9f1cc18bcdafa67bf3d0dc38aaf19baeb27071ed9",
+      "runs/live-dense-rag-integration-2026-12-04/comparison-v2/paid/results/comparison-report.md": "09b396ed7e8c6ec139fc2e0946762ebdabf75aa9bdbd6e6a8c0437560723eda0"
+    },
+    "V5": {
+      "runs/v5-tool-execution-feasibility-2026-12-03/v5-cases/9f2b6f70ebc757176aa1ddffdf63abdb/submission.json": "3ccf7661c4f4daea4fbd3dd189ae76e80c12f771916de48c5b21f7f269942e12",
+      "runs/v5-tool-execution-feasibility-2026-12-03/v5-cases/9f2b6f70ebc757176aa1ddffdf63abdb/result.json": "4da3e592122e1029462a9461fee97e8e08624f6e8a46062deaac6e19caa5cc79",
+      "runs/v5-exploratory-completion-cost-proposal/v5-cases/64c1954f71451a930240f22448e64e90/submission.json": "1b1727b38d4c3bfc826eeaa60571eaab183c685f333c1a95770f473d55af8088",
+      "runs/v5-exploratory-completion-cost-proposal/v5-cases/64c1954f71451a930240f22448e64e90/result.json": "ac3af18c4e9fbb4bc988717299ca8220f007feb7bb053f998187df659f2f8562",
+      "runs/v5-exploratory-completion-cost-proposal/verified-experiment-report.json": "32101047e077e038356645402f1fa864bb2fadb2aa820e9beacc1fcc38ea2dd3",
+      "research/protocols/benchmark-v5-feasibility/exploratory-completion-cost.yml": "56fc97ef2351c86e69117fb1555e5c6cfbf863fd29675aa29712e0925a6d049e",
+      "runs/v5-tool-execution-feasibility-2026-12-03/v5-cases/9f2b6f70ebc757176aa1ddffdf63abdb/attempts/r0-adjudicate.result.json": "eea4ef04340e9d6a8ca97c42abfe9bd1ae07462c3030baa43362032352c04e64",
+      "runs/v5-exploratory-completion-cost-proposal/v5-cases/64c1954f71451a930240f22448e64e90/attempts/r0-adjudicate-tier-1.result.json": "69a602b1045dd8740972458705796bc09c7af3b4e026c881ac3db0e851f04454"
+    },
+    "DEV": {
+      "runs/research-coordinator-first-study-live/task-ledgers/live-86b5518945c94f09a5e3f8dc3dc2c246/coordinator/turns/000003/request.json": "91bd33707b73bfdfee66d0d00996dcb2a0041bb08ee7a3dae81e8a1070dec9b7",
+      "runs/research-coordinator-first-study-live/task-ledgers/live-86b5518945c94f09a5e3f8dc3dc2c246/coordinator/turns/000003/response.json": "e80752e26a146092598b0e6e166120bfe7cabdd7743b6f9ba196a6f33d5352f7",
+      "runs/research-coordinator-progress-study-live/task-ledgers/live-95d7316aba024f6db8d4a7bba295bd3d/coordinator/turns/000005/request.json": "6760f74993d57e5ff9a420aaf92e8fb394645bc77fd779febd1c03e16cae3c75",
+      "runs/research-coordinator-progress-study-live/task-ledgers/live-95d7316aba024f6db8d4a7bba295bd3d/coordinator/turns/000005/response.json": "0f414911770aed0e964f7a9b65db8c7124f79bb198fc628ce50958408cc4f7a1",
+      "runs/benchmark-v5-deepseek-case-generation-live/post-run-accounting-and-qualification.json": "3cbc50a44384f1a83fc2065dcdcfa8130fd8bb8b09c63ddc18c00e702d38068b",
+      "runs/benchmark-v5-deepseek-reflection-diagnostic-authorized-1b52475b/v5-output-probes/0e84edfc170330bd1e4e1894bed15082/result.json": "5b413cb99ef90f7e149a14fbdb0fdd115d3e079d4d9433e244afa25b41525e90",
+      "private_client_graph/research/benchmark_v5/providers.py": "f145063f5501fe8ec14ed5031c413b2d77de3cdd7e3773f6f62af8853a3bafe7",
+      "runs/benchmark-v5-deepseek-case-generation-live/v5-cases/b35358bb08d93dd50f9e2c14e5ac932c/submission.json": "55e73a0f61b1aac9fd1be07de11dd9e3d31c338770c4a8e803c9f0f04a673e23",
+      "runs/benchmark-v5-deepseek-case-generation-live/v5-cases/f64b21a2bb21dcb51207e5611f2389b2/submission.json": "55e73a0f61b1aac9fd1be07de11dd9e3d31c338770c4a8e803c9f0f04a673e23"
+    },
+    "RSI": {
+      "runs/rsi-coding-recovery/581d25c7d8dede1447701c9b39580d342235f68f/frozen-authorization-plan.json": "87d54de629895b5c3eac023e290575bc42cf2e27761b1e86ffeda543ac4dd7eb",
+      "runs/rsi-coding-recovery/581d25c7d8dede1447701c9b39580d342235f68f/live-study-replay-confirmation.json": "a6b45134a9ab9bb3f203d5241e12ce051d62bcf240db19196eb1bdc213b01321",
+      "runs/rsi-coding-recovery/581d25c7d8dede1447701c9b39580d342235f68f/coding-and-admission-evidence.json": "7714ab6bc9e1745af667a02ac1a1857ec0b2d3104da3d9bd398a3f7e412f0379",
+      "runs/rsi-confirmed-follow-on/recovery-120m/5060dd7de9f115245dbc57bf99522469e6d562d0/frozen-authorization-plan.json": "2e9c58cfd8f47463f51bb7bad5d180efe2964ad60344190b759f2ff09e00da57",
+      "runs/rsi-confirmed-follow-on/recovery-120m/5060dd7de9f115245dbc57bf99522469e6d562d0/live-study-verified.json": "709e1622e53c6b01b28a669bc520d3320d72e9f858598e58668caa1c581cdb32",
+      "runs/rsi-team-handoff-recovery/79cb1d49d886939743a8f77510119d5ac4e45542/live-recovery-verified.json": "9874c310bd7ef474d49138ed738d8b7b5083f6b8ec69d92d97a99415e692ee6c",
+      "private_client_graph/research/coordinator/deepseek_reasoning.py": "d750706f1570bcab5be1a7e726c4d00608538da39dbaeb23119656a3edd1d991",
+      "private_client_graph/research/coordinator/rsi_rounds.py": "cb27c8f37c8d670e1d6a0c62eb3070540fe524239faf3a73f95d709a8dae9c00",
+      "private_client_graph/rsi/deepseek_relay.py": "323af1cbd876a549cce17ea778128022fec8c6277f579378e03c7a053a23711c",
+      "private_client_graph/rsi/live_authority.py": "8c84f14f36764c8e2f6918d73cee494aa1a64aad550fad78b005f4fbd5fe6918"
+    }
+  }
+}

@@ -107,45 +107,51 @@ def rsi(colors, fonts):
     return fig
 
 
-def dark_route(figure, d, *, arrow=False):
+def future_route(figure, d, *, stroke_tone, arrow=False):
     attrs = {"marker_end": "url(#on-forest-arrow)"} if arrow else {}
-    element(figure.root, "path", d=d, fill="none", stroke=figure.colors["workspace_band"],
+    element(figure.root, "path", d=d, fill="none", stroke=figure.colors[stroke_tone],
             stroke_width=1.55, stroke_linejoin="round", **attrs)
 
 
-def future(colors, fonts):
+def future(colors, fonts, *, light_background=False):
     fig = Figure(1440, 83, "Proposed shared evaluation infrastructure",
                  "In the proposed integrated future state, the human mandate governs both autonomous systems. "
                  "Qualified Cases extend the portfolio between rounds. RSI submits candidate architectures. "
                  "Protected Evaluation on frozen snapshots returns coverage gaps and experimental feedback. "
                  "Architectural improvements require independent human approval.",
                  colors, fonts)
+    route_tone = "workspace_action" if light_background else "workspace_band"
+    label_tone = "forest" if light_background else "paper"
+    card_fill = "paper" if light_background else "workspace_band"
+    card_border = "rule" if light_background else "workspace_band"
+    evaluator_fill = "qualification" if light_background else "qualification_fill"
+    evaluator_text = "paper" if light_background else "qualification"
     marker = element(fig.root.find(f"{{{SVG}}}defs"), "marker", id="on-forest-arrow",
                      viewBox="0 0 10 10", refX=9, refY=5, orient="auto", markerWidth=4.5, markerHeight=4.5)
-    element(marker, "path", d="M0 0 L10 5 L0 10 Z", fill=colors["workspace_band"])
+    element(marker, "path", d="M0 0 L10 5 L0 10 Z", fill=colors[route_tone])
     label(fig, 720, 15, "Human-defined Goal Setting · Resource constraints · Guardrails",
-          size=15.5, tone="paper")
+          size=15.5, tone=label_tone)
     for route in ("M440 9 H175 V20", "M1000 9 H1265 V20"):
-        element(fig.root, "path", d=route, stroke=colors["workspace_band"], fill="none",
+        element(fig.root, "path", d=route, stroke=colors[route_tone], fill="none",
                 stroke_width=1.3, stroke_dasharray="3 3")
     for x, center, title in [(1, 175, "Autonomous Benchmark Authoring"),
                              (1090, 1265, "Recursive Self-Improvement")]:
-        fig.rect(x, 20, 349, 37, fill="workspace_band", border="workspace_band", radius=4)
+        fig.rect(x, 20, 349, 37, fill=card_fill, border=card_border, radius=4)
         label(fig, center, 36, title, size=18)
         label(fig, center, 51, "Monitoring · Planning", size=14.5, weight=400)
-    fig.rect(516, 20, 408, 37, fill="qualification_fill", border="qualification_fill", radius=4)
-    label(fig, 720, 36, "Protected Canonical Evaluation", size=19, tone="qualification")
-    label(fig, 720, 51, "Quality · Cost · Latency · Frozen snapshots", size=14.5, tone="qualification", weight=400)
+    fig.rect(516, 20, 408, 37, fill=evaluator_fill, border=evaluator_fill, radius=4)
+    label(fig, 720, 36, "Protected Canonical Evaluation", size=19, tone=evaluator_text)
+    label(fig, 720, 51, "Quality · Cost · Latency · Frozen snapshots", size=14.5, tone=evaluator_text, weight=400)
     for route in ("M350 44 H516", "M1090 44 H924"):
-        dark_route(fig, route, arrow=True)
-    label(fig, 433, 37, "Qualified Cases", size=14.5, tone="paper")
-    label(fig, 1007, 37, "Candidate architectures", size=13.5, tone="paper")
+        future_route(fig, route, stroke_tone=route_tone, arrow=True)
+    label(fig, 433, 37, "Qualified Cases", size=14.5, tone=label_tone)
+    label(fig, 1007, 37, "Candidate architectures", size=13.5, tone=label_tone)
     for route in ("M533 57 V80 H175 V57", "M907 57 V80 H1265 V57"):
-        dark_route(fig, route, arrow=True)
-    label(fig, 354, 74, "Coverage gaps", size=15, tone="paper")
-    label(fig, 1086, 74, "Experimental feedback", size=15, tone="paper")
-    dark_route(fig, "M720 57 V63", arrow=True)
-    fig.rect(512, 64, 416, 18, fill="workspace_band", border="workspace_band", radius=3)
+        future_route(fig, route, stroke_tone=route_tone, arrow=True)
+    label(fig, 354, 74, "Coverage gaps", size=15, tone=label_tone)
+    label(fig, 1086, 74, "Experimental feedback", size=15, tone=label_tone)
+    future_route(fig, "M720 57 V63", stroke_tone=route_tone, arrow=True)
+    fig.rect(512, 64, 416, 18, fill=card_fill, border=card_border, radius=3)
     label(fig, 720, 78, "PCG improvements with independent human approval", size=15, tone="qualification")
     return fig
 

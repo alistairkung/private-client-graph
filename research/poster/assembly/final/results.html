@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+<base href="../../sections/evaluate-results/">
+<meta charset="utf-8">
+<title>II.B — Experimental results | Private Client Graph</title>
+<link rel="stylesheet" href="../../design-exploration/tokens.css">
+<link rel="stylesheet" href="layout.css">
+<style>
+@page { size: 793mm 260mm; margin: 0; }
+:root { --sheet-width: 793mm; --sheet-height: 260mm; }
+</style>
+<style>
+@page { size: 793mm 216mm; margin: 0; }
+:root { --sheet-height: 215.7mm; }
+.sheet { grid-template-rows: 23mm minmax(0, 1fr); }
+.tradeoffs figure + figure { margin-block-start: 2mm; }
+.coverage { margin-block-start: 1.4mm; }
+</style>
+</head>
+<body>
+<main class="sheet">
+  <header class="heading" data-region="Results heading">
+    <h1>Experimental results</h1><p>Benchmark v4 · Provider aliases: deepseek-flash (generation), deepseek-v4-pro (semantic Evidence) · Dense encoder: BGE-small-en-v1.5</p>
+  </header>
+  <div class="charts">
+    <section class="quality" data-region="Architecture quality and findings">
+      <h2>Quality across agentic design patterns</h2>
+      <figure><img src="figures/architecture-quality.svg" alt="Evidence-Adjusted F1 appears first with solid bars. Graph F1 follows with translucent bars. The chart includes graph delivery and all 14 designs, grouped by pattern family. The numbered rows are also the scatter plot key."></figure>
+      <div class="findings"><p><strong>Parallelization and Multi-Agent Collaboration.</strong> Discovery lost graph quality. Hybrid Reconciliation recovered most of it and improved documentary proof.</p><p><strong>Reflection.</strong> Pruning removed supported relationships. Evidence Completeness yielded small potential gains.</p><p><strong>Knowledge Retrieval and Resource Aware Optimization.</strong> Dense RAG kept similar quality, cut provider cost and ran longer with local embeddings. It remains the leading deployment candidate. All retrieval variants failed Q8.</p></div>
+      <aside class="live-note" aria-labelledby="live-title">
+      <h3 id="live-title">Live U8 · synthetic 65-Source Matter</h3>
+      <p>Both recovered 6/6 relationships. Standard → Dense RAG matched
+        6/87 → 15/87 exact citations.
+        Observed time to private result was 2.25 → 22.56 s.</p>
+      <p>The initial Dense attempt failed in Discovery. Practitioner utility remains unmeasured.</p>
+    </aside>
+    </section>
+    <section class="tradeoffs" data-region="Architecture cost and latency">
+      <h2>Quality and resource trade-offs</h2>
+      <figure><img src="../../assembly/final/scatter/evidence-f1-vs-cost.svg" alt="Evidence-Adjusted F1 versus reference-rate provider cost per benchmark run. Numbered labels match the architecture quality chart. Bounded costs and incomplete usage are shown with caps and right arrows."></figure>
+      <figure><img src="../../assembly/final/scatter/evidence-f1-vs-latency.svg" alt="Evidence-Adjusted F1 versus reconstructed runtime per benchmark run for the designs with both measurements. The same quality axis and identifiers are used as in the cost chart."></figure>
+      <div class="coverage">
+        <p>Average across both runs. Quality covers 34 qualified Conditions per run. Reference-rate cost and reconstructed runtime cover all 35 Conditions per run, including U8.</p>
+        <p>Cost caps mark bounds. Arrows start at known subtotals. Vertical caps show unresolved Evidence credit. Runtime is unavailable for 08–11. ID 10 has exact-only Evidence. Graph counts pool both benchmark runs.</p>
+      </div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

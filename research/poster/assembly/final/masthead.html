@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Private Client Graph · Masthead</title>
+<link rel="stylesheet" href="../../design-exploration/tokens.css">
+<style>
+@page { size: 793mm 65mm; margin: 0; }
+* { box-sizing: border-box; }
+html, body, h1, p { margin: 0; }
+body {
+  width: 793mm;
+  height: 64.7mm;
+  background: var(--forest);
+  color: var(--paper);
+  font: 400 23pt/1.15 var(--font);
+  print-color-adjust: exact;
+}
+header {
+  height: 100%;
+  display: grid;
+  grid-template-columns: 494mm minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-content: center;
+  column-gap: 18mm;
+  padding: 0 12mm;
+}
+.byline { grid-area: 1 / 2 / 3 / 3; align-self: center; color: var(--soft-chalk); }
+.course { font-size: 19pt; font-weight: 600; }
+.authors { font-size: 25pt; margin-block-start: 3mm; }
+h1 { grid-area: 1 / 1; font-size: var(--title-size); font-weight: 600; letter-spacing: -.04em; line-height: .99; }
+.subtitle { grid-area: 2 / 1; margin-block-start: 1.6mm; font-size: var(--subtitle-size); letter-spacing: -.02em; }
+</style>
+</head>
+<body>
+<header data-region="Masthead">
+  <div class="byline">
+    <p class="course">FTEC5660 · Agentic AI for Business and FinTech</p>
+    <p class="authors">Alistair Chi Chuen Kung · Shun Hang Raphael Chung</p>
+  </div>
+  <h1>Private Client Graph</h1>
+  <p class="subtitle">From agentic FinTech to autonomous, evaluation-driven development</p>
+</header>
+</body>
+</html>

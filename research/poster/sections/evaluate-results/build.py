@@ -21,7 +21,7 @@ def score_label(bounds):
     return f"{lower:.2%}" if lower == upper else f"{lower * 100:.2f}–{upper * 100:.2f}%"
 
 
-def benchmark_strip(rows, data):
+def benchmark_strip(rows, data, *, print_headline=False):
     designs = {row["design_id"]: row for _, row in rows}
     baseline, hybrid = (designs[key] for key in ("extractor-v1", HYBRID))
     arms = {arm["run_id"]: arm for arm in data["architecture"]["arms"]}
@@ -37,15 +37,22 @@ def benchmark_strip(rows, data):
     for metric, title in ((EAF, "Evidence-Adjusted F1"), (PROOF, "Proof Completion"), (MULTI, "Multi-Source Coverage")):
         before, after = (score_bounds(design, metric) for design in (baseline, hybrid))
         lower, upper = (after[0] - before[1]) * 100, (after[1] - before[0]) * 100
-        gain = f"{lower:+.2f}" if lower == upper else f"{lower:+.2f} to {upper:+.2f}"
+        if print_headline:
+            gain = f"{lower:+.1f}" if lower == upper else f"{lower:+.1f}–{upper:.1f}"
+        else:
+            gain = f"{lower:+.2f}" if lower == upper else f"{lower:+.2f} to {upper:+.2f}"
         metrics.append(f"""<div><strong>{gain} pp</strong>
         <div class="benchmark-detail"><h3>{title}</h3><p>{score_label(before)} → {score_label(after)}</p></div>
       </div>""")
 
     graph_before, graph_after = (score_label(score_bounds(design, GRAPH)) for design in (baseline, hybrid))
+    scope = (
+        f"Two matched benchmark runs · {conditions} qualified Conditions per run"
+        if print_headline else f"Matched arms A and B · {conditions} qualified Conditions per arm"
+    )
     return f"""<section class="benchmark" data-region="Benchmark v4 documentary gains">
     <header><h2>Documentary quality across Benchmark v4</h2>
-      <p>Hackathon Baseline → full-context Hybrid Reconciliation · Matched arms A and B · {conditions} qualified Conditions per arm</p></header>
+      <p>Hackathon Baseline → full-context Hybrid Reconciliation · {scope}</p></header>
     <div class="benchmark-measures">{"".join(metrics)}</div>
     <p class="benchmark-note">Documentary quality improved while Graph F1 stayed broadly comparable ({graph_before} → {graph_after}).
       The Multi-Source range reflects unresolved semantic credit. Deltas use unrounded scores.</p>
