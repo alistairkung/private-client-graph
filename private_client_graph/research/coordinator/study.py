@@ -41,6 +41,7 @@ from .authority import (
 )
 from .contracts import CloseRound, Commission, Eligibility, RoundPlan, RoundRef, RunRef, Slot
 from .outcomes import round_result, round_summary
+from .standalone_execution import research_result, retained_round, verify_independent_review
 from .rsi_contracts import PromoteCandidate, RsiAdmissionRequest, RsiImplementationDispatch
 from .rsi_implementation import (
     ImplementationTransport, dispatch_implementation, implementation_active, reconcile_implementation, verify_implementation,
@@ -200,7 +201,14 @@ class Study:
         admission = read_record(result)['implementation']
         return 'evaluate' if admission and admission['disposition'] == 'passed' else 'close_round'
 
+    def initial_standalone_round(self) -> None:
+        if self.plan.spec.standalone_execution and not (self.directory / 'terminal.json').exists():
+            self.check_dispatch()
+            self._commit_round(retained_round())
+
     def commit_round(self, round_plan: RoundPlan) -> dict:
+        if self.plan.spec.standalone_execution:
+            raise ValueError('This grant executes the retained standalone round without reopening its design')
         policy = self.plan.spec.rsi_study
         if policy and policy.live:
             if policy.live.retry_untested_round:
@@ -306,13 +314,22 @@ class Study:
         if cohort is None:
             raise ValueError('Commission in a precommitted cohort')
         eligibility = _records(directory / 'eligibility')
+        if self.plan.spec.standalone_execution:
+            if not self._standalone_cases(directory, round_plan).attempts:
+                raise CapacityError('The retained standalone commission allowance is exhausted')
+            assessed = {row['case_id'] for row in eligibility}
+            if any(row['disposition'] == 'admitted' and row['case_id'] not in assessed
+                   for row in _records(directory / 'completed-cases')):
+                raise ValueError('Record the eligible or ineligible disposition for the last admitted Case first')
         if sum(row['eligible'] and row['cohort'] == cohort.name for row in eligibility) >= cohort.count:
             raise ValueError('The planned cohort allocation is already fulfilled')
 
         case_plan = self._case_plan(action, round_plan)
         key = self._operation_key(action.round_id, f'case-{action.slot}')
         downstream = self._paired_budget(round_plan)
-        cases = self._protected_controls(round_plan, eligibility, cohort.name)
+        cases = (self._standalone_cases(directory, round_plan, next_commission=True)
+                 if self.plan.spec.standalone_execution
+                 else self._protected_controls(round_plan, eligibility, cohort.name))
         coding = self._pending_coding(round_plan) if round_plan.intervention is not None else Budget()
         needed = downstream + self.plan.interpretation + cases + coding
         bound = _case_budget(case_plan.request.limits)
@@ -357,7 +374,7 @@ class Study:
         record = self._case(decision)
         proof = case_result(self.root, record['case_id'])
         self._retain_completed_case(decision, record, proof)
-        _verify_eligibility(decision, proof)
+        _verify_eligibility(decision, proof, standalone=self.plan.spec.standalone_execution is not None)
         value = {**decision.model_dump(mode='json'), 'case_id': proof.case_id,
                  'cohort': record['request']['cohort'], 'native_disposition': proof.disposition}
         put_record(directory / 'eligibility' / f'{decision.slot}.json', value)
@@ -389,6 +406,8 @@ class Study:
         result['precommitment'] = value_digest(plan.model_dump(mode='json'))
         result['cohorts'] = _cohort_membership(directory)
         result['commissioning'] = _commissioning(directory)
+        if self.plan.spec.standalone_execution:
+            result['scientific_result'] = research_result(self.root, result, plan)
         put_record(directory / 'result.json', result)
         return round_summary(result)
 
@@ -580,6 +599,7 @@ class Study:
                 'incumbent': parent, 'candidate': native, 'intended_treatment': plan.hypothesis.contrast,
                 'comparison_kind': _comparison_kind(plan), 'permitted_differences': changes,
                 'operational_differences': operational_changes(incumbent, native),
+                **({'evidence_pairing': 'exact-parent-v1'} if self.plan.spec.standalone_execution else {}),
             }))
         if not (directory / f'{label}-run.json').exists():
             self._require_time_for_run(plan.run_seconds)
@@ -644,7 +664,12 @@ class Study:
                             reasoning_extra: Budget = Budget()) -> ProviderLimits | None:
         policy = self.plan.spec.rsi_study
         if policy is None:
-            return None
+            if not self.plan.spec.standalone_execution:
+                return None
+            rounds = _open_rounds(self.directory)
+            case, evaluation = self._round_capacity(rounds[0], read_round_plan(rounds[0])) if rounds else (Budget(), Budget())
+            reasoning = self.plan.interpretation if interpretation else Budget()
+            return self.plan.provider_capacity(openrouter=case, deepseek=evaluation, reasoning=reasoning + reasoning_extra)
         rounds = _open_rounds(self.directory)
         case, evaluation, coding = self._planned_case_budget(), Budget(), Budget()
         if not rounds and policy.live is not None:
@@ -674,7 +699,19 @@ class Study:
                     design, case_count, plan.judge_calls)
         if selected.exists() or (self.plan.spec.rsi_study is not None and self.plan.spec.rsi_study.mode == 'fixed'):
             return Budget(), evaluation
+        if self.plan.spec.standalone_execution:
+            return self._standalone_cases(directory, plan), evaluation
         return self._next_round_case_capacity(directory, plan), evaluation
+
+    def _standalone_cases(self, directory: Path, plan: RoundPlan, *, next_commission: bool = False) -> Budget:
+        profile = self.plan.spec.standalone_execution
+        assert profile is not None
+        membership = _cohort_membership(directory)
+        if all(len(membership.get(cohort.name, [])) == cohort.count for cohort in plan.cohorts):
+            return Budget()
+        remaining = max(0, profile.maximum_commissions - len(_records(directory / 'cases')) - int(next_commission))
+        case = self.plan.spec.commissioning_policy().limits
+        return Budget(attempts=case.attempts * remaining, usd=case.max_usd * remaining)
 
     def _planned_case_budget(self) -> Budget:
         policy = self.plan.spec.rsi_study
@@ -712,6 +749,8 @@ class Study:
         return Budget()
 
     def _prospective_capacity(self) -> Budget:
+        if self.plan.spec.standalone_execution:
+            return Budget()  # The sole round is opened from the retained plan before reasoning begins.
         policy = self.plan.spec.rsi_study
         if policy is not None:
             if policy.live is not None:
@@ -921,9 +960,13 @@ def _comparison_kind(plan: RoundPlan) -> str:
     return 'controlled_intervention' if _design_row(plan.treatment)['upstream'] or stages[0] == stages[1] else 'complete_architectures'
 
 
-def _verify_eligibility(decision: Eligibility, result: CaseResult) -> None:
+def _verify_eligibility(decision: Eligibility, result: CaseResult, *, standalone: bool = False) -> None:
     if decision.eligible and (result.admission is None or not decision.evidence):
         raise ValueError('Eligibility requires an independent Case admission and documentary citations')
+    if standalone and decision.eligible:
+        if (result.admission is None or not result.admission.reference.proofs
+                or result.objective_outcome is None or result.objective_outcome.status != 'completed'):
+            raise ValueError('The retained cohort requires formal Evidence and a completed construction objective')
     sources = {source.id: source.text for source in result.admission.reference.sources} if result.admission else {}
     for citation in decision.evidence:
         if not citation.quote.strip() or citation.quote not in sources.get(citation.source_id, ''):
@@ -1006,6 +1049,15 @@ def study_status(root: Path) -> dict[str, Any]:
                                                       if (path / 'result.json').exists() else None)}
                                for path in (directory / 'rounds').glob('*') if (path / 'plan.json').exists()},
             'open_rounds': [path.name for path in _open_rounds(directory)], 'active_children': _active_children(directory)}
+    if plan.spec.standalone_execution:
+        providers = provider_available(root, plan)
+        status['standalone_execution'] = {
+            'profile': plan.spec.standalone_execution.profile,
+            'precommitment': plan.spec.standalone_execution.precommitment,
+            'remaining_by_provider': providers.model_dump(mode='json') if providers else None,
+            'research_verdict': next((read_record(path)['scientific_result']['verdict']
+                                      for path in (directory / 'rounds').glob('*/result.json')), None),
+        }
     policy = plan.spec.rsi_study
     if policy is not None:
         candidates = []
@@ -1184,10 +1236,21 @@ def verify_study(root: Path) -> dict:
                 or any((directory / 'promotions').glob('*.json'))):
             raise JournalIntegrityError('Confirmed experiment replay differs from its sealed scope')
     rounds = {}
+    standalone = grant.spec.standalone_execution is not None
+    standalone_round = None
+    if grant.spec.standalone_execution:
+        verify_independent_review(grant.spec.standalone_execution)
+        standalone_round = retained_round()
+        if len(list((directory / 'capacity').glob('reason-*.json'))) > grant.spec.standalone_execution.reasoning_attempts:
+            raise JournalIntegrityError('Standalone replay exceeds the reasoning allowance')
     for path in sorted((directory / 'rounds').glob('*')):
         if not (path / 'plan.json').exists():
             continue
         plan = read_round_plan(path)
+        if standalone_round is not None and (path.name != standalone_round.round_id or plan != standalone_round):
+            raise JournalIntegrityError('Standalone replay differs from the retained scientific commitment')
+        if grant.spec.standalone_execution and len(_records(path / 'cases')) > grant.spec.standalone_execution.maximum_commissions:
+            raise JournalIntegrityError('Standalone replay exceeds the commissioned Case limit')
         cases = {}
         for item in _records(path / 'completed-cases'):
             proof = verify_case(root, item['case_id'])
@@ -1195,9 +1258,14 @@ def verify_study(root: Path) -> dict:
                 raise ValueError('Completed Case projection differs from native replay')
             cases[proof.case_id] = proof
         for row in _records(path / 'eligibility'):
+            if standalone:
+                slot = Slot(round_id=path.name, slot=row['slot'])
+                commissioned = read_record(path / 'cases' / f'{slot.slot}.json')
+                if row['case_id'] != commissioned['case_id'] or row['cohort'] != commissioned['request']['cohort']:
+                    raise JournalIntegrityError('Standalone eligibility differs from its commissioned cohort')
             case = cases[row['case_id']]
             decision = {key: row[key] for key in Eligibility.model_fields}
-            _verify_eligibility(Eligibility.model_validate(decision), case)
+            _verify_eligibility(Eligibility.model_validate(decision), case, standalone=standalone)
         lineage = None
         if plan.intervention is not None:
             lineage = _retained_lineage(path)
@@ -1220,11 +1288,21 @@ def verify_study(root: Path) -> dict:
                     raise JournalIntegrityError('The fixed development roster changed')
             elif {key for key, _ in snapshot.roster} != {row['case_id'] for row in _records(path / 'eligibility') if row['eligible']}:
                 raise ValueError('Snapshot membership differs from documented experimental eligibility')
+            if standalone:
+                memberships = _cohort_membership(path)
+                ordered = [case for cohort in plan.cohorts for case in memberships.get(cohort.name, [])]
+                if ordered != [case for case, _ in snapshot.roster]:
+                    raise JournalIntegrityError('Standalone snapshot order differs from the sealed cohort order')
+                for arm in ('baseline', 'treatment'):
+                    if retained[arm] != read_record(path / f'{arm}-run.json')['run_id']:
+                        raise JournalIntegrityError('Standalone outcome differs from its bound Evaluation arms')
             if lineage is None:
                 result = round_result(root, plan, snapshot.digest, retained['baseline'], retained['treatment'])
                 result['precommitment'] = value_digest(plan.model_dump(mode='json'))
                 result['cohorts'] = _cohort_membership(path)
                 result['commissioning'] = _commissioning(path)
+                if standalone:
+                    result['scientific_result'] = research_result(root, result, plan)
             else:
                 result = _rsi_result(root, path, grant, plan, snapshot.digest,
                                      retained['baseline'], retained['treatment'], lineage)

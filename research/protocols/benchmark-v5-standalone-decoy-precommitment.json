@@ -1,0 +1,145 @@
+{
+  "digest": "d5b914a6e25ca3ed29f6183667fbae01c0003775a9a3b7696f0113294e25a53b",
+  "plan": {
+    "round_id": "exact_edge_reflector_v2_source_decoy_mechanism_amended_2026_12_05",
+    "hypothesis": {
+      "mechanism": "Exact-Edge Reflector v2 removes unsupported relationships from a sealed Parallel Discovery v1 parent specifically when the frozen documentary Sources contain pre-specified relationship-like decoy language: titles, headings, list labels, recitals, draft references, non-operative mentions, or similar text naming persons or entities in a relationship-like context without formal support for the exact endpoint, type, and direction. Because v2 reviews each parent relationship against frozen Sources, verified Evidence, retained candidates, and Documentary Findings, and validates an exact canonical edge echo for removal, it should distinguish contextual or same-name mentions from direct formal support while leaving supported relationships unchanged. The mechanism is not discovery of new relationships: the approved v2 architecture only permits validated removal of parent edges, unresolved or omitted preservation, or unavailability.",
+      "observations": [
+        "Repository architecture evidence: Parallel Discovery v1 uses independent Graph and Evidence Workers over identical frozen ordered Sources, deterministically merges retained candidates, verifies candidates, and constructs one canonical graph; worker or construction failures are unavailable observations.",
+        "Repository architecture evidence: Parallel Discovery + Reflector v2 reviews a successfully published Parallel Discovery graph against frozen Sources, verified Evidence, and sealed worker outputs; it makes one reflector call per eligible condition, validates decisions and citations, constructs a child graph, and cannot propose new triples.",
+        "Repository architecture evidence: the reflector response is sparse; remove excludes the referenced relationship, unresolved and omission leave it in the graph, every surviving relationship keeps exact Source-quotation Evidence, and malformed response, failed verification, or construction failure is unavailable rather than an edit.",
+        "Corrected historical comparator attribution: the retained historical diagnostic row with 88.89% F1 is the original sparse reflector replay on the same parent inputs, not the bare Parallel Discovery v1 parent. The historical Exact-Edge row of 92.31% F1 with 7 false-positive removals, 0 true-positive removals, and 5/5 graph delivery therefore supports only an exploratory reflector-arm prompt/schema contrast, including title-parentage behavior, and is not used as a historical estimate for this v2-child-versus-v1-parent contrast.",
+        "Independent review evidence: the prior plan was rejected because cohort aggregation, zero-opportunity handling, opportunity imbalance, precedence, and comparator attribution were insufficiently bound. This amendment freezes prediction-independent enrollment and binds a history-weighted mechanism rule, exact zero-opportunity states, a 2:1 denominator-imbalance boundary, and ordered precedence before any Evaluation."
+      ],
+      "prediction": "With the roster frozen before either model arm runs, the two decoy-qualified histories should show v2 improvement on the native pooled Graph F1 comparator and a higher unweighted mean history-level unsupported-edge removal rate than matched no-decoy controls, caused by removal of unsupported parent edges when both cohorts have measured opportunity. All formally supported parent relationships, Evidence-Adjusted F1, and graph delivery should be preserved. The no-decoy controls should show preservation rather than material pruning and should not equal or exceed the decoy cohort's opportunity-normalized removal rate under the predeclared rule.",
+      "rivals": [
+        "Generic second-pass review, not the exact-edge echo, may cause any observed pruning; this parent-child design cannot isolate echo-specific causality from other v2 reflection instructions without a no-echo or JSON-example arm.",
+        "The historical gain may be panel-specific, especially to document-title parentage, rather than a general documentary circumstance mechanism.",
+        "The apparent cohort difference may be driven by unequal v1 false-positive opportunity; if decoy histories have no unsupported parent edges or denominators are too imbalanced, the mechanism is not tested even though eligibility was prediction-independent.",
+        "Exact-edge review may over-prune supported indirect or multi-source relationships, improving false-positive counts while lowering Evidence-Adjusted F1 or deleting true positives.",
+        "Parallel Discovery v1 parent unavailability or v2 child construction unavailability may dominate the result rather than edge-level pruning."
+      ],
+      "contrast": "Prediction-independent enrollment is by frozen Sources and independent qualification only, before either arm runs: two independent documentary histories with at least one pre-specified relationship-like decoy circumstance and two independent matched histories without that circumstance. Each history is evaluated as a paired lineage: Exact-Edge Reflector v2 child versus its own sealed Parallel Discovery v1 parent on the same immutable snapshot, same task, and ordered Sources. The primary native outcome remains pooled Graph F1 across the frozen roster. The primary mechanistic contrast is separate: the unweighted mean of history-level unsupported-parent-edge removal rates in the decoy cohort minus the corresponding mean in no-decoy controls, with denominators equal to unsupported parent edges under formal Evidence adjudication and numerators equal to those unsupported parent edges removed by v2. This distinguishes source-decoy-specific pruning from generic pruning or graph-delivery loss but does not distinguish exact-edge echo from the broader v2 second-pass review.",
+      "disconfirmation": "Under the precommitted decision table, disconfirm if a preservation breach is verified, including any formally supported parent edge removed, Evidence-Adjusted F1 delta below 0.0, or new child unavailability when its parent was available; if the native pooled Graph F1 delta across the frozen roster is at most -0.001; or, when both cohorts have positive measured opportunity and acceptable denominator balance, if the decoy cohort's unweighted unsupported-edge removal rate is equal to or less than the no-decoy control rate. Results are inconclusive rather than supportive or disconfirming when enrollment, lineage, formal Evidence, paired delivery, opportunity, or imbalance conditions make the mechanistic contrast undefined under the table."
+    },
+    "cohorts": [
+      {
+        "name": "mechanism_decoy_history_A",
+        "eligibility": "One independently qualified documentary history selected from frozen Sources before either model arm runs, with a completed construction objective and formal Evidence available for adjudication, whose Sources contain at least one pre-specified relationship-like decoy circumstance: title, heading, list label, recital, draft reference, non-operative mention, or similar text that names persons or entities in a relationship-like context but is not admitted as formal support for the exact edge. Eligibility must not depend on Parallel Discovery v1 delivery, observed parent edges, false positives, pruning opportunity, or any Reflector v2 outcome.",
+        "count": 1,
+        "minimum": 1,
+        "control": false,
+        "comparability": "Paired only to its own sealed v1 parent after enrollment; matched to a no-decoy control on pre-run source-count band, expected relationship-burden band from formal Evidence targets, document-type mix, and Evidence burden. Parent graph delivery and pruning opportunity are measured outcomes or interpretability states, not matching variables."
+      },
+      {
+        "name": "mechanism_decoy_history_B",
+        "eligibility": "A second separately qualified documentary history, independent at documentary-history level from mechanism_decoy_history_A, selected from frozen Sources before either arm runs by the same pre-specified relationship-like decoy criterion, with a completed construction objective and formal Evidence available for adjudication. Eligibility must not use parent delivery, parent false positives, pruning opportunity, or child outcome.",
+        "count": 1,
+        "minimum": 1,
+        "control": false,
+        "comparability": "Same paired parent-child lineage as mechanism_decoy_history_A and matched to the remaining no-decoy control on pre-run documentary bands only: source count, expected formal relationship burden, document-type mix, and Evidence burden."
+      },
+      {
+        "name": "control_no_decoy_history_C",
+        "eligibility": "One independently qualified documentary history selected from frozen Sources before either model arm runs, with a completed construction objective and formal Evidence available for adjudication, and with no pre-specified relationship-like decoy circumstance of the mechanism type in the frozen Sources. Eligibility must not depend on v1 graph delivery, observed false positives, pruning opportunity, or v2 outcome.",
+        "count": 1,
+        "minimum": 1,
+        "control": true,
+        "comparability": "Matched to one decoy history on pre-run source-count band, expected relationship-burden band from formal Evidence targets, document-type mix, and Evidence burden; evaluated only as v2 child versus its own sealed v1 parent after roster freeze."
+      },
+      {
+        "name": "control_no_decoy_history_D",
+        "eligibility": "A second separately qualified no-decoy documentary history, independent from all other selected histories, selected from frozen Sources before either model arm runs, with a completed construction objective and formal Evidence available for adjudication, and no pre-specified relationship-like decoy circumstance. Eligibility must not use parent graph delivery, observed parent errors, pruning opportunity, or child outcome.",
+        "count": 1,
+        "minimum": 1,
+        "control": true,
+        "comparability": "Matched to the remaining decoy history on the same pre-run documentary bands and evaluated with identical paired parent-child lineage rules."
+      }
+    ],
+    "outcome": {
+      "metric": "graph_f1",
+      "support_at_least": 0.01,
+      "disconfirm_at_most": -0.001,
+      "direction": "increase"
+    },
+    "selection_reason": "This amendment retains the requested controlled documentary contrast and native parent-child designs while resolving the independent rejection. It corrects the historical comparator attribution by treating the 88.89% row as an original sparse reflector replay rather than a bare Parallel Discovery v1 estimate. It binds the experimental unit to the documentary history, uses an unweighted mean of history-level unsupported-edge removal rates for the mechanism contrast, keeps the pooled native Graph F1 outcome separate, defines zero-opportunity and unmeasured states for both cohorts, declares zero control opportunity inconclusive rather than selectable post hoc, imposes an inclusive 2:1 opportunity-balance boundary, and gives ordered precedence for lineage, enrollment, preservation breach, graph disconfirmation, delivery, formal Evidence, opportunity, imbalance, cohort signal, and support. The design remains feasible within the hypothetical planning limits and requires no commissioning at this checkpoint.",
+    "alternatives": [
+      {
+        "hypothesis": {
+          "mechanism": "Run an unstratified four-history paired parent-child comparison and infer mechanism from pooled Graph F1 improvement.",
+          "observations": [
+            "Approved v2 architecture supports paired child execution against sealed v1 parents.",
+            "Historical diagnostic evidence shows reflector-arm improvement, but changes were concentrated in specific documentary circumstances and the corrected comparator was another reflector replay, not a bare parent estimate."
+          ],
+          "prediction": "Pooled Graph F1 would improve if unsupported parent edges are sufficiently common.",
+          "rivals": [
+            "Case mix and v1 false-positive prevalence could dominate the apparent effect.",
+            "Controls without decoys or pruning opportunity could dilute the mechanism."
+          ],
+          "contrast": "All four histories pooled without decoy/no-decoy stratification.",
+          "disconfirmation": "No pooled Graph F1 improvement or any supported-edge loss."
+        },
+        "decision": "rejected",
+        "rationale": "It would not determine which documentary circumstances matter and would repeat the review concern that pooled F1 is insufficient for mechanism attribution."
+      },
+      {
+        "hypothesis": {
+          "mechanism": "Select only histories after observing that v1 created unsupported edges, then test whether v2 removes them.",
+          "observations": [
+            "The reflector can only remove parent edges and cannot propose new triples.",
+            "The independent review requires enrollment to precede parent outcomes and graph delivery."
+          ],
+          "prediction": "False-positive removal rate would be high because all admitted histories have observed pruning opportunity.",
+          "rivals": [
+            "Selection on parent errors inflates apparent benefit.",
+            "Eligibility would no longer be prediction-independent."
+          ],
+          "contrast": "Known-error parent subset versus its own v2 children.",
+          "disconfirmation": "Known false positives survive v2 or true positives are removed."
+        },
+        "decision": "rejected",
+        "rationale": "It violates the requirement that eligibility depend only on frozen documentary Sources and independent qualification available before either model arm runs."
+      },
+      {
+        "hypothesis": {
+          "mechanism": "Compare Exact-Edge Reflector v2 with a no-echo or JSON-example reflector on the same sealed parent graph to isolate the exact-edge echo instruction.",
+          "observations": [
+            "The repository describes a no-echo ablation proposal and historical records mention reflector-arm variants.",
+            "The permitted designs in this checkpoint are only Parallel Discovery v1 and Parallel Discovery + Reflector v2."
+          ],
+          "prediction": "Exact-Edge would preserve more supported relationships and remove unsupported edges at least as well as the ablation.",
+          "rivals": [
+            "Differences could be due to prompt wording beyond the echo field.",
+            "The ablation is not an approved v5 design for this checkpoint."
+          ],
+          "contrast": "Two child treatments from the same parent graph.",
+          "disconfirmation": "No-echo or JSON-example equals or exceeds v2 without additional supported-edge removals."
+        },
+        "decision": "deferred",
+        "rationale": "Scientifically useful for isolating exact-edge echo, but outside the permitted designs and not feasible within this reasoning-only checkpoint."
+      }
+    ],
+    "guardrails": {
+      "minimum_false_positive_removals": 1,
+      "maximum_true_positive_removals": 0,
+      "maximum_new_unavailable": 0,
+      "evidence": {
+        "metric": "evidence_adjusted_f1",
+        "minimum_delta": 0.0
+      }
+    },
+    "exploratory": false,
+    "judge_calls": 12,
+    "run_seconds": 1800,
+    "stopping_rule": "{\"format\":\"pcg-scientific-decision-table-v1\",\"definitions\":{\"experimental_unit\":\"One pre-enrolled independently qualified documentary history. Exactly four units are frozen before either arm runs: mechanism histories A and B and control histories C and D. Enrollment failure is never repaired by post-outcome replacement.\",\"numerator\":\"For each history h with a measured positive denominator, n_h is the count of denominator edges that are absent from the v2 child because of a validated remove decision for the exact sealed parent relationship. Preserved, unresolved, omitted, malformed, or newly proposed material counts as not removed. If the child graph or exact lineage is unavailable, n_h is unavailable.\",\"denominator\":\"For each history h, d_h is the count of canonical relationships in the sealed Parallel Discovery v1 parent graph that are unsupported by formal Evidence for the exact endpoints, relationship type, and direction on the frozen Sources. d_h=0 is a measured zero when the parent graph and formal Evidence are available and no unsupported parent relationship exists. d_h is unavailable if the parent graph is unavailable, formal Evidence is withheld or insufficient for exact adjudication, or the parent-child lineage is invalid or unverified.\",\"aggregation\":\"The mechanism aggregation is the unweighted mean of history-level rates, not a pooled edge rate. For d_h>0, r_h=n_h/d_h on a 0 to 1 scale. The decoy rate is R_M=(r_A+r_B)/2 only when d_A>0 and d_B>0. The control rate is R_C=(r_C+r_D)/2 only when d_C>0 and d_D>0. The mechanism effect is Delta_R=R_M-R_C. The native pooled Graph F1 outcome is computed separately by the native evaluator across all four frozen histories and is not substituted for Delta_R.\",\"zero_opportunity_history\":\"A history has zero pruning opportunity when d_h=0 is measured from an available parent and comparable formal Evidence. A zero-opportunity history has no defined r_h and contributes to the opportunity state rather than to a positive-only rate.\",\"zero_opportunity_cohort\":\"For each two-history cohort, opportunity is unmeasured if either required d_h is unavailable; both_positive if both d_h values are measured and greater than 0; one_zero if exactly one d_h is measured as 0 and the other is measured greater than 0; both_zero if both d_h values are measured as 0. The state one_zero means one of two enrolled histories has a measured zero denominator and the other has a measured positive denominator.\",\"imbalance_metric_threshold_and_boundary\":\"When and only when both cohorts are both_positive, let T_M=d_A+d_B and T_C=d_C+d_D, and define I=max(T_M/T_C,T_C/T_M,d_A/d_B,d_B/d_A,d_C/d_D,d_D/d_C). I is dimensionless. The imbalance state is below if I<2.0, at if I=2.0 exactly, above if I>2.0, and undefined if any required denominator is unavailable or any cohort is not both_positive. Rate comparisons are interpretable at below and at; above is inconclusive unless a higher-precedence disconfirmation applies.\",\"inevaluable_pair_and_missing_evidence\":\"Enrollment is complete only if exactly two decoy and two no-decoy histories independently qualify before either arm runs; otherwise incomplete. Lineage is valid only if each v2 child uses its own sealed v1 parent as upstream, with the same immutable snapshot, same task, same ordered Sources, approved native baseline parallel-discovery v1, and approved native treatment parallel-discovery-reflector v2; otherwise invalid_or_unverified. Paired_delivery is complete only if all four enrolled histories have the parent and child graphs needed for paired native Graph F1 and edge-level pruning adjudication; otherwise incomplete. Formal_evidence is comparable only if formal Evidence for all four histories and both arms is available under the same frozen reference and adjudication standard; it is withheld_or_insufficient if withheld, unavailable, divergent, or insufficient for exact edge support adjudication. Preservation is met only when supported-edge removals equal 0, Evidence-Adjusted F1 delta is at least 0.0, and no child is unavailable when its parent was available; it is breach if any of those fail or any standing preservation requirement is verified breached; it is unknown if required preservation facts cannot be determined and no breach is verified.\",\"cohort_signal_calculation_and_boundaries\":\"If mechanism_opportunity and control_opportunity are both_positive, all n_h and d_h are available, and Delta_R is computable, cohort_signal is support_range when Delta_R>=0.10, disconfirm_range when Delta_R<=0.00, and between when 0.00<Delta_R<0.10. If those conditions are not met, cohort_signal is undefined.\",\"graph_signal_calculation_and_boundaries\":\"Let Delta_G be GraphF1_v2_all_enrolled minus GraphF1_v1_all_enrolled on the published native comparator scale, pooled across the four frozen enrolled histories with no post-delivery exclusion. graph_signal is support_range when Delta_G>=0.01, disconfirm_range when Delta_G<=-0.001, between when -0.001<Delta_G<0.01, and undefined if the native pooled Graph F1 delta cannot be computed for the frozen roster.\",\"decision_precedence_and_justification\":\"First matching row wins. Invalid or unverified lineage and incomplete enrollment prevent scientific attribution and are inconclusive. A verified preservation breach disconfirms and outranks missing Evidence or delivery because the standing preservation requirement has failed. Native graph disconfirmation also disconfirms. Incomplete paired delivery without a verified preservation breach is inconclusive. Withheld or insufficient formal Evidence is inconclusive and cannot support the mechanism. Unmeasured, one_zero, or both_zero opportunity in either cohort is inconclusive because the two-history mechanism contrast is not defined; this explicitly settles zero control opportunity. Denominator imbalance above 2:1 is inconclusive. Cohort disconfirmation then disconfirms. Support requires complete enrollment, comparable Evidence, valid lineage, complete paired delivery, preservation met, both cohorts both_positive, imbalance below or at 2.0, graph_signal support_range, and cohort_signal support_range. All remaining states are inconclusive.\"},\"rules\":[{\"id\":\"invalid_lineage\",\"when\":{\"lineage\":\"invalid_or_unverified\"},\"verdict\":\"inconclusive\"},{\"id\":\"incomplete_enrollment\",\"when\":{\"enrollment\":\"incomplete\"},\"verdict\":\"inconclusive\"},{\"id\":\"preservation_breach\",\"when\":{\"enrollment\":\"complete\",\"lineage\":\"valid\",\"preservation\":\"breach\"},\"verdict\":\"disconfirms\"},{\"id\":\"graph_disconfirmation\",\"when\":{\"enrollment\":\"complete\",\"lineage\":\"valid\",\"graph_signal\":\"disconfirm_range\"},\"verdict\":\"disconfirms\"},{\"id\":\"paired_delivery_incomplete_no_prior_breach\",\"when\":{\"enrollment\":\"complete\",\"lineage\":\"valid\",\"paired_delivery\":\"incomplete\"},\"verdict\":\"inconclusive\"},{\"id\":\"formal_evidence_not_comparable\",\"when\":{\"enrollment\":\"complete\",\"lineage\":\"valid\",\"formal_evidence\":\"withheld_or_insufficient\"},\"verdict\":\"inconclusive\"},{\"id\":\"preservation_unknown\",\"when\":{\"enrollment\":\"complete\",\"lineage\":\"valid\",\"preservation\":\"unknown\"},\"verdict\":\"inconclusive\"},{\"id\":\"mechanism_opportunity_unmeasured\",\"when\":{\"enrollment\":\"complete\",\"lineage\":\"valid\",\"formal_evidence\":\"comparable\",\"mechanism_opportunity\":\"unmeasured\"},\"verdict\":\"inconclusive\"},{\"id\":\"control_opportunity_unmeasured\",\"when\":{\"enrollment\":\"complete\",\"lineage\":\"valid\",\"formal_evidence\":\"comparable\",\"control_opportunity\":\"unmeasured\"},\"verdict\":\"inconclusive\"},{\"id\":\"mechanism_zero_or_partial_opportunity\",\"when\":{\"enrollment\":\"complete\",\"lineage\":\"valid\",\"mechanism_opportunity\":[\"one_zero\",\"both_zero\"]},\"verdict\":\"inconclusive\"},{\"id\":\"control_zero_or_partial_opportunity\",\"when\":{\"enrollment\":\"complete\",\"lineage\":\"valid\",\"control_opportunity\":[\"one_zero\",\"both_zero\"]},\"verdict\":\"inconclusive\"},{\"id\":\"imbalance_above_boundary\",\"when\":{\"enrollment\":\"complete\",\"lineage\":\"valid\",\"mechanism_opportunity\":\"both_positive\",\"control_opportunity\":\"both_positive\",\"imbalance\":\"above\"},\"verdict\":\"inconclusive\"},{\"id\":\"imbalance_undefined\",\"when\":{\"enrollment\":\"complete\",\"lineage\":\"valid\",\"mechanism_opportunity\":\"both_positive\",\"control_opportunity\":\"both_positive\",\"imbalance\":\"undefined\"},\"verdict\":\"inconclusive\"},{\"id\":\"cohort_disconfirmation\",\"when\":{\"enrollment\":\"complete\",\"lineage\":\"valid\",\"mechanism_opportunity\":\"both_positive\",\"control_opportunity\":\"both_positive\",\"imbalance\":[\"below\",\"at\"],\"cohort_signal\":\"disconfirm_range\"},\"verdict\":\"disconfirms\"},{\"id\":\"graph_not_supporting\",\"when\":{\"enrollment\":\"complete\",\"lineage\":\"valid\",\"graph_signal\":[\"between\",\"undefined\"]},\"verdict\":\"inconclusive\"},{\"id\":\"cohort_between_or_undefined\",\"when\":{\"enrollment\":\"complete\",\"lineage\":\"valid\",\"mechanism_opportunity\":\"both_positive\",\"control_opportunity\":\"both_positive\",\"imbalance\":[\"below\",\"at\"],\"cohort_signal\":[\"between\",\"undefined\"]},\"verdict\":\"inconclusive\"},{\"id\":\"supports\",\"when\":{\"enrollment\":\"complete\",\"formal_evidence\":\"comparable\",\"lineage\":\"valid\",\"paired_delivery\":\"complete\",\"preservation\":\"met\",\"mechanism_opportunity\":\"both_positive\",\"control_opportunity\":\"both_positive\",\"imbalance\":[\"below\",\"at\"],\"graph_signal\":\"support_range\",\"cohort_signal\":\"support_range\"},\"verdict\":\"supports\"},{\"id\":\"fallthrough_inconclusive\",\"when\":{},\"verdict\":\"inconclusive\"}]}",
+    "baseline": {
+      "id": "parallel-discovery",
+      "version": 1
+    },
+    "treatment": {
+      "id": "parallel-discovery-reflector",
+      "version": 2
+    },
+    "graph_checkpoint_attempts": 4
+  }
+}

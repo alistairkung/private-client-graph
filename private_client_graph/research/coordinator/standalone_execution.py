@@ -1,0 +1,219 @@
+"""Bind the retained decoy-cohort decision table to the native paired records."""
+
+import json
+from fractions import Fraction
+from pathlib import Path
+from typing import TYPE_CHECKING, Final, Literal
+
+from pydantic import Field
+
+from private_client_graph.extraction.final_supported_relationships import relationship_key
+from private_client_graph.research.artifacts import Bundle, checksum
+from private_client_graph.research.benchmark_v5.contracts import Contract
+from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, read_record
+from private_client_graph.research.retained_inputs import value_digest
+
+if TYPE_CHECKING:
+    from .contracts import RoundPlan
+
+
+_PROFILE: Final = 'pcg-standalone-decoy-execution-v1'
+_PROTOCOL: Final = 'pcg-development-scientific-admission-v1'
+_RETAINED: Final = 'd5b914a6e25ca3ed29f6183667fbae01c0003775a9a3b7696f0113294e25a53b'
+_PROTOCOLS = Path(__file__).resolve().parents[3] / 'research/protocols'
+_PLAN_PATH = _PROTOCOLS / 'benchmark-v5-standalone-decoy-precommitment.json'
+_REVIEW_PATH = _PROTOCOLS / 'benchmark-v5-standalone-decoy-execution-review.md'
+
+
+class StandaloneExecution(Contract):
+    profile: Literal['pcg-standalone-decoy-execution-v1'] = _PROFILE
+    admission_policy: Literal['pcg-development-scientific-admission-v1'] = _PROTOCOL
+    precommitment: Literal['d5b914a6e25ca3ed29f6183667fbae01c0003775a9a3b7696f0113294e25a53b'] = _RETAINED
+    independent_review: str = Field(pattern=r'^[a-f0-9]{64}$')
+    maximum_commissions: int = Field(ge=4, le=5)
+    reasoning_attempts: int = Field(ge=16, le=50)
+
+
+def verify_independent_review(profile: StandaloneExecution) -> None:
+    if profile.independent_review != checksum(_REVIEW_PATH.read_bytes()):
+        raise ValueError('Standalone execution requires the reviewed measurement and Evidence interpretation')
+
+
+def retained_round() -> 'RoundPlan':
+    from .contracts import RoundPlan
+
+    record = read_record(_PLAN_PATH)
+    plan = RoundPlan.model_validate(record['plan'])
+    if record['digest'] != _RETAINED or value_digest(plan.model_dump(mode='json')) != _RETAINED:
+        raise JournalIntegrityError('The retained standalone precommitment changed')
+    return plan
+
+
+def research_result(root: Path, result: dict, plan: 'RoundPlan') -> dict:
+    """Project the audited native result without changing the architecture verdict."""
+    comparison = result['comparison']
+    left, right = comparison['left'], comparison['right']
+    if (comparison['classification'] != 'controlled_intervention'
+            or comparison.get('evidence_pairing') != 'exact-parent-v1'
+            or left['snapshot'] != result['snapshot'] or right['snapshot'] != result['snapshot']
+            or right['operations']['upstream_run_id'] != left['run_id']):
+        return _decision(plan, {'lineage': 'invalid_or_unverified'})
+    groups = {group.name: result['cohorts'].get(group.name, []) for group in plan.cohorts}
+    members = [identity for group in groups.values() for identity in group]
+    snapshots = ({row['case_id'] for row in arm['cases']} for arm in (left, right))
+    if (any(len(group) != 1 for group in groups.values()) or len(set(members)) != 4
+            or any(set(members) != roster for roster in snapshots)):
+        return _decision(plan, {'lineage': 'valid', 'enrollment': 'incomplete'})
+
+    parent_cases = {row['case_id']: row for row in left['cases']}
+    rows = _measure(root, result, parent_cases)
+    measured = {row['case_id']: row for row in rows}
+    paired = all(row['false_positive_removals'] is not None for row in rows)
+    evidence = comparison['evidence_classification'] == 'controlled_intervention'
+    evidence_bounds = (comparison['evidence']['paired_bounds']['evidence_adjusted_f1'] if evidence else {})
+    preservation = _preservation(rows, evidence_bounds, paired)
+    graph_delta = _graph_delta(comparison)
+    mechanism = [measured[groups[group.name][0]] for group in plan.cohorts if not group.control]
+    controls = [measured[groups[group.name][0]] for group in plan.cohorts if group.control]
+    states, imbalance, effect = _cohort_states(mechanism, controls, comparable=evidence)
+    states.update(lineage='valid', enrollment='complete', preservation=preservation,
+                  paired_delivery='complete' if paired else 'incomplete',
+                  formal_evidence='comparable' if evidence else 'withheld_or_insufficient',
+                  graph_signal=_signal(graph_delta, Fraction(str(plan.outcome.support_at_least)),
+                                       Fraction(str(plan.outcome.disconfirm_at_most))))
+    return _decision(plan, states) | {
+        'graph_f1_delta_exact': _format(graph_delta), 'opportunity_imbalance': _format(imbalance),
+        'mechanism_minus_control': _format(effect), 'evidence_preservation_bounds': evidence_bounds,
+        'histories': rows,
+    }
+
+
+def _measure(root: Path, result: dict, parent_cases: dict) -> list[dict]:
+    # compare_runs has already reconstructed and verified every native child observation.
+    child_audits = {row['case_id']: row['reflection'] for row in Bundle.open(root / result['treatment']).results()}
+    rows = []
+    for diagnostic in result['cases']:
+        identity = diagnostic['case_id']
+        parent = diagnostic['baseline_delivery']
+        child = diagnostic['treatment_delivery']
+        opportunities = parent_cases[identity]['fp'] if parent == 'scored' else None
+        incorrect = diagnostic.get('true_positive_removals')
+        correct = diagnostic.get('false_positive_removals')
+        rate = None
+        if parent == child == 'scored':
+            audit = child_audits.get(identity)
+            if not audit or audit['status'] != 'completed' or audit['parent_run_id'] != result['baseline']:
+                raise JournalIntegrityError('Scored treatment lacks an exact child replay')
+            if correct is None or incorrect is None or opportunities is None:
+                raise JournalIntegrityError('Scored treatment lacks authoritative removal diagnostics')
+            _verify_removals(audit, correct, incorrect, opportunities)
+            rate = Fraction(len(correct), len(opportunities)) if opportunities else None
+        degraded, unresolved = _proof_diagnostics(diagnostic, incorrect) if incorrect is not None else (None, None)
+        rows.append({'case_id': identity, 'parent_delivery': parent, 'child_delivery': child,
+                     'parent_false_positive_edges': opportunities, 'false_positive_removals': correct,
+                     'supported_edge_removals': incorrect, 'rate': _format(rate),
+                     'surviving_evidence_degradation': degraded, 'surviving_evidence_uncertainty': unresolved,
+                     'new_unavailable': parent == 'scored' and child not in ('scored', 'unattempted')})
+    return rows
+
+
+def _verify_removals(audit: dict, correct: list, incorrect: list, opportunities: list) -> None:
+    removed = set()
+    for decision in audit['decisions']:
+        if decision['status'] == 'remove':
+            edge = decision['relationship']
+            removed.add(relationship_key(edge['source_name'], edge['relationship_type'], edge['target_name']))
+    if removed != {tuple(edge) for edge in correct + incorrect} or not (
+            {tuple(edge) for edge in correct} <= {tuple(edge) for edge in opportunities}):
+        raise JournalIntegrityError('Canonical removal diagnostics differ from the exact child decisions')
+
+
+def _proof_diagnostics(diagnostic: dict, removed: list) -> tuple[list, list]:
+    parent = {row['target_id']: row for row in diagnostic['baseline_proofs']}
+    child = {row['target_id']: row for row in diagnostic['treatment_proofs']}
+    removed_edges = {tuple(edge) for edge in removed}
+    degraded, unresolved = [], []
+    for target in sorted(parent.keys() | child.keys()):
+        if target not in parent or target not in child:
+            unresolved.append(target)
+            continue
+        if tuple(parent[target]['edge']) in removed_edges:
+            continue
+        before, after = parent[target]['coverage_bounds'], child[target]['coverage_bounds']
+        if before['lower'] is not None and after['upper'] is not None and after['upper'] < before['lower']:
+            degraded.append(target)
+        elif not before['determinate'] or not after['determinate']:
+            unresolved.append(target)
+    return degraded, unresolved
+
+
+def _preservation(rows: list[dict], bounds: dict, paired: bool) -> str:
+    upper = bounds.get('upper')
+    if any(row['supported_edge_removals'] or row['new_unavailable'] for row in rows) or (upper is not None and upper < 0):
+        return 'breach'
+    lower = bounds.get('lower')
+    return 'met' if paired and lower is not None and lower >= 0 else 'unknown'
+
+
+def _cohort_states(mechanism: list[dict], controls: list[dict], *, comparable: bool) -> tuple[dict, Fraction | None, Fraction | None]:
+    mechanism_opportunity, control_opportunity = (_opportunity(rows, comparable) for rows in (mechanism, controls))
+    imbalance = effect = None
+    if mechanism_opportunity == control_opportunity == 'both_positive':
+        a, b, c, d = (len(row['parent_false_positive_edges']) for row in (*mechanism, *controls))
+        imbalance = max(Fraction(a + b, c + d), Fraction(c + d, a + b),
+                        Fraction(a, b), Fraction(b, a), Fraction(c, d), Fraction(d, c))
+        rates = [row['rate'] for row in (*mechanism, *controls)]
+        if all(rate is not None for rate in rates):
+            ra, rb, rc, rd = map(Fraction, rates)
+            effect = (ra + rb - rc - rd) / 2
+    imbalance_state = 'undefined' if imbalance is None else 'below' if imbalance < 2 else 'at' if imbalance == 2 else 'above'
+    states = {'mechanism_opportunity': mechanism_opportunity, 'control_opportunity': control_opportunity,
+              # These cutoffs are taken from the immutable GPT-5.5 stopping_rule.
+              'imbalance': imbalance_state,
+              'cohort_signal': _signal(effect, Fraction('0.10'), Fraction(0))}
+    return states, imbalance, effect
+
+
+def _opportunity(rows: list[dict], comparable: bool) -> str:
+    if not comparable or any(row['parent_false_positive_edges'] is None for row in rows):
+        return 'unmeasured'
+    return ('both_positive', 'one_zero', 'both_zero')[sum(not row['parent_false_positive_edges'] for row in rows)]
+
+
+def _graph_delta(comparison: dict) -> Fraction | None:
+    if 'graph_f1' not in comparison['deltas']:
+        return None
+    scores = []
+    for arm in ('left', 'right'):
+        report = comparison[arm]
+        # The native Graph F1 ratio expressed exactly for comparison at decimal cutoffs.
+        tp2 = 2 * report['true_positive']
+        denominator = tp2 + report['false_positive'] + report['false_negative']
+        score = Fraction(tp2, denominator) if denominator else Fraction(0)
+        if float(score) != report['graph_f1']:
+            raise JournalIntegrityError('Canonical Graph F1 differs from its reported counts')
+        scores.append(score)
+    return scores[1] - scores[0]
+
+
+def _signal(value: Fraction | None, support: Fraction, disconfirm: Fraction) -> str:
+    if value is None:
+        return 'undefined'
+    if value >= support:
+        return 'support_range'
+    if value <= disconfirm:
+        return 'disconfirm_range'
+    return 'between'
+
+
+def _decision(plan: 'RoundPlan', states: dict) -> dict:
+    """Apply only the frozen author's ordered exact-state matches."""
+    for row in json.loads(plan.stopping_rule)['rules']:
+        if all(states.get(axis) in (allowed if isinstance(allowed, list) else [allowed])
+               for axis, allowed in row['when'].items()):
+            return {'profile': _PROFILE, 'rule': row['id'], 'verdict': row['verdict'], 'states': states}
+    raise JournalIntegrityError('The precommitted rule table lacks a terminal disposition')
+
+
+def _format(value: Fraction | None) -> str | None:
+    return str(value) if value is not None else None

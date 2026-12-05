@@ -56,6 +56,7 @@ from .rsi_live_graphs import LiveGraphTransport
 from .rsi_diagnostics import (
     DevelopmentFailureRequest, development_failure_packet, development_failure_result,
 )
+from .standalone_execution import retained_round
 from .study import Study, cancel_study, implementation_jobs, read_round_plan, study_directory, study_status
 from .tool_feedback import ToolValidationError
 
@@ -218,6 +219,7 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
                     _terminal(study, 'no_useful_action', 'The separately approved confirmed experiment has settled.')
             else:
                 study.initial_recovery_round()
+                study.initial_standalone_round()
                 _work(study, reason)
         except (BaselineEvaluationError, CapacityError, BudgetExceeded) as error:
             terminal = _stop_reason(study)
@@ -267,6 +269,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     state = study_status(study.root)
     route = study.plan.route
     fixed = policy is not None and policy.live is not None and route.provider == DIRECT_PROVIDER
+    standalone = study.plan.spec.standalone_execution
     progress = notebook.fixed_progress
     focus = progress.focus if fixed else notebook.stalled >= _EXPLORATION_TURNS
     turn = Budget(attempts=1, usd=route.reservation)
@@ -274,8 +277,9 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     remaining = available(study.root, study.plan)
     protected = execution + study.plan.interpretation
     accounts = study.protected_providers()
-    provider_remaining = (ProviderLimits.model_validate(state['rsi']['remaining_by_provider'])
-                          if accounts is not None else None)
+    provider_state = state.get('standalone_execution', state.get('rsi'))
+    provider_remaining = (ProviderLimits.model_validate(provider_state['remaining_by_provider'])
+                          if accounts is not None and provider_state is not None else None)
     required_accounts = study.protected_providers(reasoning_extra=turn)
     accounts_can_continue = (required_accounts is None or
                              (provider_remaining is not None and required_accounts.fits(provider_remaining)))
@@ -307,9 +311,14 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
         closing, decide = mode == 'close', mode == 'decide'
     else:
         closing, decide = not can_continue or turns >= limit, focus or needs_decision
+    reasoning_used = len(list((study.directory / 'capacity').glob('reason-*.json'))) if standalone else 0
+    if standalone:
+        closing |= reasoning_used >= standalone.reasoning_attempts - interpretation or not state['open_rounds']
     names, feedback = _turn_policy(state, closing=closing, decide=decide)
     decision_progress: dict = {}
     unavailable = {'inspect_continuation', 'select_retained_intervention'}
+    if standalone:
+        unavailable.update(('commit_round', 'inspect_history'))
     if study.plan.spec.rsi_recorded is None:
         unavailable.add('admit_recorded_rsi')
     if fixed and not closing and decide:
@@ -393,6 +402,14 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     case_policy = study.plan.spec.case_policy
     rsi = policy is not None
     prompt = _RSI_PROMPT if policy else _PROMPT
+    if standalone:
+        prompt = ("Execute the single precommitted standalone development round shown in retained_experiment. "
+                  "Choose exactly one advertised action and wait for its result. Keep the hypothesis, eligible "
+                  "cohorts and thresholds fixed. Commission independent histories, cite frozen documentary "
+                  "eligibility and matching before either arm runs, and complete the authorized paired Evaluation. "
+                  "Report the canonical pooled architecture result and the separate cohort verdict. "
+                  "Inconclusive is a valid result. Label any subsequent interpretation outside the table exploratory. "
+                  "If the design cannot be completed within the grant, explain why.")
     if fixed:
         prompt = f'{prompt}\n\n{_FIXED_RESEARCH_GUIDANCE}'
         state['rsi']['baseline_failure_profile'] = study.fixed_failure_profile
@@ -409,8 +426,13 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                                      (design.id, design.version) for design in study.plan.spec.permitted_designs}],
                              'brief': brief(study),
                              'study_status': {**state, 'round_progress': bounded(state['round_progress'], 6500)},
-                             'active_round_plans': bounded([read_round_plan(study.directory / 'rounds' / key).model_dump(mode='json')
-                                                            for key in state['open_rounds']], 11000),
+                             'active_round_plans': (list(state['open_rounds']) if standalone else bounded([
+                                 read_round_plan(study.directory / 'rounds' / key).model_dump(mode='json')
+                                 for key in state['open_rounds']], 11000)),
+                             **({'retained_experiment': retained_round().model_dump(mode='json', include={
+                                 'round_id', 'hypothesis', 'cohorts', 'outcome', 'guardrails', 'baseline', 'treatment',
+                             }), 'reasoning_attempts_remaining': max(0, standalone.reasoning_attempts - reasoning_used)}
+                                if standalone else {}),
                              'last_tool_result': bounded(previous, 6500),
                              'research_notebook': notebook.context(),
                              'progress': {**(progress.context() if fixed else
@@ -439,7 +461,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
         name, action = _decode(response, tuple(tool['function']['name'] for tool in packet.tools), rsi=rsi,
                                references=advertised, fixed_terms=fixed_terms,
                                verify_reference=study.verify_architecture_reference if rsi else None,
-                               corrective_feedback=fixed)
+                               corrective_feedback=fixed or standalone is not None)
         if rsi:
             fixed_cases = packet.payload['study_status']['rsi'].get('fixed_cases', [])
             _require_rsi_handle(study, notebook, name, action, fixed_cases)
@@ -514,6 +536,11 @@ def _reason(study: Study, directory: Path, packet: Packet, reason: CaseProvider,
         put_record(request, packet.model_dump(mode='json'))
     bound = Budget(attempts=1, usd=packet.route.reservation)
     key = f'reason-{directory.name}'
+    standalone = study.plan.spec.standalone_execution
+    holds = study.directory / 'capacity'
+    if (standalone and not (holds / f'{key}.json').exists()
+            and len(list(holds.glob('reason-*.json'))) >= standalone.reasoning_attempts):
+        raise CapacityError('The standalone reasoning allowance is exhausted')
     reserve_capacity(study.root, key, value_digest(packet.model_dump(mode='json')), bound,
                      kind='reasoning', protected=protected, protected_providers=protected_providers)
     authorization = _reason_authorization(study)

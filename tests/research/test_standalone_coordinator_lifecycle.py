@@ -24,13 +24,14 @@ HISTORIES = {
 }
 
 
-def sandboxed_reply(history, wire, stage):
+def sandboxed_reply(history, wire, stage, *, alternate_evidence=False):
     current, former, trust, note = HISTORIES[history]
     ambiguous = history in {'birch', 'alder'}
     deed = f'{current} is trustee of {trust}.'
+    extra = f' {current} holds the office of trustee of {trust}.' if alternate_evidence and history == 'birch' else ''
     if stage == 'design':
         sources = [
-            ('deed', 'Appointing party', 'Record the operative appointment', deed),
+            ('deed', 'Appointing party', 'Record the operative appointment', deed + extra),
             ('minute', 'Trust secretary', 'Retain the prior decision',
              f'{former} was previously trustee of {trust}.' if ambiguous else f'{former} attended the filing meeting.'),
             ('notice', 'Custody clerk', 'Account for record delivery', note),
@@ -46,7 +47,7 @@ def sandboxed_reply(history, wire, stage):
     edge = {'source': current, 'predicate': 'trustee_of', 'target': trust}
     if stage == 'review':
         assert set(wire) == {'sources', 'cutoff', 'ontology'}
-        assert deed in {source['text'] for source in wire['sources']}
+        assert any(deed in source['text'] for source in wire['sources'])
         return {'relationships': [{**edge, 'position': 'support', 'confidence': 'high', 'timing': 'current',
                   'reason': 'Operative appointment', 'routes': [{'complete': True, 'members': [citation]}]}],
                 'unresolved': [], 'contradictions': []}
@@ -105,7 +106,7 @@ def coordinator_actions():
                interpretation='The scripted target removals support this contrast on four development histories only.')
 
 
-def direct_graph_reply(body):
+def direct_graph_reply(body, *, alternate_evidence=False):
     user = body['messages'][1]['content']
     history, = [key for key, (_, _, trust, _) in HISTORIES.items() if trust in user]
     current, former, trust, _ = HISTORIES[history]
@@ -114,7 +115,9 @@ def direct_graph_reply(body):
             return {'source_name': name, 'relationship_type': 'trustee_of', 'target_name': trust,
                     'source_id': source, 'supporting_text': quote}
 
-        relationships = [candidate(current, 'deed', f'{current} is trustee of {trust}.')]
+        quote = (f'{current} holds the office of trustee of {trust}.' if alternate_evidence and history == 'birch'
+                 else f'{current} is trustee of {trust}.')
+        relationships = [candidate(current, 'deed', quote)]
         if history in {'birch', 'alder'}:
             relationships.append(candidate(former, 'minute', f'{former} was previously trustee of {trust}.'))
         return call(body['tools'][0]['function']['name'], relationships=relationships, findings=[])
