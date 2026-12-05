@@ -132,7 +132,7 @@ class StudySpec(Contract):
                 or self.permitted_designs != (Design(id='parallel-discovery', version=1),
                                               Design(id='parallel-discovery-reflector', version=2))):
             raise ValueError('The checkpoint requires the standalone four-history Reflector contrast and reasoning-only authority')
-        if (self.dispatch_window_seconds is None or self.dispatch_window_seconds > 3600 or not 2 <= self.attempts <= 12
+        if (self.dispatch_window_seconds is None or self.dispatch_window_seconds > 3600 or not 3 <= self.attempts <= 12
                 or self.interpretation_turns != 2 or self.max_usd > Decimal('3.391488')
                 or self.provider_limits != ProviderLimits(openrouter=self.max_usd)):
             raise ValueError('The checkpoint is bounded to 12 reasoning attempts, USD 3.391488, one hour and two final turns')

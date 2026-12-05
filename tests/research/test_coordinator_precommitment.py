@@ -201,14 +201,16 @@ def test_checkpoint_opt_in_cannot_be_combined_with_case_authority():
         StudySpec.model_validate(data)
 
 
-def test_a_two_turn_grant_starts_with_both_decisions_protected(tmp_path):
+def test_minimum_grant_preserves_a_research_turn_and_two_final_decisions(tmp_path):
     data = yaml.safe_load(PROFILE.read_text())
-    data.update(attempts=2, max_usd='0.565248', provider_limits={'openrouter': '0.565248', 'deepseek': '0'})
+    data.update(attempts=3, max_usd='0.847872', provider_limits={'openrouter': '0.847872', 'deepseek': '0'})
     spec = StudySpec.model_validate(data)
     plan = preview_study(spec)
-    authorize_study(tmp_path, spec, approved_digest=plan.digest, approval_reference='Offline two-turn fixture')
-    state, packets = run_script(tmp_path, [DECLINE])
-    assert menu(packets[0]) == {'commit_round', 'finish'}
+    authorize_study(tmp_path, spec, approved_digest=plan.digest, approval_reference='Offline minimum grant')
+    state, packets = run_script(tmp_path, [call('record_research', topic='checkpoint_decision', decision='Evidence is too limited.'), DECLINE])
+    assert {'commit_round', 'finish', 'record_research'} <= menu(packets[0])
+    assert outcomes(tmp_path)[0]['status'] == 'accepted'
+    assert menu(packets[1]) == {'commit_round', 'finish'}
     assert state['terminal']['reason'] == 'no_useful_action'
     assert verify_study(tmp_path)['precommitment'] is None
 

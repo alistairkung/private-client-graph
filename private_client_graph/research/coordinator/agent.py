@@ -338,7 +338,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     needs_decision = not (working + protected).fits(remaining)
     if policy is None:
         limits = ProgressLimits(ceiling=limit + interpretation, discretionary=limit,
-                                stagnation=max(1, min(6, limit)) if checkpoint else _EXPLORATION_TURNS,
+                                stagnation=min(6, limit) if checkpoint else _EXPLORATION_TURNS,
                                 completion=interpretation)
         mode = limits.mode(notebook.progress, used=turns, needs_decision=needs_decision,
                            completion_only=not can_continue)
