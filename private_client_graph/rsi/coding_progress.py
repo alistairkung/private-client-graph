@@ -4,6 +4,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 import json
 
+from private_client_graph.research.artifacts import BudgetExceeded
+
 
 ACTION_CHECKPOINT = 5
 _REPEAT_LIMIT = 2
@@ -101,3 +103,76 @@ def _tool_name(row: Mapping) -> str | None:
     if isinstance(function, dict) and isinstance(function.get('name'), str):
         return function['name']
     return None
+
+
+class EnforcedCodingProgress:
+    """Plan supported OpenCode tools from the actual workspace and bound request count."""
+
+    def __init__(self, contract: str, limit: int):
+        self.observations = CodingProgress(contract)
+        self.limit = limit
+        self.verification_revision: str | None = None
+        self.local_compaction_at = -1
+
+    def prepare(self, body: dict, workspace_revision: str | None) -> tuple[dict, dict]:
+        progress = self.observations
+        workspace_changed = workspace_revision is not None
+        remaining = self.limit - progress.turns
+        if remaining <= 0:
+            raise BudgetExceeded('The approved coding request limit has been reached')
+        messages = body.get('messages')
+        tools = body.get('tools', [])
+        if (not isinstance(messages, list) or not messages or not isinstance(messages[0], dict)
+                or messages[0].get('role') != 'system' or not isinstance(messages[0].get('content'), str)
+                or not isinstance(tools, list) or any(not isinstance(tool, dict) for tool in tools)):
+            raise ValueError('Expected the pinned OpenCode chat envelope')
+        progress._observe(messages)
+        allowed: set[str]
+        if not tools and remaining <= 4:
+            if self.local_compaction_at == progress.turns:
+                raise BudgetExceeded('OpenCode could not continue after protected local compaction')
+            self.local_compaction_at = progress.turns
+            return body, self._observation('local_compact', workspace_revision, remaining)
+        progress.turns += 1
+        if not tools:
+            phase, allowed = 'compact', set()
+        elif remaining == 1 or (remaining == 2 and not workspace_changed):
+            phase, allowed = 'close', set()
+        elif workspace_changed:
+            if self.verification_revision != workspace_revision or remaining == 2:
+                self.verification_revision = workspace_revision
+                phase, allowed = 'verify', {'read', 'bash'}
+            else:
+                phase, allowed = 'correct', _MUTATION | {'read', 'bash'}
+        elif remaining <= 4 or progress.turns >= ACTION_CHECKPOINT or progress.read_repeats >= _REPEAT_LIMIT:
+            phase, allowed = 'edit', _MUTATION
+        else:
+            phase, allowed = 'explore', _INSPECTION | _MUTATION
+        note = {
+            'compact': 'Keep the exact task, known file locations and outstanding work.',
+            'close': 'Summarize the changes and focused check, or state the concrete blocker. Use no tools.',
+            'explore': 'Gather only what you need for a faithful edit. You may edit immediately.',
+            'edit': 'Use the protected edit opportunity now. If the contrast is infeasible, state the blocker.',
+            'verify': 'Verify the actual diff. The trusted runner performs offline tests in a separate sandbox.',
+            'correct': 'Correct any concrete issue within the commitment, or finish with the evidence available.',
+        }[phase]
+        retained = self._observation(phase, workspace_revision, remaining - 1)
+        brief_present = any(message.get('role') == 'user' and message.get('content') == progress.contract
+                            for message in messages if isinstance(message, dict))
+        brief = '' if brief_present else '\nOriginal frozen implementation brief:\n' + progress.contract
+        status = f'Coding phase {phase}. Authorized coding requests after this request: {remaining - 1}. '
+        status += f'An edit attempt was observed: {progress.edits_reported}. Workspace changed: {workspace_changed}. '
+        if workspace_revision:
+            status += f'Workspace observation: {workspace_revision}. '
+        revised = dict(body, tools=[tool for tool in tools if _tool_name(tool) in allowed], parallel_tool_calls=False,
+                       messages=[dict(messages[0], content=messages[0]['content'] + '\n\n' + status + note + brief),
+                                 *messages[1:]])
+        if not revised['tools']:
+            revised.pop('tool_choice', None)
+        return revised, retained
+
+
+    def _observation(self, phase: str, workspace_revision: str | None, remaining: int) -> dict:
+        return {'phase': phase, 'workspace_changed': workspace_revision is not None,
+                'workspace_revision': workspace_revision, 'requests_remaining_after': remaining,
+                'edit_attempt_observed': self.observations.edits_reported}

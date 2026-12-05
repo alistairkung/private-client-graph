@@ -21,7 +21,7 @@ class Resources(Contract):
 
 
 # The opt-in profile reuses the context and compaction settings verified by the live pilot.
-CodingProfile = Literal['compacting-v1', 'progress-v1']
+CodingProfile = Literal['compacting-v1', 'progress-v1', 'progress-v2']
 CODING_CONTEXT = 24_576
 CODING_CONTEXT_INPUT = 14_336
 CODING_COMPACTION_RESERVE = 3_072
@@ -42,9 +42,12 @@ class ImplementationRequest(Contract):
     continuation: Text | None = None
     recovery_feedback: Text | None = Field(default=None, exclude_if=lambda value: value is None)
     coding_profile: CodingProfile | None = Field(default=None, exclude_if=lambda value: value is None)
+    coding_request_limit: int | None = Field(default=None, ge=4, le=CODING_CALLS, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def one_edit_scope(self):
+        if (self.coding_profile == 'progress-v2') != (self.coding_request_limit is not None):
+            raise ValueError('Progress v2 requires the owner-bound coding request limit')
         if self.edit_scope and self.allowed_paths:
             raise ValueError('Choose either the intervention edit scope or exact allowed paths')
         return self

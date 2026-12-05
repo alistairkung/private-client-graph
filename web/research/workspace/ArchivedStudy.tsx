@@ -17,13 +17,13 @@ const outcomeFilters = [
 ] as const;
 const statuses: Record<string, Status | "all"> = { missing: "missing", extra: "unsupported", provenance_failure: "provenance_failure", matched: "correct" };
 
-export function ArchivedStudy({ id, params, historyLink, executable = false, embedded = false, refresh = 0 }: {
+export function ArchivedStudy({ id, params, historyLink, executable = false, embedded = false, refresh = "" }: {
   id: string;
   params: URLSearchParams;
   historyLink: string;
   executable?: boolean;
   embedded?: boolean;
-  refresh?: number;
+  refresh?: string;
 }) {
   const load = useCallback(
     (signal: AbortSignal) => experiment(id, signal),

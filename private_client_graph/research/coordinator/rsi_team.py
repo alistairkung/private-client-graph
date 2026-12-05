@@ -9,7 +9,7 @@ from private_client_graph.research.benchmark_v5.contracts import Contract
 from private_client_graph.research.benchmark_v5.providers import CaseProvider, Packet, ProviderResponse
 from private_client_graph.research.benchmark_v5.remediation import portable_schema
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, read_record
-from private_client_graph.research.progress import Progress, ProgressEvent, ProgressLimits, actions_for
+from private_client_graph.research.progress import Progress, ProgressEvent, ProgressLimits, ProgressMode, actions_for
 from private_client_graph.research.retained_inputs import value_digest
 
 from .authority import Budget, ProviderLimits, StudyPlan
@@ -161,12 +161,20 @@ class TeamState:
         return (self.phase == 'selection' and self.revision is None and self.remaining('selection') >= 3
                 and self.remaining('design') >= 2 and (role == 'designer' or self.remaining('analysis') >= 3))
 
+    @property
+    def mode(self) -> ProgressMode:
+        phase = self.phase
+        ceiling = max(2, self.allowance.calls(phase))
+        progress = self.progress.get(phase, Progress())
+        limits = ProgressLimits(ceiling=ceiling, discretionary=ceiling-2, stagnation=ceiling, completion=2)
+        return limits.mode(progress, used=self.spent[phase], needs_decision=progress.drift >= 2,
+                           correcting=self.correcting)
+
     def menu(self) -> tuple[str, ...]:
         phase = self.phase
         completion = _COMPLETION[phase]
         if self.proposal_recovery:
             return (completion,)
-        budget = self.allowance.calls(phase)
         offers = [completion]
         if phase == 'analysis':
             offers.append('read_team_evidence')
@@ -174,12 +182,7 @@ class TeamState:
             offers.append('clarify_team_evidence')
         elif phase == 'selection' and self.can_revise('designer'):
             offers.append('revise_team_handoff')
-        progress = self.progress.get(phase, Progress())
-        ceiling = max(2, budget)
-        limits = ProgressLimits(ceiling=ceiling, discretionary=ceiling-2, stagnation=ceiling, completion=2)
-        mode = limits.mode(progress, used=self.spent[phase], needs_decision=progress.drift >= 2,
-                           correcting=self.correcting)
-        return actions_for(mode, offers, {'decide': {completion}, 'close': {completion}, 'recover': {completion}})
+        return actions_for(self.mode, offers, {'decide': {completion}, 'close': {completion}, 'recover': {completion}})
 
     def downstream_calls(self) -> int:
         if self.phase == 'direction':

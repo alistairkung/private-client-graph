@@ -216,12 +216,14 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
               judge: Judge | None = None, api_key: str = '',
               rsi_transport: ImplementationTransport | None = None,
               rsi_graphs: GraphTransport | LiveGraphTransport | None = None,
-              candidate_diff_review: CandidateDiffReview | None = None) -> dict:
+              candidate_diff_review: CandidateDiffReview | None = None, resume: bool = False) -> dict:
     """Resume an owner-approved study through its native dispatch gates."""
     plan, _ = open_grant(root)
     if preview_study(plan.spec) != plan:
         raise ValueError('Use the study’s approved code and repository revision for live continuation')
     policy = plan.spec.rsi_study
+    if resume and plan.spec.rsi_runner != 'langgraph':
+        raise ValueError('Use run to continue a native study')
     if policy is not None:
         if policy.live is not None:
             confirmed = policy.live.confirmed_execution
@@ -240,19 +242,12 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
             for key in implementation_jobs(directory):
                 if implementation_active(directory, key):
                     reconcile_implementation(root, directory, plan, key=key)
-            study.initial_fixed_baseline()
-            if policy and policy.live and policy.live.confirmed_execution:
-                study.execute_confirmed_round(candidate_diff_review)
-                if not (directory / 'terminal.json').exists():
-                    _terminal(study, 'no_useful_action', 'The separately approved confirmed experiment has settled.')
-            elif policy and policy.live and policy.live.campaign:
-                from .rsi_campaign import run_campaign
+            if plan.spec.rsi_runner == 'langgraph':
+                from .rsi_workflow import run_workflow
 
-                run_campaign(study, reason)
+                run_workflow(study, reason, candidate_diff_review=candidate_diff_review, resume=resume)
             else:
-                study.initial_recovery_round()
-                study.initial_standalone_round()
-                _work(study, reason)
+                _run_native(study, reason, candidate_diff_review)
         except (BaselineEvaluationError, CapacityError, BudgetExceeded) as error:
             terminal = _stop_reason(study)
             if isinstance(error, BaselineEvaluationError) and terminal == 'limits_reached':
@@ -266,44 +261,71 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
     return study_status(root)
 
 
+def _run_native(study: Study, reason: CaseProvider, candidate_diff_review: CandidateDiffReview | None) -> None:
+    policy = study.plan.spec.rsi_study
+    study.initial_fixed_baseline()
+    if policy and policy.live and policy.live.confirmed_execution:
+        study.execute_confirmed_round(candidate_diff_review)
+        if not (study.directory / 'terminal.json').exists():
+            _terminal(study, 'no_useful_action', 'The separately approved confirmed experiment has settled.')
+    elif policy and policy.live and policy.live.campaign:
+        from .rsi_campaign import run_campaign
+
+        run_campaign(study, reason)
+    else:
+        study.initial_recovery_round()
+        study.initial_standalone_round()
+        _work(study, reason)
+
+
 def _work(study: Study, reason: CaseProvider) -> None:
-    state = study.directory
-    turns = state / 'turns'
     previous: dict = {}
     index = 0
-    checkpoint = study.plan.spec.precommitment
-    while not (state / 'terminal.json').exists():
-        directory = turns / f'{index:06d}'
-        receipt = directory / 'outcome.json'
-        # A retained checkpoint decision can be published after its dispatch window closes.
-        if not checkpoint or not receipt.exists():
-            study.check_dispatch()
-        if receipt.exists():
-            previous = read_record(receipt)
-        else:
-            previous = _execute_turn(study, directory, reason, previous)
-            put_record(receipt, previous)
-        if checkpoint and previous.get('status') == 'accepted':
-            result = previous['result']
-            if previous['tool'] == 'commit_round':
-                commitment = study.precommitment_record(RoundPlan.model_validate(previous['arguments']))
-                if result['digest'] != commitment['digest']:
-                    raise JournalIntegrityError('Checkpoint decision differs from the retained commitment')
-                put_record(state / 'precommitment.json', commitment)
-                _terminal(study, 'precommitment_recorded',
-                          'The experiment plan is frozen for independent scientific review.')
-            if previous['tool'] == 'finish':
-                _terminal(study, result['reason'], result['interpretation'])
-        if checkpoint and previous.get('status') == 'progress_stopped':
-            _terminal(study, 'no_useful_action', _PROGRESS_STOP)
-        if previous.get('status') == 'team_exhausted':
-            _terminal(study, 'progress_limit', f"The {previous['team_phase']} phase exhausted its protected allowance without a valid handoff.")
-        if previous.get('status') == 'accepted' and (previous.get('result') or {}).get('team_decline'):
-            _terminal(study, 'no_useful_action', previous['result']['interpretation'])
-        if previous.get('status') == 'accepted' and (previous.get('result') or {}).get('research_decision'):
-            if (state / 'recursive-decision.json').exists():
-                _terminal(study, 'decision_recorded', 'The Coordinator selected one next intervention using the completed comparison.')
+    while not (study.directory / 'terminal.json').exists():
+        previous = coordinator_turn(study, reason, index, previous)
         index += 1
+
+
+def coordinator_turn(study: Study, reason: CaseProvider, index: int, previous: dict) -> dict:
+    directory = study.directory / 'turns' / f'{index:06d}'
+    receipt = directory / 'outcome.json'
+    checkpoint = study.plan.spec.precommitment
+    retained = receipt.exists()
+    # A retained precommitment decision can be published after its dispatch window closes.
+    if not checkpoint or not retained:
+        study.check_dispatch()
+    if retained:
+        outcome = read_record(receipt)
+    else:
+        outcome = _execute_turn(study, directory, reason, previous)
+        put_record(receipt, outcome)
+    if checkpoint:
+        _settle_precommitment_turn(study, outcome)
+    if outcome.get('status') == 'team_exhausted':
+        _terminal(study, 'progress_limit', f"The {outcome['team_phase']} phase exhausted its protected allowance without a valid handoff.")
+    if outcome.get('status') == 'accepted' and (outcome.get('result') or {}).get('team_decline'):
+        _terminal(study, 'no_useful_action', outcome['result']['interpretation'])
+    if outcome.get('status') == 'accepted' and (outcome.get('result') or {}).get('research_decision'):
+        if (study.directory / 'recursive-decision.json').exists():
+            _terminal(study, 'decision_recorded', 'The Coordinator selected one next intervention using the completed comparison.')
+    return outcome
+
+
+def _settle_precommitment_turn(study: Study, outcome: dict) -> None:
+    if outcome.get('status') == 'progress_stopped':
+        _terminal(study, 'no_useful_action', _PROGRESS_STOP)
+    if outcome.get('status') != 'accepted':
+        return
+    result = outcome['result']
+    if outcome['tool'] == 'commit_round':
+        commitment = study.precommitment_record(RoundPlan.model_validate(outcome['arguments']))
+        if result['digest'] != commitment['digest']:
+            raise JournalIntegrityError('Checkpoint decision differs from the retained commitment')
+        put_record(study.directory / 'precommitment.json', commitment)
+        _terminal(study, 'precommitment_recorded',
+                  'The experiment plan is frozen for independent scientific review.')
+    if outcome['tool'] == 'finish':
+        _terminal(study, result['reason'], result['interpretation'])
 
 
 def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous: dict) -> dict:

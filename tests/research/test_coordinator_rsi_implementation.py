@@ -96,11 +96,28 @@ def _stubs(monkeypatch, *, after_delivery=lambda: None, development=0, regressio
 
     def run_opencode(sandbox, request, fixtures, deadline, live):
         assert not fixtures and request.model == 'rsi/deepseek-v4-pro'
-        attempt, value = live(_BODY, deadline)
+        body = _BODY
+        audit = {}
+        local = []
+        if request.coding_profile == 'progress-v2':
+            from private_client_graph.rsi.opencode import coding_progress
+
+            body = {**_BODY, 'messages': [{'role': 'system', 'content': 'OpenCode fixture'}, *_BODY['messages']],
+                    'tools': [{'type': 'function', 'function': {'name': 'edit', 'parameters': {'type': 'object'}}}]}
+            progress = coding_progress(request)
+            compact = {**body, 'tools': []}
+            _, observation = progress.prepare(compact, None)
+            assert observation['phase'] == 'local_compact'
+            local.append({'body': compact, 'permitted': True, 'progress': observation})
+            packet, step = progress.prepare(body, None)
+            audit = {'progress': {**step, 'tool_action_blocked': False}}
+        else:
+            packet = body
+        attempt, value = live(packet, deadline)
         assert value.endswith(b'data: [DONE]\n\n')
         after_delivery()
         return CodingRun([ProcessResult(exit_code=0, output='')], [], ['fixture-session'],
-                         [{'body': _BODY, 'permitted': True, 'attempt': attempt}])
+                         [*local, {'body': body, 'permitted': True, 'attempt': attempt, **audit}])
 
     def trusted_tests(repository, authority, commitment, target):
         assert target.candidate != authority.baseline and target.image == _IMAGE

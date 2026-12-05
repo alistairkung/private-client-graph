@@ -10,7 +10,7 @@ import yaml
 
 from private_client_graph.research.benchmark_v5.providers import ProviderResponse, packet_wire_input
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, read_record
-from private_client_graph.research.coordinator.__main__ import _dispatch
+from private_client_graph.research.coordinator import __main__ as cli
 from private_client_graph.research.coordinator.agent import run_study
 from private_client_graph.research.coordinator.authority import (
     REPOSITORY, Budget, CapacityError, StudySpec, authorize_study, preview_study, reserve_capacity,
@@ -253,7 +253,7 @@ def test_wire_keeps_high_reasoning_and_prominent_single_action_instructions(chec
         })
 
     monkeypatch.setattr(httpx2, 'post', post)
-    result = _dispatch(Namespace(action='run', root=root))
+    result = cli._dispatch(Namespace(action='run', root=root))
     assert result['terminal']['reason'] == 'no_useful_action' and len(observed) == 1
 
 
@@ -301,6 +301,15 @@ def test_resumes_publication_of_an_already_retained_commitment(checkpoint):
     resumed = run_study(root, reason=forbidden, case_provider=forbidden, candidate=forbidden)
     assert resumed == state
     assert verify_study(root)['precommitment']['scientific_review'] == 'pending'
+
+
+def test_native_checkpoint_cli_rejects_resume_before_loading_credentials(checkpoint, monkeypatch):
+    root, _ = checkpoint
+    monkeypatch.setattr(cli, '_clean_checkout', lambda: None)
+    monkeypatch.setattr(cli, '_provider_keys', forbidden)
+    with pytest.raises(ValueError, match='Use run to continue a native study'):
+        cli._dispatch(Namespace(action='resume', root=root))
+    assert verify_study(root)['status']['budget']['attempts_used'] == 0
 
 
 def test_owner_cancellation_enforces_zero_reasoning_dispatch(checkpoint):

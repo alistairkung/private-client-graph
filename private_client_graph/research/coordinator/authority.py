@@ -111,12 +111,15 @@ class StudySpec(Contract):
     provider_limits: ProviderLimits | None = Field(default=None, exclude_if=lambda value: value is None)
     staged_case_capacity: bool = Field(default=False, exclude_if=lambda value: not value)
     permitted_designs: tuple[Design, ...] = REGISTERED_DESIGNS
+    rsi_runner: Literal['native', 'langgraph'] = Field(default='native', exclude_if=lambda value: value == 'native')
     standalone_execution: StandaloneExecution | None = Field(default=None, exclude_if=lambda value: value is None)
     standalone_tools: Literal['state-aware-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     precommitment: PrecommitmentPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def check_window(self):
+        if self.rsi_runner == 'langgraph' and (self.rsi_study is None or self.rsi_study.live is None):
+            raise ValueError('The LangGraph runner requires a fixed-development RSI grant')
         if (self.deadline is None) == (self.dispatch_window_seconds is None):
             raise ValueError('Choose one absolute deadline or an authorization-relative dispatch window')
         if (self.reasoning_profile == DIRECT_PROFILE

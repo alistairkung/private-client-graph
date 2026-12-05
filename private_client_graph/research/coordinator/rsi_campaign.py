@@ -30,6 +30,8 @@ if TYPE_CHECKING:
 
 
 _INTERPRET = 'interpret_experiment'
+CAPACITY_LIMIT = 'Remaining authority cannot protect another complete experiment.'
+ROUND_LIMIT = 'The authorized scientific round allowance has been reached.'
 
 
 class CampaignInterpretation(Contract):
@@ -58,11 +60,9 @@ def run_campaign(study: 'Study', reason: CaseProvider) -> None:
             completed.append(read_record(outcome))
             continue
         study.check_dispatch()
-        budget = experiment_budget(study.plan) + reasoning_budget(study.plan, research_calls(study.plan))
-        if not (path / 'selection.json').exists() and not turn_path(study.directory, cycle, 0).exists():
-            if not _can_complete(study, budget, cycle_seconds(study.plan)):
-                _terminal(study, 'limits_reached', 'Remaining authority cannot protect another complete experiment.')
-                return
+        if not campaign_can_start(study, cycle):
+            _terminal(study, 'limits_reached', CAPACITY_LIMIT)
+            return
         history = campaign_history(study.directory, study.plan, completed)
         if policy.live.campaign.continuation:
             from .rsi_campaign_continuation import select_retained
@@ -71,15 +71,29 @@ def run_campaign(study: 'Study', reason: CaseProvider) -> None:
         else:
             selection = _select(study, reason, path, cycle, history)
         if selection['state'] != 'selected':
-            _terminal(study, 'no_useful_action' if selection['state'] == 'declined' else 'progress_limit',
-                      selection['interpretation'])
+            _terminal(study, *selection_closure(selection))
             return
         plan = RoundPlan.model_validate(selection['plan'])
         study.commit_round(plan)
         outcome_row = _execute(study, reason, cycle, plan, history['incumbent'])
         put_record(outcome, outcome_row)
         completed.append(outcome_row)
-    _terminal(study, 'limits_reached', 'The authorized scientific round allowance has been reached.')
+    _terminal(study, 'limits_reached', ROUND_LIMIT)
+
+
+def selection_closure(selection: dict) -> tuple[str, str]:
+    reasons = {'declined': 'no_useful_action', 'exhausted': 'progress_limit'}
+    if selection['state'] not in reasons:
+        raise JournalIntegrityError('Only a declined or exhausted selection can close the campaign')
+    return reasons[selection['state']], selection['interpretation']
+
+
+def campaign_can_start(study: 'Study', cycle: int) -> bool:
+    path = study.directory / 'campaign' / f'{cycle:03d}'
+    if (path / 'selection.json').exists() or turn_path(study.directory, cycle, 0).exists():
+        return True
+    budget = experiment_budget(study.plan) + reasoning_budget(study.plan, research_calls(study.plan))
+    return _can_complete(study, budget, cycle_seconds(study.plan))
 
 
 def _select(study: 'Study', reason: CaseProvider, path: Path, cycle: int, history: dict) -> dict:
@@ -92,16 +106,22 @@ def _select(study: 'Study', reason: CaseProvider, path: Path, cycle: int, histor
     previous: dict = {}
     turn_index = 0
     while team.can_dispatch and not team.completed:
-        turn = turn_path(study.directory, cycle, turn_index)
-        packet = team_packet(study.plan, team, history, application, previous, turn, study.root)
-        hold = experiment_budget(study.plan) + reasoning_budget(study.plan, team.protected_calls())
-        previous = role_turn(study, turn, reason, packet, hold, team_decoder(study.root, study.plan, team, history, application))
-        previous = {**previous, 'team_phase': team.phase}
-        team.consume(previous)
+        previous = dispatch_team_turn(study, reason, cycle, turn_index, team, history, application, previous)
         turn_index += 1
     selection = team_selection(team, previous, turn_index)
     put_record(path / 'selection.json', selection)
     return selection
+
+
+def dispatch_team_turn(study: 'Study', reason: CaseProvider, cycle: int, slot: int, team: TeamState,
+                       history: dict, application: dict, previous: dict) -> dict:
+    turn = turn_path(study.directory, cycle, slot)
+    packet = team_packet(study.plan, team, history, application, previous, turn, study.root)
+    hold = experiment_budget(study.plan) + reasoning_budget(study.plan, team.protected_calls())
+    outcome = role_turn(study, turn, reason, packet, hold, team_decoder(study.root, study.plan, team, history, application))
+    outcome = {**outcome, 'team_phase': team.phase}
+    team.consume(outcome)
+    return outcome
 
 
 def team_packet(owner: StudyPlan, team: TeamState, history: dict, application: dict, previous: dict,
@@ -172,12 +192,15 @@ def _execute(study: 'Study', reason: CaseProvider, cycle: int, plan: RoundPlan, 
         return failed_cycle(plan.round_id, incumbent)
     study.evaluate(RoundRef(round_id=plan.round_id))
     comparison = read_record(directory / 'result.json')
-    interpretation = _interpret(study, reason, cycle, plan, comparison)
-    new_incumbent = incumbent
+    interpretation = interpret_round(study, reason, cycle, plan, comparison)
+    return settle_incumbent(study, plan, comparison, interpretation, incumbent)
+
+
+def settle_incumbent(study: 'Study', plan: RoundPlan, comparison: dict, interpretation: dict, incumbent: str) -> dict:
     if interpretation.get('decision') == 'promote':
-        study.promote_candidate(PromoteCandidate(round_id=plan.round_id, rationale=interpretation['rationale']))
-        new_incumbent = admitted.candidate
-    return evaluated_cycle(plan, comparison, interpretation, new_incumbent)
+        promotion = study.promote_candidate(PromoteCandidate(round_id=plan.round_id, rationale=interpretation['rationale']))
+        incumbent = promotion['to']
+    return evaluated_cycle(plan, comparison, interpretation, incumbent)
 
 
 def _implementation(study: 'Study', reason: CaseProvider, cycle: int, plan: RoundPlan) -> ImplementationAdmission | None:
@@ -198,25 +221,41 @@ def _implementation(study: 'Study', reason: CaseProvider, cycle: int, plan: Roun
             raise JournalIntegrityError('Campaign admission has no sealed implementation')
         require_campaign_review(study.root, directory, study.plan, seal)
         return seal
-    operation = RsiImplementationDispatch(stage='implementation', round_id=plan.round_id)
-    extra = reasoning_budget(study.plan, policy.live.campaign.review_requests)
-    initial = study.implement_rsi(operation, extra_protection=extra)
-    seal, review = _review_attempt(study, reason, cycle, plan, initial, recovery=False)
+    initial = implementation_attempt(study, plan, recovery=False)
+    seal, review = review_attempt(study, reason, cycle, plan, initial, recovery=False)
     if seal:
         return seal
-    repair = directory / 'coding-recovery.json'
-    if not repair.exists():
-        feedback = recovery_feedback(study.root, base, plan.round_id, initial, review)
-        if (feedback is None or not coding_recovery_available(base, study.plan, job_key(plan.round_id, recovery=True))
-                or not _can_complete(study, experiment_budget(study.plan), experiment_seconds(study.plan))):
-            return None
-        put_record(repair, {'previous': value_digest(initial), 'feedback': feedback})
-    corrected = study.implement_rsi(operation, recovery=True, extra_protection=extra)
-    seal, _ = _review_attempt(study, reason, cycle, plan, corrected, recovery=True)
+    if not prepare_coding_recovery(study, plan, initial, review):
+        return None
+    corrected = implementation_attempt(study, plan, recovery=True)
+    seal, _ = review_attempt(study, reason, cycle, plan, corrected, recovery=True)
     return seal
 
 
-def _review_attempt(study: 'Study', reason: CaseProvider, cycle: int, plan: RoundPlan,
+def implementation_attempt(study: 'Study', plan: RoundPlan, *, recovery: bool) -> dict:
+    policy = study.plan.spec.rsi_study
+    assert policy and policy.live and policy.live.campaign
+    operation = RsiImplementationDispatch(stage='implementation', round_id=plan.round_id)
+    extra = reasoning_budget(study.plan, policy.live.campaign.review_requests)
+    return study.implement_rsi(operation, recovery=recovery, extra_protection=extra)
+
+
+def prepare_coding_recovery(study: 'Study', plan: RoundPlan, initial: dict, review: dict | None) -> bool:
+    base = study.directory
+    repair = base / 'rounds' / plan.round_id / 'coding-recovery.json'
+    feedback = recovery_feedback(study.root, base, plan.round_id, initial, review)
+    if repair.exists():
+        if feedback is None or read_record(repair) != {'previous': value_digest(initial), 'feedback': feedback}:
+            raise JournalIntegrityError('Campaign coding correction differs from the original operational outcome')
+        return True
+    if (feedback is None or not coding_recovery_available(base, study.plan, job_key(plan.round_id, recovery=True))
+            or not _can_complete(study, experiment_budget(study.plan), experiment_seconds(study.plan))):
+        return False
+    put_record(repair, {'previous': value_digest(initial), 'feedback': feedback})
+    return True
+
+
+def review_attempt(study: 'Study', reason: CaseProvider, cycle: int, plan: RoundPlan,
                     result: dict, *, recovery: bool) -> tuple[ImplementationAdmission | None, dict | None]:
     implementation = result['implementation']
     if not implementation or implementation['disposition'] != 'passed':
@@ -274,7 +313,7 @@ def interpretation_decoder(comparison: dict):
     return decode
 
 
-def _interpret(study: 'Study', reason: CaseProvider, cycle: int, plan: RoundPlan, comparison: dict) -> dict:
+def interpret_round(study: 'Study', reason: CaseProvider, cycle: int, plan: RoundPlan, comparison: dict) -> dict:
     policy = study.plan.spec.rsi_study
     assert policy and policy.live and policy.live.campaign
     previous: dict = {}

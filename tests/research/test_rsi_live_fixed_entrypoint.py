@@ -52,8 +52,9 @@ from test_rsi_improvement_study import _authorization, intervention_plan
     for scenario in ('normal', 'cancel', 'tamper', 'native_resume')
 ] + [(DIRECT_PROFILE, scenario) for scenario in ('reason_resume', 'stream_disconnect', 'stream_no_usage', 'stream_cancel', 'wrong_stream_model',
     'active_evaluation_resume', 'active_graph_resume', 'active_graph_cancel')])
+@pytest.mark.parametrize('runner', ('native', 'langgraph'))
 def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted_comparator(
-        tmp_path, monkeypatch, v4_archive, scenario, profile):
+        tmp_path, monkeypatch, v4_archive, scenario, profile, runner):
     root = tmp_path / 'study'
     custody, _, _ = v4_archive
     scope = publish_snapshot(root, SnapshotSelection(v4_development=('v4_a0',),
@@ -72,7 +73,7 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
                             regression_tests=3, implementation_attempts=2, live=live,
                             standing=StandingRequirements(graph_f1=0, evidence_adjusted_f1=0, maximum_unavailable=0))
     direct = profile == DIRECT_PROFILE
-    plan = _authorization(root, policy, reasoning_profile=profile,
+    plan = _authorization(root, policy, reasoning_profile=profile, rsi_runner=runner,
                           provider_limits=ProviderLimits(deepseek=35, openrouter=0 if direct else 16))
     assert plan.spec.case_policy is None and plan.case_policy_digest is None
     assert plan.case_path.attempts == 0

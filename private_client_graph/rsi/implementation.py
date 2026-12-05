@@ -72,7 +72,9 @@ def implement(repository: Path, root: Path, image: str, request: ImplementationR
                                   summary=coding.summary, changed_files=changes, tests=tests, image=image[7:],
                                   events=tuple(coding.events), sessions=tuple(coding.sessions),
                                   limitations=tuple(limitations), harness_usage=usage,
-                                  substituted_calls=sum(row['permitted'] for row in coding.requests) if live is None else 0,
+                                  substituted_calls=sum(row['permitted'] and
+                                      row.get('progress', {}).get('phase') != 'local_compact'
+                                      for row in coding.requests) if live is None else 0,
                                   paid_calls=sum('attempt' in row for row in coding.requests),
                                   expenditure_usd=0 if live is None else None)
     write_json_once(receipts / 'result.json', result.model_dump(mode='json'))

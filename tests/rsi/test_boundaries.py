@@ -258,3 +258,103 @@ def test_coding_progress_reserves_an_edit_then_restores_offline_tools(tmp_path):
         observed = sandbox.run('head', '-n', '1', 'tracked', deadline=deadline)
     assert outcome.succeeded and observed.output.strip() == 'implemented fixture'
     assert len(delivered) == 6 and all(row['permitted'] for row in outcome.requests)
+
+
+@pytest.mark.skipif('PCG_RSI_TEST_IMAGE' not in os.environ, reason='Requires the pinned RSI Docker image')
+def test_open_code_blocks_unadvertised_reads_and_shell_in_protected_edit_phase(tmp_path):
+    from private_client_graph.rsi.opencode import _INSPECT_DIFF, _stream, run_opencode
+
+    parent = _repository(tmp_path)
+    request = ImplementationRequest(parent=parent, model='rsi/deepseek-v4-pro', coding_profile='progress-v2', coding_request_limit=12,
+        intervention='Change the bound file from baseline to implemented.', acceptance=('Keep the file.',),
+        allowed_paths=('tracked',), resources=Resources(seconds=50, substituted_calls=0))
+    read = {'name': 'read', 'arguments': {'filePath': '/work/repo/tracked'}}
+    shell = {'name': 'bash', 'arguments': {
+        'command': 'touch off-menu-marker', 'description': 'Mark an off-menu shell call'}}
+    edit = {'name': 'edit', 'arguments': {'filePath': '/work/repo/tracked',
+            'oldString': 'baseline', 'newString': 'implemented'}}
+    replies = [
+        {'tool_calls': [read]}, {'tool_calls': [read]}, {'tool_calls': [read]},
+        {'tool_calls': [read, shell]},
+        {'tool_calls': [{**edit, 'arguments': {**edit['arguments'], 'oldString': 'missing text'}}]},
+        {'tool_calls': [edit]}, {'tool_calls': [shell]}, {'tool_calls': [{'name': 'bash', 'arguments': {
+            'command': _INSPECT_DIFF, 'description': 'Inspect the actual tracked diff'}}]}, {'content': 'Finished.'},
+    ]
+    delivered = []
+
+    def substitute(body, _):
+        index = len(delivered)
+        if index == 3:
+            assert {'read', 'bash'}.isdisjoint(row['function']['name'] for row in body['tools'])
+        delivered.append(body)
+        return f'fixture-{index}', _stream(replies[index], body['model'], index).encode()
+
+    image = resolve_image(os.environ['PCG_RSI_TEST_IMAGE'])
+    deadline = monotonic() + request.resources.seconds
+    with isolated(tmp_path, parent, image) as sandbox:
+        outcome = run_opencode(sandbox, request, [], deadline, live=substitute)
+        assert sandbox.run('test', '!', '-e', 'off-menu-marker', deadline=deadline).exit_code == 0
+        assert sandbox.run('cat', 'tracked', deadline=deadline).output == 'implemented'
+    assert outcome.succeeded
+    assert [request['progress']['phase'] for request in outcome.requests] == [
+        'explore', 'explore', 'explore', 'edit', 'edit', 'edit', 'verify', 'correct', 'correct']
+    assert outcome.requests[3]['progress']['tool_action_blocked']
+    assert outcome.requests[5]['progress']['edit_attempt_observed']
+    assert not outcome.requests[5]['progress']['workspace_changed']
+    assert outcome.requests[6]['progress']['workspace_changed']
+    assert not outcome.requests[6]['progress']['tool_action_blocked']
+    assert any(event.get('part', {}).get('tool') == 'invalid' for event in outcome.events)
+    assert any('+implemented' in event.get('part', {}).get('state', {}).get('output', '')
+               for event in outcome.events if event.get('part', {}).get('tool') == 'bash')
+
+
+@pytest.mark.skipif('PCG_RSI_TEST_IMAGE' not in os.environ, reason='Requires the pinned RSI Docker image')
+@pytest.mark.parametrize('late', (False, True), ids=('provider', 'local'))
+def test_open_code_compaction_keeps_the_frozen_edit_and_the_next_tool_boundary(tmp_path, late):
+    from private_client_graph.rsi.opencode import _stream, run_opencode
+
+    parent = _repository(tmp_path)
+    objective = 'Implement the exact tracked-file contrast after compaction.'
+    request = ImplementationRequest(parent=parent, model='rsi/deepseek-v4-pro',
+        coding_profile='progress-v2', coding_request_limit=4 if late else 8,
+        intervention=objective, acceptance=('Retain the filename.',), allowed_paths=('tracked',),
+        resources=Resources(seconds=50, substituted_calls=0))
+    paid_phases = []
+
+    def substitute(body, _):
+        status = body['messages'][0]['content']
+        assert objective in str(body['messages'])
+        phase = status.split('Coding phase ', 1)[1].split('.', 1)[0]
+        paid_phases.append(phase)
+        model = body['model']
+        index = len(paid_phases)
+        if index == 1:
+            first = {'name': 'edit', 'arguments': {'filePath': '/work/repo/tracked',
+                     'oldString': 'missing text', 'newString': 'implemented'}} if late else {
+                         'name': 'read', 'arguments': {'filePath': '/work/repo/tracked'}}
+            reply = _stream({'tool_calls': [first]}, model, index)
+            return f'compaction-{index}', reply.replace('"prompt_tokens": 100', '"prompt_tokens": 16000').replace(
+                '"total_tokens": 120', '"total_tokens": 16020').encode()
+        if phase == 'compact':
+            reply = {'content': 'Continue the original edit in tracked.'}
+        elif phase in ('explore', 'edit'):
+            reply = {'tool_calls': [{'name': 'edit', 'arguments': {'filePath': '/work/repo/tracked',
+                'oldString': 'baseline', 'newString': 'implemented'}}]}
+        else:
+            assert phase == 'verify' and 'Verify the actual diff' in status
+            reply = {'content': 'The original contrast is implemented.'}
+        return f'compaction-{index}', _stream(reply, model, index).encode()
+
+    image = resolve_image(os.environ['PCG_RSI_TEST_IMAGE'])
+    deadline = monotonic() + request.resources.seconds
+    with isolated(tmp_path, parent, image) as sandbox:
+        outcome = run_opencode(sandbox, request, [], deadline, live=substitute)
+        assert sandbox.run('cat', 'tracked', deadline=deadline).output == 'implemented'
+    phases = [row['progress']['phase'] for row in outcome.requests]
+    assert outcome.succeeded and paid_phases[-1] == 'verify' and len(outcome.sessions) == 1
+    if late:
+        assert phases == ['edit', 'local_compact', 'edit', 'verify']
+        assert outcome.requests[1]['progress']['requests_remaining_after'] == 3
+        assert 'attempt' not in outcome.requests[1] and len(paid_phases) == 3
+    else:
+        assert 'compact' in paid_phases

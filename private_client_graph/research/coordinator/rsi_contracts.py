@@ -96,6 +96,8 @@ class RsiImplementationGrant(Contract):
         if (self.request.model != 'rsi/deepseek-v4-pro' or self.request.continuation is not None
                 or self.request.resources.substituted_calls):
             raise ValueError('Live RSI requires one authorized native coding session')
+        if self.request.coding_request_limit is not None and self.request.coding_request_limit != self.attempts:
+            raise ValueError('Coding progress must use the same request ceiling as the implementation grant')
         if self.attempts > allowance('coding', self.request.coding_profile).calls:
             raise ValueError('The implementation attempt ceiling exceeds its coding profile')
         if self.test_authority is not None:
@@ -306,6 +308,8 @@ class RsiStudyPolicy(Contract):
     def validate_custody(self):
         if not self.repository.is_absolute():
             raise ValueError('RSI requires an absolute owner-side candidate repository')
+        if self.coding_profile == 'progress-v2' and self.implementation_attempts < 4:
+            raise ValueError('Progress v2 needs four protected coding request opportunities')
         if self.implementation_attempts > allowance('coding', self.coding_profile).calls:
             raise ValueError('The implementation attempt ceiling exceeds its coding profile')
         if self.baseline != HACKATHON_BASELINE and not self.fixture:

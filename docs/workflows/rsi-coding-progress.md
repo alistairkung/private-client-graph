@@ -118,3 +118,55 @@ handles. The Coordinator can explain focal Cases in the rationale. Invalid
 references identify the `evidence` field, the offending values and the allowed
 handles. A valid selection follows the existing coding and Evaluation path
 using the settled baseline and the remainder of the previous grant.
+
+## Enforce the coding phase in OpenCode
+
+The native run following PR #309 recovered Coordinator selection and reached
+coding. Across two attempts it used 48 requests, 111 reads, and nine
+compactions. It made zero edit attempts. The original brief survived native
+compaction. OpenCode still executed 95 off-menu reads and 16 off-menu shell
+calls. A pinned-image test reproduced the boundary failure with a harmless
+shell marker and repeated reads.
+
+New grants can bind `progress-v2`. The LangGraph scheduler retains the
+implementation and correction nodes. Inside the existing network-disabled
+coding worker, the trusted relay enforces the active tool menu on the fully
+received completion before OpenCode can execute it. A disallowed tool or
+parallel batch yields OpenCode's inert invalid-tool feedback. Compaction and
+closure completions deliver no tool actions. Original provider replies and
+metered settlements remain intact. Replay recomputes the delivery decision
+from the sealed provider reply and retained coding observation.
+
+OpenCode 1.19.6 uses V1 `permission` rules. Its `tool.execute.before` hook
+requires loading an external plugin, which the pinned `--pure` integration
+suppresses. The relay boundary keeps `--pure`. Native permissions give the
+shell one fixed read-only diff command against the immutable seed. Candidate
+tests run in the existing separate sandbox after the coding relay exits.
+[OpenCode 1.19.6 plugin loader](https://raw.githubusercontent.com/anomalyco/opencode/v1.19.6/packages/opencode/src/plugin/index.ts) · [V1 execution hook](https://opencode.ai/docs/build/plugins/migrate-v1/) · [OpenCode permissions](https://opencode.ai/docs/permissions)
+
+A request shows the remaining count derived from the exact authorized
+implementation allowance. Bounded exploration can edit immediately. Repeated
+reads or the request boundary bring forward the edit-only phase. A tool
+result records that an edit was attempted. The immutable seed comparison
+and scoped file fingerprint establish whether the workspace changed. New
+workspace content after a correction gets another verification opportunity.
+Independent tests and Implementation Review still determine admission.
+The full implementation brief survives compaction. When a native compaction
+would use a protected request, the relay supplies an unpaid local checkpoint
+and resumes the same OpenCode session. An unchanged second compaction at that
+checkpoint stops with the unused request authority intact.
+
+A LangGraph coding subgraph with a `ToolNode` could dispatch directly through
+typed file and diff tools. It would need a new coding context policy, sandbox
+adapter, and a comparison of implementation quality. Deep Agents already has
+file editing, compaction, and configurable sandbox backends. Adopting it
+would require revalidating the local network-disabled worker, Git lineage,
+and the existing metered receipt boundary. Pinned OpenCode passed the
+provider-free execution-boundary regressions, so this migration retains it.
+[LangGraph tool execution](https://docs.langchain.com/oss/python/langchain/tools) · [Deep Agents capabilities](https://docs.langchain.com/oss/javascript/deepagents/overview)
+
+Historical grants keep their original profile and sealed receipts. The
+reported production failure informs the regression scenarios. They use
+substituted responses and fresh synthetic workspaces. A useful live edit
+rate under the new controls remains an empirical question for a separate
+owner-approved campaign.

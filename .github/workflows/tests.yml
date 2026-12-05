@@ -12,8 +12,12 @@ permissions:
 
 jobs:
   python:
-    name: python
+    name: python (${{ matrix.suite }})
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [general, rsi]
     timeout-minutes: 35
     services:
       postgres:
@@ -58,9 +62,14 @@ jobs:
           sudo apt-get "${apt_sources[@]}" update
           sudo apt-get "${apt_sources[@]}" install -y postgresql-client-16
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
-      - name: Run tests
-        run: uv run pytest --durations=25
+      - name: Run general tests
+        if: matrix.suite == 'general'
+        run: uv run pytest --durations=25 --ignore=tests/rsi --ignore-glob='tests/research/test_rsi_*.py'
+      - name: Run RSI tests
+        if: matrix.suite == 'rsi'
+        run: uv run pytest --durations=25 tests/rsi tests/research/test_rsi_*.py
       - name: Check application types
+        if: matrix.suite == 'general'
         run: uv run mypy benchmark_v3 private_client_graph/application private_client_graph/api private_client_graph/persistence private_client_graph/research private_client_graph/pipeline private_client_graph/extraction private_client_graph/resolution.py private_client_graph/extract.py private_client_graph/workbench --follow-imports=silent
 
   browser_e2e:
