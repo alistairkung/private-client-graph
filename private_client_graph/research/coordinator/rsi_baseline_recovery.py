@@ -66,6 +66,12 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
                               implementation_seconds=policy.implementation_seconds)
         live_changes.update(max_rounds=policy.live.max_rounds, retry_untested_round=None)
         retained_recovery_round(source, retry)
+    elif decision is not None and decision.progress_profile:
+        if (current.coding_profile != 'compacting-v1' or policy.live.decision_continuation is None
+                or policy.live.decision_continuation.progress_profile is not None
+                or decision.reasoning_calls > policy.live.decision_continuation.reasoning_calls):
+            raise JournalIntegrityError('Progress-aware continuation requires the original capped decision checkpoint')
+        live_changes.update(decision_continuation=policy.live.decision_continuation)
     elif decision is not None:
         if current.coding_profile != 'compacting-v1' or policy.live.retry_untested_round is None:
             raise JournalIntegrityError('Decision continuation requires the completed implementation recovery profile')
@@ -83,7 +89,8 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
         raise JournalIntegrityError('Replacement changed original study commitments')
     _verify_source_termination(source, directory, policy.live.baseline_recovery, recovery,
                                before.dispatch_window_seconds, after.dispatch_window_seconds,
-                               retry=retry, decision=decision is not None)
+                               retry=retry, decision=decision is not None,
+                               capped_checkpoint=bool(decision and decision.progress_profile))
     verify_capacity(source, original, terminal=True)
     providers = provider_available(source, original)
     if (providers is None or after.provider_limits is None or not after.provider_limits.fits(providers)
@@ -99,7 +106,8 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
 
 def _verify_source_termination(source: Path, directory: Path, prior: BaselineRecovery | None, recovery: BaselineRecovery,
                                original_seconds: int, replacement_seconds: int, *,
-                               retry: UntestedRound | None, decision: bool = False) -> None:
+                               retry: UntestedRound | None, decision: bool = False,
+                               capped_checkpoint: bool = False) -> None:
     terminal = directory / 'terminal.json'
     outcome = read_record(terminal)
     if (checksum(terminal.read_bytes()) != recovery.source_terminal or outcome['partial_rounds']
@@ -117,24 +125,25 @@ def _verify_source_termination(source: Path, directory: Path, prior: BaselineRec
                 or any((directory / 'turns').glob('*/request.json'))):
             raise JournalIntegrityError('Baseline recovery requires a sealed pre-research termination')
         return
-    if prior is None or prior.settled != (retry is not None or decision) or outcome['reason'] != 'no_useful_action':
+    expected_termination = 'limits_reached' if capped_checkpoint else 'no_useful_action'
+    if prior is None or prior.settled != (retry is not None or decision) or outcome['reason'] != expected_termination:
         raise JournalIntegrityError('Settled baseline handoff requires the closed recovery study')
-    minimum_elapsed, completion_digest = settled_source_clock(source)
+    minimum_elapsed, completion_digest = settled_source_clock(source, capped_checkpoint=capped_checkpoint)
     clock = recovery.source_clock
     if clock is None or clock.final_reason_completion != completion_digest or clock.elapsed_seconds < minimum_elapsed:
         raise JournalIntegrityError('Settled baseline handoff requires the approved used-time debit and sealed closing receipt')
     if replacement_seconds > original_seconds - clock.elapsed_seconds:
         raise JournalIntegrityError('Settled baseline handoff exceeds the remaining dispatch window')
     kinds = {'evaluation', 'reasoning'}
-    if retry is not None or decision:
+    if retry is not None or (decision and not capped_checkpoint):
         kinds.add('rsi_implementation')
-    if decision:
+    if decision and not capped_checkpoint:
         kinds.add('rsi_graph')
     if any(read_record(path)['kind'] not in kinds for path in (directory / 'capacity').glob('*.json')):
         raise JournalIntegrityError('The source dispatched work outside the approved recovery path')
 
 
-def settled_source_clock(source: Path) -> tuple[int, str]:
+def settled_source_clock(source: Path, *, capped_checkpoint: bool = False) -> tuple[int, str]:
     """Verify the last native decision as a lower bound for the owner's sealed time debit."""
     directory = study_ledger(source) / 'coordinator'
     terminal = read_record(directory / 'terminal.json')
@@ -148,7 +157,9 @@ def settled_source_clock(source: Path) -> tuple[int, str]:
     if terminal['reason'] == 'decision_recorded':
         expected = read_record(directory / 'recursive-decision.json')
         legal_tools = ('commit_round', 'select_retained_intervention')
-    if outcome.get('tool') not in legal_tools or outcome.get('status') != 'accepted' or outcome.get('result') != expected:
+    if capped_checkpoint:
+        _verify_capped_checkpoint(source, directory, terminal, turns)
+    elif outcome.get('tool') not in legal_tools or outcome.get('status') != 'accepted' or outcome.get('result') != expected:
         raise JournalIntegrityError('Settled handoff does not bind the last native decision to its termination')
     request = Packet.model_validate(read_record(last.with_name('request.json')))
     verify_reason_request(last.parent, request)
@@ -159,6 +170,23 @@ def settled_source_clock(source: Path) -> tuple[int, str]:
     if elapsed < 0:
         raise JournalIntegrityError('Closing reasoning receipt predates the source dispatch window')
     return ceil(elapsed), digest
+
+
+def _verify_capped_checkpoint(source: Path, directory: Path, terminal: dict, turns: list[Path]) -> None:
+    original, _ = open_grant(source)
+    policy = original.spec.rsi_study
+    decision = policy.live.decision_continuation if policy and policy.live else None
+    if (decision is None or decision.progress_profile or len(turns) != decision.reasoning_calls
+            or terminal['reason'] != 'limits_reached'
+            or terminal['interpretation'] != 'The continuation reached its authorized reasoning request limit'
+            or terminal['rounds'] or terminal['partial_rounds'] or (directory / 'cancel.json').exists()
+            or (directory / 'recursive-decision.json').exists() or any((directory / 'rounds').glob('*/plan.json'))
+            or any((directory / 'promotions').glob('*.json'))):
+        raise JournalIntegrityError('Continuation needs an exhausted decision checkpoint with no experimental advance')
+    holds = {path.stem for path in (directory / 'capacity').glob('*.json') if read_record(path)['kind'] == 'reasoning'}
+    if holds != {f'reason-{turn.parent.name}' for turn in turns}:
+        raise JournalIntegrityError('Exhausted checkpoint turns differ from the settled reasoning inventory')
+    verify_capacity(source, original, terminal=True)
 
 
 def retained_recovery_round(source: Path, retry: UntestedRound) -> tuple[RoundPlan, dict, dict]:

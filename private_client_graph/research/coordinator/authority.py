@@ -339,9 +339,9 @@ def authorize_study(root: Path, spec: StudySpec, *, approved_digest: str, approv
 
             recovery_source(root, plan, snapshot, recovery)
             if policy.live.decision_continuation:
-                from .rsi_continuation import continuation_history
+                from .rsi_continuation import decision_history
 
-                continuation_history(recovery.source_root, expected=policy.live.decision_continuation.history_sha256)
+                decision_history(recovery.source_root, policy.live.decision_continuation)
     if not (root / 'live-task.json').exists():
         initialize_task(root, 'Benchmark v5 Research Coordinator')
     ledger = study_ledger(root)
