@@ -147,17 +147,18 @@ class UntestedRound(Contract):
 
 
 class TeamAllowance(Contract):
-    direction: int = Field(ge=2, le=3)
-    analysis: int = Field(ge=3, le=6)
+    direction: int = Field(ge=0, le=3)
+    analysis: int = Field(ge=0, le=6)
     design: int = Field(ge=3, le=6)
     selection: int = Field(ge=3, le=5)
+    recovery: int | None = Field(default=None, ge=1, le=3, exclude_if=lambda value: value is None)
 
     def calls(self, phase: str) -> int:
         return getattr(self, phase)
 
     @property
     def total(self) -> int:
-        return self.direction + self.analysis + self.design + self.selection
+        return self.direction + self.analysis + self.design + self.selection + (self.recovery or 0)
 
 
 class DecisionContinuation(Contract):
@@ -167,11 +168,17 @@ class DecisionContinuation(Contract):
 
     progress_profile: Literal['protected-decision-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     team: TeamAllowance | None = Field(default=None, exclude_if=lambda value: value is None)
+    resume_team_handoff: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def protected_completion(self):
         if self.team and (not self.progress_profile or self.team.total != self.reasoning_calls):
             raise ValueError('The research team requires a progress-aware grant with a fixed sum of role allowances')
+        if self.resume_team_handoff:
+            if not self.team or not self.team.recovery or (self.team.direction, self.team.analysis) != (0, 0):
+                raise ValueError('A retained Analyst correction requires shared recovery and zero new direction or investigation calls')
+        elif self.team and (self.team.direction < 2 or self.team.analysis < 3):
+            raise ValueError('A new research team needs ordinary direction and investigation allowances')
         if self.progress_profile and self.reasoning_calls < 6:
             raise ValueError('Progress-aware RSI needs at least six requests for exploration and protected closure')
         return self

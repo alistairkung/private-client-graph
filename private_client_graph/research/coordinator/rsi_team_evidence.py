@@ -68,6 +68,10 @@ def _sealed_code(plan: StudyPlan, history: dict, section: str, reference: str) -
     repository, revision = policy.repository, policy.baseline
     if section == 'candidate_code':
         prior, _ = open_grant(policy.live.baseline_recovery.source_root)
+        if policy.live.decision_continuation and policy.live.decision_continuation.resume_team_handoff:
+            failed = prior.spec.rsi_study
+            assert failed and failed.live and failed.live.baseline_recovery
+            prior, _ = open_grant(failed.live.baseline_recovery.source_root)
         donor = prior.spec.rsi_study
         assert donor and donor.live and donor.live.baseline_recovery
         source = donor.live.baseline_recovery.source_root

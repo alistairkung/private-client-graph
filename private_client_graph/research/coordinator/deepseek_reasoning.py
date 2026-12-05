@@ -122,12 +122,13 @@ def sealed_reason_completion(root: Path, turn: Path, response: ProviderResponse)
     return receipt, checksum(raw)
 
 
-def with_previous_tool(packet: Packet, directory: Path, previous: dict, *, rejection_root: Path | None = None) -> Packet:
+def with_previous_tool(packet: Packet, directory: Path, previous: dict, *, rejection_root: Path | None = None,
+                       include_rejected_handoff: bool = False) -> Packet:
     """Continue validated native history, including complete calls explicitly rejected by the Coordinator."""
     status = previous.get('status')
-    rejected = status == 'rejected' and rejection_root is not None and any(
+    rejected = status == 'rejected' and rejection_root is not None and (include_rejected_handoff or any(
         issue['code'] in ('multiple_tool_calls', 'unavailable_tool', 'unknown_application_path')
-        for issue in previous.get('validation_feedback', {}).get('issues', ()))
+        for issue in previous.get('validation_feedback', {}).get('issues', ())))
     if packet.route.provider != DIRECT_PROVIDER or (status not in ('accepted', 'retained_observation') and not rejected):
         return packet
     prior = directory.with_name(f'{int(directory.name) - 1:06d}')

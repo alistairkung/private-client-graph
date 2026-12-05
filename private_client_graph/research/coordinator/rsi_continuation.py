@@ -113,7 +113,12 @@ def decision_history(source: Path, decision: DecisionContinuation) -> dict:
     """Use the completed experiment and, for a spent checkpoint, replay its eligible reads."""
     if not decision.progress_profile:
         return continuation_history(source, expected=decision.history_sha256)
-    history = resumed_decision_history(source)
+    if decision.resume_team_handoff:
+        from .rsi_team_replay import resumed_team_history
+
+        history = resumed_team_history(source)
+    else:
+        history = resumed_decision_history(source)
     if value_digest(history) != decision.history_sha256:
         raise JournalIntegrityError('Checkpoint observations differ from the approved research history')
     return history

@@ -88,7 +88,7 @@ def test_candidate_code_reads_the_verified_historical_admission_only(monkeypatch
     recovery = tmp_path / 'recovery'
     candidate_repo = tmp_path / 'candidate'
     policy = SimpleNamespace(repository=tmp_path / 'base', baseline='base',
-        live=SimpleNamespace(baseline_recovery=SimpleNamespace(source_root=checkpoint)))
+        live=SimpleNamespace(baseline_recovery=SimpleNamespace(source_root=checkpoint), decision_continuation=None))
     donor = SimpleNamespace(spec=SimpleNamespace(rsi_study=SimpleNamespace(
         live=SimpleNamespace(baseline_recovery=SimpleNamespace(source_root=recovery)))))
     recovered = SimpleNamespace(spec=SimpleNamespace(rsi_study=SimpleNamespace(repository=candidate_repo)))

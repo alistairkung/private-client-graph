@@ -19,3 +19,29 @@ All turns use the existing direct DeepSeek streaming, task and capacity ledger, 
 Compare the former 20-request trajectory with the new production menus using substituted inference. Exercise productive reads, repeated reads, an invalid response with correction, provenance through typed handoffs, selection of an unchanged advisory commitment, a voluntary decline, bounded revision and cancellation. Retain both the substituted run and the original provider evidence. The scripted comparison verifies allowed actions, protected completion opportunities and replay. It cannot establish that a live model will analyze or decide better.
 
 The first live study of this configuration starts with the disconfirmed Round 2 result and the reused sealed roster. All architecture work, new Evaluation, Case Generation and promotion require separate authority. Independent final Evaluation remains in owner custody.
+
+## Recovering a rejected handoff
+
+A separately committed recovery allocation enables the bounded handoff profile.
+The provider-facing schemas retain native collection, text and identifier
+constraints. Completion tool descriptions state the conditional scientific
+requirements and the design schema advertises the frozen roster and Evaluation
+terms. Native validation still decides whether a complete reply can advance
+the workflow.
+
+A rejected completion switches the offered tools to correction. Available
+ordinary phase requests are used first. A final-turn validation failure can
+draw from the frozen shared correction pool. Each discretionary dispatch
+protects future role calls and the unused shared pool. The pool cannot fund
+investigation or renew a role's allowance. Exhaustion records an operational
+disposition, and cancellation and uncertain dispatch retain their existing
+accounting.
+
+The first Analyst continuation verifies the original team's accepted direction,
+evidence read, rejected synthesis, settled usage and terminal record. A fresh
+ledger links the original completed request and preserves its exact arguments
+and structured errors as data for the Analyst. The original response remains
+invalid. Only a new accepted synthesis goes to the Designer and Coordinator.
+The continuation starts with zero new direction or investigation requests and
+keeps the original roster, incumbent and refuted result. The owner must
+authorize the exact single-use transfer before dispatch.
