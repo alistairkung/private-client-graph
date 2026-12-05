@@ -37,8 +37,35 @@ class GraphTransport:
     model: str = 'deepseek-flash'
 
 
-def job_key(round_id: str) -> str:
-    return f'{RSI_IMPLEMENTATION}-{round_id}'
+_RECOVERY_PREFIX = 'repair-'
+
+
+def job_key(round_id: str, *, recovery: bool = False) -> str:
+    return f'{RSI_IMPLEMENTATION}-{_RECOVERY_PREFIX if recovery else ""}{round_id}'
+
+
+def job_round(key: str, policy: RsiStudyPolicy) -> tuple[str, bool]:
+    identity = key.removeprefix(f'{RSI_IMPLEMENTATION}-')
+    recovery = bool(policy.live and policy.live.campaign and identity.startswith(_RECOVERY_PREFIX))
+    return TypeAdapter(Key).validate_python(identity.removeprefix(_RECOVERY_PREFIX) if recovery else identity), recovery
+
+
+def selected_job(directory: Path, round_id: str, policy: RsiStudyPolicy) -> str:
+    if policy.live and policy.live.campaign:
+        selected = directory / 'rounds' / round_id / 'campaign-admission.json'
+        if selected.exists():
+            key = read_record(selected)['job']
+            if key not in (job_key(round_id), job_key(round_id, recovery=True)):
+                raise JournalIntegrityError('Campaign admission names a different implementation round')
+            return key
+    return job_key(round_id)
+
+
+def _campaign_admitted(directory: Path, round_id: str, key: str, policy: RsiStudyPolicy) -> bool:
+    if policy.live is None or policy.live.campaign is None:
+        return True
+    return ((directory / 'rounds' / round_id / 'campaign-admission.json').exists()
+            and selected_job(directory, round_id, policy) == key)
 
 
 def architecture_references(directory: Path, policy: RsiStudyPolicy) -> dict[str, str]:
@@ -46,8 +73,9 @@ def architecture_references(directory: Path, policy: RsiStudyPolicy) -> dict[str
     references = {'incumbent': incumbent(directory, policy), 'baseline': policy.baseline}
     for job in sorted(directory.glob(f'{RSI_IMPLEMENTATION}-*')):
         result = job / 'result.json'
-        round_id = job.name.removeprefix(f'{RSI_IMPLEMENTATION}-')
-        if not result.is_file() or not (directory / 'rounds' / round_id / 'plan.json').is_file():
+        round_id, _ = job_round(job.name, policy)
+        if (not result.is_file() or not (directory / 'rounds' / round_id / 'plan.json').is_file()
+                or not _campaign_admitted(directory, round_id, job.name, policy)):
             continue
         data = read_record(result)['implementation']
         if data is None:
@@ -66,8 +94,9 @@ def verified_architecture_reference(root: Path, directory: Path, owner: StudyPla
     if reference == 'baseline':
         return policy.baseline
     round_id = TypeAdapter(Key).validate_python(reference.removeprefix('candidate:'))
-    key = job_key(round_id)
-    if not (directory / key / 'result.json').is_file() or not (directory / 'rounds' / round_id / 'plan.json').is_file():
+    key = selected_job(directory, round_id, policy)
+    if (not (directory / key / 'result.json').is_file() or not (directory / 'rounds' / round_id / 'plan.json').is_file()
+            or not _campaign_admitted(directory, round_id, key, policy)):
         return None
     seal = verify_implementation(root, directory, owner, key=key).implementation
     return seal.candidate if seal and seal.disposition == 'passed' and seal.trusted_tests is not None else None
@@ -110,6 +139,9 @@ def admitted_runtime(root: Path, directory: Path, owner: StudyPlan, candidate: s
         path = job / 'result.json'
         if not path.exists():
             continue
+        round_id, _ = job_round(job.name, policy)
+        if not _campaign_admitted(directory, round_id, job.name, policy):
+            continue
         implementation = read_record(path)['implementation']
         if not implementation or implementation['candidate'] != candidate:
             continue
@@ -117,6 +149,10 @@ def admitted_runtime(root: Path, directory: Path, owner: StudyPlan, candidate: s
         assert seal is not None
         if seal.disposition != 'passed' or seal.trusted_tests is None:
             break
+        if policy.live and policy.live.campaign:
+            from .rsi_campaign_review import require_campaign_review
+
+            require_campaign_review(root, directory / 'rounds' / round_id, owner, seal)
         target = Admission.model_validate(read_record(job / 'trusted-tests.json')['target'])
         _verify_runtime(policy.repository, target)
         return target
@@ -124,12 +160,13 @@ def admitted_runtime(root: Path, directory: Path, owner: StudyPlan, candidate: s
 
 
 def prepare_implementation(directory: Path, policy: RsiStudyPolicy, plan: RoundPlan,
-                           transport: ImplementationTransport) -> str:
+                           transport: ImplementationTransport, *, recovery: bool = False) -> str:
     intervention = plan.intervention
     assert intervention is not None
     round_dir = directory / 'rounds' / plan.round_id
     lineage = read_record(round_dir / 'lineage.json')
-    path = directory / job_key(plan.round_id) / 'grant.json'
+    key = job_key(plan.round_id, recovery=recovery)
+    path = directory / key / 'grant.json'
     if not path.exists():
         parent = lineage['parent']
         tree = git(policy.repository, 'rev-parse', f'{parent}^{{tree}}').decode().strip()
@@ -147,12 +184,13 @@ def prepare_implementation(directory: Path, policy: RsiStudyPolicy, plan: RoundP
             acceptance=intervention.acceptance, model='rsi/deepseek-v4-pro',
             resources=Resources(seconds=policy.implementation_seconds, substituted_calls=0),
             coding_profile=policy.coding_profile,
+            recovery_feedback=read_record(round_dir / 'coding-recovery.json')['feedback'] if recovery else None,
             edit_scope='sourced_prompt_append' if policy.live and policy.live.confirmed_execution else None)
         grant = RsiImplementationGrant(repository=policy.repository, parent_tree=tree, image=policy.image,
             request=request, attempts=policy.implementation_attempts, test_authority=authority)
         put_record(path, grant.model_dump(mode='json'))
     verify_intervention_grant(path, policy, plan, lineage)
-    return job_key(plan.round_id)
+    return key
 
 
 def verify_intervention_grant(path: Path, policy: RsiStudyPolicy, plan: RoundPlan, lineage: dict) -> None:
@@ -160,6 +198,8 @@ def verify_intervention_grant(path: Path, policy: RsiStudyPolicy, plan: RoundPla
     assert intervention is not None
     grant = RsiImplementationGrant.model_validate(read_record(path))
     authority = grant.test_authority
+    _, recovery = job_round(path.parent.name, policy)
+    feedback = read_record(path.parent.parent / 'rounds' / plan.round_id / 'coding-recovery.json')['feedback'] if recovery else None
     retry = policy.live.retry_untested_round if policy.live else None
     allowed_paths = retry.allowed_paths if retry else ()
     edit_scope = 'sourced_prompt_append' if policy.live and policy.live.confirmed_execution else None
@@ -170,6 +210,7 @@ def verify_intervention_grant(path: Path, policy: RsiStudyPolicy, plan: RoundPla
             or grant.request.resources.seconds != policy.implementation_seconds
             or grant.request.coding_profile != policy.coding_profile
             or grant.request.allowed_paths != allowed_paths or grant.request.edit_scope != edit_scope
+            or grant.request.recovery_feedback != feedback
             or authority is None or authority.baseline != policy.baseline
             or authority.baseline_tree != policy.baseline_tree or authority.regression_tests != policy.regression_tests
             or authority.acceptance == 'retry_pilot'

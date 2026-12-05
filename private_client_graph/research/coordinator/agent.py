@@ -221,6 +221,10 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
                 study.execute_confirmed_round(candidate_diff_review)
                 if not (directory / 'terminal.json').exists():
                     _terminal(study, 'no_useful_action', 'The separately approved confirmed experiment has settled.')
+            elif policy and policy.live and policy.live.campaign:
+                from .rsi_campaign import run_campaign
+
+                run_campaign(study, reason)
             else:
                 study.initial_recovery_round()
                 _work(study, reason)

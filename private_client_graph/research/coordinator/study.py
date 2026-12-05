@@ -123,7 +123,8 @@ class Study:
                                     check_dispatch=self.check_dispatch)
         return result.model_dump(mode='json')
 
-    def implement_rsi(self, action: RsiImplementationDispatch) -> dict:
+    def implement_rsi(self, action: RsiImplementationDispatch, *, recovery: bool = False,
+                      extra_protection: Budget = Budget()) -> dict:
         if self.rsi_transport is None:
             raise ValueError('The trusted RSI implementation transport is unavailable')
         policy = self.plan.spec.rsi_study
@@ -134,16 +135,18 @@ class Study:
             directory, plan = self._round(RoundRef(round_id=action.round_id))
             if plan.intervention is None or any((directory / name).exists() for name in ('result.json', 'closed.json')):
                 raise ValueError('Implement only an open, precommitted RSI intervention')
-            key = job_key(plan.round_id)
+            if recovery and (policy.live is None or policy.live.campaign is None):
+                raise ValueError('Coding recovery requires a campaign grant')
+            key = job_key(plan.round_id, recovery=recovery)
         if any(child['kind'] != 'rsi_implementation' or child['id'] != key
                for child in _active_children(self.directory)):
             raise ValueError('Reconcile active native work before RSI implementation')
         if policy is not None:
-            key = prepare_implementation(self.directory, policy, plan, self.rsi_transport)
+            key = prepare_implementation(self.directory, policy, plan, self.rsi_transport, recovery=recovery)
         protected = self.protected_capacity(exclude_implementation=True)
         outcome = dispatch_implementation(self.root, self.directory, self.plan, self.rsi_transport,
-            protected=self.plan.interpretation + protected, check_dispatch=self.check_dispatch, key=key,
-            protected_providers=self.protected_providers(exclude_implementation=True))
+            protected=self.plan.interpretation + protected + extra_protection, check_dispatch=self.check_dispatch, key=key,
+            protected_providers=self.protected_providers(exclude_implementation=True, reasoning_extra=extra_protection))
         return outcome.model_dump(mode='json')
 
     def verify_architecture_reference(self, reference: str) -> str | None:
@@ -212,6 +215,10 @@ class Study:
                 raise ValueError('The decision checkpoint does not open a scientific round')
             if policy.live.confirmed_execution:
                 raise ValueError('Confirmed execution can only open the owner-approved sealed round')
+            if policy.live.campaign:
+                from .rsi_campaign import require_selection
+
+                require_selection(self.directory, round_plan)
         return self._commit_round(round_plan)
 
     @cached_property
@@ -241,6 +248,8 @@ class Study:
             raise ValueError('Use the experiment contract authorized by the study grant')
         if policy is not None and policy.live is not None:
             live = policy.live
+            if live.campaign and round_plan.round_id.startswith('repair-'):
+                raise ValueError('Use a round ID outside the reserved coding recovery prefix')
             if len(list((self.directory / 'rounds').glob('*/plan.json'))) >= live.max_rounds:
                 raise CapacityError('The fixed development comparison ceiling has been reached')
             if round_plan.judge_calls != live.judge_calls_per_architecture or round_plan.run_seconds != live.evaluation_seconds:
@@ -433,6 +442,10 @@ class Study:
             raise ValueError('Independently admit a sealed implementation before paired Evaluation')
         if policy.live and policy.live.confirmed_execution and policy.live.confirmed_execution.resume_before_coding:
             require_candidate_review(directory, self.plan, seal)
+        if policy.live and policy.live.campaign:
+            from .rsi_campaign_review import require_campaign_review
+
+            require_campaign_review(self.root, directory, self.plan, seal)
         baseline = admitted_runtime(self.root, self.directory, self.plan, lineage['comparator'])
         treatment = admitted_runtime(self.root, self.directory, self.plan, seal.candidate)
         digest = self._freeze_snapshot(directory, plan)
@@ -538,6 +551,9 @@ class Study:
         if (directory / 'result.json').exists() or _round_active_children(directory):
             raise ValueError('Retain evaluated results and reconcile any active native work first')
         closure = {'verdict': 'inconclusive', 'reason': action.rationale, 'commissioning': _commissioning(directory)}
+        if policy and policy.live and policy.live.campaign:
+            closure['hypothesis_disposition'] = 'untested'
+            closure['implementation_status'] = 'operational_failure'
         if policy and policy.live and (policy.live.retry_untested_round or policy.live.confirmed_execution):
             if policy.live.retry_untested_round and self.pending_recovery_operation() != 'close_round':
                 raise ValueError('Complete the authorized implementation and any eligible paired Evaluation before closing')
@@ -1046,7 +1062,9 @@ def _retained_lineage(directory: Path) -> dict:
 def _round_implementation(root: Path, directory: Path, owner, plan: RoundPlan, lineage: dict):
     policy = owner.spec.rsi_study
     assert policy is not None
-    key = job_key(plan.round_id)
+    from .rsi_rounds import selected_job
+
+    key = selected_job(directory, plan.round_id, policy)
     path = directory / key / 'grant.json'
     if path.exists():
         verify_intervention_grant(path, policy, plan, lineage)
@@ -1078,6 +1096,10 @@ def _rsi_result(root: Path, path: Path, owner, plan: RoundPlan, snapshot: str,
     result['lineage'] = lineage
     result['candidate'] = seal.candidate
     result['evidence_scope'] = 'fixed_development' if policy.mode == 'fixed' else 'fresh_commissioned'
+    if policy.live and policy.live.campaign:
+        from .rsi_campaign_review import require_campaign_review
+
+        require_campaign_review(root, path, owner, seal)
     if policy.live and policy.live.confirmed_execution:
         from .rsi_follow_on_checks import apply_confirmed_guardrails
 
@@ -1253,6 +1275,10 @@ def verify_study(root: Path) -> dict:
             baseline = directory / 'fixed-baseline' / 'baseline-run.json'
             if baseline.exists():
                 result['fixed_baseline'] = _verified_fixed_baseline(root, directory, grant)
+        if live and live.campaign:
+            from .rsi_campaign_replay import verify_campaign
+
+            result['campaign'] = verify_campaign(root, grant, rounds, result['promotions'])
     return result
 
 

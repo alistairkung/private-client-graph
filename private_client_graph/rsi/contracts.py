@@ -40,6 +40,7 @@ class ImplementationRequest(Contract):
     model: str = Field(default='fixture/deepseek-v4-pro', pattern=r'^(fixture/[a-z0-9.-]{1,60}|rsi/deepseek-v4-pro)$')
     resources: Resources
     continuation: Text | None = None
+    recovery_feedback: Text | None = Field(default=None, exclude_if=lambda value: value is None)
     coding_profile: CodingProfile | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')

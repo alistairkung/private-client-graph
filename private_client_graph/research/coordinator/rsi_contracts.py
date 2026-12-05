@@ -217,6 +217,25 @@ class ConfirmedExecution(Contract):
     resume_before_coding: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
+class CampaignPolicy(Contract):
+    """Standing bounds for unattended fixed-development research."""
+    root: Path
+    team: TeamAllowance
+    implementation_recoveries: int = Field(ge=0, le=12)
+    review_requests: int = Field(ge=2, le=3)
+    interpretation_requests: int = Field(ge=2, le=4)
+    capability_envelope: Literal['sealed-runtime-v1'] = 'sealed-runtime-v1'
+
+    @model_validator(mode='after')
+    def completion_opportunities(self):
+        if not self.root.is_absolute():
+            raise ValueError('Bind the campaign to one absolute owner-side execution root')
+        if (self.team.direction < 2 or self.team.analysis < 3 or self.team.design < 3
+                or self.team.selection < 3 or not self.team.recovery):
+            raise ValueError('A campaign needs the protected research-team handoffs and shared correction capacity')
+        return self
+
+
 class LiveFixedPolicy(Contract):
     acceptance_file: Path
     acceptance_sha256: Digest
@@ -228,9 +247,15 @@ class LiveFixedPolicy(Contract):
     decision_continuation: DecisionContinuation | None = Field(default=None, exclude_if=lambda value: value is None)
 
     confirmed_execution: ConfirmedExecution | None = Field(default=None, exclude_if=lambda value: value is None)
+    campaign: CampaignPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def absolute_acceptance(self):
+        if self.campaign and (self.baseline_recovery or self.retry_untested_round
+                              or self.decision_continuation or self.confirmed_execution):
+            raise ValueError('A campaign starts from independent baseline custody under its own grant')
+        if self.campaign and self.campaign.implementation_recoveries > self.max_rounds:
+            raise ValueError('At most one coding recovery per scientific round may be authorized')
         if not self.acceptance_file.is_absolute():
             raise ValueError('Live intervention acceptance requires a private absolute manifest path')
         if self.retry_untested_round and (self.max_rounds != 1 or not self.baseline_recovery

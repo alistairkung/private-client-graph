@@ -53,7 +53,7 @@ def _dispatch(args: argparse.Namespace) -> dict:
         if args.action == 'preflight':
             plan = preview_study(spec)
             policy = plan.spec.rsi_study
-            if policy and policy.live and policy.live.confirmed_execution:
+            if policy and policy.live and (policy.live.confirmed_execution or policy.live.campaign):
                 verify_study_inputs(args.root, plan)
         else:
             _clean_checkout()

@@ -17,6 +17,10 @@ if TYPE_CHECKING:
 
 
 def catalogue(history: dict, application: dict) -> dict[str, tuple[str, str]]:
+    if 'campaign' in history:
+        from .rsi_campaign_evidence import evidence_catalogue
+
+        return evidence_catalogue(history)
     return {
         'comparison': ('round', history['completed_round']),
         'candidate-patch': ('patch', history['completed_round']),
@@ -42,6 +46,10 @@ def read_team_evidence(plan: StudyPlan, history: dict, catalog: dict[str, tuple[
     if handle not in catalog:
         raise ValueError('Choose an evidence handle listed in the current packet')
     section, reference = catalog[handle]
+    if 'campaign' in history:
+        from .rsi_campaign_evidence import read_evidence
+
+        return {'evidence': handle, 'observation': bounded(read_evidence(plan, history, section, reference), 8500)}
     if section in ('code', 'candidate_code'):
         value = _sealed_code(plan, history, section, reference)
     elif section == 'patch':
@@ -101,7 +109,8 @@ def handoff_handles(analysis: dict | None) -> set[str]:
 def visible_handles(team: 'TeamState', history: dict) -> set[str]:
     inherited_cases = {f"case-{row['arguments']['reference']}" for row in history['checkpoint_reads']
                        if row['arguments']['section'] == 'case'}
-    visible = {'comparison', 'candidate-patch', *inherited_cases, *team.evidence, *handoff_handles(team.analysis)}
+    shown = {'comparison'} if 'campaign' in history else {'comparison', 'candidate-patch'}
+    visible = {*shown, *inherited_cases, *team.evidence, *handoff_handles(team.analysis)}
     visible.update(f'round-{key}' for key in history['rounds'] if key != history['completed_round'])
     if team.phase == 'analysis':
         visible.update(f'case-{key}' for key in history['cases'])
