@@ -142,14 +142,13 @@ def _mock_provider(root, dispatched, *, budget=implementation_budget(2)):
         directory = study_directory(root)
         job = directory / RSI_IMPLEMENTATION
         authorization = read_record(job / 'authority.json')['authorization']
-        reservation, = (directory.parent / 'reservations').glob(f'{authorization}-*.json')
-        record = read_record(reservation)
-        assert record['attempt_id'] in reservation.name
+        packet = json.loads(request.content)
+        digest = value_digest(packet)
+        reservations = (directory.parent / 'reservations').glob(f'{authorization}-*.json')
+        record, = (row for path in reservations if (row := read_record(path))['request_sha256'] == digest)
         assert read_record(directory / 'capacity' / f'{RSI_IMPLEMENTATION}.json')['bound'] == (
             budget.model_dump(mode='json'))
-        packet = json.loads(request.content)
         assert read_record(job / 'receipts' / f"{record['attempt_id']}.request.json") == packet
-        assert record['request_sha256'] == value_digest(packet)
         assert request.headers['Authorization'] == 'Bearer fixture-key'
         assert b'fixture-key' not in request.content
         dispatched.append(request)
@@ -464,3 +463,44 @@ def test_sdk_interruption_after_uncertain_receipt_reconciles_without_dispatch(tm
     assert available(root, plan).attempts == 3
     status = rsi_implementation.coding_status(root, study_directory(root), plan, RSI_IMPLEMENTATION)
     assert status['requests']['uncertain'] == 1 and status['requests']['remaining'] == 3
+
+
+def test_coding_only_capacity_gate_rejects_downstream_authority(tmp_path, monkeypatch):
+    from private_client_graph.research.coordinator.authority import Budget, CapacityError, reserve_capacity
+
+    root = tmp_path / 'study'
+    plan = _coding_only_approval(root, _owner_grant(tmp_path), 'opencode', monkeypatch)
+    with pytest.raises(CapacityError, match='exactly one implementation operation'):
+        reserve_capacity(root, 'misrouted-evaluation', 'a' * 64, Budget(), protected=Budget(), kind='evaluation')
+    assert available(root, plan) == plan.spec.budget
+
+
+def test_native_opencode_exact_limit_replays_the_paid_requests_and_local_denial(tmp_path, monkeypatch):
+    from private_client_graph.research.artifacts import BudgetExceeded
+    from private_client_graph.rsi.opencode import NativeCodingAuthority
+
+    root = tmp_path / 'study'
+    plan = _coding_only_approval(root, _owner_grant(tmp_path), 'opencode', monkeypatch)
+    _stubs(monkeypatch, edits={})
+
+    def coding_at_cap(sandbox, request, fixtures, deadline, live):
+        gate = NativeCodingAuthority(request)
+        rows = []
+        for _ in range(4):
+            identity, _ = live(gate.prepare(_BODY), deadline)
+            rows.append({'body': _BODY, 'permitted': True, 'attempt': identity})
+        with pytest.raises(BudgetExceeded, match='request limit') as denied:
+            gate.prepare(_BODY)
+        rows.append({'body': _BODY, 'permitted': False, 'denial': str(denied.value)})
+        return CodingRun([ProcessResult(exit_code=None, output='')], [], ['fixture-session'], rows)
+
+    monkeypatch.setattr(implementation, 'run_opencode', coding_at_cap)
+    dispatched = []
+    with httpx.Client(transport=_mock_provider(root, dispatched, budget=plan.spec.budget)) as client:
+        _run(root, _no_provider, ImplementationTransport(client, 'fixture-key'))
+
+    replay = verify_study(root)['rsi_implementation']
+    assert replay['implementation']['disposition'] == 'harness_failed'
+    assert replay['reserved_attempts'] == len(dispatched) == 4
+    assert replay['maximum_reserved_usd'] == str(plan.spec.max_usd)
+    assert not available(root, plan).attempts

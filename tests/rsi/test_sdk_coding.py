@@ -7,7 +7,7 @@ from time import monotonic
 
 import pytest
 
-from private_client_graph.rsi.contracts import ImplementationRequest, Resources
+from private_client_graph.rsi.contracts import CodingResources, ImplementationRequest, Resources
 from private_client_graph.rsi.deepseek_relay import constrained_request
 from private_client_graph.rsi.git_store import git
 from private_client_graph.rsi.opencode import _stream
@@ -139,7 +139,7 @@ def test_native_opencode_keeps_planning_parallel_calls_and_path_permissions(tmp_
 
     sdk_request = _request(tmp_path)
     request = sdk_request.model_copy(update={'harness': 'opencode', 'coding_request_limit': 120,
-        'resources': Resources(seconds=2400, substituted_calls=0)})
+        'resources': CodingResources(seconds=2400, substituted_calls=0)})
     reads = [_call('read', filePath=f'/work/repo/{_FILE}', limit=2)] * 7
     fixtures = [*reads, {'tool_calls': [
         {'name': 'edit', 'arguments': {'filePath': f'/work/repo/{_FILE}',

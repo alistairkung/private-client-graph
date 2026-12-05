@@ -17,11 +17,15 @@ NATIVE_CODING_SECONDS = 45 * 60
 LEGACY_CODING_SECONDS = 600
 
 
-class Resources(Contract):
+class CodingResources(Contract):
     seconds: int = Field(default=120, ge=1, le=NATIVE_CODING_SECONDS)
     substituted_calls: int = Field(default=12, ge=0, le=64)
     paid_calls: Literal[0] = 0
     max_usd: Literal[0] = 0
+
+
+class Resources(CodingResources):
+    seconds: int = Field(default=120, ge=1, le=LEGACY_CODING_SECONDS)
 
 
 # The opt-in profile reuses the context and compaction settings verified by the live pilot.
@@ -45,7 +49,7 @@ class ImplementationRequest(Contract):
     edit_scope: Literal['retry_pilot', 'sourced_prompt_append'] | None = Field(default=None, exclude_if=lambda scope: scope is None)
     harness: CodingHarness = 'opencode'
     model: str = Field(default='fixture/deepseek-v4-pro', pattern=r'^(fixture/[a-z0-9.-]{1,60}|rsi/deepseek-v4-pro)$')
-    resources: Resources
+    resources: CodingResources
     continuation: Text | None = None
     recovery_feedback: Text | None = Field(default=None, exclude_if=lambda value: value is None)
     coding_profile: CodingProfile | None = Field(default=None, exclude_if=lambda value: value is None)

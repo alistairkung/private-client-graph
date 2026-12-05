@@ -24,7 +24,7 @@ from private_client_graph.rsi.deepseek_relay import DeepSeekRelay, constrained_r
 from private_client_graph.rsi.execution import Admission
 from private_client_graph.rsi.git_store import _changes, git
 from private_client_graph.rsi.implementation import implement
-from private_client_graph.rsi.opencode import coding_progress
+from private_client_graph.rsi.opencode import NativeCodingAuthority, coding_progress
 from private_client_graph.rsi.opencode_delivery import enforce_tools
 from private_client_graph.rsi.live_authority import Phase, runtime_commitments
 from private_client_graph.rsi.sandbox import resolve_image
@@ -457,6 +457,8 @@ def _verify_coding_exchanges(outcome: ImplementationResult, requests: list[dict]
     progress = coding_progress(request) if request.harness == 'opencode' else None
     coding = {}
     for row in requests:
+        if isinstance(progress, NativeCodingAuthority) and not row['permitted']:
+            break
         if isinstance(progress, EnforcedCodingProgress):
             if not row['permitted']:
                 break

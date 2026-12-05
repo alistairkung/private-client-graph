@@ -699,6 +699,8 @@ def _check_operation(plan: StudyPlan, kind: OperationKind, key: str, bound: Budg
         raise CapacityError('This study can reserve only approved development operations')
     if plan.spec.precommitment and kind != 'reasoning':
         raise CapacityError('The precommitment checkpoint authorizes reasoning only')
+    if plan.spec.coding_only_root and (kind, key) != ('rsi_implementation', RSI_IMPLEMENTATION):
+        raise CapacityError('Coding-only authority permits exactly one implementation operation')
     policy = plan.spec.rsi_study
     if policy and policy.live and policy.live.decision_continuation:
         baseline_key = value_digest([plan.digest, 'fixed-semantic', policy.baseline])[:32]
@@ -1076,6 +1078,8 @@ def _check_reserved_authority(ledger: Path, plan: StudyPlan) -> None:
     confirmed = policy.live.confirmed_execution if policy and policy.live else None
     if confirmed and reason is not None:
         raise JournalIntegrityError('Confirmed execution cannot hold reasoning authority')
+    if plan.spec.coding_only_root and reason is not None:
+        raise JournalIntegrityError('Coding-only authority cannot hold reasoning authority')
     reason_keys = set()
     for path in (base / 'capacity').glob('*.json'):
         entry = read_record(path)
@@ -1086,6 +1090,8 @@ def _check_reserved_authority(ledger: Path, plan: StudyPlan) -> None:
             _check_operation(plan, kind, path.stem, Budget.model_validate(entry['bound']))
         if plan.spec.precommitment and kind != 'reasoning':
             raise JournalIntegrityError('The precommitment checkpoint retained a non-reasoning reservation')
+        if plan.spec.coding_only_root and (kind, path.stem) != ('rsi_implementation', RSI_IMPLEMENTATION):
+            raise JournalIntegrityError('Coding-only grant retained capacity outside its implementation authority')
         if plan.spec.provider_limits is not None:
             if 'provider' not in entry or kind not in OPERATION_PROVIDER or entry['provider'] != _operation_provider(plan, kind):
                 raise JournalIntegrityError('Capacity commitment differs from the operation provider')
