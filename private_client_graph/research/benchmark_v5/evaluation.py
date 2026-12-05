@@ -524,9 +524,11 @@ def require_live_rsi_judge(bundle: Bundle) -> None:
 
     owner, _ = open_grant(root)
     policy = owner.spec.rsi_study
-    if (policy and policy.live and policy.live.confirmed_execution and publication.baseline_recovery
-            and publication.baseline_recovery.settled):
-        raise ValueError('The confirmed experiment comparator replay has no paid judge authority')
+    if policy and policy.live and publication.baseline_recovery and publication.baseline_recovery.settled:
+        if policy.live.confirmed_execution:
+            raise ValueError('The confirmed experiment comparator replay has no paid judge authority')
+        if policy.live.campaign and policy.live.campaign.continuation:
+            raise ValueError('The retained campaign comparator replay has no paid judge authority')
     require_open_rsi_dispatch(root)
 
 

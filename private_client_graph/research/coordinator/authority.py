@@ -284,13 +284,15 @@ def _verify_rsi_study_budget(plan: StudyPlan) -> None:
                     or plan.spec.dispatch_window_seconds is None
                     or plan.spec.dispatch_window_seconds <= policy.implementation_seconds + 2 * policy.live.evaluation_seconds):
                 raise ValueError('Confirmed execution requires the exact one-treatment reservation and a protected phase window')
+        elif policy.live.campaign and policy.live.campaign.continuation:
+            required += arm
         else:
             required += (semantic if policy.live.baseline_recovery else arm) + arm
         if policy.live.campaign:
-            from .rsi_campaign_budget import verify_campaign_terms
+            from .rsi_campaign_budget import research_calls, verify_campaign_terms
 
             verify_campaign_terms(plan)
-            count = policy.live.campaign.team.total + policy.live.campaign.review_requests
+            count = research_calls(plan) + policy.live.campaign.review_requests
             reasoning = plan.interpretation + Budget(attempts=count, usd=count * plan.route.reservation)
         if policy.live.decision_continuation is not None:
             reasoning = Budget(attempts=policy.live.decision_continuation.reasoning_calls,
@@ -365,6 +367,12 @@ def verify_study_inputs(root: Path, plan: StudyPlan):
             from .rsi_baseline_recovery import recovery_source
 
             recovery_source(root, plan, snapshot, recovery)
+            if policy.live.campaign and policy.live.campaign.continuation:
+                from .rsi_baseline_recovery import _replacement_claim_path
+
+                claim = _replacement_claim_path(recovery)
+                if claim.exists() and read_record(claim) != {'replacement_grant': plan.digest}:
+                    raise JournalIntegrityError('The source authority was already transferred to another commitment')
             if policy.live.decision_continuation:
                 from .rsi_continuation import decision_history
 
@@ -611,6 +619,23 @@ def _check_operation(plan: StudyPlan, kind: OperationKind, key: str, bound: Budg
             raise CapacityError('The fixed RSI study cannot commission Cases')
 
 
+def coding_recovery_available(base: Path, owner: StudyPlan, key: str) -> bool:
+    from .rsi_rounds import job_round
+
+    policy = owner.spec.rsi_study
+    assert policy and policy.live and policy.live.campaign
+    count = 0
+    for path in (base / 'capacity').glob('*.json'):
+        row = read_record(path)
+        if row['kind'] != 'rsi_implementation' or path.stem == key:
+            continue
+        if row['grant'] != owner.digest:
+            raise JournalIntegrityError('Coding capacity belongs to a different owner grant')
+        if job_round(path.stem, policy)[1]:
+            count += 1
+    return count < policy.live.campaign.implementation_recoveries
+
+
 def _verify_rsi_round_authority(base: Path, plan: StudyPlan, key: str, digest: str) -> None:
     from .contracts import RoundPlan
     from .rsi_rounds import job_key, job_round, verify_intervention_grant
@@ -620,13 +645,9 @@ def _verify_rsi_round_authority(base: Path, plan: StudyPlan, key: str, digest: s
     round_id, recovery = job_round(key, policy)
     directory = base / 'rounds' / round_id
     if recovery:
-        assert policy.live and policy.live.campaign
-        campaign = policy.live.campaign
         prior = base / job_key(round_id) / 'result.json'
         repair = directory / 'coding-recovery.json'
-        others = set((base / 'capacity').glob(f'{RSI_IMPLEMENTATION}-repair-*.json')) - {
-            base / 'capacity' / f'{key}.json'}
-        if (len(others) >= campaign.implementation_recoveries or not prior.is_file() or not repair.is_file()
+        if (not coding_recovery_available(base, plan, key) or not prior.is_file() or not repair.is_file()
                 or read_record(repair)['previous'] != value_digest(read_record(prior))):
             raise CapacityError('Coding recovery requires a settled original attempt and an unused recovery allowance')
     round_file = directory / 'plan.json'

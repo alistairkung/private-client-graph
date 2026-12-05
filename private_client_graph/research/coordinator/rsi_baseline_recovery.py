@@ -40,6 +40,8 @@ def recovery_source(root: Path, owner: StudyPlan, snapshot: Snapshot, recovery: 
         _verify_source_study(source, ledger / 'coordinator', original, owner, recovery)
         policy = owner.spec.rsi_study
         assert policy is not None and policy.live is not None
+        if policy.live.campaign and policy.live.campaign.continuation:
+            return _verify_source_evaluation(source, snapshot, recovery, False, direct_settled=True)
         return _verify_source_evaluation(source, snapshot, recovery,
                                          policy.live.retry_untested_round is not None or policy.live.decision_continuation is not None
                                          or policy.live.confirmed_execution is not None)
@@ -63,7 +65,14 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
     policy_changes = {'repository': policy.repository, 'live': policy.live}
     live_changes: dict[str, object] = {'acceptance_file': policy.live.acceptance_file,
                                        'baseline_recovery': policy.live.baseline_recovery}
-    if retry is not None:
+    campaign = current.live.campaign and current.live.campaign.continuation
+    if campaign:
+        from .rsi_campaign_continuation import verify_campaign_source
+
+        verify_campaign_source(source, original, owner, recovery)
+        policy_changes.update(coding_profile=policy.coding_profile)
+        live_changes.update(campaign=policy.live.campaign, max_rounds=policy.live.max_rounds)
+    elif retry is not None:
         if current.coding_profile != 'compacting-v1' or policy.live.retry_untested_round:
             raise JournalIntegrityError('Implementation recovery requires the compacting coding profile and an original failed attempt')
         policy_changes.update(coding_profile=policy.coding_profile, implementation_attempts=policy.implementation_attempts,
@@ -113,7 +122,7 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
         raise JournalIntegrityError('Replacement changed original study commitments')
     if resume:
         _verify_before_coding_stop(source, directory, original, owner, recovery)
-    else:
+    elif not campaign:
         _verify_source_termination(source, directory, policy.live.baseline_recovery, recovery,
                                    before.dispatch_window_seconds, after.dispatch_window_seconds,
                                    retry=retry, decision=decision is not None,
@@ -303,7 +312,7 @@ def retained_recovery_round(source: Path, retry: UntestedRound) -> tuple[RoundPl
 
 
 def _verify_source_evaluation(source: Path, snapshot: Snapshot, recovery: BaselineRecovery,
-                              from_recovery_study: bool) -> GraphPublication:
+                              from_recovery_study: bool, *, direct_settled: bool = False) -> GraphPublication:
     path = source / recovery.source_run
     evidence = assessment_directory(source, recovery.source_run)
     if (path.resolve() != path or evidence.resolve() != evidence or not path.is_dir() or not evidence.is_dir()
@@ -311,7 +320,8 @@ def _verify_source_evaluation(source: Path, snapshot: Snapshot, recovery: Baseli
         raise JournalIntegrityError('Baseline recovery requires native receipts inside the source custody')
     publication = read_rsi_publication(source, recovery.source_publication)
     prior = publication.baseline_recovery
-    if ((prior is not None) != recovery.settled or (prior is not None and prior.settled != from_recovery_study)
+    if ((prior is not None) != (recovery.settled and not direct_settled)
+            or (prior is not None and prior.settled != from_recovery_study)
             or publication.live is None or publication.live.grant != recovery.source_grant):
         raise JournalIntegrityError('Baseline recovery requires the original graph publication and grant')
     bundle = Bundle.open(path)

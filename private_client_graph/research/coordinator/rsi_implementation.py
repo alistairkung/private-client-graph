@@ -17,11 +17,13 @@ from private_client_graph.research.live_accounting import (
 )
 from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.retained_inputs import value_digest
-from private_client_graph.rsi.contracts import CodingProfile, Digest, ImplementationResult
+from private_client_graph.rsi.coding_progress import CodingProgress
+from private_client_graph.rsi.contracts import CodingProfile, Digest, ImplementationRequest, ImplementationResult
 from private_client_graph.rsi.deepseek_relay import DeepSeekRelay, constrained_request, response_usage
 from private_client_graph.rsi.execution import Admission
 from private_client_graph.rsi.git_store import _changes, git
 from private_client_graph.rsi.implementation import implement
+from private_client_graph.rsi.opencode import _prompt
 from private_client_graph.rsi.live_authority import Phase, runtime_commitments
 from private_client_graph.rsi.scope import scope_problems
 from private_client_graph.rsi.test_authority import AcceptanceScenario, TrustedTestReceipt, check_baseline, run_trusted_tests
@@ -300,7 +302,7 @@ def _verified_seal(grant: RsiImplementationGrant, job: Path, completed: dict[str
     require_complete = eligible if grant.test_authority else outcome.disposition == 'passed'
     exchanges = read_record(receipts / 'coding.json')['requests']
     _verify_coding_exchanges(outcome, exchanges, completed,
-                             require_complete=require_complete, profile=grant.request.coding_profile)
+                             require_complete=require_complete, request=grant.request)
     target = _test_target(repository, outcome)
     if grant.test_authority is None:
         return _historical_admission(grant, outcome, request, target, seal)
@@ -368,8 +370,15 @@ def _verify_tests(grant: RsiImplementationGrant, job: Path, seal: dict, commitme
 
 
 def _verify_coding_exchanges(outcome: ImplementationResult, requests: list[dict],
-                             completed: dict[str, dict], *, require_complete: bool, profile: CodingProfile | None) -> None:
-    coding = {row['attempt']: constrained_request('coding', row['body'], profile) for row in requests if row['permitted']}
+                             completed: dict[str, dict], *, require_complete: bool,
+                             request: ImplementationRequest) -> None:
+    profile = request.coding_profile
+    progress = CodingProgress(_prompt(request)) if profile == 'progress-v1' else None
+    coding = {}
+    for row in requests:
+        body = progress.prepare(row['body']) if progress is not None else row['body']
+        if row['permitted']:
+            coding[row['attempt']] = constrained_request('coding', body, profile)
     if (sum(row['permitted'] for row in requests) != len(coding) or outcome.paid_calls != len(coding)
             or any(completed.get(key) != packet for key, packet in coding.items())):
         raise JournalIntegrityError('RSI coding exchanges differ from authorized delivery')
