@@ -217,6 +217,13 @@ class ConfirmedExecution(Contract):
     resume_before_coding: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
+class CampaignContinuation(Contract):
+    """Allow a fresh Coordinator decision over two previously committed experiments."""
+
+    source_selections: Digest
+    decision_requests: int = Field(default=3, ge=2, le=4)
+
+
 class CampaignPolicy(Contract):
     """Standing bounds for unattended fixed-development research."""
     root: Path
@@ -225,6 +232,7 @@ class CampaignPolicy(Contract):
     review_requests: int = Field(ge=2, le=3)
     interpretation_requests: int = Field(ge=2, le=4)
     capability_envelope: Literal['sealed-runtime-v1'] = 'sealed-runtime-v1'
+    continuation: CampaignContinuation | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def completion_opportunities(self):
@@ -251,9 +259,14 @@ class LiveFixedPolicy(Contract):
 
     @model_validator(mode='after')
     def absolute_acceptance(self):
-        if self.campaign and (self.baseline_recovery or self.retry_untested_round
-                              or self.decision_continuation or self.confirmed_execution):
-            raise ValueError('A campaign starts from independent baseline custody under its own grant')
+        if self.campaign and (self.retry_untested_round or self.decision_continuation or self.confirmed_execution):
+            raise ValueError('A campaign uses its own research and execution authority')
+        if self.campaign:
+            if bool(self.baseline_recovery) != bool(self.campaign.continuation):
+                raise ValueError('Only a retained campaign continuation can adopt a baseline')
+            if self.campaign.continuation and (self.max_rounds != 1 or not self.baseline_recovery
+                                               or not self.baseline_recovery.settled):
+                raise ValueError('Campaign continuation authorizes one retained contrast and a settled baseline')
         if self.campaign and self.campaign.implementation_recoveries > self.max_rounds:
             raise ValueError('At most one coding recovery per scientific round may be authorized')
         if not self.acceptance_file.is_absolute():

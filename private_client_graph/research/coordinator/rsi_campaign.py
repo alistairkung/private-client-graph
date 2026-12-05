@@ -9,11 +9,11 @@ from private_client_graph.research.benchmark_v5.providers import CaseProvider, P
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, put_record, read_record
 from private_client_graph.research.retained_inputs import value_digest
 
-from .authority import Budget, StudyPlan, available, provider_available
+from .authority import Budget, StudyPlan, available, coding_recovery_available, provider_available
 from .context import brief
 from .contracts import CloseRound, RoundPlan, RoundRef
 from .deepseek_reasoning import with_previous_tool
-from .rsi_campaign_budget import cycle_seconds, experiment_budget, experiment_seconds, reasoning_budget
+from .rsi_campaign_budget import cycle_seconds, experiment_budget, experiment_seconds, reasoning_budget, research_calls
 from .rsi_campaign_evidence import campaign_history, measurements
 from .rsi_campaign_review import review_candidate
 from .rsi_campaign_turn import role_turn, turn_path, typed_response, typed_tool
@@ -44,7 +44,6 @@ def run_campaign(study: 'Study', reason: CaseProvider) -> None:
 
     policy = study.plan.spec.rsi_study
     assert policy and policy.live and policy.live.campaign
-    campaign = policy.live.campaign
     if (study.directory / 'terminal.json').exists():
         return
     completed: list[dict] = []
@@ -59,13 +58,18 @@ def run_campaign(study: 'Study', reason: CaseProvider) -> None:
             completed.append(read_record(outcome))
             continue
         study.check_dispatch()
-        budget = experiment_budget(study.plan) + reasoning_budget(study.plan, campaign.team.total)
+        budget = experiment_budget(study.plan) + reasoning_budget(study.plan, research_calls(study.plan))
         if not (path / 'selection.json').exists() and not turn_path(study.directory, cycle, 0).exists():
             if not _can_complete(study, budget, cycle_seconds(study.plan)):
                 _terminal(study, 'limits_reached', 'Remaining authority cannot protect another complete experiment.')
                 return
         history = campaign_history(study.directory, study.plan, completed)
-        selection = _select(study, reason, path, cycle, history)
+        if policy.live.campaign.continuation:
+            from .rsi_campaign_continuation import select_retained
+
+            selection = select_retained(study, reason, path)
+        else:
+            selection = _select(study, reason, path, cycle, history)
         if selection['state'] != 'selected':
             _terminal(study, 'no_useful_action' if selection['state'] == 'declined' else 'progress_limit',
                       selection['interpretation'])
@@ -203,8 +207,7 @@ def _implementation(study: 'Study', reason: CaseProvider, cycle: int, plan: Roun
     repair = directory / 'coding-recovery.json'
     if not repair.exists():
         feedback = recovery_feedback(study.root, base, plan.round_id, initial, review)
-        prior_repairs = len(list((base / 'capacity').glob('rsi-implementation-repair-*.json')))
-        if (feedback is None or prior_repairs >= policy.live.campaign.implementation_recoveries
+        if (feedback is None or not coding_recovery_available(base, study.plan, job_key(plan.round_id, recovery=True))
                 or not _can_complete(study, experiment_budget(study.plan), experiment_seconds(study.plan))):
             return None
         put_record(repair, {'previous': value_digest(initial), 'feedback': feedback})
