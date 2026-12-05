@@ -30,6 +30,38 @@ from test_rsi_live_fixed_entrypoint import _candidate_rows, _reasoning_frames, v
 from test_semantic_evidence import _response
 
 
+def test_status_projects_pending_and_completed_nodes_from_one_checkpoint_read(tmp_path, monkeypatch):
+    from langgraph.checkpoint.sqlite import SqliteSaver
+    from langgraph.graph import END, START, StateGraph
+
+    from private_client_graph.research.coordinator import rsi_workflow
+    from private_client_graph.research.coordinator.rsi_workflow_state import WorkflowState
+
+    monkeypatch.setattr(rsi_workflow, 'study_directory', lambda _: tmp_path)
+    builder = StateGraph(WorkflowState)
+    stages = ('scientific_feasibility', 'candidate_implementation', 'implementation_review')
+    for name in stages:
+        builder.add_node(name, lambda _, phase=name: {'phase': phase})
+    for left, right in zip((START, *stages), (*stages, END), strict=True):
+        builder.add_edge(left, right)
+    config = {'configurable': {'thread_id': 'fixture'}}
+    with rsi_workflow._checkpoint(tmp_path, create=True) as writer:
+        execution = builder.compile(checkpointer=writer)
+        execution.invoke({'grant': 'fixture'}, config, interrupt_before=['candidate_implementation'], durability='sync')
+        history = SqliteSaver.list
+
+        def complete_implementation_before_listing(saver, *args, **kwargs):
+            execution.invoke(None, config, interrupt_before=['implementation_review'], durability='sync')
+            return history(saver, *args, **kwargs)
+
+        monkeypatch.setattr(SqliteSaver, 'list', complete_implementation_before_listing)
+        status = rsi_workflow.workflow_status(tmp_path, 'fixture', 24)
+    assert status['phase'] == 'implementation_review'
+    assert status['next_nodes'] == ['implementation_review']
+    assert status['last_completed_phase'] == 'candidate_implementation'
+    assert status['completed_nodes'] == ['scientific_feasibility', 'candidate_implementation']
+
+
 @pytest.mark.parametrize(('scenario', 'runner'), [
     (scenario, runner)
     for scenario in ('adapt', 'resume', 'cancel', 'decline', 'deadline', 'spending_limit', 'integrity',

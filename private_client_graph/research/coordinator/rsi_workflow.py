@@ -74,12 +74,11 @@ def workflow_status(root: Path, grant: str, attempts: int) -> dict:
         schema = saver.conn.execute("SELECT name FROM sqlite_schema WHERE name IN ('checkpoints', 'writes')").fetchall()
         if len(schema) != 2:
             return {'runner': 'langgraph', 'phase': 'authorized'}
-        config = _config(grant, attempts)
-        retained = saver.get_tuple(config)
-        if retained is None:
-            return {'runner': 'langgraph', 'phase': 'authorized'}
-        history = list(saver.list(config))
-    active = _active_checkpoint(retained, history[0] if history else retained)
+        history = list(saver.list(_config(grant, attempts)))
+    retained = next((record for record in history if record.config['configurable']['checkpoint_ns'] == ''), None)
+    if retained is None:
+        return {'runner': 'langgraph', 'phase': 'authorized'}
+    active = _active_checkpoint(retained, history[0])
     values = active.checkpoint['channel_values']
     next_nodes = _pending_nodes(active)
     completed = [record.checkpoint['channel_values'].get('phase') for record in reversed(history)
