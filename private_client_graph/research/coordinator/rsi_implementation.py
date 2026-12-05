@@ -118,6 +118,61 @@ def verify_implementation(root: Path, directory: Path, plan: StudyPlan, *,
     return outcome
 
 
+def coding_status(root: Path, directory: Path, plan: StudyPlan, key: str) -> dict:
+    job = implementation_job(directory, plan, key)
+    binding = job.path / 'authority.json'
+    attempts: list[dict] = []
+    settled = {'completed': 0, 'failed': 0, 'uncertain': 0}
+    if binding.exists():
+        identity, invocation = _verified_authority(root, job)
+        attempts = sorted(
+            (read_record(path) for path in (directory.parent / 'reservations').glob(f'{identity}-*.json')),
+            key=lambda row: (row['created_at'], row['attempt_id']),
+        )
+        for row in attempts:
+            finished = invocation / 'attempts' / f"{row['attempt_id']}.finished.json"
+            if finished.exists():
+                settled[read_record(finished)['outcome']] += 1
+    record = job.path / 'result.json'
+    active = implementation_active(directory, key)
+    status = {'operation': key, 'profile': job.grant.request.coding_profile,
+              'state': 'settled' if record.exists() else 'running' if active else 'prepared',
+              'requests': {'limit': job.grant.attempts, 'reserved': len(attempts), **settled,
+                           'unsettled': len(attempts) - sum(settled.values()),
+                           'remaining': job.grant.attempts - len(attempts)}}
+    if job.grant.request.coding_profile == 'progress-v2':
+        status['progress'] = _coding_progress_status(job, attempts)
+    return status
+
+
+def _coding_progress_status(job: ImplementationJob, attempts: list[dict]) -> dict:
+    seal = job.path / 'seal.json'
+    if seal.exists():
+        coding = job.path / 'implementation' / read_record(seal)['attempt'] / 'coding.json'
+        observations = [row['progress'] for row in read_record(coding)['requests'] if 'progress' in row]
+        return {'last_observation': observations[-1] if observations else None,
+                'off_menu_responses_denied': sum(row.get('tool_action_blocked', False) for row in observations),
+                'local_compactions': sum(row['phase'] == 'local_compact' for row in observations)}
+    for row in reversed(attempts):
+        receipt = job.path / 'receipts' / f"{row['attempt_id']}.request.json"
+        if not receipt.exists():
+            continue
+        packet = read_record(receipt)
+        if row.get('request_sha256') != value_digest(packet):
+            raise JournalIntegrityError('Coding status request differs from the reserved packet')
+        match = re.search(
+            r'\n\nCoding phase (compact|close|explore|edit|verify|correct)\. '
+            r'Authorized coding requests after this request: (\d+)\. '
+            r'An edit attempt was observed: (True|False)\. Workspace changed: (True|False)\.',
+            packet['messages'][0]['content'],
+        )
+        if match is not None:
+            return {'last_observation': {'phase': match[1], 'requests_remaining_after': int(match[2]),
+                                        'edit_attempt_observed': match[3] == 'True',
+                                        'workspace_changed': match[4] == 'True'}}
+    return {'last_observation': None}
+
+
 def _launch(root: Path, job: ImplementationJob, transport: ImplementationTransport,
             protected: Budget, check_dispatch: Callable[[], None],
             protected_providers: ProviderLimits | None) -> None:

@@ -8,6 +8,7 @@ import sqlite3
 import stat
 
 from langchain_core.runnables import RunnableConfig
+from langgraph.checkpoint.base import CheckpointTuple
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
@@ -77,17 +78,38 @@ def workflow_status(root: Path, grant: str, attempts: int) -> dict:
         retained = saver.get_tuple(config)
         if retained is None:
             return {'runner': 'langgraph', 'phase': 'authorized'}
-        values = retained.checkpoint['channel_values']
-        latest = next(saver.list(config, limit=1), None)
-        if latest and str(latest.config['configurable']['checkpoint_ns']).startswith('research_team:'):
-            role = latest.checkpoint['channel_values']
-            if values.get('phase') == 'next_experiment' and role.get('cycle') == values.get('cycle'):
-                values = role
+        history = list(saver.list(config))
+    active = _active_checkpoint(retained, history[0] if history else retained)
+    values = active.checkpoint['channel_values']
+    next_nodes = _pending_nodes(active)
+    completed = [record.checkpoint['channel_values'].get('phase') for record in reversed(history)
+                 if record.metadata.get('source') == 'loop'
+                 and not record.checkpoint['channel_values'].get('recovery_phase')]
     pending = [event.value for _, channel, events in retained.pending_writes or ()
                if channel == '__interrupt__' for event in events if isinstance(event, Interrupt)]
-    return {'runner': 'langgraph', 'phase': values.get('phase', 'initialization'),
-            'cycle': values.get('cycle'), 'turn': values.get('turn'), 'mode': values.get('mode'),
+    saved_phase = values.get('phase', 'initialization')
+    return {'runner': 'langgraph', 'phase': next_nodes[0] if len(next_nodes) == 1 else saved_phase,
+            'last_completed_phase': next((phase for phase in reversed(completed) if phase), None),
+            'completed_nodes': list(dict.fromkeys(phase for phase in completed if phase)),
+            'next_nodes': next_nodes, 'cycle': values.get('cycle'), 'turn': values.get('turn'), 'mode': values.get('mode'),
+            'checkpoint': {'id': active.checkpoint['id'], 'saved_at': active.checkpoint['ts'],
+                           'state': 'paused' if pending else 'pending' if next_nodes else 'idle'},
             'operator_interrupts': pending}
+
+
+def _active_checkpoint(root: CheckpointTuple, latest: CheckpointTuple) -> CheckpointTuple:
+    if (str(latest.config['configurable']['checkpoint_ns']).startswith('research_team:')
+            and 'research_team' in _pending_nodes(root)
+            and latest.checkpoint['channel_values'].get('cycle') == root.checkpoint['channel_values'].get('cycle')):
+        return latest
+    return root
+
+
+def _pending_nodes(record: CheckpointTuple) -> list[str]:
+    # StateGraph 1.2 stores its committed triggers as branch channels. Pending writes
+    # belong to tasks in this superstep and can precede promotion of the next checkpoint.
+    return sorted(name.removeprefix('branch:to:') for name in record.checkpoint['channel_values']
+                  if name.startswith('branch:to:'))
 
 
 def _workflow(study: Study, reason: CaseProvider, candidate_diff_review: CandidateDiffReview | None):

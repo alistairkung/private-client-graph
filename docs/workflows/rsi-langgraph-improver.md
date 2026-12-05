@@ -98,8 +98,13 @@ python -m private_client_graph.research.coordinator --root ROOT verify
 After an abrupt process exit, `run` or `resume` continues with the latest
 checkpoint and sealed evidence. If the harness records an operator interrupt
 for transient local I/O, `run` reports the pause and `resume` acknowledges it.
-`cancel` uses the existing owner control. Integrity stops require custody
-investigation. Extending the time, scientific scope, or budget requires a new
+`cancel` uses the existing owner control. Status shows the pending node,
+the completed nodes, the checkpoint ID and timestamp, and the dispatch
+deadline. During coding, it reports the approved, reserved, completed,
+failed, uncertain, and remaining requests alongside the latest observed
+coding phase. The study budget includes outstanding commitments. The
+coding counters describe the individual provider reservations.
+Integrity stops require custody investigation. Extending the time, scientific scope, or budget requires a new
 owner commitment. `verify` replays the native journals with the reviewed
 revision and works independently of the orchestration checkpoint.
 

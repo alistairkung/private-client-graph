@@ -224,6 +224,21 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
             return _response(json.loads(data['messages'][1]['content']))
         packet = {'model': data['model'], 'choices': [], 'usage': {'prompt_tokens': 100, 'completion_tokens': 20}}
         if data.get('stream'):
+            if scenario == 'enforced_coding' and not coding:
+                workflow = cli._dispatch(Namespace(action='status', root=root))['workflow']
+                assert workflow['phase'] == 'candidate_implementation'
+                assert workflow['next_nodes'] == ['candidate_implementation']
+                assert workflow['last_completed_phase'] == 'scientific_feasibility'
+                assert {'baseline_evaluation', 'coordinator_selection'} <= set(workflow['completed_nodes'])
+                assert workflow['checkpoint']['id'] and workflow['checkpoint']['saved_at']
+                assert workflow['checkpoint']['state'] == 'pending' and workflow['dispatch_deadline']
+                job, = workflow['coding']
+                assert job['state'] == 'running'
+                assert job['requests'] == {'limit': 4, 'reserved': 1, 'completed': 0, 'failed': 0, 'uncertain': 0,
+                                            'unsettled': 1, 'remaining': 3}
+                assert job['progress']['last_observation'] == {
+                    'phase': 'edit', 'requests_remaining_after': 3, 'edit_attempt_observed': False,
+                    'workspace_changed': False}
             coding.append(request)
             return httpx.Response(200, content=f'data: {json.dumps(packet)}\n\ndata: [DONE]\n\n')
         return httpx.Response(200, json=packet)

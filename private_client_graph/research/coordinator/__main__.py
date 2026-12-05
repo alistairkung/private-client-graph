@@ -19,11 +19,11 @@ from private_client_graph.research.evidence_stage import AGENT_OUTPUT_LIMIT
 from private_client_graph.research.provider import invoke_deepseek
 
 from .agent import run_study
-from .authority import REPOSITORY, StudySpec, authorize_study, open_grant, preview_study, verify_study_inputs
+from .authority import REPOSITORY, StudySpec, authorize_study, dispatch_deadline, open_grant, preview_study, verify_study_inputs
 from .deepseek_reasoning import DeepSeekReasoning
-from .rsi_implementation import ImplementationTransport
+from .rsi_implementation import ImplementationTransport, coding_status
 from .rsi_live_graphs import LiveGraphTransport
-from .study import cancel_study, study_status, verify_study
+from .study import cancel_study, implementation_jobs, study_directory, study_status, verify_study
 
 
 def main() -> None:
@@ -66,7 +66,7 @@ def _dispatch(args: argparse.Namespace) -> dict:
         return verify_study(args.root)
     if args.action == 'cancel':
         cancel_study(args.root)
-        return study_status(args.root)
+        return _operator_status(args.root, study_status(args.root))
     _clean_checkout()
     plan, _ = open_grant(args.root)
     env_file = getattr(args, 'env_file', REPOSITORY / '.env').expanduser().absolute()
@@ -97,7 +97,12 @@ def _operator_status(root: Path, status: dict) -> dict:
     if plan.spec.rsi_runner == 'langgraph':
         from .rsi_workflow import workflow_status
 
-        status['workflow'] = workflow_status(root, plan.digest, plan.spec.attempts)
+        directory = study_directory(root)
+        workflow = workflow_status(root, plan.digest, plan.spec.attempts)
+        workflow['dispatch_deadline'] = dispatch_deadline(root, plan).isoformat()
+        workflow['coding'] = [coding_status(root, directory, plan, key) for key in implementation_jobs(directory)
+                              if (directory / key / 'authority.json').exists()]
+        status['workflow'] = workflow
     return status
 
 
