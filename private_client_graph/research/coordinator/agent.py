@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +23,7 @@ from private_client_graph.research.execution import Provider
 from private_client_graph.research.live_accounting import (
     authorize_external_invocation, finish_external_attempt, reserve_external_attempt,
 )
-from private_client_graph.research.progress import ProgressLimits, actions_for
+from private_client_graph.research.progress import ProgressLimits, ProgressMode, actions_for
 from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.research.semantic_evidence.assessment import Judge
@@ -62,7 +63,7 @@ from .rsi_diagnostics import (
 )
 from .standalone_execution import retained_round
 from .standalone_actions import bind_action, case_input, describe_decision_tool, next_actions
-from .study import Study, cancel_study, implementation_jobs, read_round_plan, study_directory, study_status
+from .study import Study, cancel_study, implementation_jobs, reconcile_interrupted_submissions, read_round_plan, study_directory, study_status
 from .standalone_tools import SINGLE_ACTION, require_standalone_references, standalone_menu, standalone_rejection
 from .tool_feedback import ToolValidationError
 
@@ -222,7 +223,7 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
     if preview_study(plan.spec) != plan:
         raise ValueError('Use the study’s approved code and repository revision for live continuation')
     policy = plan.spec.rsi_study
-    if resume and plan.spec.rsi_runner != 'langgraph':
+    if resume and not plan.spec.uses_langgraph:
         raise ValueError('Use run to continue a native study')
     if policy is not None:
         if policy.live is not None:
@@ -246,18 +247,27 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
                 from .rsi_workflow import run_workflow
 
                 run_workflow(study, reason, candidate_diff_review=candidate_diff_review, resume=resume)
+            elif plan.spec.arh_runner == 'langgraph':
+                from .arh_workflow import run_workflow as run_arh_workflow
+
+                _reconcile_arh_reasoning(study)
+                run_arh_workflow(study, reason, resume=resume)
             else:
                 _run_native(study, reason, candidate_diff_review)
         except (BaselineEvaluationError, CapacityError, BudgetExceeded) as error:
             terminal = _stop_reason(study)
             if isinstance(error, BaselineEvaluationError) and terminal == 'limits_reached':
                 terminal = 'baseline_evaluation_failed'
-            cancel_study(root, owner=False)
-            study.reconcile_terminal()
-            _terminal(study, terminal, str(error))
+            try:
+                if plan.spec.arh_runner == 'langgraph':
+                    reconcile_interrupted_submissions(study.root, plan)
+                cancel_study(root, owner=False)
+                study.reconcile_terminal()
+                _terminal(study, terminal, str(error))
+            except JournalIntegrityError as failure:
+                _integrity_stop(study, failure)
         except (JournalIntegrityError, RouteObservationError) as error:
-            cancel_study(root, owner=False, settle_implementation=False)
-            _terminal(study, 'integrity_stop', str(error)[:1200])
+            _integrity_stop(study, error)
     return study_status(root)
 
 
@@ -291,21 +301,27 @@ def _work(study: Study, reason: CaseProvider) -> None:
         index += 1
 
 
-def coordinator_turn(study: Study, reason: CaseProvider, index: int, previous: dict) -> dict:
+def coordinator_turn(study: Study, reason: CaseProvider, index: int, previous: dict, *,
+                     completion_only: bool = False) -> dict:
     directory = study.directory / 'turns' / f'{index:06d}'
     receipt = directory / 'outcome.json'
     checkpoint = study.plan.spec.precommitment
+    standalone_graph = study.plan.spec.arh_runner == 'langgraph' and study.plan.spec.standalone_execution is not None
     retained = receipt.exists()
     # A retained precommitment decision can be published after its dispatch window closes.
-    if not checkpoint or not retained:
+    if not retained or not (checkpoint or standalone_graph):
         study.check_dispatch()
     if retained:
         outcome = read_record(receipt)
     else:
-        outcome = _execute_turn(study, directory, reason, previous)
+        outcome = _execute_turn(study, directory, reason, previous, completion_only=completion_only)
         put_record(receipt, outcome)
     if checkpoint:
         _settle_precommitment_turn(study, outcome)
+    if standalone_graph and (outcome.get('status') == 'progress_stopped'
+                             or (outcome.get('status') == 'accepted' and outcome.get('tool') == 'finish')):
+        result = outcome['result']
+        _terminal(study, result['reason'], result['interpretation'])
     if outcome.get('status') == 'team_exhausted':
         _terminal(study, 'progress_limit', f"The {outcome['team_phase']} phase exhausted its protected allowance without a valid handoff.")
     if outcome.get('status') == 'accepted' and (outcome.get('result') or {}).get('team_decline'):
@@ -333,7 +349,80 @@ def _settle_precommitment_turn(study: Study, outcome: dict) -> None:
         _terminal(study, result['reason'], result['interpretation'])
 
 
-def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous: dict) -> dict:
+@dataclass(frozen=True)
+class _TurnWindow:
+    mode: ProgressMode
+    must_wait: bool
+    exhausted: bool
+    can_continue: bool
+    execution_fits: bool
+    reasoning_used: int
+    execution: Budget
+    remaining: Budget
+    provider_remaining: ProviderLimits | None
+    turn: Budget
+
+    def reservations(self, study: Study, *, closing: bool) -> tuple[Budget, ProviderLimits | None]:
+        if not closing:
+            return self.execution + study.plan.interpretation, study.protected_providers()
+        # Interpretation may spend its own allowance while still protecting viable work.
+        required = study.protected_providers(interpretation=False, reasoning_extra=self.turn)
+        if (self.turn + self.execution).fits(self.remaining) and _accounts_fit(required, self.provider_remaining):
+            return self.execution, study.protected_providers(interpretation=False)
+        return Budget(), None
+
+
+def _accounts_fit(required: ProviderLimits | None, remaining: ProviderLimits | None) -> bool:
+    return required is None or (remaining is not None and required.fits(remaining))
+
+
+def _turn_window(study: Study, state: dict, notebook: Notebook, index: int, *,
+                 fixed: bool = False, completion_only: bool = False) -> _TurnWindow:
+    spec = study.plan.spec
+    progress = notebook.fixed_progress
+    focus = progress.focus if fixed else notebook.stalled >= _EXPLORATION_TURNS
+    turn = Budget(attempts=1, usd=study.plan.route.reservation)
+    execution = study.protected_capacity()
+    remaining = available(study.root, study.plan)
+    protected = execution + study.plan.interpretation
+    required = study.protected_providers(reasoning_extra=turn)
+    provider_state = state.get('standalone_execution', state.get('rsi'))
+    provider_remaining = (ProviderLimits.model_validate(provider_state['remaining_by_provider'])
+                          if required is not None and provider_state is not None else None)
+    can_continue = (turn + protected).fits(remaining) and _accounts_fit(required, provider_remaining)
+
+    limit = progress.maximum_turns if fixed else _EXPLORATION_TURNS + _RECOVERY_TURNS
+    used = progress.turns if fixed else notebook.stalled
+    interpretation = spec.interpretation_turns
+    if spec.precommitment:
+        limit, used = spec.attempts - interpretation, index
+    working = Budget(attempts=_ACTION_TURNS, usd=_ACTION_TURNS * study.plan.route.reservation)
+    needs_decision = not (working + protected).fits(remaining)
+    closing = completion_only or not can_continue
+    if spec.rsi_study is None:
+        limits = ProgressLimits(ceiling=limit + interpretation, discretionary=limit,
+                                stagnation=min(6, limit) if spec.precommitment else _EXPLORATION_TURNS,
+                                completion=interpretation)
+        mode = limits.mode(notebook.progress, used=used, needs_decision=needs_decision, completion_only=closing)
+    else:
+        mode = 'close' if closing or used >= limit else 'decide' if focus or needs_decision else 'explore'
+
+    standalone = spec.standalone_execution
+    reasoning_used = len(list((study.directory / 'capacity').glob('reason-*.json'))) if standalone else 0
+    if standalone and (reasoning_used >= standalone.reasoning_attempts - interpretation or not state['open_rounds']):
+        mode = 'close'
+    execution_fits = protected.fits(remaining) and _accounts_fit(study.protected_providers(), provider_remaining)
+    return _TurnWindow(mode, focus or not can_continue, used >= limit + interpretation, can_continue,
+                       execution_fits, reasoning_used, execution, remaining, provider_remaining, turn)
+
+
+def coordinator_window(study: Study, state: dict, index: int) -> _TurnWindow:
+    """Project the native standalone turn policy before selecting a scheduler action."""
+    return _turn_window(study, state, Notebook(study.directory), index)
+
+
+def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous: dict, *,
+                  completion_only: bool = False) -> dict:
     notebook = Notebook(study.directory)
     policy = study.plan.spec.rsi_study
     decision = policy.live.decision_continuation if policy and policy.live else None
@@ -348,54 +437,24 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     fixed = policy is not None and policy.live is not None and route.provider == DIRECT_PROVIDER
     standalone = study.plan.spec.standalone_execution
     progress = notebook.fixed_progress
-    focus = progress.focus if fixed else notebook.stalled >= _EXPLORATION_TURNS
-    turn = Budget(attempts=1, usd=route.reservation)
-    execution = study.protected_capacity()
-    remaining = available(study.root, study.plan)
-    protected = execution + study.plan.interpretation
-    accounts = study.protected_providers()
-    provider_state = state.get('standalone_execution', state.get('rsi'))
-    provider_remaining = (ProviderLimits.model_validate(provider_state['remaining_by_provider'])
-                          if accounts is not None and provider_state is not None else None)
-    required_accounts = study.protected_providers(reasoning_extra=turn)
-    accounts_can_continue = (required_accounts is None or
-                             (provider_remaining is not None and required_accounts.fits(provider_remaining)))
-    can_continue = (turn + protected).fits(remaining) and accounts_can_continue
-    must_wait = focus or not can_continue
-    if must_wait and state['active_children'] and not (directory / 'request.json').exists():
+    window = _turn_window(study, state, notebook, int(directory.name), fixed=fixed, completion_only=completion_only)
+    if window.must_wait and state['active_children'] and not (directory / 'request.json').exists():
         completed = study.await_active_case()
         if completed is not None:
             return {'status': 'accepted', 'tool': 'await_case', 'result': completed}
-    limit = _EXPLORATION_TURNS + _RECOVERY_TURNS
-    turns = progress.turns if fixed else notebook.stalled
-    limit = progress.maximum_turns if fixed else limit
-    interpretation = study.plan.spec.interpretation_turns
-    if checkpoint:
-        limit = study.plan.spec.attempts - interpretation
-        turns = int(directory.name)
-    recovery_exhausted = turns >= limit + interpretation
-    if recovery_exhausted and not (directory / 'request.json').exists():
+    if window.exhausted and not (directory / 'request.json').exists():
         if state['active_children']:
             cancel_study(study.root, owner=False)
             study.reconcile_terminal()
         if checkpoint:
             return {'status': 'progress_stopped'}
-        finished = _terminal(study, 'progress_limit' if fixed else 'no_useful_action', _PROGRESS_STOP)
+        terminal_reason = 'progress_limit' if fixed else 'no_useful_action'
+        if study.plan.spec.arh_runner == 'langgraph':
+            finished = _closure_record(study_status(study.root), terminal_reason, _PROGRESS_STOP)
+        else:
+            finished = _terminal(study, terminal_reason, _PROGRESS_STOP)
         return {'status': 'progress_stopped', 'result': finished}
-    working = Budget(attempts=_ACTION_TURNS, usd=_ACTION_TURNS * route.reservation)
-    needs_decision = not (working + protected).fits(remaining)
-    if policy is None:
-        limits = ProgressLimits(ceiling=limit + interpretation, discretionary=limit,
-                                stagnation=min(6, limit) if checkpoint else _EXPLORATION_TURNS,
-                                completion=interpretation)
-        mode = limits.mode(notebook.progress, used=turns, needs_decision=needs_decision,
-                           completion_only=not can_continue)
-        closing, decide = mode == 'close', mode == 'decide'
-    else:
-        closing, decide = not can_continue or turns >= limit, focus or needs_decision
-    reasoning_used = len(list((study.directory / 'capacity').glob('reason-*.json'))) if standalone else 0
-    if standalone:
-        closing |= reasoning_used >= standalone.reasoning_attempts - interpretation or not state['open_rounds']
+    mode, closing, decide = window.mode, window.mode == 'close', window.mode == 'decide'
     names, feedback = _turn_policy(state, closing=closing, decide=decide)
     decision_progress: dict = {}
     unavailable = {'inspect_continuation', 'select_retained_intervention'}
@@ -452,10 +511,11 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                     state['rsi']['continuation'] = history_index(study.inherited_research)
                     if decision.progress_profile:
                         inherited = study.inherited_research['checkpoint_reads']
-                        window = decision_window(inherited, notebook.outcomes, decision.reasoning_calls,
-                                                 completion_only=not can_continue)
-                        names, feedback, closing = window.tools, window.feedback, window.mode == 'close'
-                        decision_progress = {'decision_checkpoint': window.context(inherited, notebook)}
+                        decision_scope = decision_window(inherited, notebook.outcomes, decision.reasoning_calls,
+                                                         completion_only=not window.can_continue)
+                        names, feedback = decision_scope.tools, decision_scope.feedback
+                        closing = decision_scope.mode == 'close'
+                        decision_progress = {'decision_checkpoint': decision_scope.context(inherited, notebook)}
                     else:
                         names = _legacy_decision_menu(names)
                         feedback = (
@@ -543,14 +603,14 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                                  for key in state['open_rounds']], 11000)),
                              **({'retained_experiment': retained_round().model_dump(mode='json', include={
                                  'round_id', 'hypothesis', 'cohorts', 'outcome', 'guardrails', 'baseline', 'treatment',
-                             }), 'reasoning_attempts_remaining': max(0, standalone.reasoning_attempts - reasoning_used)}
+                             }), 'reasoning_attempts_remaining': max(0, standalone.reasoning_attempts - window.reasoning_used)}
                                 if standalone else {}),
                              **({'current_study_decision': selection} if selection is not None else {}),
                              'last_tool_result': previous_in_context,
                              'research_notebook': notebook.context(),
                              'progress': {**(progress.context() if fixed else
                                              {'turns_without_experimental_progress': notebook.stalled}),
-                                          'protected_execution': execution.model_dump(mode='json'),
+                                          'protected_execution': window.execution.model_dump(mode='json'),
                                           'protected_interpretation': study.plan.interpretation.model_dump(mode='json'),
                                           'next_action_feedback': feedback, **decision_progress}},
                     tools=tuple(_definition(name, rsi=rsi, references=references, fixed_terms=fixed_terms,
@@ -561,14 +621,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     if decision_context:
         packet = include_decision_sources(packet, study)
     packet = with_previous_tool(packet, directory, previous, rejection_root=study.root if fixed else None)
-    if closing:
-        # An interpretation turn may spend its own allowance and keep still-viable execution protected.
-        required_accounts = study.protected_providers(interpretation=False, reasoning_extra=turn)
-        keep_execution = ((turn + execution).fits(remaining) and
-                          (required_accounts is None or
-                           (provider_remaining is not None and required_accounts.fits(provider_remaining))))
-        protected = execution if keep_execution else Budget()
-        accounts = study.protected_providers(interpretation=False) if keep_execution else None
+    protected, accounts = window.reservations(study, closing=closing)
     packet, response = _reason(study, directory, packet, reason, protected, protected_providers=accounts)
     if response is None:
         return {'status': 'provider_attempt_unavailable', 'reason': 'The reasoning attempt remains charged.'}
@@ -608,7 +661,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
         else:
             terminal_override = None
             if fixed and closing and not decision_progress:
-                terminal_override = 'progress_limit' if can_continue else 'limits_reached'
+                terminal_override = 'progress_limit' if window.can_continue else 'limits_reached'
             result = _apply(study, directory, name, action, notebook, terminal_override=terminal_override)
         return {'status': 'accepted', 'tool': name, 'arguments': arguments, 'result': result}
     except CapacityError as error:
@@ -782,8 +835,7 @@ def _reason(study: Study, directory: Path, packet: Packet, reason: CaseProvider,
     if not reserved:
         if reply.exists():
             response = ProviderResponse.model_validate(read_record(reply))
-            _retain_reason_completion(study, authorization, key, response)
-            settle_capacity(study.root, key, reasoning_charge(packet.route, response))
+            _settle_reason_response(study, authorization, key, packet, response)
             return packet, response
         settle_capacity(study.root, key, bound)
         return packet, None
@@ -809,9 +861,35 @@ def _reason(study: Study, directory: Path, packet: Packet, reason: CaseProvider,
                                 error_type=type(error).__name__)
         return packet, None
     put_record(reply, response.model_dump(mode='json'))
-    _retain_reason_completion(study, authorization, key, response)
-    settle_capacity(study.root, key, reasoning_charge(packet.route, response))
+    _settle_reason_response(study, authorization, key, packet, response)
     return packet, response
+
+
+def _reconcile_arh_reasoning(study: Study) -> None:
+    """Settle a response already in native custody even when dispatch has stopped."""
+    for reply in (study.directory / 'turns').glob('*/response.json'):
+        key = f'reason-{reply.parent.name}'
+        if (study.directory / 'settled' / f'{key}.json').exists():
+            continue
+        hold = study.directory / 'capacity' / f'{key}.json'
+        request = reply.with_name('request.json')
+        authority = study.directory / 'reason-authority.json'
+        if not (request.is_file() and hold.is_file() and authority.is_file()):
+            raise JournalIntegrityError('Retained reasoning response lacks its native request and authority')
+        packet = Packet.model_validate(read_record(request))
+        reservation = read_record(hold)
+        if (packet.route != study.plan.route or packet.stage != 'coordinate'
+                or reservation['grant'] != study.plan.digest or reservation['kind'] != 'reasoning'
+                or reservation['digest'] != value_digest(packet.model_dump(mode='json'))):
+            raise JournalIntegrityError('Retained reasoning response differs from its exact Coordinator commitment')
+        response = ProviderResponse.model_validate(read_record(reply))
+        _settle_reason_response(study, read_record(authority)['authorization'], key, packet, response)
+
+
+def _settle_reason_response(study: Study, authorization: str, key: str, packet: Packet, response: ProviderResponse) -> None:
+    used = reasoning_charge(packet.route, response)
+    _retain_reason_completion(study, authorization, key, response)
+    settle_capacity(study.root, key, used)
 
 
 def _retain_reason_completion(study: Study, authorization: str, key: str, response: ProviderResponse) -> None:
@@ -998,6 +1076,8 @@ def _apply(study: Study, directory: Path, name: str, action: Contract, notebook:
             raise ValueError('An achieved research objective needs a completed controlled round')
         study.reconcile_terminal()
         reason = terminal_override if action.reason == 'no_useful_action' and terminal_override else action.reason
+        if policy is None and study.plan.spec.arh_runner == 'langgraph':
+            return _closure_record(status, reason, action.interpretation)
         return _terminal(study, reason, action.interpretation)
     return tools[name](action)
 
@@ -1029,8 +1109,16 @@ def _stop_reason(study: Study) -> str:
 def _terminal(study: Study, reason: str, interpretation: str) -> dict:
     if reason != 'integrity_stop':
         release_unused_capacity(study.root)
-    status = study_status(study.root)
-    value = {'reason': reason, 'interpretation': interpretation,
-             'rounds': status['rounds'], 'partial_rounds': status['open_rounds']}
+    value = _closure_record(study_status(study.root), reason, interpretation)
     put_record(study.directory / 'terminal.json', value)
     return value
+
+
+def _closure_record(status: dict, reason: str, interpretation: str) -> dict:
+    return {'reason': reason, 'interpretation': interpretation,
+            'rounds': status['rounds'], 'partial_rounds': status['open_rounds']}
+
+
+def _integrity_stop(study: Study, error: ValueError) -> None:
+    cancel_study(study.root, owner=False, settle_implementation=False)
+    _terminal(study, 'integrity_stop', str(error)[:1200])

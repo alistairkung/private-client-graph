@@ -1,7 +1,11 @@
 """Exercise the standalone CLI and provider contracts using scripted HTTP responses."""
 from argparse import Namespace
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from decimal import Decimal
 from itertools import count
 from pathlib import Path
+from threading import Event
 import json
 import socket
 
@@ -15,7 +19,8 @@ from private_client_graph.research.benchmark_v5.evaluation import EvaluationResu
 from private_client_graph.research.benchmark_v5.providers import ProviderResponse
 from private_client_graph.research.benchmark_v5.retained_case import RetainedAdmission
 from private_client_graph.research.benchmark_v5.snapshot import verify_snapshot
-from private_client_graph.research.benchmark_v5.storage import read_record
+from private_client_graph.research.benchmark_v5.storage import locked, read_record
+from private_client_graph.research.coordinator import agent as coordinator_agent, study as coordinator_study
 from private_client_graph.research.coordinator.__main__ import _dispatch
 from private_client_graph.research.coordinator.authority import REPOSITORY, StudySpec, authorize_study, preview_study
 from private_client_graph.research.coordinator.standalone_completion import _recovery
@@ -178,6 +183,33 @@ def _complete_roster(source, status, plan):
 @pytest.mark.parametrize(('semantic', 'carry', 'complete'),
                          ((False, False, False), (True, False, False), (False, True, False), (False, False, True)))
 def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, semantic, carry, complete):
+    _exercise_retained_cli(tmp_path, monkeypatch, semantic, carry, complete)
+
+
+@pytest.mark.parametrize(('semantic', 'carry', 'complete'),
+                         ((True, False, False), (False, True, False), (False, False, True)))
+def test_retained_decoy_langgraph_matches_native_cli(tmp_path, monkeypatch, semantic, carry, complete):
+    reports = {}
+    for runner in ('native', 'langgraph'):
+        with monkeypatch.context() as boundary:
+            reports[runner] = _exercise_retained_cli(tmp_path / runner, boundary, semantic, carry, complete, runner)
+    native, graph = reports['native'], reports['langgraph']
+    assert graph['science'] == native['science']
+    assert graph['child_usage'] == native['child_usage']
+    assert graph['interpretation'] == native['interpretation']
+    assert not graph['reasoning'] - native['reasoning']
+    eliminated = native['reasoning'] - graph['reasoning']
+    assert eliminated == native['administrative'] - graph['administrative']
+    assert eliminated['evaluate'] == (2 if complete else 0)
+    assert eliminated['run_status'] == int(complete)
+
+
+@pytest.mark.parametrize('submission', ['case', 'baseline'])
+def test_arh_cancel_reconciles_a_native_submission_with_no_coordinator_binding(tmp_path, monkeypatch, submission):
+    _exercise_retained_cli(tmp_path, monkeypatch, False, False, False, 'langgraph', cancel_submission=submission)
+
+
+def _exercise_retained_cli(tmp_path, monkeypatch, semantic, carry, complete, runner='native', *, cancel_submission=None):
     def no_network(*args, **kwargs):
         pytest.fail('A real network connection was attempted')
 
@@ -191,6 +223,8 @@ def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, 
     root = tmp_path / 'standalone'
     plan = preview_study(spec)
     if not carry and not complete:
+        spec = StudySpec.model_validate(spec.model_dump(mode='json') | {'arh_runner': runner})
+        plan = preview_study(spec)
         authorize_study(root, spec, approved_digest=plan.digest, approval_reference='scripted-provider-free')
     actions = coordinator_actions(fail_final_control=complete)
     preparing_prior = carry or complete
@@ -299,6 +333,7 @@ def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, 
         assert admission is not None
         prior_grant = plan.digest
         spec = StudySpec.model_validate(spec.model_dump(mode='json') | {
+            'arh_runner': runner,
             'attempts': 274,
             'max_usd': '59.4822144',
             'provider_limits': {'openrouter': '54.829056', 'deepseek': '4.6531584'},
@@ -332,11 +367,16 @@ def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, 
         closed_round = study_directory(prior_root) / 'rounds' / retained_round().round_id
         prior_closure = (closed_round / 'closed.json').read_bytes()
         spec = _complete_roster(prior_root, prior, plan)
+        spec = StudySpec.model_validate(spec.model_dump(mode='json') | {'arh_runner': runner})
         plan = preview_study(spec)
         authorize_study(root, spec, approved_digest=plan.digest, approval_reference='scripted-completion')
         preparing_prior = False
         events.clear()
-    status = _dispatch(Namespace(action='run', root=root))
+    if cancel_submission:
+        _cancel_unpublished_submission(root, monkeypatch, cancel_submission, events, case_stages)
+        return
+    status = (_run_with_interrupted_publications(root, monkeypatch) if complete and runner == 'langgraph'
+              else _dispatch(Namespace(action='run', root=root)))
     assert status['terminal']['reason'] == 'objective_achieved', status
     assert [event for event in events if event in ('worker', 'judge', 'reflector', 'finish')] == (
         ['worker'] * 8 + (['judge'] if semantic else []) + ['reflector'] * 4 + ['finish'])
@@ -372,9 +412,11 @@ def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, 
         turns = study_directory(root) / 'turns'
         assert 'unknown_source' == read_record(turns / '000000' / 'outcome.json')['validation_feedback']['issues'][0]['code']
         assert 'nonverbatim_quote' == read_record(turns / '000002' / 'outcome.json')['validation_feedback']['issues'][0]['code']
-        assert events.count('commission') == events.count('await_case') == 3
+        assert events.count('commission') == 3
+        if runner == 'native':
+            assert events.count('await_case') == 3
         assert events.count('evaluate') == 2 and events.count('inspect_round') == 1
-        assert len(list(turns.glob('*/response.json'))) == 18
+        assert len(list(turns.glob('*/response.json'))) + len(list(turns.glob('*/scheduler-action.json'))) == 18
         descriptor = root / 'v5-retained-cases' / f'{prior_case.case_id}.json'
         retained_descriptor = descriptor.read_bytes()
         bad = json.loads(retained_descriptor)
@@ -409,6 +451,16 @@ def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, 
                 _dispatch(Namespace(action='verify', root=root))
         finally:
             inherited.write_bytes(original)
+        if runner == 'langgraph':
+            scheduled, = [path.with_name('outcome.json') for path in
+                          study_directory(root).glob('turns/*/scheduler-action.json') if read_record(path)['tool'] == 'evaluate']
+            original_outcome = scheduled.read_bytes()
+            scheduled.write_text('null')
+            try:
+                with pytest.raises(ValueError, match='scheduled outcome is not a native outcome record'):
+                    _dispatch(Namespace(action='verify', root=root))
+            finally:
+                scheduled.write_bytes(original_outcome)
     assert result['comparison']['right']['operations']['upstream_run_id'] == result['baseline']
     assert result['guardrails'] == {
         'true_positive_removals': 'pass', 'false_positive_removals': 'pass',
@@ -423,6 +475,148 @@ def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, 
     # Two full fallback Cases and the protected interpretation must survive the first recovery reservation.
     remaining_router = '43.167744' if complete else '26.425344'
     assert first_case['protected_providers'] == {'deepseek': '4.6531584', 'openrouter': remaining_router}
+    kinds = {path.stem: read_record(path)['kind'] for path in (directory / 'capacity').glob('*.json')}
+    child_usage: dict[str, tuple[int, Decimal]] = {}
+    for path in (directory / 'settled').glob('*.json'):
+        kind = kinds[path.stem]
+        if kind in {'case', 'evaluation'}:
+            used = read_record(path)
+            attempts, usd = child_usage.get(kind, (0, Decimal(0)))
+            child_usage[kind] = attempts + used['attempts'], usd + Decimal(used['usd'])
+    assert status['budget']['attempts_used'] == sum(read_record(path)['attempts']
+                                                  for path in (directory / 'settled').glob('*.json'))
+    assert len(list((directory / 'turns').glob('*/response.json'))) == sum(kind == 'reasoning' for kind in kinds.values())
+    names = ('await_case', 'case_status', 'evaluate', 'run_status')
+    reasoning = Counter(event for event in events if event not in {'worker', 'judge', 'reflector'})
+    return {'science': _scientific_payload(result), 'child_usage': child_usage,
+            'interpretation': status['terminal']['interpretation'], 'reasoning': reasoning,
+            'administrative': Counter({name: reasoning[name] for name in names})}
+
+
+def _run_with_interrupted_publications(root, monkeypatch):
+    put_record = coordinator_study.put_record
+    put_turn = coordinator_agent.put_record
+    round_id = retained_round().round_id
+    before = {'case binding', 'snapshot.json', 'baseline-run.json', 'treatment-run.json'}
+    after = {'Case settlement', 'baseline-result.json', 'treatment-result.json', 'result.json', 'finish outcome'}
+    pauses = []
+
+    def interrupt_publication(path, value):
+        if path.parent.name == 'cases' and 'operation' in value:
+            publication = 'case binding'
+        elif path.parent.name == 'completed-cases' and 'operation' not in value:
+            publication = 'Case settlement'
+        else:
+            publication = path.name if path.parent.name == round_id else ''
+        if publication == 'Case settlement' and value['case_id'] not in new_cases():
+            publication = ''
+        if publication in before:
+            before.remove(publication)
+        elif publication in after:
+            after.remove(publication)
+            put_record(path, value)
+        else:
+            return put_record(path, value)
+        pauses.append(publication)
+        raise BlockingIOError(f'Transient publication failure at {publication}')
+
+    def new_cases():
+        return {path.parent.name for path in (root / 'v5-cases').glob('*/submission.json')}
+
+    def interrupt_finish(path, value):
+        put_turn(path, value)
+        if path.name == 'outcome.json' and value.get('tool') == 'finish' and 'finish outcome' in after:
+            after.remove('finish outcome')
+            pauses.append('finish outcome')
+            assert not (study_directory(root) / 'terminal.json').exists()
+            raise BlockingIOError('Transient failure after the Finish outcome')
+
+    with monkeypatch.context() as boundary:
+        boundary.setattr(coordinator_study, 'put_record', interrupt_publication)
+        boundary.setattr(coordinator_agent, 'put_record', interrupt_finish)
+        status = _dispatch(Namespace(action='run', root=root))
+        for _ in range(len(before) + len(after) + 1):
+            if status['terminal'] is not None:
+                break
+            workflow = status['workflow']
+            assert workflow['checkpoint']['state'] == 'paused'
+            assert workflow['operator_interrupts'][0]['reason'] == 'transient_local_io'
+            assert _dispatch(Namespace(action='status', root=root))['workflow'] == workflow
+            assert _dispatch(Namespace(action='run', root=root))['workflow'] == workflow
+            status = _dispatch(Namespace(action='resume', root=root))
+    assert not before and not after
+    assert len(pauses) == 9
+    assert status['workflow']['checkpoint']['state'] == 'idle'
+    assert len(new_cases()) == 1
+    return status
+
+
+def _cancel_unpublished_submission(root, monkeypatch, submission, events, case_stages):
+    put_record = coordinator_study.put_record
+    round_id = retained_round().round_id
+    interrupted = False
+    owner_cancelled = Event()
+
+    def interrupt_binding(path, value):
+        nonlocal interrupted
+        matches = (path.parent.name == 'cases' and 'operation' in value if submission == 'case' else
+                   path.name == 'baseline-run.json' and path.parent.name == round_id)
+        if matches and not interrupted:
+            interrupted = True
+            raise BlockingIOError('Pause after native submission and before Coordinator binding')
+        put_record(path, value)
+        if path == study_directory(root) / 'cancel.json':
+            owner_cancelled.set()
+
+    monkeypatch.setattr(coordinator_study, 'put_record', interrupt_binding)
+    paused = _dispatch(Namespace(action='run', root=root))
+    assert interrupted and paused['workflow']['checkpoint']['state'] == 'paused'
+    assert not paused['active_children']
+    before = (list(events), list(case_stages))
+    if submission == 'baseline':
+        # Model an already paused run/status return still holding worker custody.
+        with ThreadPoolExecutor(max_workers=1) as operator:
+            with locked(study_directory(root) / '.worker.lock'):
+                cancellation = operator.submit(_dispatch, Namespace(action='cancel', root=root))
+                assert owner_cancelled.wait(timeout=5)
+                assert not cancellation.done()
+            cancellation.result(timeout=5)
+    else:
+        _dispatch(Namespace(action='cancel', root=root))
+    directory = study_directory(root) / 'rounds' / round_id
+    if submission == 'case':
+        record, = (directory / 'cases').glob('*.json')
+        native = root / 'v5-cases' / read_record(record)['case_id']
+        assert (native / 'cancel.json').is_file()
+    else:
+        native = root / read_record(directory / 'baseline-run.json')['run_id']
+        assert (native / 'v5-cancel.json').is_file()
+    resumed = _dispatch(Namespace(action='resume', root=root))
+    assert resumed['terminal']['reason'] == 'owner_cancelled'
+    assert not resumed['active_children']
+    assert (events, case_stages) == before
+    if submission == 'case':
+        assert read_record(native / 'result.json')['disposition'] == 'cancelled'
+    else:
+        assert read_record(directory / 'baseline-result.json')['state'] == 'cancelled'
+    assert _dispatch(Namespace(action='verify', root=root))['status']['terminal'] == resumed['terminal']
+
+
+def _scientific_payload(result):
+    cases = {identity: cohort for cohort, identities in result['cohorts'].items() for identity in identities}
+    mechanism = result['scientific_result']
+    observations = []
+    for case in result['cases']:
+        parent, child = case['baseline_proofs'], case['treatment_proofs']
+        assert [proof['target_id'] for proof in parent] == [proof['target_id'] for proof in child]
+        observations.append({**case, 'case_id': cases[case['case_id']],
+                             'baseline_proofs': [{k: v for k, v in proof.items() if k != 'target_id'} for proof in parent],
+                             'treatment_proofs': [{k: v for k, v in proof.items() if k != 'target_id'} for proof in child]})
+    return {'canonical': {key: result[key] for key in ('precommitment', 'verdict', 'guardrails', 'bounds', 'primary_metric')},
+            'mechanism': {**mechanism, 'histories': sorted(
+                (row | {'case_id': cases[row['case_id']]} for row in mechanism['histories']), key=lambda row: row['case_id'])},
+            'observations': sorted(observations, key=lambda row: row['case_id']),
+            'evidence_classification': result['comparison']['evidence_classification']}
 
 
 def assert_exact_pair_rejects_nonmatching_controls(root, result):

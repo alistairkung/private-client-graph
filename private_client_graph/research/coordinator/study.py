@@ -3,13 +3,14 @@
 from collections.abc import Callable
 from concurrent.futures import Executor, Future
 from datetime import datetime, timezone
+from decimal import Decimal
 from functools import cached_property
 from pathlib import Path
 from typing import Any
 
 from private_client_graph.research.agent_designs import get_agent_design
 from private_client_graph.research.benchmark_v5.case import (
-    cancel_case, case_result, case_status, continue_case, dispatch_case, preflight_case, submit_case,
+    CasePlan, cancel_case, case_result, case_status, continue_case, dispatch_case, preflight_case, submit_case,
 )
 from private_client_graph.research.benchmark_v5.comparison import (
     ComparisonPlan, ConfigurationChange, freeze_comparison, operational_changes,
@@ -27,7 +28,7 @@ from private_client_graph.research.benchmark_v5.retained_case import case_with_c
 from private_client_graph.research.benchmark_v5.snapshot import (
     SnapshotSelection, inspect_snapshot, load_cases, publish_snapshot, verify_snapshot,
 )
-from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, put_record, read_record
+from private_client_graph.research.benchmark_v5.storage import CaseCapacity, JournalIntegrityError, LiveAuthority, locked, put_record, read_record
 from private_client_graph.research.evidence_stage import (
     AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, AGENT_PEAK_PRICING, JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT,
     JUDGE_PRICING, _maximum,
@@ -38,7 +39,8 @@ from private_client_graph.research.semantic_evidence.assessment import Judge
 
 from .authority import (
     RSI_IMPLEMENTATION, Budget, CapacityError, Design, ProviderLimits, StudyPlan, available, dispatch_deadline, implementation_budget,
-    open_grant, provider_available, reserve_capacity, settle_capacity, settle_case_capacity, study_ledger, verify_capacity,
+    native_operation_identity, open_grant, provider_available, reserve_capacity, settle_capacity, settle_case_capacity,
+    study_ledger, verify_capacity,
 )
 from .contracts import CloseRound, Commission, Eligibility, RoundPlan, RoundRef, RunRef, Slot
 from .outcomes import round_result, round_summary
@@ -427,8 +429,13 @@ class Study:
                                                           reasoning=self.plan.interpretation)
         authority = reserve_capacity(self.root, key, case_plan.digest, bound, protected=needed, kind='case',
                                      protected_providers=protected_providers)
+        expected = native_operation_identity('case', key)
+        record = {'case_id': expected, 'request': action.model_dump(mode='json'), 'operation': key}
+        self._retain_submission_intent(directory, 'case', action.slot, case_plan.digest, record)
         identity = submit_case(self.root, case_plan, request_key=key, authority=authority)
-        put_record(path, {'case_id': identity, 'request': action.model_dump(mode='json'), 'operation': key})
+        if identity != expected:
+            raise JournalIntegrityError('Native Case submission changed its operation identity')
+        put_record(path, record)
         self.pending[identity] = dispatch_case(self.root, identity, self.case_provider, executor=self.executor)
         return {'case_id': identity, 'slot': action.slot, 'state': 'submitted',
                 'reserved': bound.model_dump(mode='json')}
@@ -440,12 +447,25 @@ class Study:
             return self._retain_completed_case(action, record, case_result(self.root, record['case_id']))
         return {'case_id': record['case_id'], **{key: status[key] for key in ('state', 'attempts')}}
 
+    def terminal_case_to_settle(self, round_id: str) -> Slot | None:
+        """Find native terminal Case work whose Coordinator settlement is still due."""
+        action = RoundRef(round_id=round_id)
+        directory, _ = self._round(action)
+        for slot in _round_pending_cases(directory):
+            pending = Slot(round_id=round_id, slot=slot)
+            if case_status(self.root, self.case_identifier(pending))['state'] == 'terminal':
+                return pending
+        return None
+
     def await_case(self, action: Slot) -> dict:
         directory, _ = self._round(action)
         record = self._case(action)
         if (directory / 'completed-cases' / f'{action.slot}.json').exists():
             return read_record(directory / 'completed-cases' / f'{action.slot}.json')
         identity = record['case_id']
+        if case_status(self.root, identity)['state'] == 'terminal':
+            self.pending.pop(identity, None)
+            return self._retain_completed_case(action, record, case_result(self.root, identity))
         future = self.pending.get(identity)
         if future is None:
             self.check_dispatch()
@@ -487,6 +507,8 @@ class Study:
             raise ValueError('Reconcile outstanding Cases before evaluation')
         if plan.intervention is not None:
             return self._evaluate_rsi(directory, plan)
+        if not (directory / 'snapshot.json').exists():
+            self.check_dispatch()
         snapshot = self._freeze_snapshot(directory, plan)
         baseline = self._run_arm(directory, plan, snapshot, 'baseline')
         if baseline is None:
@@ -708,9 +730,14 @@ class Study:
             self._require_time_for_run(plan.run_seconds)
         authority = reserve_capacity(self.root, key, native.digest, bound, protected=protected, kind='evaluation',
                                      protected_providers=protected_providers)
+        expected = native_operation_identity('evaluation', key)
+        record = {'run_id': expected, 'operation': key, 'usd_ceiling': str(request.max_usd),
+                  'plan_digest': native.digest, 'comparison': comparison}
+        self._retain_submission_intent(directory, 'evaluation', label, native.digest, record)
         identity = submit_evaluation(self.root, native, request_key=key, comparison=comparison, authority=authority)
-        put_record(directory / f'{label}-run.json', {'run_id': identity, 'operation': key,
-                   'usd_ceiling': str(request.max_usd), 'plan_digest': native.digest, 'comparison': comparison})
+        if identity != expected:
+            raise JournalIntegrityError('Native Evaluation submission changed its operation identity')
+        put_record(directory / f'{label}-run.json', record)
         self.check_dispatch()
         progress = evaluation_status(self.root, identity)
         if progress['state'] == 'pending':
@@ -879,6 +906,11 @@ class Study:
                 return self.await_case(Slot(round_id=directory.name, slot=slots[0]))
         return None
 
+    def _retain_submission_intent(self, directory: Path, kind: str, label: str, digest: str, record: dict) -> None:
+        if self.plan.spec.arh_runner == 'langgraph':
+            put_record(directory / 'submission-intents' / f'{record["operation"]}.json',
+                       {'kind': kind, 'label': label, 'digest': digest, 'binding': record})
+
     def reconcile_terminal(self) -> None:
         policy = self.plan.spec.rsi_study
         if policy is not None and policy.live is not None:
@@ -967,7 +999,7 @@ class Study:
         return read_record(directory / 'cases' / f'{action.slot}.json')
 
     def _operation_key(self, round_id: str, operation: str) -> str:
-        return value_digest([self.plan.digest, round_id, operation])[:32]
+        return _operation_key(self.plan, round_id, operation)
 
     def _check_designs(self, plan: RoundPlan) -> None:
         assert plan.baseline is not None and plan.treatment is not None
@@ -1198,6 +1230,72 @@ def study_status(root: Path) -> dict[str, Any]:
     return status
 
 
+def _operation_key(plan: StudyPlan, round_id: str, operation: str) -> str:
+    return value_digest([plan.digest, round_id, operation])[:32]
+
+
+def reconcile_interrupted_submissions(root: Path, plan: StudyPlan) -> None:
+    """Restore Coordinator bindings for submitted children before stopping dispatch."""
+    if not plan.spec.standalone_execution:
+        return
+    coordinator = study_directory(root)
+    directory = coordinator / 'rounds' / retained_round().round_id
+    for path in (directory / 'submission-intents').glob('*.json'):
+        intent = read_record(path)
+        kind, label, record = intent['kind'], intent['label'], intent['binding']
+        if kind == 'case':
+            action = Commission.model_validate(record['request'])
+            if (action.round_id, action.slot) != (directory.name, label):
+                raise JournalIntegrityError('Interrupted Case submission differs from its Coordinator slot')
+            operation = _operation_key(plan, directory.name, f'case-{action.slot}')
+            target = directory / 'cases' / f'{action.slot}.json'
+        elif kind == 'evaluation' and label in ('baseline', 'treatment'):
+            operation = _operation_key(plan, directory.name, label)
+            target = directory / f'{label}-run.json'
+        else:
+            raise JournalIntegrityError('Unknown interrupted native submission')
+        hold = read_record(coordinator / 'capacity' / f'{operation}.json')
+        if (path.stem != operation or record['operation'] != operation or hold['kind'] != kind
+                or hold['grant'] != plan.digest or hold['digest'] != intent['digest']):
+            raise JournalIntegrityError('Interrupted submission differs from its native capacity hold')
+        if target.exists():
+            if read_record(target) != record:
+                raise JournalIntegrityError('Native submission changed its retained Coordinator binding')
+            continue
+        if _recover_submitted_child(root, plan, kind, operation, record, hold):
+            put_record(target, record)
+
+def _recover_submitted_child(root: Path, owner: StudyPlan, kind: str, operation: str, record: dict, hold: dict) -> bool:
+    identity = native_operation_identity(kind, operation)
+    digest = hold['digest']
+    _, approval = open_grant(root)
+    authority = LiveAuthority(plan_digest=digest, task_cap=owner.spec.attempts, approval_reference=approval,
+                              staged_completion=owner.spec.staged_case_capacity)
+    if kind == 'case':
+        binding = root / 'v5-cases' / identity / 'submission.json'
+        if not binding.is_file():
+            return False
+        native = read_record(binding)
+        plan = CasePlan.model_validate(native['plan'])
+        bound = Budget.model_validate(hold['bound'])
+        authority = authority.model_copy(update={'case_capacity': CaseCapacity(
+            operation=operation, attempts=bound.attempts, usd=bound.usd)})
+        if (record['case_id'] == identity and native['plan_digest'] == plan.digest == digest
+                and LiveAuthority.model_validate(native['authority']) == authority):
+            return submit_case(root, plan, request_key=operation, authority=authority) == identity
+    else:
+        binding = root / identity / 'v5-binding.json'
+        if not binding.is_file():
+            return False
+        native_plan = EvaluationPlan.model_validate(read_record(binding))
+        if (record['run_id'] == identity and record['plan_digest'] == native_plan.digest == digest
+                and Decimal(record['usd_ceiling']) == native_plan.request.max_usd):
+            return submit_evaluation(root, native_plan, request_key=operation,
+                                     comparison=record['comparison'], authority=authority) == identity
+    raise JournalIntegrityError('Interrupted native submission differs from the retained operation identity')
+
+
+
 def cancel_study(root: Path, *, owner: bool = True, settle_implementation: bool = True) -> None:
     directory = study_directory(root)
     if owner:
@@ -1208,6 +1306,18 @@ def cancel_study(root: Path, *, owner: bool = True, settle_implementation: bool 
         plan, _ = open_grant(root)
         for key in implementation_jobs(directory):
             reconcile_implementation(root, directory, plan, key=key)
+    if owner:
+        plan, _ = open_grant(root)
+        if plan.spec.arh_runner == 'langgraph' and plan.spec.standalone_execution:
+            # Stop admission with the marker before waiting for worker custody.
+            with locked(directory / '.worker.lock'):
+                reconcile_interrupted_submissions(root, plan)
+                _cancel_native_children(root, directory)
+            return
+    _cancel_native_children(root, directory)
+
+
+def _cancel_native_children(root: Path, directory: Path) -> None:
     for child in _active_children(directory):
         if child['kind'] in {'rsi_implementation', 'rsi_graph'}:
             continue
@@ -1505,6 +1615,10 @@ def verify_study(root: Path) -> dict:
     settled = status['terminal'] is not None and status['terminal']['reason'] != 'integrity_stop'
     verify_capacity(root, grant, terminal=settled)
     notes = [read_record(path) for path in sorted((directory / 'turns').glob('*/research-note.json'))]
+    if grant.spec.arh_runner == 'langgraph':
+        from .arh_workflow import verify_scheduled_actions
+
+        verify_scheduled_actions(directory, grant, status['terminal'])
     result = {'status': status, 'rounds': rounds, 'research_notes': notes}
     if grant.spec.precommitment:
         from .agent import verify_precommitment

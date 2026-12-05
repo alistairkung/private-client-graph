@@ -21,7 +21,10 @@ worktrees had no outstanding tracked or untracked implementation edits.
 | [#302](https://github.com/alistairkung/private-client-graph/pull/302), `d9a3fa62` | Matched GPT-5.5 route and reasoning-only profile. Integrate #300 and #302 together with their ancestry. The scientific amendments and original assessments remain research evidence. |
 | `1d468d82`, `codex/standalone-benchmark-research` | Superseded staged probe and private balance snapshot. Retain the failure diagnosis and custody, with production handling in #291, #293 and the final execution stack. |
 | `1cd1d038`, `codex/deepseek-read-only-tool-batches` | Superseded provider-free batch prototype. Native Case coverage landed in #291. Coordinator remains single-action. |
-| RSI #303, #305, #306, #307 and #309 | Existing main lineage retained. Open RSI #310 and the poster worktree are separate workstreams. |
+| RSI #303, #305, #306, #307 and #309 | Existing main lineage retained. |
+| [#311](https://github.com/alistairkung/private-client-graph/pull/311), `cbfa2e24` | Native standalone consolidation. Original live grants and execution revisions remain the historical replay bindings. |
+| [#310](https://github.com/alistairkung/private-client-graph/pull/310), `4e6e239e` | Reviewed RSI integration. The Coordinator turn, private SQLite checkpoint, interrupt recovery and status projection provide shared infrastructure. |
+| [#312](https://github.com/alistairkung/private-client-graph/pull/312) | Opt-in ARH StateGraph for reasoning-only precommitment and retained standalone execution. Native scientific authority and historical commitments retain their original custody. [Implementation and verification](../../design/arh-langgraph-migration.md) |
 
 ## Integration dependencies
 

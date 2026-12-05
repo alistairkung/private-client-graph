@@ -105,6 +105,28 @@ preservation outcomes. A missing graph can warrant an inconclusive study even
 when the pooled Graph F1 delta is positive. Any post-result exploratory analysis
 is labelled separately from precommitted tests.
 
+## Runner selection and operation
+
+Standalone studies use the native Coordinator by default. Set
+`arh_runner: langgraph` before preflight to opt a fresh reasoning-only
+precommitment or retained standalone execution grant into the ARH StateGraph.
+The approved grant binds the runner and reviewed revision for its lifetime.
+Use the same private study root and approved checkout for `run`, `status`,
+`resume`, `cancel`, and `verify`.
+
+The StateGraph schedules Coordinator turns, terminal Case settlement and
+already committed paired Evaluation. The Coordinator retains scientific
+judgment, independent review retains approval, and native services retain
+qualification, scoring, provider reservations and settlement. `status`
+projects scheduler position, interrupts and native operation balances. Use
+`resume` to acknowledge an operator pause. Cancellation stops admission before
+reconciling submitted work. Native request identity and receipts govern recovery
+and account for uncertain attempts.
+
+The opt-in runner has provider-free parity and recovery evidence. Live
+validation requires a separately reviewed and authorized prospective grant.
+[Architecture, implementation and status examples](../design/arh-langgraph-migration.md)
+
 ## Authority, cancellation and replay
 
 Preview the native plan and review its digest from a clean revision. Authorize

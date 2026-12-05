@@ -19,7 +19,10 @@ from private_client_graph.research.evidence_stage import AGENT_OUTPUT_LIMIT
 from private_client_graph.research.provider import invoke_deepseek
 
 from .agent import run_study
-from .authority import REPOSITORY, RSI_IMPLEMENTATION, StudySpec, authorize_study, dispatch_deadline, open_grant, preview_study, verify_study_inputs
+from .authority import (
+    REPOSITORY, RSI_IMPLEMENTATION, StudySpec, arh_operation_status, authorize_study, dispatch_deadline, open_grant,
+    preview_study, verify_study_inputs,
+)
 from .deepseek_reasoning import DeepSeekReasoning
 from .rsi_implementation import ImplementationTransport, coding_status
 from .rsi_live_graphs import LiveGraphTransport
@@ -70,7 +73,7 @@ def _dispatch(args: argparse.Namespace) -> dict:
     _clean_checkout()
     plan, _ = open_grant(args.root)
     resume = args.action == 'resume'
-    if resume and plan.spec.rsi_runner != 'langgraph':
+    if resume and not plan.spec.uses_langgraph:
         raise ValueError('Use run to continue a native study')
     env_file = getattr(args, 'env_file', REPOSITORY / '.env').expanduser().absolute()
     candidate_policy = plan.spec.rsi_study or plan.spec.rsi_implementation
@@ -82,8 +85,9 @@ def _dispatch(args: argparse.Namespace) -> dict:
     if plan.spec.precommitment:
         if not router_key:
             raise ValueError('The precommitment checkpoint requires its authorized OpenRouter credential')
-        return run_study(args.root, reason=OpenRouter(router_key), case_provider=_disabled_checkpoint_dispatch,
-                         candidate=_disabled_checkpoint_dispatch)
+        status = run_study(args.root, reason=OpenRouter(router_key), case_provider=_disabled_checkpoint_dispatch,
+                           candidate=_disabled_checkpoint_dispatch, resume=resume)
+        return _operator_status(args.root, status) if plan.spec.uses_langgraph else status
     fixed = plan.spec.rsi_study is not None and plan.spec.rsi_study.live is not None
     direct_reasoning = plan.reasoning_provider == 'deepseek' or plan.spec.coding_only_root
     if not deepseek_key or (not router_key and not (plan.spec.coding_only_root or direct_reasoning and fixed)):
@@ -106,6 +110,13 @@ def _operator_status(root: Path, status: dict) -> dict:
     if plan.spec.coding_only_root:
         status['coding'] = coding_status(root, study_directory(root), plan, RSI_IMPLEMENTATION)
         status['dispatch_deadline'] = dispatch_deadline(root, plan).isoformat()
+    elif plan.spec.arh_runner == 'langgraph':
+        from .arh_workflow import workflow_status as arh_status
+
+        status['workflow'] = arh_status(study_directory(root), plan, status['terminal'])
+        status['workflow']['dispatch_deadline'] = dispatch_deadline(root, plan).isoformat()
+        status['workflow']['round_id'] = next(iter(status['rounds']), None)
+        status['workflow']['operations'] = arh_operation_status(root)
     elif plan.spec.rsi_runner == 'langgraph':
         from .rsi_workflow import workflow_status
 
