@@ -80,7 +80,7 @@
           },
           "replayed_receipts": 78,
           "case_result": {
-            "path_in_authorized_pair": "pcg-reflection-pilot-authorized-119ae4cf/control/v5-cases/b8e3ae73a944985ea713e40f4e8a6e3b/result.json",
+            "path_in_authorized_pair": "control/v5-cases/b8e3ae73a944985ea713e40f4e8a6e3b/result.json",
             "sha256": "c29d22d9a80c8d9014d9b317eceb66b3998ddb528f1308c6c0df5d40f41b5598"
           }
         },
@@ -145,7 +145,7 @@
           },
           "replayed_receipts": 22,
           "case_result": {
-            "path_in_authorized_pair": "pcg-reflection-pilot-authorized-119ae4cf/progress/v5-cases/c614c777e542e711d01bac49491395f4/result.json",
+            "path_in_authorized_pair": "progress/v5-cases/c614c777e542e711d01bac49491395f4/result.json",
             "sha256": "fec59d2abe2a804b0ba09fe24dc376ff0b05c8906dbe09312ec957b2a784a8a4"
           }
         }
@@ -234,7 +234,7 @@
           },
           "replayed_receipts": 54,
           "case_result": {
-            "path_in_authorized_pair": "pcg-signed-appointment-authorized-c90b652c/control/v5-cases/1620d9e8d772c0bcb307f35611254e85/result.json",
+            "path_in_authorized_pair": "control/v5-cases/1620d9e8d772c0bcb307f35611254e85/result.json",
             "sha256": "33ca55d1cd1ceb3749d83dd2ee9d59ad9dcfa7ff0f88ca1f5d5a98e6695c56fa"
           }
         },
@@ -316,7 +316,7 @@
           },
           "replayed_receipts": 50,
           "case_result": {
-            "path_in_authorized_pair": "pcg-signed-appointment-authorized-c90b652c/progress/v5-cases/c34f1f15af39d365d8b7bfbe6e123389/result.json",
+            "path_in_authorized_pair": "progress/v5-cases/c34f1f15af39d365d8b7bfbe6e123389/result.json",
             "sha256": "af335c4491275bf8aab3d335d8302074b97925d9f05c55a7aa75fd9406b865ba"
           }
         }
@@ -393,7 +393,7 @@
           },
           "replayed_receipts": 50,
           "case_result": {
-            "path_in_authorized_pair": "pcg-conditional-retirement-authorized-135846af/progress/v5-cases/7a0ddaade48293a07612d157a37186b5/result.json",
+            "path_in_authorized_pair": "progress/v5-cases/7a0ddaade48293a07612d157a37186b5/result.json",
             "sha256": "0c57ca00da9decde6b5d89ffe61050739d60ba91fde4e572150eb20f72f505d3"
           }
         },
@@ -453,7 +453,7 @@
           },
           "replayed_receipts": 17,
           "case_result": {
-            "path_in_authorized_pair": "pcg-conditional-retirement-authorized-135846af/control/v5-cases/7c40dd226e0fae329750c8eabadb597e/result.json",
+            "path_in_authorized_pair": "control/v5-cases/7c40dd226e0fae329750c8eabadb597e/result.json",
             "sha256": "8956dd07d2aedc13cd7c843150da91a22c5b98ea47b66ff9cb655d868fc1e4ff"
           }
         }
