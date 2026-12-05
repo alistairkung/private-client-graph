@@ -22,7 +22,8 @@ The editorial Flow-led A0 composition is the selected working baseline. Each sec
 
 | Act | Status | Draft and decision |
 | --- | --- | --- |
-| I · Build | **Revised · awaiting final approval** | [Standalone proof and source](sections/build/README.md). Review the client-continuity copy, interview annotation and larger Evergreen graph paired with its Evidence at 793 × 305 mm. [Editorial lanes](diagrams/architecture/pilots/README.md) is the approved diagram style. |
+| I · Build | **Provisionally approved** | [Standalone proof and source](sections/build/README.md) at 793 × 305 mm. [Editorial lanes](diagrams/architecture/pilots/README.md) is the approved diagram style. |
+| II.A · Evaluation methodology | **Drafted · awaiting approval** | [Standalone proof, source and space budget](sections/evaluate-methodology/README.md) at 793 × 239 mm. Review the v4 B1 proof and population, the distinct v5 qualification profile, and the human-led feedback loop. |
 
 ## Open scientific measurements
 
