@@ -213,8 +213,7 @@ def inspect_round(study: Study, action: InspectRound) -> dict:
             diagnostic[label] = case_failure_evidence(row)
     if policy is not None:
         diagnostic.update(case_index=action.index, case_count=len(result['cases']))
-    profile = study.plan.spec.standalone_execution
-    if profile and profile.decision_context:
+    elif (profile := study.plan.spec.standalone_execution) is not None and profile.decision_context:
         identity = case['case_id']
         scientific = result['scientific_result']
         history = next((row for row in scientific.get('histories', ()) if row['case_id'] == identity), None)
