@@ -222,6 +222,7 @@ class CampaignContinuation(Contract):
 
     source_selections: Digest
     decision_requests: int = Field(default=3, ge=2, le=4)
+    rejected_selection: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class CampaignPolicy(Contract):

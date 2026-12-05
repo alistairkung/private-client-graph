@@ -30,9 +30,12 @@ from test_semantic_evidence import _response
 
 @pytest.mark.parametrize('scenario', (
     'adapt', 'resume', 'cancel', 'decline', 'deadline', 'spending_limit', 'integrity', 'recovery_exhausted', 'continuation',
+    'selection_recovery', 'selection_recovery_decline',
 ))
 def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
     root = tmp_path / 'study'
+    selection_recovery = scenario.startswith('selection_recovery')
+    retained_campaign = scenario == 'continuation' or selection_recovery
     tmp_path.chmod(0o700)
     custody, _, _ = v4_archive
     scope = publish_snapshot(root, SnapshotSelection(v4_development=('v4_a0',),
@@ -50,7 +53,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
                            judge_calls_per_architecture=8, evaluation_seconds=60, max_rounds=2, campaign=campaign)
     policy = RsiStudyPolicy(mode='fixed', fixed_snapshot=scope.digest, repository=template.repository,
                             baseline=baseline, baseline_tree=template.parent_tree, image=template.image,
-                            regression_tests=3, implementation_attempts=12 if scenario == 'continuation' else 2,
+                            regression_tests=3, implementation_attempts=12 if retained_campaign else 2,
                             live=live, coding_profile='compacting-v1',
                             standing=StandingRequirements(graph_f1=0, evidence_adjusted_f1=0, maximum_unavailable=0))
     spec = _authorization(root, policy, reasoning_profile=DIRECT_PROFILE, attempts=43 if scenario == 'spending_limit' else 200,
@@ -72,11 +75,12 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
         edits[_APPLICATION] = f'VALUE = {len(coding)}\n'.encode()
 
     _stubs(monkeypatch, edits=edits,
-           after_delivery=(lambda: None) if scenario == 'continuation' else mark_coding_attempt)
+           after_delivery=(lambda: None) if retained_campaign else mark_coding_attempt)
 
     cycle = -1
     design_calls = 0
     continuing = False
+    correcting_selection = False
 
     def reason_action(data):
         nonlocal cycle, design_calls
@@ -87,13 +91,33 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
         if 'decide_research' in tools and continuing:
             assert set(payload['prior_analyses']) == set(payload['prior_team_decisions']) == {'cycle-0', 'cycle-1'}
             prior = payload['last_tool_result']
-            if prior:
+            proposal_id, decision, evidence = 'cycle-1', 'select', ['comparison']
+            if correcting_selection:
+                properties = data['tools'][0]['function']['parameters']['properties']
+                assert properties['evidence']['items']['enum'] == ['comparison', 'cycle-0', 'cycle-1']
+                assert properties['proposal_id']['anyOf'][0]['enum'] == ['cycle-1']
+                retained = payload['retained_rejected_selection']
+                assert retained['submission']['proposal_id'] == 'cycle-1'
+                assert retained['submission']['rationale'] == 'Continue the unchanged bounded contrast.'
+                assert retained['submission']['evidence'] == ['comparison', 'case-v4_a0']
+                issue = (prior or retained['feedback'])['validation_feedback']['issues'][0]
+                assert issue['field'] == 'evidence' and issue['code'] == 'unknown_evidence_reference'
+                assert all(handle in issue['message'] for handle in ('case-v4_a0', 'comparison', 'cycle-0', 'cycle-1'))
+                if not prior:
+                    evidence.append('case-v4_a0')
+                elif scenario == 'selection_recovery_decline':
+                    proposal_id, decision = None, 'decline'
+            elif selection_recovery:
+                evidence.append('case-v4_a0')
+            elif not prior:
+                proposal_id = 'unapproved'
+            else:
                 assert prior['status'] == 'rejected'
                 assert prior['validation_feedback']['issues'][0]['code'] == 'unknown_retained_contrast'
-            return call('decide_research', decision='select', proposal_id='cycle-1' if prior else 'unapproved',
+            return call('decide_research', decision=decision, proposal_id=proposal_id,
                         interpretation='The earlier baseline comparison remains informative.',
                         rationale='Continue the unchanged bounded contrast.',
-                        alternatives_considered='Decline the other contrast.', evidence=['comparison'])
+                        alternatives_considered='Decline the other contrast.', evidence=evidence)
         if 'submit_implementation_review' in tools:
             assert set(payload) == {'grant', 'round_commitment', 'intervention', 'contrast', 'admission',
                                     'candidate', 'parent', 'sealed_diff', 'last_tool_result'}
@@ -102,7 +126,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
                             discrepancies=[])
             assert len(data['messages']) == 2 or scenario == 'spending_limit'
             wrong = ((cycle == 0 and len(coding) == 1) or (scenario == 'recovery_exhausted' and cycle == 1)
-                     or (scenario == 'continuation' and not continuing))
+                     or (retained_campaign and not continuing))
             return call('submit_implementation_review', verdict='unfaithful' if wrong else 'faithful',
                         rationale='Review the sealed candidate against its planned contrast.',
                         discrepancies=['The change does not yet implement the requested contrast.'] if wrong else [])
@@ -115,7 +139,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
         if 'delegate_research' in tools:
             cycle += 1
             prefix = payload['history']
-            if scenario == 'continuation' and cycle == 1:
+            if retained_campaign and cycle == 1:
                 assert prefix['prior_rounds'][0]['hypothesis_disposition'] == 'untested'
                 return call('delegate_research', analysis_objective='Review the unsuccessful coding.',
                             design_objective='Consider an alternative comparison against the baseline.')
@@ -126,7 +150,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
             return call('delegate_research', analysis_objective='Interpret the graph failures.',
                         design_objective='Seek a discriminating fixed-roster intervention.')
         if 'submit_analysis' in tools:
-            if scenario != 'continuation' and cycle == 1 and 'read_team_evidence' in tools and 'read_team_evidence' not in research:
+            if not retained_campaign and cycle == 1 and 'read_team_evidence' in tools and 'read_team_evidence' not in research:
                 handle = next(handle for handle, label in payload['evidence_labels'].items()
                               if handle.startswith('candidate-code-') and label == _APPLICATION)
                 assert 'candidate-patch' in payload['available_evidence']
@@ -142,7 +166,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
             proposal = intervention_plan() | {'round_id': f'cycle-{cycle}', 'run_seconds': 60, 'judge_calls': 8,
                                                'outcome': {'metric': 'graph_f1', 'support_at_least': 0.01,
                                                            'disconfirm_at_most': 0}}
-            if scenario != 'continuation' and cycle == 1:
+            if not retained_campaign and cycle == 1:
                 proposal['intervention'].update(parent='candidate:cycle-0', comparator='incumbent',
                                                 parent_rationale='Use the admitted branch for a competing contrast.')
             if design_calls == 1 and scenario != 'decline':
@@ -196,7 +220,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
         graphs.append(runtime.candidate)
         body = {'model': model, 'messages': [{'role': 'user', 'content': 'Bound documentary input.'}]}
         reply = completion(body)
-        if scenario == 'continuation':
+        if retained_campaign:
             rows = _candidate_rows() if continuing else _candidate_rows()[:1]
         else:
             rows = _candidate_rows() if cycle == 1 else []
@@ -260,11 +284,31 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
         assert status['terminal']['reason'] == ('no_useful_action' if scenario == 'decline' else 'limits_reached')
         assert not result['rounds']
         return
-    if scenario == 'continuation':
+    if retained_campaign:
         assert all(row['hypothesis_disposition'] == 'untested' for row in result['campaign']['cycles'])
         assert len(result['campaign']['selections']) == 2 and graphs == [baseline]
         next_root = _prepare_retained_campaign(root, tmp_path, scope, custody, spec, result)
         continuing = True
+        if selection_recovery:
+            stopped_root = next_root
+            stopped_status = cli._dispatch(Namespace(action='run', root=stopped_root, env_file=env_file))
+            assert stopped_status['terminal']['reason'] == 'progress_limit'
+            assert len(coding) == before[1] and graphs == [baseline]
+            stopped_report = cli._dispatch(Namespace(action='verify', root=stopped_root))
+            assert stopped_report['campaign']['selections'][0]['state'] == 'exhausted'
+            stopped_owner, _ = open_grant(stopped_root)
+            next_root = _prepare_retained_campaign(stopped_root, tmp_path, scope, custody, stopped_owner,
+                                                  stopped_report, correction=True)
+            correcting_selection = True
+            before = len(research), len(coding), len(graphs), len(judgments)
+            if scenario == 'selection_recovery_decline':
+                status = cli._dispatch(Namespace(action='run', root=next_root, env_file=env_file))
+                assert status['terminal']['reason'] == 'no_useful_action' and not status['rounds']
+                assert len(coding) == before[1] and graphs == [baseline]
+                declined = cli._dispatch(Namespace(action='verify', root=next_root))
+                assert declined['campaign']['selections'][0]['state'] == 'declined'
+                assert cli._dispatch(Namespace(action='verify', root=stopped_root)) == stopped_report
+                return
         _exercise_progress_relay(monkeypatch, mark_coding_attempt)
         assert cli._dispatch(Namespace(action='run', root=next_root, env_file=env_file))['terminal']['reason'] == 'limits_reached'
         verified = cli._dispatch(Namespace(action='verify', root=next_root))
@@ -282,10 +326,14 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
         replayed = cli._dispatch(Namespace(action='run', root=next_root, env_file=env_file))
         assert replayed['terminal']['rounds'] == ['cycle-1'] and len(coding) - before[1] == 12
         owner, _ = open_grant(next_root)
-        competing = preview_study(owner.spec.model_copy(update={'dispatch_window_seconds': 11_999}))
+        competing = preview_study(owner.spec.model_copy(update={
+            'dispatch_window_seconds': owner.spec.dispatch_window_seconds - 1,
+        }))
         with pytest.raises(JournalIntegrityError, match='already transferred'):
             verify_study_inputs(next_root, competing)
         assert cli._dispatch(Namespace(action='verify', root=root)) == result
+        if selection_recovery:
+            assert cli._dispatch(Namespace(action='verify', root=stopped_root)) == stopped_report
         return
     assert result['campaign']['cycles'][0]['incumbent'] == baseline
     assert result['campaign']['cycles'][0]['hypothesis_disposition'] == 'refuted'
@@ -379,16 +427,19 @@ def _exercise_progress_relay(monkeypatch, mark_coding_attempt):
     monkeypatch.setattr(implementation, 'run_opencode', run_opencode)
 
 
-def _prepare_retained_campaign(root, tmp_path, scope, custody, source, original_report):
+def _prepare_retained_campaign(root, tmp_path, scope, custody, source, original_report, *, correction=False):
     from private_client_graph.research.benchmark_v5.evidence import assessment_directory
     from private_client_graph.research.benchmark_v5.protected_rsi import BaselineRecovery
     from private_client_graph.research.coordinator.rsi_baseline_recovery import source_receipt_digest
-    from private_client_graph.research.coordinator.rsi_campaign_continuation import campaign_source_clock
+    from private_client_graph.research.coordinator.authority import available
+    from private_client_graph.research.coordinator.rsi_campaign_continuation import (
+        campaign_source_clock, retained_selection_rejection,
+    )
     from private_client_graph.research.coordinator.rsi_contracts import CampaignContinuation
     from private_client_graph.research.semantic_evidence.assessment import _reuse_judgments, open_plan
     from private_client_graph.rsi.git_store import git
 
-    target = tmp_path / 'next-study'
+    target = tmp_path / ('corrected-study' if correction else 'next-study')
     assert publish_snapshot(target, scope.selection, v4_custody=custody) == scope
     old = source.spec.rsi_study
     base = study_directory(root)
@@ -401,16 +452,26 @@ def _prepare_retained_campaign(root, tmp_path, scope, custody, source, original_
         source_receipts=source_receipt_digest(evidence), source_result=checksum((base/'fixed-baseline/baseline-result.json').read_bytes()),
         source_terminal=checksum((base/'terminal.json').read_bytes()), reused_judgments=len(valid),
         payable_judgments=0, carried_judgments=len(invalid), source_clock=campaign_source_clock(root))
-    repo = tmp_path / 'fresh-candidate'
+    repo = tmp_path / ('corrected-candidate' if correction else 'fresh-candidate')
     repo.mkdir()
     git(repo, 'init', '--quiet')
     git(repo, 'fetch', '--no-tags', str(old.repository), old.baseline)
     git(repo, 'checkout', '--detach', 'FETCH_HEAD')
     git(repo, 'tag', 'experiment-baseline')
-    continuation = CampaignContinuation(source_selections=value_digest(original_report['campaign']['selections']))
+    if correction:
+        _, rejected_digest, _ = retained_selection_rejection(root, source)
+        continuation = old.live.campaign.continuation.model_copy(update={
+            'rejected_selection': rejected_digest, 'decision_requests': 2,
+        })
+    else:
+        continuation = CampaignContinuation(source_selections=value_digest(original_report['campaign']['selections']))
     campaign = old.live.campaign.model_copy(update={'root':target, 'continuation': continuation})
     live = old.live.model_copy(update={'max_rounds': 1, 'campaign': campaign, 'baseline_recovery': recovery})
     policy = old.model_copy(update={'live': live, 'repository': repo, 'coding_profile': 'progress-v1'})
-    _authorization(target, policy, reasoning_profile=DIRECT_PROFILE, attempts=100, max_usd='20',
-                   provider_limits=ProviderLimits(deepseek=20), deadline=None, dispatch_window_seconds=12_000)
+    remaining = available(root, source)
+    attempts = remaining.attempts if correction else 100
+    usd = remaining.usd if correction else 20
+    _authorization(target, policy, reasoning_profile=DIRECT_PROFILE, attempts=attempts, max_usd=str(usd),
+                   provider_limits=ProviderLimits(deepseek=usd), deadline=None,
+                   dispatch_window_seconds=11_000 if correction else 12_000)
     return target

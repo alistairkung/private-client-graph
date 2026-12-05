@@ -40,7 +40,9 @@ def recovery_source(root: Path, owner: StudyPlan, snapshot: Snapshot, recovery: 
         _verify_source_study(source, ledger / 'coordinator', original, owner, recovery)
         policy = owner.spec.rsi_study
         assert policy is not None and policy.live is not None
-        if policy.live.campaign and policy.live.campaign.continuation:
+        if policy.live.campaign and (continuation := policy.live.campaign.continuation):
+            if continuation.rejected_selection:
+                return _verify_source_evaluation(source, snapshot, recovery, True)
             return _verify_source_evaluation(source, snapshot, recovery, False, direct_settled=True)
         return _verify_source_evaluation(source, snapshot, recovery,
                                          policy.live.retry_untested_round is not None or policy.live.decision_continuation is not None
