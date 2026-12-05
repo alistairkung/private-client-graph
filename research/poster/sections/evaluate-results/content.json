@@ -10,5 +10,5 @@
     ["Knowledge Retrieval and Resource Aware Optimization", "Dense RAG kept similar quality, cut provider cost and ran longer with local embeddings. It remains the leading deployment candidate. All retrieval variants failed Q8."]
   ],
   "tradeoff_notes": "Whole architectures, equal-arm means. Horizontal caps show cost bounds, right arrows start at known subtotals, and vertical caps show unresolved Evidence credit.",
-  "live_note": "The initial Dense attempt stopped in Discovery. This revised-prompt comparison measures exact citation matches and observed elapsed time. Practitioner utility remains unmeasured."
+  "live_note": "The initial Dense attempt failed in Discovery. Practitioner utility remains unmeasured."
 }

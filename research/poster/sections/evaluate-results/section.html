@@ -19,11 +19,14 @@
     <section class="quality" data-region="Architecture quality and findings">
       <h2>Quality across agentic design patterns</h2>
       <figure><img src="figures/architecture-quality.svg" alt="Evidence-Adjusted F1 appears first with solid bars. Graph F1 follows with translucent bars. The chart includes graph delivery and all 14 designs, grouped by pattern family. The numbered rows are also the scatter plot key."></figure>
-      <aside class="proof-callout" aria-label="Proof Completion finding">
-      <strong>48.6% → 70.4%</strong>
-      <div><h3>Proof Completion</h3><p>Hackathon Baseline → full-context Hybrid Reconciliation</p></div>
-    </aside>
       <div class="findings"><p><strong>Parallelization and Multi-Agent Collaboration.</strong> Discovery lost graph quality. Hybrid Reconciliation recovered most of it and improved documentary proof.</p><p><strong>Reflection.</strong> Pruning removed supported relationships. Evidence Completeness yielded small potential gains.</p><p><strong>Knowledge Retrieval and Resource Aware Optimization.</strong> Dense RAG kept similar quality, cut provider cost and ran longer with local embeddings. It remains the leading deployment candidate. All retrieval variants failed Q8.</p></div>
+      <aside class="live-note" aria-labelledby="live-title">
+      <h3 id="live-title">Live U8 · synthetic 65-Source Matter</h3>
+      <p>Both recovered 6/6 relationships. Standard → Dense RAG matched
+        6/87 → 15/87 exact citations.
+        Observed time to private result was 2.25 → 22.56 s.</p>
+      <p>The initial Dense attempt failed in Discovery. Practitioner utility remains unmeasured.</p>
+    </aside>
     </section>
     <section class="tradeoffs" data-region="Architecture cost and latency">
       <h2>Quality and resource trade-offs</h2>
@@ -35,14 +38,18 @@
       </div>
     </section>
   </div>
-  <section class="live" data-region="Live U8 application comparison">
-    <header><h2>Live application validation</h2><p>Synthetic 65-Source U8 Matter · Standard → Dense RAG</p></header>
-    <div class="live-measures">
-      <div><strong>6/6</strong><p>Adjudicated relationships recovered by both</p></div>
-      <div><strong>6/87 → 15/87</strong><p>Exact reference citation matches</p></div>
-      <div><strong>2.25 → 22.56 s</strong><p>Observed time to private result</p></div>
-    </div>
-    <p class="live-note">The initial Dense attempt stopped in Discovery. This revised-prompt comparison measures exact citation matches and observed elapsed time. Practitioner utility remains unmeasured.</p>
+  <section class="benchmark" data-region="Benchmark v4 documentary gains">
+    <header><h2>Documentary quality across Benchmark v4</h2>
+      <p>Hackathon Baseline → full-context Hybrid Reconciliation · Matched arms A and B · 34 qualified Conditions per arm</p></header>
+    <div class="benchmark-measures"><div><strong>+3.62 pp</strong>
+        <div class="benchmark-detail"><h3>Evidence-Adjusted F1</h3><p>80.56% → 84.18%</p></div>
+      </div><div><strong>+21.83 pp</strong>
+        <div class="benchmark-detail"><h3>Proof Completion</h3><p>48.59% → 70.42%</p></div>
+      </div><div><strong>+30.19 to +30.53 pp</strong>
+        <div class="benchmark-detail"><h3>Multi-Source Coverage</h3><p>32.69% → 62.89–63.22%</p></div>
+      </div></div>
+    <p class="benchmark-note">Documentary quality improved while Graph F1 stayed broadly comparable (87.15% → 86.26%).
+      The Multi-Source range reflects unresolved semantic credit. Deltas use unrounded scores.</p>
   </section>
 </main>
 </body>

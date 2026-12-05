@@ -32,43 +32,39 @@ h2 { color: var(--forest); font-size: 25pt; line-height: 1.08; font-weight: 600;
 h3 { color: var(--forest); font-size: 21pt; line-height: 1.1; font-weight: 600; }
 img { display: block; width: 100%; height: auto; }
 .charts h2 { margin-block-end: 2mm; }
-.proof-callout {
-  display: flex;
-  align-items: center;
-  gap: 9mm;
-  margin-block: 2mm 3.5mm;
-  padding: 3mm 5mm;
-  background: var(--frame);
-}
-.proof-callout strong {
-  color: var(--forest);
-  font-size: 36pt;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: -.03em;
-  white-space: nowrap;
-}
-.proof-callout p { font-size: 16pt; color: var(--muted); }
 .findings, .coverage { display: grid; gap: 1.4mm; }
+.findings { margin-block-start: 2.3mm; }
 .findings strong { color: var(--forest); font-weight: 600; }
 .tradeoffs figure + figure { margin-block-start: 3mm; }
 .coverage { font-size: 16pt; color: var(--muted); margin-block-start: 2mm; }
-.live {
+.live-note {
   border-block-start: .4mm solid var(--rule);
-  padding-block-start: 2mm;
+  margin-block-start: 3mm;
+  padding-block-start: 1.4mm;
+  font-size: 15.5pt;
 }
-.live header { display: flex; align-items: baseline; gap: 7mm; margin-block-end: 3mm; }
-.live header p { font-size: 18pt; color: var(--muted); }
-.live-measures { display: grid; grid-template-columns: .9fr 1fr 1.1fr; column-gap: 14mm; }
-.live-measures strong {
+.live-note h3 { font-size: 18pt; margin-block-end: .8mm; }
+.live-note p + p { margin-block-start: .7mm; color: var(--muted); }
+
+.benchmark {
+  border-block-start: .5mm solid var(--action);
+  background: var(--frame);
+  padding: 2mm 5mm 1.4mm;
+}
+.benchmark header { display: flex; align-items: baseline; gap: 7mm; margin-block-end: 2mm; }
+.benchmark header p { font-size: 17pt; color: var(--muted); }
+.benchmark-measures { display: grid; grid-template-columns: 1fr 1fr 1.2fr; column-gap: 14mm; }
+.benchmark-measures strong {
   color: var(--forest);
   font-size: 36pt;
   font-weight: 600;
   line-height: .96;
   letter-spacing: -.025em;
 }
-.live-measures p { font-size: 16.5pt; }
-.live-note { color: var(--muted); font-size: 16pt; margin-block-start: 2mm; }
+.benchmark-detail { display: flex; align-items: baseline; gap: 4mm; margin-block-start: 1mm; }
+.benchmark-measures h3 { font-size: 18pt; }
+.benchmark-measures p { font-size: 16.5pt; color: var(--muted); }
+.benchmark-note { color: var(--muted); font-size: 16pt; margin-block-start: 1.5mm; }
 
 @media print {
   html, body { width: var(--sheet-width); height: var(--sheet-height); }

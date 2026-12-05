@@ -1,24 +1,55 @@
 """Assemble the standalone Section II.B print module with values from M1/M2."""
 
+from decimal import Decimal
 from html import escape
 import json
 from pathlib import Path
 
 from draw_results import EAF, HYBRID, design_rows, load_data, paired_u8
-from quantitative_data import PROOF
+from quantitative_data import GRAPH, MULTI, PROOF
 
 HERE = Path(__file__).resolve().parent
 
 
-def proof_callout(rows):
+def score_bounds(design, metric):
+    score = design["scores"][metric]
+    return Decimal(str(score["lower"])), Decimal(str(score["upper"]))
+
+
+def score_label(bounds):
+    lower, upper = bounds
+    return f"{lower:.2%}" if lower == upper else f"{lower * 100:.2f}–{upper * 100:.2f}%"
+
+
+def benchmark_strip(rows, data):
     designs = {row["design_id"]: row for _, row in rows}
-    baseline, hybrid = (designs[key]["scores"][PROOF] for key in ("extractor-v1", HYBRID))
-    if baseline["lower"] != baseline["upper"] or hybrid["lower"] != hybrid["upper"]:
-        raise ValueError("The proof callout requires settled Proof Completion for both designs.")
-    return f"""<aside class="proof-callout" aria-label="Proof Completion finding">
-      <strong>{baseline["lower"]:.1%} → {hybrid["lower"]:.1%}</strong>
-      <div><h3>Proof Completion</h3><p>Hackathon Baseline → full-context Hybrid Reconciliation</p></div>
-    </aside>"""
+    baseline, hybrid = (designs[key] for key in ("extractor-v1", HYBRID))
+    arms = {arm["run_id"]: arm for arm in data["architecture"]["arms"]}
+    baseline_scope, hybrid_scope = (
+        {arms[key]["arm"]: arms[key]["qualified_graph"]["inputs"] for key in design["arms"]}
+        for design in (baseline, hybrid)
+    )
+    if baseline_scope != hybrid_scope or set(baseline_scope) != {"A", "B"} or len(set(baseline_scope.values())) != 1:
+        raise ValueError("The headline comparison requires matched qualified arms.")
+    conditions = baseline_scope["A"]
+
+    metrics = []
+    for metric, title in ((EAF, "Evidence-Adjusted F1"), (PROOF, "Proof Completion"), (MULTI, "Multi-Source Coverage")):
+        before, after = (score_bounds(design, metric) for design in (baseline, hybrid))
+        lower, upper = (after[0] - before[1]) * 100, (after[1] - before[0]) * 100
+        gain = f"{lower:+.2f}" if lower == upper else f"{lower:+.2f} to {upper:+.2f}"
+        metrics.append(f"""<div><strong>{gain} pp</strong>
+        <div class="benchmark-detail"><h3>{title}</h3><p>{score_label(before)} → {score_label(after)}</p></div>
+      </div>""")
+
+    graph_before, graph_after = (score_label(score_bounds(design, GRAPH)) for design in (baseline, hybrid))
+    return f"""<section class="benchmark" data-region="Benchmark v4 documentary gains">
+    <header><h2>Documentary quality across Benchmark v4</h2>
+      <p>Hackathon Baseline → full-context Hybrid Reconciliation · Matched arms A and B · {conditions} qualified Conditions per arm</p></header>
+    <div class="benchmark-measures">{"".join(metrics)}</div>
+    <p class="benchmark-note">Documentary quality improved while Graph F1 stayed broadly comparable ({graph_before} → {graph_after}).
+      The Multi-Source range reflects unresolved semantic credit. Deltas use unrounded scores.</p>
+  </section>"""
 
 
 def coverage_note(rows):
@@ -28,7 +59,7 @@ def coverage_note(rows):
             "Graphs count published outputs across both qualified arms.")
 
 
-def live_strip(data, content):
+def live_note(data, content):
     standard, dense = paired_u8(data)
     source_count = standard["source_count"]
     recovered = standard["adjudicated_recovered"]
@@ -38,15 +69,13 @@ def live_strip(data, content):
     dense_citations = dense["exact_reference_citations"]
     standard_time = standard["observed_wall_seconds"]
     dense_time = dense["observed_wall_seconds"]
-    return f"""<section class="live" data-region="Live U8 application comparison">
-    <header><h2>Live application validation</h2><p>Synthetic {source_count}-Source U8 Matter · Standard → Dense RAG</p></header>
-    <div class="live-measures">
-      <div><strong>{recovered}/{reference}</strong><p>Adjudicated relationships recovered by both</p></div>
-      <div><strong>{standard_citations}/{citation_count} → {dense_citations}/{citation_count}</strong><p>Exact reference citation matches</p></div>
-      <div><strong>{standard_time:.2f} → {dense_time:.2f} s</strong><p>Observed time to private result</p></div>
-    </div>
-    <p class="live-note">{escape(content["live_note"])}</p>
-  </section>"""
+    return f"""<aside class="live-note" aria-labelledby="live-title">
+      <h3 id="live-title">Live U8 · synthetic {source_count}-Source Matter</h3>
+      <p>Both recovered {recovered}/{reference} relationships. Standard → Dense RAG matched
+        {standard_citations}/{citation_count} → {dense_citations}/{citation_count} exact citations.
+        Observed time to private result was {standard_time:.2f} → {dense_time:.2f} s.</p>
+      <p>{escape(content["live_note"])}</p>
+    </aside>"""
 
 
 def build(content, data):
@@ -74,8 +103,8 @@ def build(content, data):
     <section class="quality" data-region="Architecture quality and findings">
       <h2>{escape(content["quality_heading"])}</h2>
       <figure><img src="figures/architecture-quality.svg" alt="Evidence-Adjusted F1 appears first with solid bars. Graph F1 follows with translucent bars. The chart includes graph delivery and all 14 designs, grouped by pattern family. The numbered rows are also the scatter plot key."></figure>
-      {proof_callout(rows)}
       <div class="findings">{findings}</div>
+      {live_note(data, content)}
     </section>
     <section class="tradeoffs" data-region="Architecture cost and latency">
       <h2>{escape(content["tradeoffs_heading"])}</h2>
@@ -87,7 +116,7 @@ def build(content, data):
       </div>
     </section>
   </div>
-  {live_strip(data, content)}
+  {benchmark_strip(rows, data)}
 </main>
 </body>
 </html>
