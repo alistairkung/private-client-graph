@@ -21,8 +21,9 @@ from .rsi_campaign_evidence import campaign_history
 from .rsi_campaign_replay import replay_interpretation, replay_team_progress
 from .rsi_implementation import verify_implementation
 from .rsi_rounds import job_key
-from .rsi_workflow_state import WorkflowBuilder, WorkflowState, add_nodes, normal_edge
+from .rsi_workflow_state import WorkflowBuilder, WorkflowState
 from .study import Study
+from .workflow_recovery import add_nodes, normal_edge
 
 
 _ROLES = {

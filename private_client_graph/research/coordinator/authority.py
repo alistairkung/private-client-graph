@@ -112,6 +112,7 @@ class StudySpec(Contract):
     staged_case_capacity: bool = Field(default=False, exclude_if=lambda value: not value)
     permitted_designs: tuple[Design, ...] = REGISTERED_DESIGNS
     rsi_runner: Literal['native', 'langgraph'] = Field(default='native', exclude_if=lambda value: value == 'native')
+    arh_runner: Literal['native', 'langgraph'] = Field(default='native', exclude_if=lambda value: value == 'native')
     standalone_execution: StandaloneExecution | None = Field(default=None, exclude_if=lambda value: value is None)
     standalone_tools: Literal['state-aware-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     precommitment: PrecommitmentPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -120,6 +121,11 @@ class StudySpec(Contract):
     def check_window(self):
         if self.rsi_runner == 'langgraph' and (self.rsi_study is None or self.rsi_study.live is None):
             raise ValueError('The LangGraph runner requires a fixed-development RSI grant')
+        if self.arh_runner == 'langgraph' and (
+            not (self.precommitment or self.standalone_execution)
+            or self.rsi_study or self.rsi_recorded or self.rsi_implementation or self.rsi_runner == 'langgraph'
+        ):
+            raise ValueError('The ARH LangGraph runner requires a standalone precommitment or retained execution grant')
         if (self.deadline is None) == (self.dispatch_window_seconds is None):
             raise ValueError('Choose one absolute deadline or an authorization-relative dispatch window')
         if (self.reasoning_profile == DIRECT_PROFILE
@@ -131,6 +137,10 @@ class StudySpec(Contract):
         if self.precommitment:
             self._check_precommitment()
         return self
+
+    @property
+    def uses_langgraph(self) -> bool:
+        return self.rsi_runner == 'langgraph' or self.arh_runner == 'langgraph'
 
     def _check_precommitment(self) -> None:
         if (not self.standalone_tools or self.case_policy or self.extended_case_limits or self.staged_case_capacity
@@ -811,7 +821,7 @@ def settle_case_capacity(root: Path, key: str) -> None:
         hold = read_record(base / 'capacity' / f'{key}.json')
         if hold['kind'] != 'case':
             raise JournalIntegrityError('The retained operation is not Case Generation')
-        case_id = _native_identity('case', key)
+        case_id = native_operation_identity('case', key)
         if 'provider' in hold:
             used = _verified_case_charge(root, ledger, key, hold)
         else:
@@ -892,7 +902,7 @@ def _verify_provider_settlement(root: Path, ledger: Path, key: str, hold: dict, 
         if used.attempts != len(rows):
             raise JournalIntegrityError('Provider settlement differs from the shared attempt inventory')
         if kind == 'case':
-            case_id = _native_identity(kind, key)
+            case_id = native_operation_identity(kind, key)
             if used == Budget() and not (root / 'v5-cases' / case_id / 'result.json').exists():
                 return
             expected = _verified_case_charge(root, ledger, key, hold)
@@ -922,7 +932,7 @@ def _verify_provider_settlement(root: Path, ledger: Path, key: str, hold: dict, 
 
 def _verified_case_charge(root: Path, ledger: Path, key: str, hold: dict) -> Budget:
     capacity = CaseCapacity(operation=key, **hold['bound'])
-    case_id = _native_identity('case', key)
+    case_id = native_operation_identity('case', key)
     attempts, charge = verified_case_usage(root, case_id, hold['digest'], ledger, capacity)
     return Budget(attempts=attempts, usd=charge)
 
@@ -933,7 +943,7 @@ def _verified_evaluation_charge(root: Path, key: str, digest: str, rows: list[di
     # The graph and semantic invocations both use direct DeepSeek and their own frozen caps.
     from private_client_graph.research.benchmark_v5.evaluation import EvaluationPlan
 
-    directory = root / _native_identity('evaluation', key)
+    directory = root / native_operation_identity('evaluation', key)
     plan = EvaluationPlan.model_validate(read_record(directory / 'v5-binding.json'))
     cancelled = directory / 'v5-cancel.json'
     cancellation_verified = cancelled.is_file() and read_record(cancelled) == {'run_id': directory.name}
@@ -963,7 +973,7 @@ def _verified_evaluation_charge(root: Path, key: str, digest: str, rows: list[di
     return Budget(attempts=len(rows), usd=cost)
 
 
-def _native_identity(kind: str, key: str) -> str:
+def native_operation_identity(kind: str, key: str) -> str:
     prefix = 'pcg-v5-case' if kind == 'case' else 'pcg-v5-run'
     return value_digest([prefix, key])[:32]
 
@@ -971,9 +981,9 @@ def _native_identity(kind: str, key: str) -> str:
 def _operation_authorization(ledger: Path, key: str, kind: str) -> str | None:
     base = ledger / 'coordinator'
     if kind == 'case':
-        return f'v5-{_native_identity(kind, key)}'
+        return f'v5-{native_operation_identity(kind, key)}'
     if kind == 'evaluation':
-        return f'{_native_identity(kind, key)}-v5-authorized'
+        return f'{native_operation_identity(kind, key)}-v5-authorized'
     if kind in {'reasoning', 'rsi_implementation', 'rsi_graph'}:
         path = base / 'reason-authority.json' if kind == 'reasoning' else base / key / 'authority.json'
         return read_record(path)['authorization'] if path.exists() else None
@@ -987,6 +997,42 @@ def _operation_reservations(ledger: Path, key: str, kind: str) -> list[dict]:
     rows = (read_record(path) for path in (ledger / 'reservations').glob('*.json'))
     return [row for row in rows if row['authorization'] == authority
             and (kind != 'reasoning' or row['attempt_id'] == key)]
+
+
+def arh_operation_status(root: Path) -> list[dict]:
+    """Expose the existing native holds and receipts without pricing them again."""
+    ledger = study_ledger(root)
+    directory = ledger / 'coordinator'
+    operations = []
+    for path in sorted((directory / 'capacity').glob('*.json')):
+        hold = read_record(path)
+        key, kind = path.stem, hold['kind']
+        settlement = directory / 'settled' / path.name
+        charge = read_record(settlement) if settlement.is_file() else None
+        consumed = len(_operation_reservations(ledger, key, kind))
+        disposition, basis = _arh_operation_disposition(root, ledger, key, kind, consumed, charge)
+        operations.append({'operation': key, 'kind': kind, 'provider': hold.get('provider'), 'bound': hold['bound'],
+                           'consumed_attempts': consumed, 'settlement': charge, 'state': disposition, 'basis': basis})
+    return operations
+
+
+def _arh_operation_disposition(root: Path, ledger: Path, key: str, kind: str, consumed: int,
+                               charge: dict | None) -> tuple[str, str]:
+    if not consumed:
+        return ('released', 'unused_authority') if charge is not None else ('reserved', 'grant_ceiling')
+    if kind == 'reasoning':
+        authority = _operation_authorization(ledger, key, kind)
+        path = root / 'external-invocations' / str(authority) / 'attempts' / f'{key}.finished.json'
+        receipt = read_record(path) if path.is_file() else {}
+        outcome = receipt.get('outcome', 'uncertain')
+        if outcome == 'completed' and charge is not None:
+            turn = ledger / 'coordinator' / 'turns' / key.removeprefix('reason-')
+            response = read_record(turn / 'response.json')
+            basis = 'provider_receipt' if response.get('generation_id') and response.get('usd') is not None else 'grant_ceiling'
+            return 'settled', basis
+        return outcome, 'grant_ceiling'
+    basis = 'case_receipts_and_reservation_fallback' if kind == 'case' else 'committed_evaluation_stage_rates'
+    return ('settled', basis) if charge is not None else ('outstanding', 'grant_ceiling')
 
 
 def _capacity_rows(ledger: Path) -> Iterator[tuple[dict, Budget]]:

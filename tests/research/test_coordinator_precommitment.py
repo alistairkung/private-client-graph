@@ -3,6 +3,7 @@ from decimal import Decimal
 from pathlib import Path
 import json
 import socket
+import sys
 
 import httpx2
 import pytest
@@ -10,7 +11,7 @@ import yaml
 
 from private_client_graph.research.benchmark_v5.providers import ProviderResponse, packet_wire_input
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, read_record
-from private_client_graph.research.coordinator import __main__ as cli
+from private_client_graph.research.coordinator import __main__ as cli, agent, arh_workflow
 from private_client_graph.research.coordinator.agent import run_study
 from private_client_graph.research.coordinator.authority import (
     REPOSITORY, Budget, CapacityError, StudySpec, authorize_study, preview_study, reserve_capacity,
@@ -310,6 +311,125 @@ def test_native_checkpoint_cli_rejects_resume_before_loading_credentials(checkpo
     with pytest.raises(ValueError, match='Use run to continue a native study'):
         cli._dispatch(Namespace(action='resume', root=root))
     assert verify_study(root)['status']['budget']['attempts_used'] == 0
+
+
+def _checkpoint_cli(tmp_path, monkeypatch, capsys, runner):
+    monkeypatch.setattr(cli, '_clean_checkout', lambda: None)
+    monkeypatch.setenv('OPENROUTER_API_KEY', 'fixture-router')
+    spec = tmp_path / f'{runner}.yml'
+    spec.write_text(GPT_PROFILE.read_text() + f'\narh_runner: {runner}\n')
+    root = tmp_path / runner
+
+    def execute(*args):
+        monkeypatch.setattr(sys, 'argv', ['coordinator', '--root', str(root), *args])
+        cli.main()
+        return json.loads(capsys.readouterr().out)
+
+    plan = execute('preflight', str(spec))
+    assert plan['spec'].get('arh_runner') == (None if runner == 'native' else 'langgraph')
+    execute('authorize', str(spec), '--approve-digest', plan['digest'], '--approval-reference', 'Substituted CLI test')
+    return root, execute
+
+
+def _substitute_checkpoint_openrouter(monkeypatch, actions):
+    calls = []
+    replies = iter(actions)
+
+    def respond(url, **kwargs):
+        request = kwargs['json']
+        calls.append(request)
+        action = next(replies)
+        response = {'id': f'fixture-{len(calls)}', 'model': request['model'], 'provider': 'OpenAI',
+                    'choices': [{'finish_reason': 'tool_calls', 'message': {'role': 'assistant',
+                                  'content': '', 'tool_calls': action.tool_calls}}],
+                    'usage': {'prompt_tokens': 500, 'completion_tokens': 80, 'cost': 0.001}}
+        return httpx2.Response(200, request=httpx2.Request('POST', url), json=response)
+
+    monkeypatch.setattr(httpx2, 'post', respond)
+    return calls
+
+
+def test_arh_precommitment_matches_native_cli(tmp_path, monkeypatch, capsys):
+    calls = _substitute_checkpoint_openrouter(monkeypatch, [plan_call(), plan_call()])
+    reports = {}
+    for runner in ('native', 'langgraph'):
+        _, execute = _checkpoint_cli(tmp_path, monkeypatch, capsys, runner)
+        status = execute('run')
+        assert status['terminal']['reason'] == 'precommitment_recorded'
+        if runner == 'langgraph':
+            assert status['workflow']['checkpoint']['state'] == 'idle'
+        reports[runner] = execute('verify')
+
+    native, graph = reports['native'], reports['langgraph']
+    assert len(calls) == 2
+    assert graph['precommitment'] == native['precommitment']
+    assert graph['precommitment']['scientific_review'] == 'pending'
+    assert graph['precommitment']['dispatch_authorized'] is False
+    assert graph['rounds'] == native['rounds'] == {}
+    assert graph['status']['budget'] == native['status']['budget']
+
+
+@pytest.mark.parametrize('failure', ['response_lost', 'retained_response', 'retained_outcome', 'cancel_paused'])
+def test_arh_cli_reconciles_reasoning_without_redispatch(tmp_path, monkeypatch, capsys, failure):
+    root, execute = _checkpoint_cli(tmp_path, monkeypatch, capsys, 'langgraph')
+    assert execute('status')['workflow']['phase'] == 'authorized'
+    calls = _substitute_checkpoint_openrouter(monkeypatch, [plan_call(), plan_call()] if failure == 'response_lost' else [plan_call()])
+    put_record = agent.put_record
+    target = 'outcome.json' if failure == 'retained_outcome' else 'response.json'
+    interrupted = False
+
+    def interrupt_turn(path, value):
+        nonlocal interrupted
+        if not interrupted and path.parent.name == '000000' and path.name == target:
+            interrupted = True
+            if failure == 'response_lost':
+                raise RuntimeError('Lost process before response publication')
+            put_record(path, value)
+            raise BlockingIOError('Pause after durable publication')
+        put_record(path, value)
+
+    monkeypatch.setattr(agent, 'put_record', interrupt_turn)
+    if failure == 'response_lost':
+        with pytest.raises(RuntimeError, match='before response publication'):
+            execute('run')
+        assert execute('status')['workflow']['checkpoint']['state'] == 'pending'
+    else:
+        paused = execute('run')['workflow']
+        assert paused['checkpoint']['state'] == 'paused'
+        assert paused['operator_interrupts'] == [{'phase': 'coordinator_turn', 'reason': 'transient_local_io'}]
+        operation, = paused['operations']
+        assert operation['operation'] == 'reason-000000' and operation['consumed_attempts'] == 1
+        if failure in ('retained_response', 'cancel_paused'):
+            assert operation['state'] == 'uncertain' and operation['settlement'] is None
+        assert execute('run')['workflow']['checkpoint'] == paused['checkpoint']
+    assert len(calls) == 1
+    if failure == 'cancel_paused':
+        execute('cancel')
+    resumed = execute('resume')
+    terminal = 'owner_cancelled' if failure == 'cancel_paused' else 'precommitment_recorded'
+    assert resumed['terminal']['reason'] == terminal
+    assert execute('run')['terminal'] == resumed['terminal']
+    assert len(calls) == (2 if failure == 'response_lost' else 1)
+    (study_directory(root) / 'arh-workflow-v1.sqlite').unlink()
+    report = execute('verify')
+    assert report['status']['budget']['attempts_used'] == len(calls)
+    if failure == 'response_lost':
+        assert read_record(study_directory(root) / 'settled/reason-000000.json')['usd'] != '0.001'
+        assert not (study_directory(root) / 'turns/000000/response.json').exists()
+        assert outcomes(root)[0]['status'] == 'provider_attempt_unavailable'
+    assert report['status']['terminal']['reason'] == terminal
+
+
+def test_arh_cli_uses_scheduler_headroom_for_the_protected_decision(tmp_path, monkeypatch, capsys):
+    _, execute = _checkpoint_cli(tmp_path, monkeypatch, capsys, 'langgraph')
+    config = arh_workflow._config
+    monkeypatch.setattr(arh_workflow, '_config', lambda plan: config(plan) | {'recursion_limit': 8})
+    calls = _substitute_checkpoint_openrouter(monkeypatch, [plan_call()])
+    status = execute('run')
+    assert status['terminal']['reason'] == 'precommitment_recorded'
+    assert 'protected_decision' in status['workflow']['completed_nodes']
+    assert {tool['function']['name'] for tool in calls[0]['tools']} == {'commit_round', 'finish'}
+    assert status['budget']['attempts_used'] == len(calls) == 1
 
 
 def test_owner_cancellation_enforces_zero_reasoning_dispatch(checkpoint):
