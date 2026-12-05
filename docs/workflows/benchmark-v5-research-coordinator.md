@@ -9,6 +9,9 @@ alongside native Case and Run artifacts.
 
 ## Proposed first live development study
 
+See the [reasoning-only precommitment checkpoint](benchmark-v5-precommitment-checkpoint.md)
+for validating the transition to a frozen controlled design before authorizing native work.
+
 **Human objective.** Determine under what documentary circumstances
 Exact-Edge Reflector v2 removes unsupported relationships while preserving
 supported relationships, Evidence quality and graph delivery compared with its

@@ -71,6 +71,11 @@ def _dispatch(args: argparse.Namespace) -> dict:
         if any(path.is_relative_to(candidate) for path in (env_file, env_file.resolve())):
             raise ValueError('Provider credentials must stay outside the candidate checkout')
     router_key, deepseek_key = _provider_keys(env_file)
+    if plan.spec.precommitment:
+        if not router_key:
+            raise ValueError('The precommitment checkpoint requires its authorized OpenRouter credential')
+        return run_study(args.root, reason=OpenRouter(router_key), case_provider=_disabled_checkpoint_dispatch,
+                         candidate=_disabled_checkpoint_dispatch)
     fixed = plan.spec.rsi_study is not None and plan.spec.rsi_study.live is not None
     direct_reasoning = plan.reasoning_provider == 'deepseek'
     if not deepseek_key or (not router_key and (not direct_reasoning or not fixed)):
@@ -96,6 +101,10 @@ def _provider_keys(env_file: Path) -> tuple[str, str]:
 
 def _disabled_case_generation(_):
     raise ValueError('The live fixed-benchmark grant has no Case Generation authority')
+
+
+def _disabled_checkpoint_dispatch(_):
+    raise ValueError('The precommitment checkpoint has no native dispatch authority')
 
 
 def _clean_checkout() -> None:

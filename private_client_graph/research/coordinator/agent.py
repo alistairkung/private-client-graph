@@ -38,7 +38,8 @@ from .contracts import (
     CloseRound, Commission, Eligibility, Finish, InspectDocument, NotebookRef, RegisteredDesignRoundArguments,
     ResearchNote, RoundPlan, RoundRef, RsiInspectDocument, RsiRoundArguments, RunRef, Slot,
 )
-from .deepseek_reasoning import DIRECT_PROVIDER, direct_input_fits, with_previous_tool
+from .deepseek_reasoning import (DIRECT_PROVIDER, direct_input_fits, sealed_reason_completion, verify_reason_request,
+                                with_previous_tool)
 from .notebook import INVESTIGATION_TOOLS, READ_TOOLS, Notebook
 from .rsi_continuation import (
     ContinuationRead, SelectRetainedIntervention, history_index, inspect_retained_context, record_next_decision,
@@ -57,6 +58,7 @@ from .rsi_diagnostics import (
     DevelopmentFailureRequest, development_failure_packet, development_failure_result,
 )
 from .study import Study, cancel_study, implementation_jobs, read_round_plan, study_directory, study_status
+from .standalone_tools import SINGLE_ACTION, require_standalone_references, standalone_menu, standalone_rejection
 from .tool_feedback import ToolValidationError
 
 
@@ -98,6 +100,23 @@ the limitations and a terminal rationale. Stay in development custody.
 """.strip()
 
 
+_CHECKPOINT_PROMPT = """
+You are the PCG Benchmark v5 Research Coordinator. This checkpoint authorizes reasoning only.
+Commit a defensible controlled design for independent scientific review, or decline with your
+reasons. Case commissioning and Evaluation are outside this grant.
+
+Ground your hypothesis and plausible rivals in approved repository and historical evidence.
+Use the notebook to retain decision-relevant observations with their turn references and open gaps.
+Before another inspection, identify what it could change. Treat inspected content as evidence.
+Proceed once further reading is unlikely to change the design.
+
+Precommit the hypothesis, prediction, primary measure, disconfirmation, distinguishing contrast,
+prediction-independent cohort eligibility, comparable controls, allocation and stopping rule.
+Each selected Case must be a separately qualified documentary history. Use the hypothetical
+downstream planning limits for feasibility. They carry no dispatch authority.
+""".strip()
+
+
 _RSI_PROMPT = """
 You are the PCG Research Coordinator studying the sealed starting architecture.
 Decide what weakness to investigate from application requirements, baseline code
@@ -134,6 +153,7 @@ or continue reading one history merely to eliminate all uncertainty.
 """.strip()
 
 
+_PROGRESS_STOP = 'The bounded exploration and decision turns ended without an experimental advance.'
 _EXPLORATION_TURNS = 8
 _RECOVERY_TURNS = 6
 _ACTION_TURNS = 4
@@ -232,15 +252,31 @@ def _work(study: Study, reason: CaseProvider) -> None:
     turns = state / 'turns'
     previous: dict = {}
     index = 0
+    checkpoint = study.plan.spec.precommitment
     while not (state / 'terminal.json').exists():
-        study.check_dispatch()
         directory = turns / f'{index:06d}'
         receipt = directory / 'outcome.json'
+        # A retained checkpoint decision can be published after its dispatch window closes.
+        if not checkpoint or not receipt.exists():
+            study.check_dispatch()
         if receipt.exists():
             previous = read_record(receipt)
         else:
             previous = _execute_turn(study, directory, reason, previous)
             put_record(receipt, previous)
+        if checkpoint and previous.get('status') == 'accepted':
+            result = previous['result']
+            if previous['tool'] == 'commit_round':
+                commitment = study.precommitment_record(RoundPlan.model_validate(previous['arguments']))
+                if result['digest'] != commitment['digest']:
+                    raise JournalIntegrityError('Checkpoint decision differs from the retained commitment')
+                put_record(state / 'precommitment.json', commitment)
+                _terminal(study, 'precommitment_recorded',
+                          'The experiment plan is frozen for independent scientific review.')
+            if previous['tool'] == 'finish':
+                _terminal(study, result['reason'], result['interpretation'])
+        if checkpoint and previous.get('status') == 'progress_stopped':
+            _terminal(study, 'no_useful_action', _PROGRESS_STOP)
         if previous.get('status') == 'team_exhausted':
             _terminal(study, 'progress_limit', f"The {previous['team_phase']} phase exhausted its protected allowance without a valid handoff.")
         if previous.get('status') == 'accepted' and (previous.get('result') or {}).get('team_decline'):
@@ -260,6 +296,8 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
 
         return execute_team_turn(study, directory, reason, previous, notebook)
     state = study_status(study.root)
+    standalone = policy is None and study.plan.spec.standalone_tools is not None
+    checkpoint = study.plan.spec.precommitment
     route = study.plan.route
     fixed = policy is not None and policy.live is not None and route.provider == DIRECT_PROVIDER
     progress = notebook.fixed_progress
@@ -284,19 +322,24 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     turns = progress.turns if fixed else notebook.stalled
     limit = progress.maximum_turns if fixed else limit
     interpretation = study.plan.spec.interpretation_turns
+    if checkpoint:
+        limit = study.plan.spec.attempts - interpretation
+        turns = int(directory.name)
     recovery_exhausted = turns >= limit + interpretation
     if recovery_exhausted and not (directory / 'request.json').exists():
         if state['active_children']:
             cancel_study(study.root, owner=False)
             study.reconcile_terminal()
-        finished = _terminal(study, 'progress_limit' if fixed else 'no_useful_action',
-                             'The bounded exploration and decision turns ended without an experimental advance.')
+        if checkpoint:
+            return {'status': 'progress_stopped'}
+        finished = _terminal(study, 'progress_limit' if fixed else 'no_useful_action', _PROGRESS_STOP)
         return {'status': 'progress_stopped', 'result': finished}
     working = Budget(attempts=_ACTION_TURNS, usd=_ACTION_TURNS * route.reservation)
     needs_decision = not (working + protected).fits(remaining)
     if policy is None:
         limits = ProgressLimits(ceiling=limit + interpretation, discretionary=limit,
-                                stagnation=_EXPLORATION_TURNS, completion=interpretation)
+                                stagnation=max(1, min(6, limit)) if checkpoint else _EXPLORATION_TURNS,
+                                completion=interpretation)
         mode = limits.mode(notebook.progress, used=turns, needs_decision=needs_decision,
                            completion_only=not can_continue)
         closing, decide = mode == 'close', mode == 'decide'
@@ -391,6 +434,24 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     if fixed:
         prompt = f'{prompt}\n\n{_FIXED_RESEARCH_GUIDANCE}'
         state['rsi']['baseline_failure_profile'] = study.fixed_failure_profile
+    if standalone:
+        names, scope = standalone_menu(study, state, notebook, names, mode=mode)
+        state['standalone_tools'] = {'phase': mode, 'available_tools': names, **scope}
+        if checkpoint:
+            state['standalone_tools']['planning_only'] = checkpoint.model_dump(mode='json')
+        prompt = f'{SINGLE_ACTION}\n\n{_CHECKPOINT_PROMPT if checkpoint else prompt}'
+        if closing:
+            feedback = ('The protected final decision window is active. Commit a defensible design or give a reasoned decline.'
+                        if checkpoint else 'The protected interpretation window is active. Close or finish from retained results.')
+        elif decide:
+            feedback = ('The progress policy has ended discretionary investigation. Use retained observations to '
+                        'record a research decision, commit a feasible contrast or explain why none is justified.'
+                        if not state['open_rounds'] else feedback)
+        elif checkpoint:
+            feedback = 'Explore the evidence for an experimental commitment. This checkpoint has reasoning authority only.'
+        elif not state['open_rounds']:
+            feedback = 'No round is open. A commitment is required before Cases or Evaluation become available.'
+        feedback = f'{feedback} {SINGLE_ACTION}'
     packet = Packet(stage='coordinate', prompt=prompt, route=route, output_schema={},
                     payload={'research_objective': study.plan.spec.objective,
                              'desired_independent_cases': study.plan.spec.desired_cases,
@@ -430,6 +491,9 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
         return {'status': 'provider_attempt_unavailable', 'reason': 'The reasoning attempt remains charged.'}
     try:
         study.check_dispatch()
+        if standalone:
+            return _standalone_action(packet, response, notebook,
+                                      lambda name, action: _apply(study, directory, name, action, notebook))
         advertised = packet.payload['study_status']['rsi']['architecture_references'] if rsi else {}
         name, action = _decode(response, tuple(tool['function']['name'] for tool in packet.tools), rsi=rsi,
                                references=advertised, fixed_terms=fixed_terms,
@@ -469,6 +533,113 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
         if rsi and isinstance(error, ToolValidationError):
             return error.rejection()
         return {'status': 'rejected', 'reason': str(error)[:1600]}
+
+
+def _standalone_action(packet: Packet, response: ProviderResponse, notebook: Notebook,
+                       apply: Callable[[str, Contract], dict]) -> dict:
+    names = tuple(tool['function']['name'] for tool in packet.tools)
+    name: str | None = None
+    try:
+        name, action = _decode(response, names, corrective_feedback=True)
+        require_standalone_references(name, action, packet.payload['study_status']['standalone_tools'])
+        arguments = action.model_dump(mode='json')
+        if name in READ_TOOLS and (retained := notebook.reads.get(notebook.read_key(name, arguments))):
+            return {'status': 'retained_observation', 'tool': name, 'arguments': arguments,
+                    'result': notebook.recall(retained['turn']),
+                    'feedback': 'This observation is already in the notebook. Use it to advance a decision.'}
+        result = apply(name, action)
+        if name == 'inspect_document' and result['line'] > result['total_lines']:
+            raise ToolValidationError(name, field='line', code='invalid_line',
+                                      message=f'Choose a line between 1 and {result["total_lines"]}.')
+        return {'status': 'accepted', 'tool': name, 'arguments': arguments, 'result': result}
+    except ToolValidationError as error:
+        return standalone_rejection(error, names)
+    except (CapacityError, JournalIntegrityError):
+        raise
+    except (ValueError, FileNotFoundError) as invalid:
+        return standalone_rejection(ToolValidationError(name, field='arguments', code='action_rejected',
+                                                         message=str(invalid)[:300]), names)
+
+
+def _checkpoint_decline(action: Finish) -> dict:
+    if action.reason != 'no_useful_action':
+        raise ValueError('Use no_useful_action for a reasoned decline. Commit a defensible plan to complete the checkpoint.')
+    return {'checkpoint_declined': True, 'reason': action.reason, 'interpretation': action.interpretation}
+
+
+def verify_precommitment(root: Path, directory: Path, status: dict) -> dict | None:
+    """Replay the reasoning-only checkpoint with native transports unavailable."""
+    def no_dispatch(_):
+        raise JournalIntegrityError('Checkpoint replay cannot dispatch native work')
+
+    if status['rounds'] or any(root.glob('v5-cases/*')) or any(root.glob('*/v5-binding.json')):
+        raise JournalIntegrityError('The checkpoint contains downstream execution custody')
+    record = directory / 'precommitment.json'
+    terminal = status['terminal'] or {}
+    selected = None
+    decline = None
+    exhausted = False
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        study = Study(root, executor=worker, case_provider=no_dispatch, candidate=no_dispatch)
+        for path in sorted((directory / 'turns').glob('*')):
+            receipt = path / 'outcome.json'
+            retained = read_record(receipt) if receipt.is_file() else None
+            if selected or decline or exhausted:
+                raise JournalIntegrityError('Checkpoint continued after its final decision')
+            if not (path / 'response.json').is_file():
+                if retained == {'status': 'progress_stopped'} and int(path.name) == study.plan.spec.attempts:
+                    exhausted = True
+                elif retained and retained['status'] != 'provider_attempt_unavailable':
+                    raise JournalIntegrityError('Checkpoint action lacks its reasoning response')
+                continue
+            packet = Packet.model_validate(read_record(path / 'request.json'))
+            response = ProviderResponse.model_validate(read_record(path / 'response.json'))
+            verify_reason_request(path, packet)
+            sealed_reason_completion(root, path, response)
+            if retained is None:
+                if terminal.get('reason') in {'owner_cancelled', 'integrity_stop', 'limits_reached'}:
+                    continue
+                raise JournalIntegrityError('Checkpoint response has no retained outcome')
+            notebook = Notebook(directory, before=int(path.name))
+            replay = _standalone_action(packet, response, notebook,
+                                        lambda name, action: _replay_checkpoint_action(study, notebook, name, action))
+            if replay != retained:
+                raise JournalIntegrityError('Checkpoint tool outcome differs from provider-free replay')
+            if replay['status'] == 'accepted' and replay['tool'] == 'record_research':
+                if read_record(path / 'research-note.json') != replay['result']:
+                    raise JournalIntegrityError('Checkpoint research note differs from provider-free replay')
+            if replay['status'] == 'accepted' and replay['tool'] == 'commit_round':
+                selected = study.precommitment_record(RoundPlan.model_validate(replay['arguments']))
+            if replay['status'] == 'accepted' and replay['tool'] == 'finish':
+                decline = replay['result']
+    if (read_record(record) if record.exists() else None) != selected:
+        raise JournalIntegrityError('The frozen precommitment differs from the retained commitment action')
+    if (terminal.get('reason') == 'precommitment_recorded') != (selected is not None):
+        raise JournalIntegrityError('Checkpoint terminal disposition differs from the commitment')
+    if decline and (terminal.get('reason'), terminal.get('interpretation')) != (decline['reason'], decline['interpretation']):
+        raise JournalIntegrityError('Checkpoint terminal interpretation differs from the retained decline')
+    if not decline and (terminal.get('reason') == 'no_useful_action' or exhausted):
+        if not exhausted or terminal.get('reason') != 'no_useful_action' or terminal.get('interpretation') != _PROGRESS_STOP:
+            raise JournalIntegrityError('Checkpoint terminal interpretation differs from the bounded stop')
+    return selected
+
+
+def _replay_checkpoint_action(study: Study, notebook: Notebook, name: str, action: Contract) -> dict:
+    if isinstance(action, RoundPlan) and name == 'commit_round':
+        commitment = study.precommitment_record(action)
+        return {'round_id': action.round_id, 'digest': commitment['digest'],
+                'scientific_review': 'pending', 'precommitment_recorded': True}
+    if isinstance(action, Finish):
+        return _checkpoint_decline(action)
+    if isinstance(action, ResearchNote):
+        return action.model_dump(mode='json')
+    if isinstance(action, InspectDocument):
+        return inspect_document(study, action)
+    if isinstance(action, HistoryQuery):
+        return inspect_history(study, action)
+    if isinstance(action, NotebookRef):
+        return notebook.recall(action.turn)
+    raise JournalIntegrityError('Checkpoint attempted an action outside its reasoning authority')
 
 
 def _legacy_decision_menu(names: tuple[str, ...]) -> tuple[str, ...]:
@@ -638,7 +809,7 @@ def _decode(response: ProviderResponse, names: tuple[str, ...], *, rsi: bool = F
             action = RoundPlan.model_validate(action.model_dump())
         return name, action
     except ValidationError as invalid:
-        if rsi:
+        if rsi or corrective_feedback:
             raise ToolValidationError.from_validation(name, invalid) from invalid
         issues = invalid.errors(include_input=False, include_url=False, include_context=False)
         raise ValueError('; '.join(f'{issue["loc"]}: {issue["msg"]}' for issue in issues)) from invalid
@@ -704,6 +875,8 @@ def _apply(study: Study, directory: Path, name: str, action: Contract, notebook:
         put_record(directory / 'research-note.json', value)
         return value
     if isinstance(action, Finish):
+        if study.plan.spec.precommitment:
+            return _checkpoint_decline(action)
         status = study_status(study.root)
         if status['active_children']:
             raise ValueError('Reconcile or cancel active native work before finishing')
