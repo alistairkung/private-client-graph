@@ -1,0 +1,48 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 76 1200 285" width="1200" height="285" role="img" aria-labelledby="figure-title figure-description">
+  <title id="figure-title">Benchmark v4 population</title>
+  <desc id="figure-description">Nineteen independent histories yield 34 qualified Conditions and 113 expected relationship instances. Of these, 71 have formal proof targets and 30 require multiple Sources. U8 is reported separately and excluded from formal proof metrics.</desc>
+  <rect y="76" width="1200" height="285" fill="#ffffff" />
+  <defs>
+    <marker id="flow-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#465b70" />
+    </marker>
+    <marker id="benchmark-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#295b98" />
+    </marker>
+    <marker id="architecture-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#5f4788" />
+    </marker>
+    <marker id="evidence-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#0c5f59" />
+    </marker>
+  </defs>
+  <g id="qualified-development-population">
+    <text x="48" y="158" font-family="Arial, Liberation Sans, sans-serif" font-size="58" font-weight="700" fill="#295b98" text-anchor="start">19</text>
+    <text x="48" y="189" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#182638" text-anchor="start">Independent</text>
+    <text x="48" y="214" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#182638" text-anchor="start">documentary histories</text>
+    <text x="290" y="158" font-family="Arial, Liberation Sans, sans-serif" font-size="58" font-weight="700" fill="#295b98" text-anchor="start">34</text>
+    <text x="290" y="189" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#182638" text-anchor="start">Qualified</text>
+    <text x="290" y="214" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#182638" text-anchor="start">Conditions</text>
+    <text x="477" y="158" font-family="Arial, Liberation Sans, sans-serif" font-size="58" font-weight="700" fill="#295b98" text-anchor="start">113</text>
+    <text x="477" y="189" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#182638" text-anchor="start">Expected relationship</text>
+    <text x="477" y="214" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#182638" text-anchor="start">instances</text>
+    <path d="M206 139 H269" fill="none" stroke="#295b98" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#benchmark-arrow)" />
+    <path d="M382 139 H455" fill="none" stroke="#295b98" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#benchmark-arrow)" />
+    <path d="M605 139 H708" fill="none" stroke="#0c5f59" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#evidence-arrow)" />
+    <rect x="708" y="92" width="444" height="157" rx="14" fill="#edf7f3" />
+    <text x="728" y="153" font-family="Arial, Liberation Sans, sans-serif" font-size="51" font-weight="700" fill="#0c5f59" text-anchor="start">71</text>
+    <text x="728" y="184" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#182638" text-anchor="start">Formal proof</text>
+    <text x="728" y="209" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#182638" text-anchor="start">targets</text>
+    <path d="M824 138 H898" fill="none" stroke="#0c5f59" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#evidence-arrow)" />
+    <text x="918" y="153" font-family="Arial, Liberation Sans, sans-serif" font-size="51" font-weight="700" fill="#0c5f59" text-anchor="start">30</text>
+    <text x="918" y="184" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#182638" text-anchor="start">Multi-Source</text>
+    <text x="918" y="209" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#182638" text-anchor="start">proof targets</text>
+  </g>
+  <g id="u8-challenge">
+    <rect x="48" y="267" width="1104" height="46" rx="8" fill="#f4f6f9" />
+    <text x="66" y="297" font-family="Arial, Liberation Sans, sans-serif" font-size="24" font-weight="700" fill="#182638" text-anchor="start">U8 challenge · 65 Sources</text>
+    <text x="1133" y="297" font-family="Arial, Liberation Sans, sans-serif" font-size="22" font-weight="400" fill="#465b70" text-anchor="end">Outside formal proof metrics</text>
+  </g>
+  <text x="48" y="344" font-family="Arial, Liberation Sans, sans-serif" font-size="22" font-weight="400" fill="#465b70" text-anchor="start">Matched architecture comparisons reuse the same qualified population.</text>
+</svg>

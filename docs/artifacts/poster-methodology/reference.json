@@ -1,0 +1,34 @@
+{
+  "qualified": {
+    "histories": 19,
+    "conditions": 34,
+    "expected_relationships": 113,
+    "formal_targets": 71,
+    "multi_source_targets": 30
+  },
+  "arms": ["A", "B"],
+  "u8": {
+    "sources": 65,
+    "expected_relationships": 6,
+    "blind_readers": 10,
+    "majority_threshold": 6
+  },
+  "proof": {
+    "condition": "B1",
+    "case_sha256": "72a246520d853efcf6d69dc68125f3e85e65b9578e1bbff2b0a738e12e3aa25f",
+    "sources_sha256": "6bd40b894f21964ebe9e9438651e0458bf4b0a8e67c2bc74ebfcf6c70d76123b",
+    "edge": ["Kellan Hugh Sorrel", "parent_of", "Leonie Tess Rindle"],
+    "members": [
+      {
+        "source_id": "r8c3",
+        "title": "Family statement sent through the desk relay",
+        "quotation": "Conversation reference: DP-7316\nDate approved: 12 March 2026\nConversation start: 11:20\n\nKellan Hugh Sorrel is my father."
+      },
+      {
+        "source_id": "m5x7",
+        "title": "Single-row attendance extract",
+        "quotation": "Reference: DP-7316  \nSession: 12 March 2026 at 11:20  \nAttendees: 1  \nCurrent full name: Leonie Tess Rindle\n\nEach reference belongs to one conversation and is the reference printed on the text issued to the attendee. When completed, the name field records the checked-in attendee’s current full name, copied from the check-in record."
+      }
+    ]
+  }
+}
