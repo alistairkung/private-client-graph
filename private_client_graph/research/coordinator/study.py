@@ -251,6 +251,11 @@ class Study:
         needed = execution + self.plan.interpretation + case_budget
         if policy is None:
             self._check_designs(round_plan)
+            balances = provider_available(self.root, self.plan)
+            required = self.plan.provider_capacity(deepseek=execution, openrouter=case_budget,
+                                                   reasoning=self.plan.interpretation)
+            if balances is not None and not required.fits(balances):
+                raise CapacityError('The provider ceilings cannot protect Case Generation, paired Evaluation and interpretation')
         else:
             if policy.mode == 'fixed':
                 snapshot = self.fixed_snapshot()
@@ -561,9 +566,9 @@ class Study:
         native = preflight_evaluation(self.root, request)
         key = self._operation_key(plan.round_id, label)
         bound = Budget(attempts=native.run.max_calls, usd=native.maximum_usd)
-        protected = self.plan.interpretation
-        if parent is None:
-            protected += _arm_budget(plan.treatment, case_count, plan.judge_calls)
+        remaining_arm = _arm_budget(plan.treatment, case_count, plan.judge_calls) if parent is None else Budget()
+        protected = self.plan.interpretation + remaining_arm
+        protected_providers = self.plan.provider_capacity(deepseek=remaining_arm, reasoning=self.plan.interpretation)
         comparison = None
         if parent:
             changes = [ConfigurationChange(path='design', before=f'{plan.baseline.id}@{plan.baseline.version}',
@@ -578,7 +583,8 @@ class Study:
             }))
         if not (directory / f'{label}-run.json').exists():
             self._require_time_for_run(plan.run_seconds)
-        authority = reserve_capacity(self.root, key, native.digest, bound, protected=protected, kind='evaluation')
+        authority = reserve_capacity(self.root, key, native.digest, bound, protected=protected, kind='evaluation',
+                                     protected_providers=protected_providers)
         identity = submit_evaluation(self.root, native, request_key=key, comparison=comparison, authority=authority)
         put_record(directory / f'{label}-run.json', {'run_id': identity, 'operation': key,
                    'usd_ceiling': str(request.max_usd), 'plan_digest': native.digest, 'comparison': comparison})
@@ -620,8 +626,7 @@ class Study:
     def _retain_completed_case(self, action: Slot, record: dict, result: CaseResult) -> dict:
         directory = self._round_dir(action)
         settle_case_capacity(self.root, record['operation'])
-        value = {'case_id': result.case_id, 'state': 'terminal', 'disposition': result.disposition,
-                 'reason': result.reason, 'criteria': [item.model_dump(mode='json') for item in result.criteria]}
+        value = _completed_case_record(self.plan, result)
         put_record(directory / 'completed-cases' / f'{action.slot}.json', value)
         return value
 
@@ -865,6 +870,16 @@ class Study:
 
 def _case_budget(limits: Limits) -> Budget:
     return Budget(attempts=limits.attempts, usd=limits.max_usd)
+
+
+def _completed_case_record(plan: StudyPlan, result: CaseResult) -> dict:
+    value: dict = {'case_id': result.case_id, 'state': 'terminal', 'disposition': result.disposition,
+                   'reason': result.reason, 'criteria': [item.model_dump(mode='json') for item in result.criteria]}
+    case_policy = plan.spec.case_policy
+    if (case_policy and case_policy.coordination and case_policy.coordination.version == 'pcg-v5-objective-v2'
+            and result.objective_outcome):
+        value['objective_outcome'] = result.objective_outcome.model_dump(mode='json')
+    return value
 
 
 def _allocation(plan: RoundPlan) -> int:
@@ -1173,8 +1188,12 @@ def verify_study(root: Path) -> dict:
         if not (path / 'plan.json').exists():
             continue
         plan = read_round_plan(path)
-        cases = {item['case_id']: verify_case(root, item['case_id'])
-                 for item in _records(path / 'completed-cases')}
+        cases = {}
+        for item in _records(path / 'completed-cases'):
+            proof = verify_case(root, item['case_id'])
+            if item != _completed_case_record(grant, proof):
+                raise ValueError('Completed Case projection differs from native replay')
+            cases[proof.case_id] = proof
         for row in _records(path / 'eligibility'):
             case = cases[row['case_id']]
             decision = {key: row[key] for key in Eligibility.model_fields}

@@ -792,15 +792,25 @@ def _verified_evaluation_charge(root: Path, key: str, digest: str, rows: list[di
     if plan.digest != digest or not terminal:
         raise JournalIntegrityError('Evaluation settlement requires the committed terminal Run')
     grant = benchmark_stage_grant(plan.run)
+    if grant:
+        graph_cap, judge_cap = grant['graph_attempt_cap'], grant['judge_attempt_cap']
+        graph_ceiling = Decimal(grant['graph_usd_ceiling'])
+        judge_ceiling = Decimal(grant['judge_usd_ceiling'])
+    else:
+        # Registered native v5 snapshot Runs predate the staged authority representation.
+        stage = plan.run.evidence_stage
+        if stage is None or stage.reference_kind != 'snapshot' or plan.run.protected_rsi_graph is not None:
+            raise JournalIntegrityError('Evaluation settlement requires a frozen stage allowance')
+        graph_cap, judge_cap = plan.run.invocation_cap, stage.judge_calls
+        graph_ceiling, judge_ceiling = stage.graph_max_usd(graph_cap, plan.run.graph_output_tokens), stage.judge_max_usd
     graphs = sum(is_graph_attempt(row) for row in rows)
     judges = len(rows) - graphs
     cost = Decimal(0)
-    for count, prefix in ((graphs, 'graph'), (judges, 'judge')):
-        allowed = grant[f'{prefix}_attempt_cap']
+    for count, allowed, ceiling in ((graphs, graph_cap, graph_ceiling), (judges, judge_cap, judge_ceiling)):
         if count > allowed:
             raise JournalIntegrityError('Evaluation settlement exceeds its frozen invocation caps')
         if count:
-            cost += Decimal(grant[f'{prefix}_usd_ceiling']) * count / allowed
+            cost += ceiling * count / allowed
     return Budget(attempts=len(rows), usd=cost)
 
 
