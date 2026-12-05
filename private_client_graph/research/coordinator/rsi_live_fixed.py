@@ -125,7 +125,7 @@ def evaluate_architecture(root: Path, owner: StudyPlan, snapshot: Snapshot, runt
         raise ValueError('Only the sealed baseline can execute without a committed comparison')
     pair_digest = precommit_rsi_pair(root, pair) if pair else None
     replay_only = policy.live.confirmed_execution is not None and pair is None
-    allowance = judge_budget(0 if replay_only else policy.live.judge_calls_per_architecture)
+    allowance = judge_budget(policy.live.judge_calls_per_architecture)
     interpretation = owner.interpretation
     publication = publish_live_arm(root, owner, pair, snapshot, runtime, transport,
         round_id=round_id, seconds=policy.live.evaluation_seconds, protected=allowance + interpretation,

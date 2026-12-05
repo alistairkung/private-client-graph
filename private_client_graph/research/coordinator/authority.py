@@ -560,10 +560,8 @@ def _check_operation(plan: StudyPlan, kind: OperationKind, key: str, bound: Budg
             raise CapacityError('Confirmed execution authorizes only the selected implementation and paired Evaluation')
         if kind == 'rsi_implementation' and key != f'{RSI_IMPLEMENTATION}-{only_round}':
             raise CapacityError('Confirmed execution authorizes exactly one implementation')
-        baseline_key = value_digest([plan.digest, 'fixed-semantic', policy.baseline])[:32]
-        if ((kind == 'evaluation' and key == baseline_key and bound != Budget())
-                or (kind == 'rsi_graph' and key == f'rsi-graph-{policy.baseline}')):
-            raise CapacityError('Confirmed execution requires zero paid comparator requests')
+        if kind == 'rsi_graph' and key == f'rsi-graph-{policy.baseline}':
+            raise CapacityError('Confirmed execution requires zero paid comparator graph requests')
     if kind == 'recorded_rsi' and (plan.spec.rsi_recorded is None or bound != Budget()):
         raise CapacityError('Recorded RSI admission requires an owner commitment and zero paid capacity')
     if kind == 'rsi_implementation':
@@ -750,6 +748,12 @@ def _verify_provider_settlement(root: Path, ledger: Path, key: str, hold: dict, 
                 return
             expected = _verified_case_charge(root, ledger, key, hold)
         elif kind == 'evaluation':
+            owner, _ = open_grant(root)
+            policy = owner.spec.rsi_study
+            if (policy and policy.live and policy.live.confirmed_execution
+                    and key == value_digest([owner.digest, 'fixed-semantic', policy.baseline])[:32]
+                    and used != Budget()):
+                raise JournalIntegrityError('Confirmed execution requires zero paid comparator judgments')
             expected = _verified_evaluation_charge(root, key, hold['digest'], rows)
         elif kind == 'rsi_graph':
             expected = graph_budget(len(rows))

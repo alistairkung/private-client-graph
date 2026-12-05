@@ -196,7 +196,7 @@ def _resolve_plan(root: Path, request: EvaluationRequest,
 
 def _resolve_protected_rsi_plan(root: Path, request: EvaluationRequest, snapshot: Snapshot,
                                 owner_reference: str | None) -> EvaluationPlan:
-    if (request.execution_mode != 'live' or not snapshot.weight.numerator
+    if (request.execution_mode != 'live' or not request.judge_calls or not snapshot.weight.numerator
             or request.settings is not None or request.upstream_run_id is not None
             or (request.design, request.design_version) != ('extractor-v1', 1)):
         raise ValueError('Protected RSI Evaluation requires a separate judge-only allowance on a formal snapshot')
@@ -204,8 +204,6 @@ def _resolve_protected_rsi_plan(root: Path, request: EvaluationRequest, snapshot
     assert request.protected_rsi_graph is not None
     publication = read_rsi_publication(root, request.protected_rsi_graph)
     recovery = publication.baseline_recovery
-    if not request.judge_calls and (recovery is None or not recovery.settled):
-        raise ValueError('Protected RSI Evaluation requires a separate judge-only allowance unless replaying a settled baseline')
     if request.rsi_pair is not None and publication.live is None:
         raise ValueError('An explicit live RSI pair requires a live graph publication')
     if recovery is not None and (request.rsi_pair is not None or request.reuse_from):
@@ -493,10 +491,8 @@ def _require_rsi_fixture_task(ledger: Path, root: Path, plan: EvaluationPlan, re
     allowed_fixture = (policy and policy.get('fixture') is True and publication.live is None
                        and protected_pair(root, publication) is not None)
     live = policy.get('live') if policy else None
-    replay_only = bool(live and live.get('confirmed_execution') and publication.baseline_recovery
-                       and publication.baseline_recovery.settled)
     allowed_live = (live and publication.live is not None and publication.live.grant == grant['digest']
-                    and plan.request.judge_calls == (0 if replay_only else live['judge_calls_per_architecture'])
+                    and plan.request.judge_calls == live['judge_calls_per_architecture']
                     and plan.request.seconds == live['evaluation_seconds']
                     and request_key == value_digest([
                         grant['digest'], 'fixed-semantic', publication.live.runtime.candidate])[:32])
@@ -517,8 +513,6 @@ def require_live_rsi_judge(bundle: Bundle) -> None:
     assert plan.run.protected_rsi_graph is not None
     publication = read_rsi_publication(root, plan.run.protected_rsi_graph)
     binding = bundle.path / 'v5-rsi-capacity.json'
-    if not plan.request.judge_calls:
-        raise ValueError('Settled comparator replay has no paid judge authority')
     if publication.live is None or not binding.exists():
         raise ValueError('Protected RSI Evaluation accepts only a substituted judge')
     request_key = read_record(binding)['request_key']
@@ -526,8 +520,13 @@ def require_live_rsi_judge(bundle: Bundle) -> None:
     if expected != bundle.path.name:
         raise ValueError('Live protected Evaluation differs from its retained request key')
     _require_rsi_fixture_task(bundle.task_ledger, root, plan, request_key)
-    from private_client_graph.research.coordinator.authority import require_open_rsi_dispatch
+    from private_client_graph.research.coordinator.authority import open_grant, require_open_rsi_dispatch
 
+    owner, _ = open_grant(root)
+    policy = owner.spec.rsi_study
+    if (policy and policy.live and policy.live.confirmed_execution and publication.baseline_recovery
+            and publication.baseline_recovery.settled):
+        raise ValueError('The confirmed experiment comparator replay has no paid judge authority')
     require_open_rsi_dispatch(root)
 
 
