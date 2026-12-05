@@ -1,23 +1,45 @@
 """Bind separately approved execution to a replayed Coordinator decision."""
+from collections.abc import Callable
+from pathlib import Path
+
 from private_client_graph.research.artifacts import checksum
-from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, read_record
+from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, put_record, read_record
 from private_client_graph.research.retained_inputs import value_digest
 
 from .authority import StudyPlan, open_grant, study_ledger
 from .contracts import RoundPlan
+from .rsi_contracts import ImplementationAdmission
 from .rsi_rounds import round_lineage
+
+
+CandidateDiffReview = Callable[[Path, str, str], bool]
+
+
+def confirmed_decision_source(owner: StudyPlan) -> tuple[Path, StudyPlan]:
+    """Find the proposal checkpoint even when spending authority has moved again."""
+    policy = owner.spec.rsi_study
+    assert policy and policy.live and policy.live.confirmed_execution and policy.live.baseline_recovery
+    source = policy.live.baseline_recovery.source_root
+    original, _ = open_grant(source)
+    prior = original.spec.rsi_study
+    if policy.live.confirmed_execution.resume_before_coding:
+        if (not prior or not prior.live or not prior.live.baseline_recovery or not prior.live.confirmed_execution
+                or prior.live.confirmed_execution.resume_before_coding):
+            raise JournalIntegrityError('Recovery requires the original confirmed execution grant')
+        source = prior.live.baseline_recovery.source_root
+        original, _ = open_grant(source)
+        prior = original.spec.rsi_study
+    if (not prior or not prior.live or not prior.live.decision_continuation
+            or not prior.live.decision_continuation.resume_team_proposal):
+        raise JournalIntegrityError('Confirmed execution requires a completed proposal-correction checkpoint')
+    return source, original
 
 
 def confirmed_round(owner: StudyPlan, *, replay_decision: bool = False) -> tuple[RoundPlan, dict, dict]:
     policy = owner.spec.rsi_study
-    assert policy and policy.live and policy.live.confirmed_execution and policy.live.baseline_recovery
+    assert policy and policy.live and policy.live.confirmed_execution
     terms = policy.live.confirmed_execution
-    source = policy.live.baseline_recovery.source_root
-    original, _ = open_grant(source)
-    prior = original.spec.rsi_study
-    if (not prior or not prior.live or not prior.live.decision_continuation
-            or not prior.live.decision_continuation.resume_team_proposal):
-        raise JournalIntegrityError('Confirmed execution requires a completed proposal-correction checkpoint')
+    source, original = confirmed_decision_source(owner)
     directory = study_ledger(source) / 'coordinator'
     path = directory / 'recursive-decision.json'
     if directory.resolve() != directory or not directory.is_relative_to(source):
@@ -45,3 +67,20 @@ def confirmed_round(owner: StudyPlan, *, replay_decision: bool = False) -> tuple
         if verify_decision(source, directory, original) != decision:
             raise JournalIntegrityError('The confirmed proposal differs from the sealed Coordinator selection')
     return plan, selected, lineage
+
+
+def require_candidate_review(directory: Path, owner: StudyPlan, admission: ImplementationAdmission,
+                             review: CandidateDiffReview | None = None) -> None:
+    path = directory / 'candidate-diff-review.json'
+    record = {'grant': owner.digest, 'admission': admission.commitment,
+              'parent': admission.parent, 'candidate': admission.candidate}
+    if path.is_symlink() or admission.disposition != 'passed' or admission.trusted_tests is None:
+        raise JournalIntegrityError('Candidate diff review requires the independently admitted Git seal')
+    if not path.exists() and review is not None:
+        policy = owner.spec.rsi_study
+        assert policy is not None
+        if not review(policy.repository, admission.parent, admission.candidate):
+            raise JournalIntegrityError('Operator declined the admitted candidate diff')
+        put_record(path, record)
+    if not path.is_file() or read_record(path) != record:
+        raise JournalIntegrityError('Treatment requires operator review of the independently admitted candidate diff')

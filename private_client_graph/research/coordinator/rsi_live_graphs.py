@@ -241,6 +241,11 @@ def _check_job(job: _GraphJob, snapshot: Snapshot, *, require_current_runtime: b
                 or runtime.candidate != result.candidate or binding.seconds != round_plan.run_seconds
                 or runtime != Admission.model_validate(read_record(job.coordinator / key / 'trusted-tests.json')['target'])):
             raise ValueError('Live RSI graph requires the exact independently admitted treatment')
+        confirmed = policy.live.confirmed_execution
+        if confirmed is not None and confirmed.resume_before_coding:
+            from .rsi_confirmed import require_candidate_review
+
+            require_candidate_review(job.coordinator / 'rounds' / binding.round_id, owner, result)
     return approval
 
 

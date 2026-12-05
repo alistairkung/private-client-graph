@@ -41,7 +41,8 @@ from .authority import (
 )
 from .contracts import CloseRound, Commission, Eligibility, RoundPlan, RoundRef, RunRef, Slot
 from .outcomes import round_result, round_summary
-from .rsi_contracts import PromoteCandidate, RsiAdmissionRequest, RsiImplementationDispatch
+from .rsi_confirmed import CandidateDiffReview, confirmed_round, require_candidate_review
+from .rsi_contracts import ImplementationAdmission, PromoteCandidate, RsiAdmissionRequest, RsiImplementationDispatch
 from .rsi_implementation import (
     ImplementationTransport, dispatch_implementation, implementation_active, reconcile_implementation, verify_implementation,
 )
@@ -150,11 +151,11 @@ class Study:
             _verify_committed_promotions(self.root, self.directory, self.plan)
         return verified_architecture_reference(self.root, self.directory, self.plan, reference)
 
-    def execute_confirmed_round(self) -> None:
-        from .rsi_confirmed import confirmed_round
-
+    def execute_confirmed_round(self, review: CandidateDiffReview | None = None) -> None:
         if (self.directory / 'terminal.json').exists():
             return
+        policy = self.plan.spec.rsi_study
+        assert policy and policy.live and policy.live.confirmed_execution
         plan, record, lineage = confirmed_round(self.plan)
         directory = self._round_dir(plan)
         self._commit_round(plan)
@@ -167,6 +168,8 @@ class Study:
         implementation = self.implement_rsi(RsiImplementationDispatch(stage='implementation', round_id=plan.round_id))
         admission = implementation['implementation']
         if admission and admission['disposition'] == 'passed':
+            if policy.live.confirmed_execution.resume_before_coding:
+                require_candidate_review(directory, self.plan, ImplementationAdmission.model_validate(admission), review)
             self.evaluate(RoundRef(round_id=plan.round_id))
         else:
             self.close_round(CloseRound(round_id=plan.round_id,
@@ -428,6 +431,8 @@ class Study:
         seal = _round_implementation(self.root, self.directory, self.plan, plan, lineage)
         if seal is None or seal.disposition != 'passed':
             raise ValueError('Independently admit a sealed implementation before paired Evaluation')
+        if policy.live and policy.live.confirmed_execution and policy.live.confirmed_execution.resume_before_coding:
+            require_candidate_review(directory, self.plan, seal)
         baseline = admitted_runtime(self.root, self.directory, self.plan, lineage['comparator'])
         treatment = admitted_runtime(self.root, self.directory, self.plan, seal.candidate)
         digest = self._freeze_snapshot(directory, plan)
@@ -1076,6 +1081,8 @@ def _rsi_result(root: Path, path: Path, owner, plan: RoundPlan, snapshot: str,
     if policy.live and policy.live.confirmed_execution:
         from .rsi_follow_on_checks import apply_confirmed_guardrails
 
+        if policy.live.confirmed_execution.resume_before_coding:
+            require_candidate_review(path, owner, seal)
         apply_confirmed_guardrails(result, policy.live.confirmed_execution.guardrails,
                                    read_rsi_publication(root, baseline_run['publication']).observations,
                                    read_rsi_publication(root, treatment_run['publication']).observations)
