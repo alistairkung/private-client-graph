@@ -22,7 +22,7 @@ The editorial Flow-led A0 composition is the selected working baseline. Each sec
 
 | Act | Status | Draft and decision |
 | --- | --- | --- |
-| I · Build | **Drafted · awaiting approval** | [Standalone proof and source](sections/build/README.md). Review the synthetic Evergreen capture, verified workflow labels, pilot caption and 793 × 305 mm allocation before assembly. [Architecture-only pilots](diagrams/architecture/pilots/README.md) await a direction choice. |
+| I · Build | **Drafted · awaiting approval** | [Standalone proof and source](sections/build/README.md). Review the synthetic Evergreen capture, verified workflow labels, pilot caption and 793 × 305 mm allocation before assembly. [Editorial lanes](diagrams/architecture/pilots/README.md) is the selected working figure, with workspace-inspired nodes and a transparent outline around the Dense RAG pilot. |
 
 ## Open scientific measurements
 

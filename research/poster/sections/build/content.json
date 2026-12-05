@@ -44,7 +44,7 @@
   },
   "architecture": {
     "title": "From Hackathon Baseline to Dense RAG",
-    "path": "../../diagrams/architecture/pcg-architecture.svg",
+    "path": "../../diagrams/architecture/pilots/editorial-lanes.svg",
     "alt": "From single-pass extraction to parallel relationship and Evidence collection, dense retrieval and hybrid reconciliation, followed by graph validation and practitioner review.",
     "caption": "Standard intake uses single-pass analysis by default. Dense RAG was evaluated in an opt-in synthetic pilot."
   }

@@ -1,13 +1,13 @@
-# Section I architecture pilots · awaiting selection
+# Section I architecture · Editorial lanes selected
 
 The approved [technical wireframe](../pcg-architecture.svg) remains the source of record. The two pilots use the same [proposed design tokens](../../diagram-tokens.json) and fit the same 793 × 305 mm Section I composition. Both occupy its existing 102 mm-high architecture image area with the screenshot, workflow and caption preserved. [Proposed design system](../../DESIGN-SYSTEM.md)
 
 | Treatment | Art in the 793 mm band | Editable diagram and PNG | Integrated Section I proof |
 | --- | ---: | --- | --- |
-| **Editorial lanes · recommended** | 766 mm | [SVG](editorial-lanes.svg) · [Transparent PNG](editorial-lanes.png) | [HTML](../../../sections/build/section-i-editorial-lanes.html) · [PNG](../../../sections/build/previews/section-i-editorial-lanes.png) · [Print PDF](../../../sections/build/previews/section-i-editorial-lanes.pdf) |
+| **Editorial lanes · working figure** | 766 mm | [SVG](editorial-lanes.svg) · [Transparent PNG](editorial-lanes.png) | [HTML](../../../sections/build/section.html) · [PNG](../../../sections/build/previews/section-i-build.png) · [Print PDF](../../../sections/build/previews/section-i-build.pdf) |
 | Parallel comparison | 763 mm | [SVG](parallel-comparison.svg) · [Transparent PNG](parallel-comparison.png) | [HTML](../../../sections/build/section-i-parallel-comparison.html) · [PNG](../../../sections/build/previews/section-i-parallel-comparison.png) · [Print PDF](../../../sections/build/previews/section-i-parallel-comparison.pdf) |
 
-**Editorial lanes** follows the reader's left-to-right eye movement across the screenshot and workflow. A subdued Hackathon Baseline rail bypasses the main pilot route. The larger route shows the two parallel agents, a direct handoff to reconciliation, and a separate query-and-context branch. The shared validated graph and review remain visually dominant downstream. The documentary Source branch sits below the main signal path.
+**Editorial lanes** follows the reader's left-to-right eye movement across the screenshot and workflow. The pilot’s solid, unfilled outline highlights parallel collection, retrieval and reconciliation. The approved technical wireframe supplies the shared Sources, validated graph and practitioner review. The [practitioner workspace](../../../../../web/src/styles/workspace.css) supplies paper and sage surfaces, fine outlines and deep teal reserved for review. Leading glyphs support the labels at print size.
 
 **Parallel comparison** starts at a common Source input above two routes and joins them at the graph and review below. Its shared starting point makes the comparison explicit. It takes more effort to trace the independently sourced retrieval path and return context through its compact vertical junctions.
 

@@ -11,14 +11,14 @@ The standalone canvas is **793 × 305 mm**. It fits the working A0 grid between 
 | Act heading | 793 × 23 mm | Same rule, numerals and baseline as the Flow-led act headings |
 | Practitioner story and screenshot | 793 × 122 mm | 240 mm for context, a 14 mm gutter and 539 mm for the captured application |
 | Workflow | 793 × 24 mm | Compact icons and labels between two thin rules |
-| Architectural evolution | 793 × 124 mm | Full-width band with an unchanged SVG centred at 364 × 102 mm |
+| Architectural evolution | 793 × 124 mm | Full-width band with the Editorial lanes SVG at 766 × 102 mm |
 | Gaps between regions | 4 mm each | Space beyond the module comes from the parent poster grid |
 
-At its native 1498:420 aspect ratio, the architecture SVG would be about 222 mm high if the artwork itself ran to both edges of the 793 mm band. The centred scale gives the screenshot precedence and keeps the reading-order transition compact. Small diagram pattern annotations and graph-node labels remain for close reading, at approximately 10–11 pt.
+Editorial lanes fills about 97% of the available width. The diagram’s component names print at about 22 pt and its pattern annotations at 15 pt. Small details in the application screenshot remain for close reading, at approximately 10–11 pt.
 
 ## Visual and scientific rationale
 
-The upper row reads from the adviser's problem to the product and the practitioner decision. The graph and the exact highlighted passage are the principal visual pair. The strip distinguishes acquiring Sources, creating a Matter Proposal, inspecting exact Evidence and confirming the proposal. The diagram below shows the two architecture stages. Its caption identifies Dense RAG as an opt-in synthetic pilot and single-pass analysis as the standard default. [Dense integration status](../../../../docs/workflows/live-dense-rag-integration.md)
+The upper row reads from the adviser's problem to the product and the practitioner decision. The graph and the exact highlighted passage are the principal visual pair. The strip distinguishes acquiring Sources, creating a Matter Proposal, inspecting exact Evidence and confirming the proposal. The architecture uses the application's pale paper surfaces, restrained outlines and deep teal for the practitioner's decision. An unfilled outline highlights the Dense RAG pilot lane. Its caption identifies Dense RAG as an opt-in synthetic pilot and single-pass analysis as the standard default. [Editable figure](../../diagrams/architecture/pilots/editorial-lanes.svg) · [Dense integration status](../../../../docs/workflows/live-dense-rag-integration.md)
 
 **Gather Sources** covers PDF intake and the separate synthetic Workspace pilot. Workspace discovery uses direct Google APIs. Remote MCP is a future evaluation. **Review and confirm** follows the actual `Confirm proposal` action and is the point marked **Human in the Loop**. [Workspace pilot boundary](../../../../docs/workflows/workspace-pilot.md) · [Professional confirmation](../../../../docs/adr/0006-require-professional-confirmation-before-current-matter-state.md)
 
@@ -26,7 +26,7 @@ The upper row reads from the adviser's problem to the product and the practition
 
 The two panels are registered CSS crops of the same genuine, versioned [practitioner desktop capture](../../../../docs/artifacts/ui-consolidation/practitioner-evidence-desktop.png). The 1512 × 982 px image shows the locally seeded synthetic Evergreen Current Matter, its selected Parent of relationship and the application’s own highlighted Source words. The Current Matter illustrates graph and Evidence inspection. The confirmation action described in the workflow belongs to the Matter Proposal route. [Original capture procedure](../../../../docs/artifacts/ui-consolidation/README.md)
 
-The crop rectangles are recorded in [content.json](content.json), in source pixels from the top-left corner. The original image remains the single raster source. CSS clips the two windows and leaves the native pixels, relationship and highlight intact. The original SHA-256 is `995b63f47f524787ef9b693b36a3cd071641140631383494c8d62cb2cb544a2e`. The [approved architecture SVG](../../diagrams/architecture/pcg-architecture.svg) is referenced directly.
+The crop rectangles are recorded in [content.json](content.json), in source pixels from the top-left corner. The original image remains the single raster source. CSS clips the two windows and leaves the native pixels, relationship and highlight intact. The original SHA-256 is `995b63f47f524787ef9b693b36a3cd071641140631383494c8d62cb2cb544a2e`. The [original architecture wireframe](../../diagrams/architecture/pcg-architecture.svg) records the approved topology.
 
 ## Print typography
 
@@ -45,6 +45,7 @@ The section imports the poster’s [Public Sans and Forest & Chalk tokens](../..
 Edit the [copy and crop geometry](content.json) and [layout CSS](layout.css) separately. From the repository root, regenerate and render only Section I. The renderer uses the existing web workspace’s Playwright install, desktop Chrome and Poppler.
 
 ```sh
+python3 research/poster/diagrams/architecture/pilots/generate.py
 python3 research/poster/sections/build/build.py
 node research/poster/sections/build/render.cjs research/poster/sections/build/previews
 ```

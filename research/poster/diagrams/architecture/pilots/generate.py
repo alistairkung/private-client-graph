@@ -24,6 +24,16 @@ NODES = {
     "practitioner-review": ("human", ("Practitioner", "review")),
 }
 
+# A consistent 24-unit outline scale, matching the Section I workflow glyphs.
+ROLE_GLYPHS = {
+    "source": "M5 3h10l4 4v14H5z M15 3v4h4 M8 11h8 M8 15h8",
+    "control": "M4 6h16 M4 12h12 M4 18h8",
+    "agent": "M6 6h12v12H6z M9 3v3 M15 3v3 M9 18v3 M15 18v3 M3 9h3 M3 15h3 M18 9h3 M18 15h3 M10 12h4",
+    "retrieval": "M15 10a5 5 0 1 1-10 0 5 5 0 0 1 10 0z M13.5 13.5 20 20",
+    "output": "M12 3v6 M5 15v-4h14v4 M9 3h6 M3 15h4v5H3z M17 15h4v5h-4z",
+    "human": "M12 6a3 3 0 1 1-6 0 3 3 0 0 1 6 0z M3 20v-2a5 5 0 0 1 5-5h3 M14 16l2.5 2.5L22 13",
+}
+
 EDGES = {
     "documents-to-single-pass": ("document-sources", "single-pass"),
     "single-pass-to-graph": ("single-pass", "validated-graph"),
@@ -49,9 +59,11 @@ def element(parent, tag, **attrs):
 
 def load_tokens():
     data = json.loads((POSTER / "diagrams/diagram-tokens.json").read_text(encoding="utf-8"))
-    css = (POSTER / "design-exploration/tokens.css").read_text(encoding="utf-8")
-    poster_colors = dict(re.findall(r"--([\w-]+):\s*(#[\da-fA-F]{6});", css))
-    colors = {role: poster_colors[key] for role, key in data["poster_colors"].items()}
+    poster_css = (POSTER / "design-exploration/tokens.css").read_text(encoding="utf-8")
+    workspace_css = (REPOSITORY / "web/src/styles/workspace.css").read_text(encoding="utf-8")
+    css_colors = dict(re.findall(r"--([\w-]+):\s*(#[\da-fA-F]{6});", poster_css + workspace_css))
+    color_roles = data["poster_colors"] | data["workspace_colors"]
+    colors = {role: css_colors[key] for role, key in color_roles.items()}
     return colors | data["accent_colors"], data["type"], data["geometry"]
 
 
@@ -149,6 +161,33 @@ class Figure:
                       type_role="annotation" if secondary else "body",
                       weight="regular" if secondary else "emphasis")
 
+    def workspace_node(self, name, x, y, width, height):
+        role, labels = NODES[name]
+        group = element(self.components, "g", id=name, data_role=role)
+        fill, border, glyph = {
+            "source": ("workspace_paper", "rule", "isolation"),
+            "control": ("workspace_paper", "workspace_rule", "isolation"),
+            "agent": ("workspace_band", "rule", "workspace_action"),
+            "retrieval": ("retrieval_fill", "retrieval", "retrieval"),
+            "output": ("agent_fill", "workspace_action", "workspace_action"),
+            "human": ("workspace_action", "workspace_action", "paper"),
+        }[role]
+        element(group, "rect", x=self.x(x), y=y, width=round(self.x(x + width) - self.x(x), 2), height=height,
+                rx=self.geometry["workspace_radius"], fill=self.colors[fill], stroke=self.colors[border],
+                stroke_width=self.geometry["rule"])
+        element(group, "path", d=ROLE_GLYPHS[role], transform=f"translate({self.x(x) + 17} {y + height / 2 - 12})",
+                fill="none", stroke=self.colors[glyph], stroke_width=1.8, stroke_linecap="round",
+                stroke_linejoin="round", aria_hidden="true")
+
+        label_x = x + 53 / self.scale
+        start = y + height / 2 + 8 - (len(labels) - 1) * 11.5
+        foreground = "paper" if role == "human" else "workspace_ink"
+        for i, label in enumerate(labels):
+            secondary = role == "retrieval" and i == 1
+            self.text(group, label_x, start + i * 23, label, tone=glyph if secondary else foreground,
+                      type_role="annotation" if secondary else "body",
+                      weight="regular" if secondary else "emphasis")
+
     def annotation(self, x, y, value, tone="isolation", *, anchor="start"):
         self.text(self.labels, x, y, value, tone=tone, type_role="annotation", anchor=anchor, weight="regular")
 
@@ -165,7 +204,12 @@ class Figure:
 
 def lanes():
     f = Figure(1.57, 322, "Horizontal baseline and Dense RAG pilot routes share Document Sources, "
-               "graph validation and practitioner review. The pilot adds parallel collection and retrieved context.")
+               "graph validation and practitioner review. A solid outline highlights the Dense RAG pilot, "
+               "which adds parallel collection and retrieved context.")
+    emphasis = ET.Element(f"{{{SVG}}}g", {"id": "dense-pilot-emphasis", "aria-hidden": "true"})
+    f.root.insert(list(f.root).index(f.wires), emphasis)
+    element(emphasis, "rect", x=f.x(210), y=87, width=f.x(910), height=228, rx=f.geometry["workspace_radius"],
+            fill="none", stroke=f.colors["workspace_action"], stroke_opacity=0.48, stroke_width=f.geometry["rule"])
     f.edge("documents-to-single-pass", "control", (87, 142), (87, 55), (235, 55))
     f.edge("single-pass-to-graph", "control", (485, 55), (1225, 55), (1225, 140))
     f.edge("documents-to-relationship-agent", "agent", (193, 182), (222, 182), (222, 149), (249, 149))
@@ -190,7 +234,7 @@ def lanes():
         "validated-graph": (1137, 140, 176, 84),
         "practitioner-review": (1352, 140, 175, 84),
     }.items():
-        f.node(name, *bounds)
+        f.workspace_node(name, *bounds)
     f.route_name(235, 21, "Hackathon Baseline", "control")
     f.route_name(249, 108, "Dense RAG pilot", "agent")
     f.annotation(249, 274, "Parallelization · Multi-Agent Collaboration", "agent")
