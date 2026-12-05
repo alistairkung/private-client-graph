@@ -99,3 +99,22 @@ and replay. The coding model's live response to the revised profile requires a
 separately authorized continuation. Scores on the reused development roster
 measure fixed-roster effects. Independent generalization requires final
 Evaluation under its separate authority.
+
+## Recover a rejected selection
+
+An exhausted continuation that stopped before coding can transfer its unused
+allowance once to a separately approved selection correction. The new grant
+binds the last rejected Coordinator submission to its original tool outcome
+and provider receipt. The Coordinator receives its proposal, rationale and
+corrected validation feedback. It must submit a valid selection of that exact
+contrast or explicitly decline it. Original responses and historical replay
+retain their original validator outcomes.
+
+The correction schema lists `comparison` and the two retained round IDs as
+evidence. Case handles in original team analyses refer to a wider inventory
+that exposed verified Case records. The correction only presents sealed
+summaries and the retained alternatives, so it accepts the three corresponding
+handles. The Coordinator can explain focal Cases in the rationale. Invalid
+references identify the `evidence` field, the offending values and the allowed
+handles. A valid selection follows the existing coding and Evaluation path
+using the settled baseline and the remainder of the previous grant.
