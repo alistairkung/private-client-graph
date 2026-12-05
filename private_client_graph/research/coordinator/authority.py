@@ -33,6 +33,7 @@ from private_client_graph.rsi.live_authority import allowance, runtime_commitmen
 
 from .deepseek_reasoning import DIRECT_PROFILE, DIRECT_PROVIDER, DIRECT_ROUTE, DirectReasoningProfile, direct_reasoning_cost
 from .history import inspect_retained_history
+from .overnight_review import AUTHOR_ATTEMPTS, REVIEW_ATTEMPTS, REVIEW_ROUTE, reasoning_directory
 from .rsi_contracts import RsiImplementationGrant, RsiRecordedGrant, RsiStudyPolicy
 from .standalone_execution import StandaloneExecution, retained_round, reviewed_round
 
@@ -42,6 +43,7 @@ if TYPE_CHECKING:
 
 
 REPOSITORY = Path(__file__).resolve().parents[3]
+CHECKPOINT_JUDGMENTS_PER_ARM = 12
 
 
 class Budget(Contract):
@@ -97,7 +99,14 @@ class PrecommitmentPolicy(Contract):
     planning_budget: Budget
 
 
+class OvernightDelegation(Contract):
+    root: Path
+    grant: str = Field(pattern=r'^[a-f0-9]{64}$')
+    phase: Literal['checkpoint', 'execution']
+
+
 class StudySpec(Contract):
+    overnight: OvernightDelegation | None = Field(default=None, exclude_if=lambda value: value is None)
     objective: Text
     desired_cases: int = Field(gt=0, le=100)
     attempts: int = Field(gt=0, le=10_000)
@@ -154,6 +163,12 @@ class StudySpec(Contract):
         if self.standalone_tools and (self.rsi_study or self.rsi_recorded or self.rsi_implementation
                                      or self.standalone_execution):
             raise ValueError('The state-aware interface cannot be combined with RSI or retained execution policies')
+        if self.overnight and (
+                self.arh_runner != 'langgraph'
+                or (self.overnight.phase == 'checkpoint' and not self.precommitment)
+                or (self.overnight.phase == 'execution'
+                    and not (self.standalone_execution and self.standalone_execution.prospective))):
+            raise ValueError('Overnight authority delegates only the frozen checkpoint and prospective execution')
         if self.precommitment:
             self._check_precommitment()
         return self
@@ -176,13 +191,20 @@ class StudySpec(Contract):
         if expanded and (self.arh_runner != 'langgraph' or self.reasoning_profile != 'gpt-5.5'):
             raise ValueError('The expanded checkpoint requires LangGraph and GPT-5.5')
         attempts, final_turns, seconds = (30, 5, 9000) if expanded else (12, 2, 3600)
-        ceiling = attempts * route.reservation
+        if self.overnight:
+            attempts += REVIEW_ATTEMPTS
+        ceiling = attempts * route.reservation if not self.overnight else (
+            AUTHOR_ATTEMPTS * route.reservation + REVIEW_ATTEMPTS * REVIEW_ROUTE.reservation)
+        if self.overnight and (not expanded or self.attempts != attempts or self.max_usd != ceiling):
+            raise ValueError('The overnight checkpoint requires the exact author and independent review envelopes')
         if (self.dispatch_window_seconds is None or self.dispatch_window_seconds > seconds
                 or not final_turns < self.attempts <= attempts or self.interpretation_turns != final_turns
                 or self.max_usd > ceiling or self.provider_limits != ProviderLimits(openrouter=self.max_usd)):
             raise ValueError(f'The checkpoint allows at most {attempts} reasoning attempts, USD {ceiling}, '
                              f'{seconds} seconds and {final_turns} final turns')
-        if expanded and self.dispatch_window_seconds <= self.attempts * route.timeout_seconds:
+        required_seconds = (AUTHOR_ATTEMPTS * route.timeout_seconds + REVIEW_ATTEMPTS * REVIEW_ROUTE.timeout_seconds
+                            if self.overnight else self.attempts * route.timeout_seconds)
+        if expanded and self.dispatch_window_seconds <= required_seconds:
             raise ValueError('The expanded checkpoint window must cover all reserved reasoning attempts')
         case = self.precommitment.planning_case
         if not case.attempts or not case.usd or not case.fits(self.precommitment.planning_budget):
@@ -288,7 +310,9 @@ def preview_study(spec: StudySpec) -> StudyPlan:
                      route=_reasoning_route(spec.reasoning_profile))
     if spec.precommitment:
         plan = plan.model_copy(update={'operations': ('coordinator_reasoning',)})
-        if plan.route.reservation * spec.attempts > spec.max_usd:
+        needed = plan.route.reservation * spec.attempts if spec.overnight is None else (
+            AUTHOR_ATTEMPTS * plan.route.reservation + REVIEW_ATTEMPTS * REVIEW_ROUTE.reservation)
+        if needed > spec.max_usd:
             raise ValueError('The checkpoint must fund every authorized reasoning attempt at the committed rate')
     if spec.rsi_recorded:
         plan = plan.model_copy(update={'operations': (*plan.operations, 'recorded_rsi_admission')})
@@ -566,6 +590,10 @@ def authorize_study(root: Path, spec: StudySpec, *, approved_digest: str, approv
     if approved_digest != plan.digest or not approval_reference.strip():
         raise ValueError('Owner approval must bind the exact Coordinator plan')
     root = private_root(root)
+    if spec.overnight:
+        from .overnight import validate_delegation
+
+        validate_delegation(root, plan, approval_reference)
     recovery = verify_study_inputs(root, plan)
     if not (root / 'live-task.json').exists():
         initialize_task(root, 'Benchmark v5 Research Coordinator')
@@ -580,7 +608,7 @@ def authorize_study(root: Path, spec: StudySpec, *, approved_digest: str, approv
         if any((ledger / 'authorizations').glob('*.json')) or any((ledger / 'reservations').glob('*.json')):
             raise ValueError('A Coordinator grant requires a fresh task ledger')
         authorized_at = datetime.now(timezone.utc)
-        deadline = _resolved_deadline(spec, authorized_at)
+        deadline = _grant_deadline(plan, authorized_at)
         if deadline <= authorized_at:
             raise ValueError('The study deadline has passed')
         if recovery is not None:
@@ -607,11 +635,24 @@ def open_grant(root: Path) -> tuple[StudyPlan, str]:
     policy = plan.spec.rsi_study
     if policy and policy.live and policy.live.campaign and root.resolve() != policy.live.campaign.root:
         raise JournalIntegrityError('The campaign grant was moved outside its frozen execution root')
+    if plan.spec.overnight:
+        from .overnight import validate_delegation
+
+        validate_delegation(root, plan, record['approval_reference'])
     if 'authorized_at' in record:
         authorized_at = datetime.fromisoformat(record['authorized_at'])
-        if _resolved_deadline(plan.spec, authorized_at) != datetime.fromisoformat(record['dispatch_deadline']):
+        if _grant_deadline(plan, authorized_at) != datetime.fromisoformat(record['dispatch_deadline']):
             raise JournalIntegrityError('The dispatch window differs from the retained grant')
     return plan, record['approval_reference']
+
+
+def _grant_deadline(plan: StudyPlan, authorized_at: datetime) -> datetime:
+    deadline = _resolved_deadline(plan.spec, authorized_at)
+    if plan.spec.overnight is None:
+        return deadline
+    from .overnight import phase_deadline
+
+    return min(deadline, phase_deadline(plan.spec.overnight))
 
 
 def _grant_record(root: Path) -> dict:
@@ -705,6 +746,11 @@ def reserve_capacity(root: Path, key: str, digest: str, bound: Budget, *,
         if kind == 'rsi_implementation' and plan.spec.rsi_study:
             _verify_rsi_round_authority(base, plan, key, digest)
         path = base / 'capacity' / f'{key}.json'
+        if not path.exists() and plan.spec.overnight and plan.spec.precommitment:
+            review = key.startswith('reason-review-')
+            used = sum(p.stem.startswith('reason-review-') == review for p in (base / 'capacity').glob('reason-*.json'))
+            if used >= (REVIEW_ATTEMPTS if review else AUTHOR_ATTEMPTS):
+                raise CapacityError('The overnight checkpoint reached its role-specific attempt limit')
         policy = plan.spec.rsi_study
         decision = policy.live.decision_continuation if policy is not None and policy.live else None
         if decision and kind == 'reasoning' and not path.exists():
@@ -742,6 +788,14 @@ def _check_operation(plan: StudyPlan, kind: OperationKind, key: str, bound: Budg
         raise CapacityError('This study can reserve only approved development operations')
     if plan.spec.precommitment and kind != 'reasoning':
         raise CapacityError('The precommitment checkpoint authorizes reasoning only')
+    review = key.startswith('reason-review-')
+    if review and not (plan.spec.overnight and plan.spec.precommitment):
+        raise CapacityError('Independent scientific review requires overnight authorization')
+    if plan.spec.overnight and plan.spec.precommitment:
+        prefix, route = ('reason-review-', REVIEW_ROUTE) if review else ('reason-', plan.route)
+        if (kind != 'reasoning' or not key.startswith(prefix) or not key.removeprefix(prefix).isdecimal()
+                or bound != Budget(attempts=1, usd=route.reservation)):
+            raise CapacityError('Overnight reasoning requires its exact role and reservation')
     if plan.spec.coding_only_root and (kind, key) != ('rsi_implementation', RSI_IMPLEMENTATION):
         raise CapacityError('Coding-only authority permits exactly one implementation operation')
     policy = plan.spec.rsi_study
@@ -846,7 +900,8 @@ def _verify_rsi_round_authority(base: Path, plan: StudyPlan, key: str, digest: s
 def _require_dispatch(root: Path, ledger: Path, plan: StudyPlan) -> None:
     if datetime.now(timezone.utc) >= dispatch_deadline(root, plan):
         raise CapacityError('The study deadline has passed')
-    if (ledger / 'coordinator' / 'cancel.json').exists():
+    if ((ledger / 'coordinator' / 'cancel.json').exists()
+            or plan.spec.overnight and (plan.spec.overnight.root / 'cancel.json').exists()):
         raise CapacityError('The owner cancelled the study')
     if plan.spec.provider_limits is not None and (ledger / 'v5-tool-integrity-stop.json').exists():
         raise JournalIntegrityError('Native Case Generation recorded a shared integrity stop')
@@ -929,7 +984,7 @@ def _verify_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Bud
         return
     if authority is None:
         raise JournalIntegrityError('Reasoning settlement requires a retained authority')
-    turn = base / 'turns' / key.removeprefix('reason-')
+    turn = reasoning_directory(base, key)
     reply = turn / 'response.json'
     finished = root / 'external-invocations' / authority / 'attempts' / f'{key}.finished.json'
     receipt = read_record(finished) if finished.exists() else {}
@@ -1091,7 +1146,7 @@ def _arh_operation_disposition(root: Path, ledger: Path, key: str, kind: str, co
         receipt = read_record(path) if path.is_file() else {}
         outcome = receipt.get('outcome', 'uncertain')
         if outcome == 'completed' and charge is not None:
-            turn = ledger / 'coordinator' / 'turns' / key.removeprefix('reason-')
+            turn = reasoning_directory(ledger / 'coordinator', key)
             response = read_record(turn / 'response.json')
             basis = 'provider_receipt' if response.get('generation_id') and response.get('usd') is not None else 'grant_ceiling'
             return 'settled', basis
@@ -1167,6 +1222,8 @@ def _check_reserved_authority(ledger: Path, plan: StudyPlan) -> None:
             raise JournalIntegrityError('Capacity commitment belongs to a different study grant')
         if confirmed:
             _check_operation(plan, kind, path.stem, Budget.model_validate(entry['bound']))
+        if plan.spec.overnight and plan.spec.precommitment:
+            _check_operation(plan, kind, path.stem, Budget.model_validate(entry['bound']))
         if plan.spec.precommitment and kind != 'reasoning':
             raise JournalIntegrityError('The precommitment checkpoint retained a non-reasoning reservation')
         if plan.spec.coding_only_root and (kind, path.stem) != ('rsi_implementation', RSI_IMPLEMENTATION):
@@ -1181,6 +1238,10 @@ def _check_reserved_authority(ledger: Path, plan: StudyPlan) -> None:
         authority = _operation_authorization(ledger, path.stem, kind)
         if authority is not None:
             allowed.add(authority)
+    if plan.spec.overnight and plan.spec.precommitment:
+        reviews = sum(key.startswith('reason-review-') for key in reason_keys)
+        if reviews > REVIEW_ATTEMPTS or len(reason_keys) - reviews > AUTHOR_ATTEMPTS:
+            raise JournalIntegrityError('Overnight checkpoint receipts exceed the role-specific limits')
     policy = plan.spec.rsi_study
     decision = policy.live.decision_continuation if policy and policy.live else None
     if decision and len(reason_keys) > decision.reasoning_calls:

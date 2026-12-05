@@ -38,6 +38,7 @@ from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.research.semantic_evidence.assessment import Judge
 
 from .authority import (
+    CHECKPOINT_JUDGMENTS_PER_ARM,
     RSI_IMPLEMENTATION, Budget, CapacityError, Design, ProviderLimits, StudyPlan, available, dispatch_deadline, implementation_budget,
     native_operation_identity, open_grant, provider_available, reserve_capacity, settle_capacity, settle_case_capacity,
     study_ledger, verify_capacity,
@@ -106,10 +107,16 @@ class Study:
         self.rsi_graphs = rsi_graphs
         self.pending: dict[str, Future[CaseResult]] = {}
 
+    @property
+    def owner_cancelled(self) -> bool:
+        delegation = self.plan.spec.overnight
+        return ((self.directory / 'cancel.json').exists()
+                or delegation is not None and (delegation.root / 'cancel.json').exists())
+
     def check_dispatch(self) -> None:
         if (self.directory.parent / 'v5-tool-integrity-stop.json').exists():
             raise JournalIntegrityError('Native Case Generation recorded a shared integrity stop')
-        if (self.directory / 'cancel.json').exists():
+        if self.owner_cancelled:
             raise CapacityError('The owner cancelled the study')
         if datetime.now(timezone.utc) >= self.deadline:
             raise CapacityError('The study deadline has passed')
@@ -287,7 +294,7 @@ class Study:
                          for control in (False, True)}
         if round_plan.exploratory or cohort_counts != {False: 2, True: 2}:
             raise ValueError('Precommit two mechanism histories and two comparable control histories')
-        if round_plan.judge_calls > 12 or round_plan.run_seconds > 1800:
+        if round_plan.judge_calls > CHECKPOINT_JUDGMENTS_PER_ARM or round_plan.run_seconds > 1800:
             raise ValueError('The planned Evaluation allows at most twelve judge calls and thirty minutes per arm')
         if not round_plan.guardrails.minimum_false_positive_removals:
             raise ValueError('A benefit claim needs a precommitted correct false-positive removal requirement')

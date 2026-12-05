@@ -140,6 +140,11 @@ def reviewed_round(profile: StandaloneExecution) -> 'RoundPlan':
     commitment = verify_study(source)['precommitment']
     if commitment is None or commitment['digest'] != profile.precommitment:
         raise JournalIntegrityError('Prospective execution differs from the replayed scientific commitment')
+    if checkpoint.spec.overnight:
+        from .overnight import approved_review
+
+        if review.model_dump(mode='json') != approved_review(source, checkpoint, commitment):
+            raise JournalIntegrityError('Overnight execution differs from its independently replayed approval')
     return RoundPlan.model_validate(commitment['plan'])
 
 
