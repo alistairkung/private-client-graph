@@ -1071,7 +1071,7 @@ def _apply(study: Study, directory: Path, name: str, action: Contract, notebook:
             raise ValueError('An achieved research objective needs a completed controlled round')
         study.reconcile_terminal()
         reason = terminal_override if action.reason == 'no_useful_action' and terminal_override else action.reason
-        if study.plan.spec.arh_runner == 'langgraph':
+        if policy is None and study.plan.spec.arh_runner == 'langgraph':
             return _closure_record(status, reason, action.interpretation)
         return _terminal(study, reason, action.interpretation)
     return tools[name](action)
