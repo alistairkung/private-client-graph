@@ -4,7 +4,7 @@
 
 ## Physical allocation
 
-The standalone proof measures **793 × 260 mm**. The 427:350 mm column split is approximately 55:45. The left panel is both the quality figure and the shared numbered architecture key. The two 350 mm trade-off figures share the same quality axis and palette. The bottom strip separates the observed live U8 timings from reconstructed Benchmark v4 latency.
+The standalone proof measures **793 × 260 mm**. The 427:350 mm column split is approximately 55:45. The quality figure uses solid bars for Evidence-Adjusted F1 and translucent bars for Graph F1. Its numbered rows are the key for both trade-off figures, which share the same quality axis and palette. The bottom strip separates the observed live U8 timings from reconstructed Benchmark v4 latency.
 
 | Region | Physical size |
 | --- | ---: |

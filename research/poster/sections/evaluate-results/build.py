@@ -73,7 +73,7 @@ def build(content, data):
   <div class="charts">
     <section class="quality" data-region="Architecture quality and findings">
       <h2>{escape(content["quality_heading"])}</h2>
-      <figure><img src="figures/architecture-quality.svg" alt="Graph F1, Evidence-Adjusted F1 and graph delivery across all 14 designs, grouped by pattern family. The numbered rows are also the scatter plot key."></figure>
+      <figure><img src="figures/architecture-quality.svg" alt="Solid bars highlight Evidence-Adjusted F1 and translucent bars show Graph F1. The chart includes graph delivery and all 14 designs, grouped by pattern family. The numbered rows are also the scatter plot key."></figure>
       {proof_callout(rows)}
       <div class="findings">{findings}</div>
     </section>
