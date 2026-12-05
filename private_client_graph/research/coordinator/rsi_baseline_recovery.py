@@ -58,6 +58,7 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
     retry = current.live.retry_untested_round
     decision = current.live.decision_continuation
     confirmed = current.live.confirmed_execution
+    resume = confirmed is not None and confirmed.resume_before_coding
     extra_seconds = confirmed.additional_dispatch_seconds if confirmed else 0
     policy_changes = {'repository': policy.repository, 'live': policy.live}
     live_changes: dict[str, object] = {'acceptance_file': policy.live.acceptance_file,
@@ -73,7 +74,8 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
         if (current.coding_profile != 'compacting-v1' or not owner.rsi_runtime or not original.rsi_runtime
                 or owner.rsi_runtime[0] != original.rsi_runtime[0]):
             raise JournalIntegrityError('Confirmed execution must retain the original compacting profile and live contract')
-        live_changes.update(decision_continuation=policy.live.decision_continuation, confirmed_execution=None)
+        live_changes.update(decision_continuation=policy.live.decision_continuation,
+                            confirmed_execution=policy.live.confirmed_execution if resume else None)
     elif decision is not None and decision.resume_team_proposal:
         donor = policy.live.decision_continuation
         if current.coding_profile != 'compacting-v1' or not donor or not donor.team:
@@ -109,13 +111,16 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
             or current.model_copy(update=policy_changes) != policy
             or current.live.model_copy(update=live_changes) != policy.live):
         raise JournalIntegrityError('Replacement changed original study commitments')
-    _verify_source_termination(source, directory, policy.live.baseline_recovery, recovery,
-                               before.dispatch_window_seconds, after.dispatch_window_seconds,
-                               retry=retry, decision=decision is not None,
-                               capped_checkpoint=bool(decision and decision.progress_profile),
-                               team_handoff=bool(decision and decision.resume_team_handoff),
-                               team_proposal=bool(decision and decision.resume_team_proposal) or confirmed is not None,
-                               execution_extension=extra_seconds)
+    if resume:
+        _verify_before_coding_stop(source, directory, original, owner, recovery)
+    else:
+        _verify_source_termination(source, directory, policy.live.baseline_recovery, recovery,
+                                   before.dispatch_window_seconds, after.dispatch_window_seconds,
+                                   retry=retry, decision=decision is not None,
+                                   capped_checkpoint=bool(decision and decision.progress_profile),
+                                   team_handoff=bool(decision and decision.resume_team_handoff),
+                                   team_proposal=bool(decision and decision.resume_team_proposal) or confirmed is not None,
+                                   execution_extension=extra_seconds)
     verify_capacity(source, original, terminal=True)
     providers = provider_available(source, original)
     if (providers is None or after.provider_limits is None or not after.provider_limits.fits(providers)
@@ -132,6 +137,43 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
             or record['pair'] is not None or record['comparison'] is not None
             or checksum(result.read_bytes()) != recovery.source_result):
         raise JournalIntegrityError('Baseline recovery differs from the original independent Evaluation')
+
+
+def _verify_before_coding_stop(source: Path, directory: Path, original: StudyPlan, owner: StudyPlan,
+                               recovery: BaselineRecovery) -> None:
+    """Validate an unused execution grant for a separately approved fresh window."""
+    from .rsi_confirmed import confirmed_round
+
+    prior, current = original.spec.rsi_study, owner.spec.rsi_study
+    assert prior and prior.live and current and current.live and current.live.confirmed_execution
+    old, new = prior.live.confirmed_execution, current.live.confirmed_execution
+    parent = prior.live.baseline_recovery
+    if (old is None or old.resume_before_coding or parent is None or recovery.source_clock is not None
+            or new.model_copy(update={'resume_before_coding': None,
+                                      'additional_dispatch_seconds': old.additional_dispatch_seconds}) != old
+            or owner.spec.dispatch_window_seconds != new.additional_dispatch_seconds
+            or owner.spec.budget != original.spec.budget or owner.spec.provider_limits != original.spec.provider_limits
+            or owner.rsi_runtime != original.rsi_runtime or current.repository != prior.repository
+            or current.live.acceptance_file != prior.live.acceptance_file):
+        raise JournalIntegrityError('Before-coding recovery must preserve the confirmed experiment and its unused allowance')
+    if read_record(_replacement_claim_path(parent)) != {'replacement_grant': original.digest}:
+        raise JournalIntegrityError('The original confirmed execution does not own its source authority')
+
+    terminal = directory / 'terminal.json'
+    expected = {'reason': 'limits_reached', 'interpretation': 'The native Run window exceeds the remaining study deadline',
+                'rounds': [old.round_id], 'partial_rounds': [old.round_id]}
+    round_dir = directory / 'rounds' / old.round_id
+    if (checksum(terminal.read_bytes()) != recovery.source_terminal or read_record(terminal) != expected
+            or list((directory / 'rounds').glob('*/plan.json')) != [round_dir / 'plan.json']
+            or (directory / 'cancel.json').exists() or any((directory / 'promotions').glob('*.json'))
+            or any(directory.glob(job_key(old.round_id))) or any(directory.glob('rsi-graph-*'))
+            or any((directory.parent / 'reservations').glob('*.json'))
+            or any((round_dir / name).exists() for name in ('result.json', 'closed.json', 'treatment-run.json'))
+            or available(source, original) != original.spec.budget):
+        raise JournalIntegrityError('Recovery requires the sealed time stop before coding or any provider use')
+    _, plan, lineage = confirmed_round(original)
+    if read_record(round_dir / 'plan.json') != plan or read_record(round_dir / 'lineage.json') != lineage:
+        raise JournalIntegrityError('Stopped round differs from its confirmed plan or Git lineage')
 
 
 def _verify_source_termination(source: Path, directory: Path, prior: BaselineRecovery | None, recovery: BaselineRecovery,

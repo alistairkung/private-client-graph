@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 
 import httpx
 from dotenv import dotenv_values
@@ -85,7 +86,17 @@ def _dispatch(args: argparse.Namespace) -> dict:
         return run_study(args.root, reason=reason,
                          case_provider=_disabled_case_generation if fixed else CaseOpenRouter(router_key),
                          candidate=partial(invoke_deepseek, api_key=deepseek_key, max_output_tokens=AGENT_OUTPUT_LIMIT),
-                         api_key=deepseek_key, rsi_transport=transport, rsi_graphs=live_graphs)
+                         api_key=deepseek_key, rsi_transport=transport, rsi_graphs=live_graphs,
+                         candidate_diff_review=_review_admitted_diff if sys.stdin.isatty() else None)
+
+
+def _review_admitted_diff(repository: Path, parent: str, candidate: str) -> bool:
+    patch = subprocess.check_output(['git', '-C', str(repository), 'diff', '--no-ext-diff', '--no-textconv',
+                                     '--no-color', parent, candidate, '--'], encoding='utf-8', errors='backslashreplace')
+    visible = ''.join(char if char.isprintable() or char in '\n\t' else ascii(char)[1:-1] for char in patch)
+    print(visible, file=sys.stderr)
+    print(f'Enter {candidate} to approve this independently admitted diff for paired Evaluation.', file=sys.stderr, flush=True)
+    return bool(patch) and sys.stdin.readline().strip() == candidate
 
 
 def _provider_keys(env_file: Path) -> tuple[str, str]:

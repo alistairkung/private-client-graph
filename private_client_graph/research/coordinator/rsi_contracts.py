@@ -214,6 +214,7 @@ class ConfirmedExecution(Contract):
     proposal_sha256: Digest
     additional_dispatch_seconds: int = Field(ge=0)
     guardrails: ConfirmedGuardrails
+    resume_before_coding: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class LiveFixedPolicy(Contract):

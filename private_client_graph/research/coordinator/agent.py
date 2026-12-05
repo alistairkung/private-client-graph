@@ -40,6 +40,7 @@ from .contracts import (
 )
 from .deepseek_reasoning import DIRECT_PROVIDER, direct_input_fits, with_previous_tool
 from .notebook import INVESTIGATION_TOOLS, READ_TOOLS, Notebook
+from .rsi_confirmed import CandidateDiffReview
 from .rsi_continuation import (
     ContinuationRead, SelectRetainedIntervention, history_index, inspect_retained_context, record_next_decision,
 )
@@ -190,14 +191,18 @@ _RSI_TOOL_GUIDANCE = {
 def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, candidate: Provider,
               judge: Judge | None = None, api_key: str = '',
               rsi_transport: ImplementationTransport | None = None,
-              rsi_graphs: GraphTransport | LiveGraphTransport | None = None) -> dict:
-    """Resume the owner-approved study with provider transport as the only external seam."""
+              rsi_graphs: GraphTransport | LiveGraphTransport | None = None,
+              candidate_diff_review: CandidateDiffReview | None = None) -> dict:
+    """Resume an owner-approved study through its native dispatch gates."""
     plan, _ = open_grant(root)
     if preview_study(plan.spec) != plan:
         raise ValueError('Use the study’s approved code and repository revision for live continuation')
     policy = plan.spec.rsi_study
     if policy is not None:
         if policy.live is not None:
+            confirmed = policy.live.confirmed_execution
+            if confirmed and confirmed.resume_before_coding and candidate_diff_review is None:
+                raise ValueError('Before-coding recovery requires an operator available to review the admitted diff')
             if (not api_key or not isinstance(rsi_graphs, LiveGraphTransport) or rsi_transport is None
                     or rsi_graphs.api_key != api_key or rsi_transport.api_key != api_key or judge is not None):
                 raise ValueError('Live fixed RSI requires the authorized direct DeepSeek graph, coding and judge transports')
@@ -213,7 +218,7 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
                     reconcile_implementation(root, directory, plan, key=key)
             study.initial_fixed_baseline()
             if policy and policy.live and policy.live.confirmed_execution:
-                study.execute_confirmed_round()
+                study.execute_confirmed_round(candidate_diff_review)
                 if not (directory / 'terminal.json').exists():
                     _terminal(study, 'no_useful_action', 'The separately approved confirmed experiment has settled.')
             else:

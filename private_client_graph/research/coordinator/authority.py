@@ -353,7 +353,7 @@ def verify_study_inputs(root: Path, plan: StudyPlan):
 
                 decision_history(recovery.source_root, policy.live.decision_continuation)
     if policy and policy.live and policy.live.confirmed_execution:
-        from .rsi_confirmed import confirmed_round
+        from .rsi_confirmed import confirmed_decision_source, confirmed_round
 
         confirmed_round(plan, replay_decision=True)
         assert recovery is not None and policy.fixed_snapshot is not None
@@ -367,7 +367,8 @@ def verify_study_inputs(root: Path, plan: StudyPlan):
         from .rsi_live_fixed import completion_window
 
         assert plan.spec.dispatch_window_seconds is not None
-        if plan.spec.dispatch_window_seconds < completion_window(recovery.source_root, plan)['minimum_seconds']:
+        decision_source, _ = confirmed_decision_source(plan)
+        if plan.spec.dispatch_window_seconds < completion_window(decision_source, plan)['minimum_seconds']:
             raise ValueError('Confirmed execution window must protect the phases and retained preparation allowance')
         claim = _replacement_claim_path(recovery)
         if claim.exists() and read_record(claim) != {'replacement_grant': plan.digest}:
