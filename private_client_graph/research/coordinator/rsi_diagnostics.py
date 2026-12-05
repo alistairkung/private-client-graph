@@ -259,9 +259,9 @@ def _documentary_excerpt(quotations: list[dict], sources: dict[str, str]) -> dic
     return None
 
 
-def _edge_view(edge: SemanticEdge) -> tuple[str, str, str]:
+def _edge_view(edge: SemanticEdge) -> list[str]:
     subject, predicate, object_ = edge
-    return _excerpt(subject, 120), predicate, _excerpt(object_, 120)
+    return [_excerpt(subject, 120), predicate, _excerpt(object_, 120)]
 
 
 def _excerpt(text: str, maximum_bytes: int) -> str:

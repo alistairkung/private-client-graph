@@ -83,7 +83,7 @@ def test_development_failure_packet_projects_one_case_without_traces(development
     evidence = packet.payload['evidence']
     assert evidence['missing_edge_count'] == 9
     assert len(evidence['missing_edges']) == 4
-    assert evidence['missing_edges'][0]['edge'] == EDGE
+    assert evidence['missing_edges'][0]['edge'] == list(EDGE)
     assert evidence['spurious_edges'][0]['edge'][0] == 'Spurious Person'
     gap, = evidence['proof_gaps']
     assert (gap['coverage_lower'], gap['coverage_upper']) == (0.5, 1.0)
@@ -98,6 +98,12 @@ def test_development_failure_packet_projects_one_case_without_traces(development
     assert (packet.route.model, packet.route.provider) == (study.plan.route.model, study.plan.route.provider)
     assert packet.route.reservation < study.plan.route.reservation
     assert input_fits(packet, *packet_wire_input(packet))
+
+
+def test_case_failure_evidence_matches_its_retained_role_observation():
+    evidence = rsi_diagnostics.case_failure_evidence(_scored_case('one'))
+    assert evidence['proof_gaps'][0]['edge'] == list(EDGE)
+    assert json.loads(json.dumps(evidence)) == evidence
 
 
 def test_direct_analysis_wire_advertises_the_existing_analysis_bounds(development):
