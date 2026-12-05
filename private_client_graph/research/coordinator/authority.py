@@ -149,6 +149,9 @@ class StudyPlan(Contract):
 
     @property
     def interpretation(self) -> Budget:
+        policy = self.spec.rsi_study
+        if policy and policy.live and policy.live.confirmed_execution:
+            return Budget()
         count = self.spec.interpretation_turns
         return Budget(attempts=count, usd=count * self.route.reservation)
 
@@ -212,6 +215,8 @@ def preview_study(spec: StudySpec) -> StudyPlan:
         live = spec.rsi_study.live
         if live is not None and live.decision_continuation:
             operations = ('coordinator_reasoning',)
+        elif live is not None and live.confirmed_execution:
+            operations = ('rsi_live_implementation', 'paired_evaluation')
         else:
             operations = (*operations, 'rsi_live_implementation')
         plan = plan.model_copy(update={'operations': operations, 'rsi_runtime': runtime_commitments()})
@@ -269,7 +274,15 @@ def _verify_rsi_study_budget(plan: StudyPlan) -> None:
         calls = policy.live.judge_calls_per_architecture
         semantic = Budget(attempts=calls, usd=calls * _maximum(JUDGE_PRICING, JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT))
         arm = graph_budget(policy.graph_calls_per_case * plan.spec.desired_cases) + semantic
-        required += (semantic if policy.live.baseline_recovery else arm) + arm
+        if policy.live.confirmed_execution:
+            required += arm
+            reasoning = Budget()
+            if (plan.spec.budget != required or provider_limits != ProviderLimits(deepseek=required.usd)
+                    or plan.spec.dispatch_window_seconds is None
+                    or plan.spec.dispatch_window_seconds <= policy.implementation_seconds + 2 * policy.live.evaluation_seconds):
+                raise ValueError('Confirmed execution requires the exact one-treatment reservation and a protected phase window')
+        else:
+            required += (semantic if policy.live.baseline_recovery else arm) + arm
         if policy.live.decision_continuation is not None:
             reasoning = Budget(attempts=policy.live.decision_continuation.reasoning_calls,
                                usd=policy.live.decision_continuation.reasoning_calls * plan.route.reservation)
@@ -319,11 +332,8 @@ def _resolved_deadline(spec: StudySpec, authorized_at: datetime) -> datetime:
     return authorized_at + timedelta(seconds=spec.dispatch_window_seconds)
 
 
-def authorize_study(root: Path, spec: StudySpec, *, approved_digest: str, approval_reference: str) -> StudyPlan:
-    plan = preview_study(spec)
-    if approved_digest != plan.digest or not approval_reference.strip():
-        raise ValueError('Owner approval must bind the exact Coordinator plan')
-    root = private_root(root)
+def verify_study_inputs(root: Path, plan: StudyPlan):
+    """Verify live fixed custody before claiming authority."""
     policy = plan.spec.rsi_study
     recovery = policy.live.baseline_recovery if policy is not None and policy.live is not None else None
     if policy is not None and policy.live is not None:
@@ -342,6 +352,35 @@ def authorize_study(root: Path, spec: StudySpec, *, approved_digest: str, approv
                 from .rsi_continuation import decision_history
 
                 decision_history(recovery.source_root, policy.live.decision_continuation)
+    if policy and policy.live and policy.live.confirmed_execution:
+        from .rsi_confirmed import confirmed_round
+
+        confirmed_round(plan, replay_decision=True)
+        assert recovery is not None and policy.fixed_snapshot is not None
+        from private_client_graph.research.benchmark_v5.snapshot import verify_snapshot
+
+        guardrails = policy.live.confirmed_execution.guardrails
+        roster = verify_snapshot(root, policy.fixed_snapshot).roster
+        if not set(guardrails.delivery_cases + guardrails.no_missing_edges_cases + guardrails.watch_cases) <= dict(roster).keys():
+            raise JournalIntegrityError('Confirmed guardrail Conditions must be in the complete frozen roster')
+        from .rsi_baseline_recovery import _replacement_claim_path
+        from .rsi_live_fixed import completion_window
+
+        assert plan.spec.dispatch_window_seconds is not None
+        if plan.spec.dispatch_window_seconds < completion_window(recovery.source_root, plan)['minimum_seconds']:
+            raise ValueError('Confirmed execution window must protect the phases and retained preparation allowance')
+        claim = _replacement_claim_path(recovery)
+        if claim.exists() and read_record(claim) != {'replacement_grant': plan.digest}:
+            raise JournalIntegrityError('The source authority was already transferred to another commitment')
+    return recovery
+
+
+def authorize_study(root: Path, spec: StudySpec, *, approved_digest: str, approval_reference: str) -> StudyPlan:
+    plan = preview_study(spec)
+    if approved_digest != plan.digest or not approval_reference.strip():
+        raise ValueError('Owner approval must bind the exact Coordinator plan')
+    root = private_root(root)
+    recovery = verify_study_inputs(root, plan)
     if not (root / 'live-task.json').exists():
         initialize_task(root, 'Benchmark v5 Research Coordinator')
     ledger = study_ledger(root)
@@ -515,6 +554,16 @@ def _check_operation(plan: StudyPlan, kind: OperationKind, key: str, bound: Budg
         baseline_key = value_digest([plan.digest, 'fixed-semantic', policy.baseline])[:32]
         if kind != 'reasoning' and (kind != 'evaluation' or key != baseline_key):
             raise CapacityError('The decision checkpoint authorizes reasoning and the zero-call recovered baseline only')
+    if policy and policy.live and policy.live.confirmed_execution:
+        only_round = policy.live.confirmed_execution.round_id
+        if kind not in ('rsi_implementation', 'rsi_graph', 'evaluation'):
+            raise CapacityError('Confirmed execution authorizes only the selected implementation and paired Evaluation')
+        if kind == 'rsi_implementation' and key != f'{RSI_IMPLEMENTATION}-{only_round}':
+            raise CapacityError('Confirmed execution authorizes exactly one implementation')
+        baseline_key = value_digest([plan.digest, 'fixed-semantic', policy.baseline])[:32]
+        if ((kind == 'evaluation' and key == baseline_key and bound != Budget())
+                or (kind == 'rsi_graph' and key == f'rsi-graph-{policy.baseline}')):
+            raise CapacityError('Confirmed execution requires zero paid comparator requests')
     if kind == 'recorded_rsi' and (plan.spec.rsi_recorded is None or bound != Budget()):
         raise CapacityError('Recorded RSI admission requires an owner commitment and zero paid capacity')
     if kind == 'rsi_implementation':
@@ -559,6 +608,9 @@ def _verify_rsi_round_authority(base: Path, plan: StudyPlan, key: str, digest: s
     retry = policy.live.retry_untested_round if policy.live else None
     if retry is not None and (round_id != retry.round_id or record['digest'] != retry.precommitment):
         raise JournalIntegrityError('The implementation is outside the approved recovery round')
+    confirmed = policy.live.confirmed_execution if policy.live else None
+    if confirmed and (round_id != confirmed.round_id or record['digest'] != confirmed.proposal_sha256):
+        raise JournalIntegrityError('The implementation is outside the separately confirmed experiment')
     lineage = read_record(lineage_file)
     grant = RsiImplementationGrant.model_validate(read_record(grant_file))
     if (round_plan.round_id != round_id or round_plan.intervention is None
@@ -827,12 +879,18 @@ def _check_reserved_authority(ledger: Path, plan: StudyPlan) -> None:
     parent_reason = base / 'reason-authority.json'
     reason = read_record(parent_reason)['authorization'] if parent_reason.exists() else None
     allowed = {reason} if reason else set()
+    policy = plan.spec.rsi_study
+    confirmed = policy.live.confirmed_execution if policy and policy.live else None
+    if confirmed and reason is not None:
+        raise JournalIntegrityError('Confirmed execution cannot hold reasoning authority')
     reason_keys = set()
     for path in (base / 'capacity').glob('*.json'):
         entry = read_record(path)
         kind = entry['kind']
         if entry['grant'] != plan.digest:
             raise JournalIntegrityError('Capacity commitment belongs to a different study grant')
+        if confirmed:
+            _check_operation(plan, kind, path.stem, Budget.model_validate(entry['bound']))
         if plan.spec.provider_limits is not None:
             if 'provider' not in entry or kind not in OPERATION_PROVIDER or entry['provider'] != _operation_provider(plan, kind):
                 raise JournalIntegrityError('Capacity commitment differs from the operation provider')

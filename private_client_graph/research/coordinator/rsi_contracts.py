@@ -193,6 +193,29 @@ class DecisionContinuation(Contract):
         return self
 
 
+class ConfirmedGuardrails(Contract):
+    minimum_true_positives: int = Field(ge=0)
+    maximum_false_positives: int = Field(ge=0)
+    delivery_cases: tuple[Key, ...] = Field(min_length=1)
+    no_missing_edges_cases: tuple[Key, ...] = Field(min_length=1)
+    watch_cases: tuple[Key, ...] = Field(min_length=1)
+
+    @model_validator(mode='after')
+    def distinct_cases(self):
+        cases = self.delivery_cases + self.no_missing_edges_cases + self.watch_cases
+        if len(cases) != len(set(cases)):
+            raise ValueError('Confirmed Condition guardrail groups must be distinct')
+        return self
+
+
+class ConfirmedExecution(Contract):
+    round_id: Key
+    decision_sha256: Digest
+    proposal_sha256: Digest
+    additional_dispatch_seconds: int = Field(ge=0)
+    guardrails: ConfirmedGuardrails
+
+
 class LiveFixedPolicy(Contract):
     acceptance_file: Path
     acceptance_sha256: Digest
@@ -202,6 +225,8 @@ class LiveFixedPolicy(Contract):
     baseline_recovery: BaselineRecovery | None = Field(default=None, exclude_if=lambda value: value is None)
     retry_untested_round: UntestedRound | None = Field(default=None, exclude_if=lambda value: value is None)
     decision_continuation: DecisionContinuation | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    confirmed_execution: ConfirmedExecution | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def absolute_acceptance(self):
@@ -213,6 +238,10 @@ class LiveFixedPolicy(Contract):
         if self.decision_continuation and (self.retry_untested_round or self.max_rounds != 1
                                            or not self.baseline_recovery or not self.baseline_recovery.settled):
             raise ValueError('A decision continuation needs one next choice and a settled baseline')
+        if self.confirmed_execution and (self.decision_continuation or self.retry_untested_round
+                                         or self.max_rounds != 1 or not self.baseline_recovery
+                                         or not self.baseline_recovery.settled):
+            raise ValueError('Confirmed execution requires one separately approved experiment and a settled baseline')
         return self
 
 

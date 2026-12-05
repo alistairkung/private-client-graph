@@ -212,8 +212,13 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
                 if implementation_active(directory, key):
                     reconcile_implementation(root, directory, plan, key=key)
             study.initial_fixed_baseline()
-            study.initial_recovery_round()
-            _work(study, reason)
+            if policy and policy.live and policy.live.confirmed_execution:
+                study.execute_confirmed_round()
+                if not (directory / 'terminal.json').exists():
+                    _terminal(study, 'no_useful_action', 'The separately approved confirmed experiment has settled.')
+            else:
+                study.initial_recovery_round()
+                _work(study, reason)
         except (BaselineEvaluationError, CapacityError, BudgetExceeded) as error:
             terminal = _stop_reason(study)
             if isinstance(error, BaselineEvaluationError) and terminal == 'limits_reached':

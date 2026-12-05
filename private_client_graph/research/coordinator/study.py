@@ -49,7 +49,7 @@ from .rsi_feasibility import require_feasible_thresholds
 from .rsi_live_graphs import LiveGraphTransport, reconcile_live_graphs
 from .rsi_live_fixed import (
     BaselineEvaluationError, architecture_budget, architecture_directory, evaluate_architecture,
-    settle_architecture, verified_comparator,
+    settle_architecture, treatment_window, verified_comparator,
 )
 from .rsi_operations import active_rsi_jobs, admit_recorded_rsi, cancel_rsi_jobs, verify_rsi_jobs
 from .rsi_rounds import (
@@ -150,6 +150,28 @@ class Study:
             _verify_committed_promotions(self.root, self.directory, self.plan)
         return verified_architecture_reference(self.root, self.directory, self.plan, reference)
 
+    def execute_confirmed_round(self) -> None:
+        from .rsi_confirmed import confirmed_round
+
+        if (self.directory / 'terminal.json').exists():
+            return
+        plan, record, lineage = confirmed_round(self.plan)
+        directory = self._round_dir(plan)
+        self._commit_round(plan)
+        if read_record(directory / 'plan.json') != record or _retained_lineage(directory) != lineage:
+            raise JournalIntegrityError('Execution altered the confirmed proposal or its lineage')
+        if (directory / 'result.json').exists() or (directory / 'closed.json').exists():
+            return
+        if not (self.directory / job_key(plan.round_id) / 'result.json').exists():
+            self._require_time_for_run(treatment_window(self.plan))
+        implementation = self.implement_rsi(RsiImplementationDispatch(stage='implementation', round_id=plan.round_id))
+        admission = implementation['implementation']
+        if admission and admission['disposition'] == 'passed':
+            self.evaluate(RoundRef(round_id=plan.round_id))
+        else:
+            self.close_round(CloseRound(round_id=plan.round_id,
+                                        rationale='The confirmed candidate did not pass independent implementation admission.'))
+
     def initial_recovery_round(self) -> None:
         policy = self.plan.spec.rsi_study
         live = policy.live if policy else None
@@ -185,6 +207,8 @@ class Study:
                 raise ValueError('This recovery grant permits only the retained untested intervention')
             if policy.live.decision_continuation:
                 raise ValueError('The decision checkpoint does not open a scientific round')
+            if policy.live.confirmed_execution:
+                raise ValueError('Confirmed execution can only open the owner-approved sealed round')
         return self._commit_round(round_plan)
 
     @cached_property
@@ -444,7 +468,9 @@ class Study:
             raise ValueError('Settle the frozen comparator before testing a candidate')
         candidate_dir = architecture_directory(self.root, pair.treatment)
         if not (candidate_dir / 'run.json').exists():
-            self._require_time_for_run(plan.run_seconds)
+            policy = self.plan.spec.rsi_study
+            confirmed = policy and policy.live and policy.live.confirmed_execution
+            self._require_time_for_run(plan.run_seconds * (2 if confirmed else 1))
         treatment = evaluate_architecture(self.root, self.plan, snapshot, pair.treatment, self.rsi_graphs,
             pair=pair, round_id=plan.round_id, comparator=comparator, treatment=plan.hypothesis.contrast,
             check_dispatch=self.check_dispatch, should_stop_dispatch=self.should_stop_dispatch)
@@ -461,6 +487,8 @@ class Study:
         policy = self.plan.spec.rsi_study
         if policy is None:
             raise ValueError('The study grant has no architecture promotion authority')
+        if policy.live and policy.live.confirmed_execution:
+            raise ValueError('The confirmed experiment has no promotion authority')
         if _open_rounds(self.directory):
             raise ValueError('Settle the active round before changing the incumbent')
         directory, plan = self._round(RoundRef(round_id=action.round_id))
@@ -505,8 +533,8 @@ class Study:
         if (directory / 'result.json').exists() or _round_active_children(directory):
             raise ValueError('Retain evaluated results and reconcile any active native work first')
         closure = {'verdict': 'inconclusive', 'reason': action.rationale, 'commissioning': _commissioning(directory)}
-        if policy and policy.live and policy.live.retry_untested_round:
-            if self.pending_recovery_operation() != 'close_round':
+        if policy and policy.live and (policy.live.retry_untested_round or policy.live.confirmed_execution):
+            if policy.live.retry_untested_round and self.pending_recovery_operation() != 'close_round':
                 raise ValueError('Complete the authorized implementation and any eligible paired Evaluation before closing')
             admission = verify_implementation(self.root, self.directory, self.plan, key=job_key(action.round_id)).implementation
             closure['hypothesis_disposition'] = 'untested'
@@ -1045,6 +1073,12 @@ def _rsi_result(root: Path, path: Path, owner, plan: RoundPlan, snapshot: str,
     result['lineage'] = lineage
     result['candidate'] = seal.candidate
     result['evidence_scope'] = 'fixed_development' if policy.mode == 'fixed' else 'fresh_commissioned'
+    if policy.live and policy.live.confirmed_execution:
+        from .rsi_follow_on_checks import apply_confirmed_guardrails
+
+        apply_confirmed_guardrails(result, policy.live.confirmed_execution.guardrails,
+                                   read_rsi_publication(root, baseline_run['publication']).observations,
+                                   read_rsi_publication(root, treatment_run['publication']).observations)
     result['promotion_eligibility'] = promotion_disposition(policy, result, lineage)
     if policy.live is not None:
         result['incumbent_scope'] = 'provisional_development'
@@ -1124,6 +1158,16 @@ def verify_study(root: Path) -> dict:
         if paths and (paths != [expected] or read_record(expected) != source_record
                       or _retained_lineage(expected.parent) != source_lineage):
             raise JournalIntegrityError('Replayed recovery differs from the original scientific commitment')
+    if live and live.confirmed_execution:
+        from .rsi_confirmed import confirmed_round
+
+        plan, source_record, source_lineage = confirmed_round(grant, replay_decision=True)
+        paths = list((directory / 'rounds').glob('*/plan.json'))
+        expected = directory / 'rounds' / plan.round_id / 'plan.json'
+        if ((paths and (paths != [expected] or read_record(expected) != source_record
+                        or _retained_lineage(expected.parent) != source_lineage))
+                or any((directory / 'promotions').glob('*.json'))):
+            raise JournalIntegrityError('Confirmed experiment replay differs from its sealed scope')
     rounds = {}
     for path in sorted((directory / 'rounds').glob('*')):
         if not (path / 'plan.json').exists():

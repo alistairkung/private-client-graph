@@ -7,6 +7,7 @@ from .contracts import Change, Commit, ImplementationRequest
 from .git_store import git
 
 ENTRY = 'private_client_graph/candidate.py'
+SOURCED_PROMPT = 'private_client_graph/extraction/semantic.py'
 _TEST_MODULE = re.compile(r'^tests/(?:development/)?test_[a-z0-9_]+\.py$')
 _TRANSPORT_FUNCTIONS = ('main', '_complete', '_write')
 _APPLICATION_ROOTS = ('private_client_graph/', 'tests/', 'web/')
@@ -24,6 +25,12 @@ def scope_problems(repository: Path, request: ImplementationRequest, candidate: 
                    changes: tuple[Change, ...]) -> list[str]:
     if request.edit_scope == 'retry_pilot':
         return _retry_pilot_problems(repository, request.parent, candidate, changes)
+    if request.edit_scope == 'sourced_prompt_append':
+        if len(changes) != 1 or changes[0].path != SOURCED_PROMPT or changes[0].status != 'modified':
+            return ['Confirmed intervention may only modify the sourced extraction prompt file']
+        if not _only_sourced_prompt_append(repository, request.parent, candidate):
+            return ['Confirmed intervention must append to the sourced prompt while preserving existing instructions and code']
+        return []
     if request.allowed_paths:
         return [f'Outside permitted scope: {change.path}' for change in changes
                 if change.path not in request.allowed_paths]
@@ -72,3 +79,29 @@ def _interface(source: bytes) -> tuple[str, tuple[str, ...]]:
     body = tuple(ast.dump(statement) for statement in analyze.body)
     analyze.body = []
     return ast.dump(tree), body
+
+
+def _only_sourced_prompt_append(repository: Path, parent: Commit, candidate: Commit) -> bool:
+    try:
+        before = ast.parse(git(repository, 'show', f'{parent}:{SOURCED_PROMPT}'))
+        after = ast.parse(git(repository, 'show', f'{candidate}:{SOURCED_PROMPT}'))
+        original = _prompt_suffix(before)
+        revised = _prompt_suffix(after)
+    except (SyntaxError, ValueError):
+        return False
+    old_text, new_text = original.value, revised.value
+    if not isinstance(old_text, str) or not isinstance(new_text, str):
+        return False
+    original.value = revised.value = ''
+    return (new_text.startswith(old_text) and bool(new_text[len(old_text):].strip())
+            and ast.dump(before) == ast.dump(after))
+
+
+def _prompt_suffix(tree: ast.Module) -> ast.Constant:
+    prompts = [statement.value for statement in tree.body if isinstance(statement, ast.Assign)
+               and len(statement.targets) == 1 and isinstance(statement.targets[0], ast.Name)
+               and statement.targets[0].id == 'SOURCED_EXTRACTION_PROMPT']
+    if (len(prompts) != 1 or not isinstance(prompts[0], ast.JoinedStr) or not prompts[0].values
+            or not isinstance(prompts[0].values[-1], ast.Constant)):
+        raise ValueError('Expected a single sourced prompt with a literal final section')
+    return prompts[0].values[-1]

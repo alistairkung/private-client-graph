@@ -145,7 +145,9 @@ def prepare_implementation(directory: Path, policy: RsiStudyPolicy, plan: RoundP
         request = ImplementationRequest(parent=parent, intervention=intervention.specification,
             allowed_paths=retry.allowed_paths if retry else (),
             acceptance=intervention.acceptance, model='rsi/deepseek-v4-pro',
-            resources=Resources(seconds=policy.implementation_seconds, substituted_calls=0), coding_profile=policy.coding_profile)
+            resources=Resources(seconds=policy.implementation_seconds, substituted_calls=0),
+            coding_profile=policy.coding_profile,
+            edit_scope='sourced_prompt_append' if policy.live and policy.live.confirmed_execution else None)
         grant = RsiImplementationGrant(repository=policy.repository, parent_tree=tree, image=policy.image,
             request=request, attempts=policy.implementation_attempts, test_authority=authority)
         put_record(path, grant.model_dump(mode='json'))
@@ -160,13 +162,14 @@ def verify_intervention_grant(path: Path, policy: RsiStudyPolicy, plan: RoundPla
     authority = grant.test_authority
     retry = policy.live.retry_untested_round if policy.live else None
     allowed_paths = retry.allowed_paths if retry else ()
+    edit_scope = 'sourced_prompt_append' if policy.live and policy.live.confirmed_execution else None
     if (grant.repository != policy.repository or grant.image != policy.image
             or grant.attempts != policy.implementation_attempts
             or grant.request.parent != lineage['parent'] or grant.request.intervention != intervention.specification
             or grant.request.acceptance != intervention.acceptance
             or grant.request.resources.seconds != policy.implementation_seconds
             or grant.request.coding_profile != policy.coding_profile
-            or grant.request.allowed_paths != allowed_paths or grant.request.edit_scope is not None
+            or grant.request.allowed_paths != allowed_paths or grant.request.edit_scope != edit_scope
             or authority is None or authority.baseline != policy.baseline
             or authority.baseline_tree != policy.baseline_tree or authority.regression_tests != policy.regression_tests
             or authority.acceptance == 'retry_pilot'

@@ -41,7 +41,8 @@ def recovery_source(root: Path, owner: StudyPlan, snapshot: Snapshot, recovery: 
         policy = owner.spec.rsi_study
         assert policy is not None and policy.live is not None
         return _verify_source_evaluation(source, snapshot, recovery,
-                                         policy.live.retry_untested_round is not None or policy.live.decision_continuation is not None)
+                                         policy.live.retry_untested_round is not None or policy.live.decision_continuation is not None
+                                         or policy.live.confirmed_execution is not None)
     except (OSError, ValueError, KeyError) as error:
         raise JournalIntegrityError(f'Baseline recovery source could not be verified: {error}') from error
 
@@ -56,6 +57,8 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
         raise JournalIntegrityError('Baseline recovery differs from the original and replacement grants')
     retry = current.live.retry_untested_round
     decision = current.live.decision_continuation
+    confirmed = current.live.confirmed_execution
+    extra_seconds = confirmed.additional_dispatch_seconds if confirmed else 0
     policy_changes = {'repository': policy.repository, 'live': policy.live}
     live_changes: dict[str, object] = {'acceptance_file': policy.live.acceptance_file,
                                        'baseline_recovery': policy.live.baseline_recovery}
@@ -66,6 +69,11 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
                               implementation_seconds=policy.implementation_seconds)
         live_changes.update(max_rounds=policy.live.max_rounds, retry_untested_round=None)
         retained_recovery_round(source, retry)
+    elif confirmed is not None:
+        if (current.coding_profile != 'compacting-v1' or not owner.rsi_runtime or not original.rsi_runtime
+                or owner.rsi_runtime[0] != original.rsi_runtime[0]):
+            raise JournalIntegrityError('Confirmed execution must retain the original compacting profile and live contract')
+        live_changes.update(decision_continuation=policy.live.decision_continuation, confirmed_execution=None)
     elif decision is not None and decision.resume_team_proposal:
         donor = policy.live.decision_continuation
         if current.coding_profile != 'compacting-v1' or not donor or not donor.team:
@@ -97,7 +105,7 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
         'provider_limits': before.provider_limits, 'dispatch_window_seconds': before.dispatch_window_seconds,
     }
     if (after.model_copy(update=unchanged) != before or after.dispatch_window_seconds is None
-            or before.dispatch_window_seconds is None or after.dispatch_window_seconds > before.dispatch_window_seconds
+            or before.dispatch_window_seconds is None or after.dispatch_window_seconds > before.dispatch_window_seconds + extra_seconds
             or current.model_copy(update=policy_changes) != policy
             or current.live.model_copy(update=live_changes) != policy.live):
         raise JournalIntegrityError('Replacement changed original study commitments')
@@ -106,7 +114,8 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
                                retry=retry, decision=decision is not None,
                                capped_checkpoint=bool(decision and decision.progress_profile),
                                team_handoff=bool(decision and decision.resume_team_handoff),
-                               team_proposal=bool(decision and decision.resume_team_proposal))
+                               team_proposal=bool(decision and decision.resume_team_proposal) or confirmed is not None,
+                               execution_extension=extra_seconds)
     verify_capacity(source, original, terminal=True)
     providers = provider_available(source, original)
     if (providers is None or after.provider_limits is None or not after.provider_limits.fits(providers)
@@ -114,6 +123,11 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
         raise JournalIntegrityError('Replacement exceeds the unused original study authority')
     record = read_record(directory / 'fixed-baseline' / 'baseline-run.json')
     result = directory / 'fixed-baseline' / 'baseline-result.json'
+    if confirmed:
+        baseline = read_record(result)
+        if ((confirmed.guardrails.minimum_true_positives, confirmed.guardrails.maximum_false_positives)
+                != (baseline['true_positive'], baseline['false_positive'])):
+            raise JournalIntegrityError('Confirmed count guardrails must match the sealed comparator')
     if (record['run_id'] != recovery.source_run or record['publication'] != recovery.source_publication
             or record['pair'] is not None or record['comparison'] is not None
             or checksum(result.read_bytes()) != recovery.source_result):
@@ -124,7 +138,7 @@ def _verify_source_termination(source: Path, directory: Path, prior: BaselineRec
                                original_seconds: int, replacement_seconds: int, *,
                                retry: UntestedRound | None, decision: bool = False,
                                capped_checkpoint: bool = False, team_handoff: bool = False,
-                               team_proposal: bool = False) -> None:
+                               team_proposal: bool = False, execution_extension: int = 0) -> None:
     terminal = directory / 'terminal.json'
     outcome = read_record(terminal)
     if (checksum(terminal.read_bytes()) != recovery.source_terminal or outcome['partial_rounds']
@@ -148,14 +162,14 @@ def _verify_source_termination(source: Path, directory: Path, prior: BaselineRec
         expected_termination = 'progress_limit'
     else:
         expected_termination = 'limits_reached' if capped_checkpoint else 'no_useful_action'
-    if prior is None or prior.settled != (retry is not None or decision) or outcome['reason'] != expected_termination:
+    if prior is None or prior.settled != (retry is not None or decision or team_proposal) or outcome['reason'] != expected_termination:
         raise JournalIntegrityError('Settled baseline handoff requires the closed recovery study')
     minimum_elapsed, completion_digest = settled_source_clock(source, capped_checkpoint=capped_checkpoint,
                                                              team_handoff=team_handoff, team_proposal=team_proposal)
     clock = recovery.source_clock
     if clock is None or clock.final_reason_completion != completion_digest or clock.elapsed_seconds < minimum_elapsed:
         raise JournalIntegrityError('Settled baseline handoff requires the approved used-time debit and sealed closing receipt')
-    if replacement_seconds > original_seconds - clock.elapsed_seconds:
+    if replacement_seconds > original_seconds - clock.elapsed_seconds + execution_extension:
         raise JournalIntegrityError('Settled baseline handoff exceeds the remaining dispatch window')
     kinds = {'evaluation', 'reasoning'}
     if retry is not None or (decision and not capped_checkpoint):
