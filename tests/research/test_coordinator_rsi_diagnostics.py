@@ -16,6 +16,7 @@ from private_client_graph.research.benchmark_v5.storage import JournalIntegrityE
 from private_client_graph.research.coordinator import rsi_diagnostics
 from private_client_graph.research.coordinator.context import InspectRound, inspect_round
 from private_client_graph.research.coordinator.deepseek_reasoning import DIRECT_ROUTE, _body
+from private_client_graph.research.coordinator.rsi_campaign_turn import role_outcome
 from private_client_graph.research.coordinator.rsi_diagnostics import (
     DevelopmentFailureRequest, development_failure_packet, development_failure_result,
 )
@@ -83,7 +84,7 @@ def test_development_failure_packet_projects_one_case_without_traces(development
     evidence = packet.payload['evidence']
     assert evidence['missing_edge_count'] == 9
     assert len(evidence['missing_edges']) == 4
-    assert evidence['missing_edges'][0]['edge'] == list(EDGE)
+    assert evidence['missing_edges'][0]['edge'] == EDGE
     assert evidence['spurious_edges'][0]['edge'][0] == 'Spurious Person'
     gap, = evidence['proof_gaps']
     assert (gap['coverage_lower'], gap['coverage_upper']) == (0.5, 1.0)
@@ -100,10 +101,14 @@ def test_development_failure_packet_projects_one_case_without_traces(development
     assert input_fits(packet, *packet_wire_input(packet))
 
 
-def test_case_failure_evidence_matches_its_retained_role_observation():
-    evidence = rsi_diagnostics.case_failure_evidence(_scored_case('one'))
-    assert evidence['proof_gaps'][0]['edge'] == list(EDGE)
-    assert json.loads(json.dumps(evidence)) == evidence
+def test_case_failure_evidence_matches_its_retained_role_observation(development):
+    study, _, _, _ = development
+    packet = development_failure_packet(study, DevelopmentFailureRequest(case_id='one'))
+    observation = {'comparator': rsi_diagnostics.case_failure_evidence(_scored_case('one'))}
+    result = role_outcome(packet, ProviderResponse(output={}), lambda *_: {'result': {'observation': observation}})
+
+    assert result['result']['observation']['comparator']['proof_gaps'][0]['edge'] == list(EDGE)
+    assert json.loads(json.dumps(result)) == result
 
 
 def test_direct_analysis_wire_advertises_the_existing_analysis_bounds(development):

@@ -1,6 +1,7 @@
 """Use the native metered reasoning journal for campaign role turns."""
 
 from collections.abc import Callable
+import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -60,7 +61,8 @@ def role_outcome(packet: Packet, response: ProviderResponse | None, decode: Deco
     if response is None:
         return {'status': 'provider_attempt_unavailable', 'reason': 'The request remains charged.'}
     try:
-        return {'status': 'accepted', **decode(packet, response)}
+        # Role observations can contain typed tuples. Replay compares the saved JSON form.
+        return json.loads(json.dumps({'status': 'accepted', **decode(packet, response)}))
     except ToolValidationError as error:
         return error.rejection()
 
