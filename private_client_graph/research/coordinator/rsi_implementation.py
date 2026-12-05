@@ -17,13 +17,14 @@ from private_client_graph.research.live_accounting import (
 )
 from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.retained_inputs import value_digest
-from private_client_graph.rsi.coding_progress import CodingProgress
+from private_client_graph.rsi.coding_progress import EnforcedCodingProgress
 from private_client_graph.rsi.contracts import CodingProfile, Digest, ImplementationRequest, ImplementationResult
 from private_client_graph.rsi.deepseek_relay import DeepSeekRelay, constrained_request, response_usage
 from private_client_graph.rsi.execution import Admission
 from private_client_graph.rsi.git_store import _changes, git
 from private_client_graph.rsi.implementation import implement
-from private_client_graph.rsi.opencode import _prompt
+from private_client_graph.rsi.opencode import coding_progress
+from private_client_graph.rsi.opencode_delivery import enforce_tools
 from private_client_graph.rsi.live_authority import Phase, runtime_commitments
 from private_client_graph.rsi.scope import scope_problems
 from private_client_graph.rsi.test_authority import AcceptanceScenario, TrustedTestReceipt, check_baseline, run_trusted_tests
@@ -302,7 +303,7 @@ def _verified_seal(grant: RsiImplementationGrant, job: Path, completed: dict[str
     require_complete = eligible if grant.test_authority else outcome.disposition == 'passed'
     exchanges = read_record(receipts / 'coding.json')['requests']
     _verify_coding_exchanges(outcome, exchanges, completed,
-                             require_complete=require_complete, request=grant.request)
+                             require_complete=require_complete, request=grant.request, receipt_dir=job / 'receipts')
     target = _test_target(repository, outcome)
     if grant.test_authority is None:
         return _historical_admission(grant, outcome, request, target, seal)
@@ -330,6 +331,9 @@ def _context_feedback(grant: RsiImplementationGrant, exchanges: list[dict]) -> s
                 except BudgetExceeded as error:
                     if str(error) == row['denial']:
                         return str(error)
+    if profile == 'progress-v2' and any(row.get('progress', {}).get('tool_action_blocked') for row in exchanges):
+        return ('The coding execution gate refused off-phase tool actions. Use the permitted tools for one '
+                'focused edit to the original commitment, then verify the diff.')
     return None
 
 
@@ -371,15 +375,45 @@ def _verify_tests(grant: RsiImplementationGrant, job: Path, seal: dict, commitme
 
 def _verify_coding_exchanges(outcome: ImplementationResult, requests: list[dict],
                              completed: dict[str, dict], *, require_complete: bool,
-                             request: ImplementationRequest) -> None:
+                             request: ImplementationRequest, receipt_dir: Path) -> None:
     profile = request.coding_profile
-    progress = CodingProgress(_prompt(request)) if profile == 'progress-v1' else None
+    progress = coding_progress(request)
     coding = {}
     for row in requests:
-        body = progress.prepare(row['body']) if progress is not None else row['body']
+        if isinstance(progress, EnforcedCodingProgress):
+            if not row['permitted']:
+                break
+            observed = row.get('progress', {})
+            if 'workspace_revision' not in observed:
+                raise JournalIntegrityError('Coding exchange lacks its workspace observation')
+            revision = observed['workspace_revision']
+            if revision is not None and (not isinstance(revision, str) or not re.fullmatch(r'[0-9a-f]{64}', revision)):
+                raise JournalIntegrityError('Coding exchange has an invalid workspace observation')
+            body, expected = progress.prepare(row['body'], revision)
+            if any(observed.get(key) != value for key, value in expected.items()):
+                raise JournalIntegrityError('Coding phase differs from its retained request and workspace observation')
+            if expected['phase'] == 'local_compact':
+                if 'attempt' in row:
+                    raise JournalIntegrityError('Local coding compaction cannot carry a paid receipt')
+                continue
+            if row['attempt'] not in completed:
+                raise JournalIntegrityError('Coding delivery has no verified provider completion')
+            payload = read_record(receipt_dir / f"{row['attempt']}.response.json")['body'].encode()
+            try:
+                _, blocked = enforce_tools(payload, body['tools'], expected['phase'])
+            except (ValueError, KeyError, TypeError) as error:
+                if not observed.get('delivery_failed') or require_complete:
+                    raise JournalIntegrityError('Invalid coding response differs from retained delivery') from error
+            else:
+                if observed.get('delivery_failed') or observed.get('tool_action_blocked') is not blocked:
+                    raise JournalIntegrityError('Coding tool enforcement differs from retained delivery')
+        else:
+            body = progress.prepare(row['body']) if progress is not None else row['body']
         if row['permitted']:
             coding[row['attempt']] = constrained_request('coding', body, profile)
-    if (sum(row['permitted'] for row in requests) != len(coding) or outcome.paid_calls != len(coding)
+    delivered = sum(row['permitted'] and (profile != 'progress-v2' or
+                    row.get('progress', {}).get('phase') != 'local_compact') for row in requests)
+    if (delivered != len(coding) or outcome.paid_calls != len(coding)
             or any(completed.get(key) != packet for key, packet in coding.items())):
         raise JournalIntegrityError('RSI coding exchanges differ from authorized delivery')
     if require_complete and (len(outcome.sessions) != 1 or not coding or coding != completed

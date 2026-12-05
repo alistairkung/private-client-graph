@@ -78,6 +78,11 @@ and `recursion_limit` measure scheduler work. The locked version's
 spending nor completion policy. Provider requests and protected downstream
 capacity come from the native ledger.
 
+For new campaigns, select the enforced OpenCode `progress-v2` profile. The
+coding relay and native permissions enforce the active phase before tool
+execution. Read-only diff inspection stays in the coding worker, and tests run
+in fresh custody after the relay exits. [Coding progress and retained regressions](rsi-coding-progress.md)
+
 Use the same private root, exact clean revision, and original owner grant for
 every invocation:
 
@@ -120,7 +125,7 @@ would use the same terms in a separate owner-approved root.
 | --- | --- |
 | Experimental ceiling | Two complete fixed-development rounds and one already-authorized coding correction across the campaign. |
 | Specialist requests | Direction 2, Analyst 3, Designer 3, selection 3, shared correction 2 per round. Independent review 2 per implementation and interpretation 2 per paired result. |
-| Coding and Evaluation | `progress-v1`, 24 coding requests and 600 seconds per attempt. Four graph requests per Case, 48 semantic judge requests and 900 seconds per architecture. Retain the sealed runtime image and existing score and regression gates. |
+| Coding and Evaluation | `progress-v2`, 24 coding requests and 600 seconds per attempt. Four graph requests per Case, 48 semantic judge requests and 900 seconds per architecture. Retain the sealed runtime image and existing score and regression gates. |
 | Grant ceiling | 324 requests and US$27.81 through DeepSeek, US$0 through OpenRouter. The existing reservation functions give a maximum US$27.80614656 before cent rounding for one baseline, two treatments, three coding attempts, and 36 reasoning requests. |
 | Dispatch window | 28,800 seconds from each authorization. Confirm the actual manifest's trusted test timeout fits the protected paths during preflight. |
 | Comparison and closure | Compare provider counts and settled USD by stage, time to checkpoint and recover, completed rounds, refused dispatches, replay, and promotion eligibility. Treat paired scores and promotion as provisional development findings. |

@@ -38,6 +38,7 @@ from test_semantic_evidence import _response
 ] + [(scenario, 'langgraph') for scenario in (
     'operational_pause', 'research_pause', 'reason_receipt', 'uncertain_reason',
     'baseline_publication', 'cancel_after_baseline', 'selection_publication', 'cancel_after_promotion',
+    'enforced_coding',
 )])
 def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner):
     root = tmp_path / 'study'
@@ -60,8 +61,8 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
                            judge_calls_per_architecture=8, evaluation_seconds=60, max_rounds=2, campaign=campaign)
     policy = RsiStudyPolicy(mode='fixed', fixed_snapshot=scope.digest, repository=template.repository,
                             baseline=baseline, baseline_tree=template.parent_tree, image=template.image,
-                            regression_tests=3, implementation_attempts=12 if retained_campaign else 2,
-                            live=live, coding_profile='compacting-v1',
+                            regression_tests=3, implementation_attempts=12 if retained_campaign else (4 if scenario == 'enforced_coding' else 2),
+                            live=live, coding_profile='progress-v2' if scenario == 'enforced_coding' else 'compacting-v1',
                             standing=StandingRequirements(graph_f1=0, evidence_adjusted_f1=0, maximum_unavailable=0))
     spec = _authorization(root, policy, reasoning_profile=DIRECT_PROFILE, rsi_runner=runner, attempts=43 if scenario == 'spending_limit' else 200,
                           provider_limits=ProviderLimits(deepseek=35), deadline=None, dispatch_window_seconds=22_000)

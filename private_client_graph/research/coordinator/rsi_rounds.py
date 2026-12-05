@@ -184,6 +184,7 @@ def prepare_implementation(directory: Path, policy: RsiStudyPolicy, plan: RoundP
             acceptance=intervention.acceptance, model='rsi/deepseek-v4-pro',
             resources=Resources(seconds=policy.implementation_seconds, substituted_calls=0),
             coding_profile=policy.coding_profile,
+            coding_request_limit=policy.implementation_attempts if policy.coding_profile == 'progress-v2' else None,
             recovery_feedback=read_record(round_dir / 'coding-recovery.json')['feedback'] if recovery else None,
             edit_scope='sourced_prompt_append' if policy.live and policy.live.confirmed_execution else None)
         grant = RsiImplementationGrant(repository=policy.repository, parent_tree=tree, image=policy.image,
