@@ -593,6 +593,11 @@ def _definition(name: str, *, rsi: bool = False, references: Mapping[str, str] |
             fields['cohorts']['description'] = (
                 'Set minimum no greater than count. A control cohort also requires comparability.')
             if fixed_terms is not None:
+                fields['outcome']['description'] += (
+                    ' Use paired score differences on a 0–1 scale. Increase uses treatment minus comparator; '
+                    'decrease uses comparator minus treatment. Both thresholds must be reachable for the committed comparator.')
+                fields['guardrails']['description'] = (
+                    'Evidence minimum_delta always uses treatment minus comparator. Other guardrails count events.')
                 fixed_terms.describe(schema)
         if name in _RSI_TOOL_GUIDANCE:
             description = f'{description} {_RSI_TOOL_GUIDANCE[name]}'

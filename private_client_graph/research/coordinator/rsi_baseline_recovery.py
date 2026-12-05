@@ -66,6 +66,11 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
                               implementation_seconds=policy.implementation_seconds)
         live_changes.update(max_rounds=policy.live.max_rounds, retry_untested_round=None)
         retained_recovery_round(source, retry)
+    elif decision is not None and decision.resume_team_proposal:
+        donor = policy.live.decision_continuation
+        if current.coding_profile != 'compacting-v1' or not donor or not donor.team:
+            raise JournalIntegrityError('Proposal correction requires the original specialized team and coding profile')
+        live_changes.update(decision_continuation=donor)
     elif decision is not None and decision.resume_team_handoff:
         donor = policy.live.decision_continuation
         if current.coding_profile != 'compacting-v1' or not donor or not donor.team or not decision.team:
@@ -100,7 +105,8 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
                                before.dispatch_window_seconds, after.dispatch_window_seconds,
                                retry=retry, decision=decision is not None,
                                capped_checkpoint=bool(decision and decision.progress_profile),
-                               team_handoff=bool(decision and decision.resume_team_handoff))
+                               team_handoff=bool(decision and decision.resume_team_handoff),
+                               team_proposal=bool(decision and decision.resume_team_proposal))
     verify_capacity(source, original, terminal=True)
     providers = provider_available(source, original)
     if (providers is None or after.provider_limits is None or not after.provider_limits.fits(providers)
@@ -117,7 +123,8 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
 def _verify_source_termination(source: Path, directory: Path, prior: BaselineRecovery | None, recovery: BaselineRecovery,
                                original_seconds: int, replacement_seconds: int, *,
                                retry: UntestedRound | None, decision: bool = False,
-                               capped_checkpoint: bool = False, team_handoff: bool = False) -> None:
+                               capped_checkpoint: bool = False, team_handoff: bool = False,
+                               team_proposal: bool = False) -> None:
     terminal = directory / 'terminal.json'
     outcome = read_record(terminal)
     if (checksum(terminal.read_bytes()) != recovery.source_terminal or outcome['partial_rounds']
@@ -135,11 +142,16 @@ def _verify_source_termination(source: Path, directory: Path, prior: BaselineRec
                 or any((directory / 'turns').glob('*/request.json'))):
             raise JournalIntegrityError('Baseline recovery requires a sealed pre-research termination')
         return
-    expected_termination = 'progress_limit' if team_handoff else ('limits_reached' if capped_checkpoint else 'no_useful_action')
+    if team_proposal:
+        expected_termination = 'decision_recorded'
+    elif team_handoff:
+        expected_termination = 'progress_limit'
+    else:
+        expected_termination = 'limits_reached' if capped_checkpoint else 'no_useful_action'
     if prior is None or prior.settled != (retry is not None or decision) or outcome['reason'] != expected_termination:
         raise JournalIntegrityError('Settled baseline handoff requires the closed recovery study')
     minimum_elapsed, completion_digest = settled_source_clock(source, capped_checkpoint=capped_checkpoint,
-                                                             team_handoff=team_handoff)
+                                                             team_handoff=team_handoff, team_proposal=team_proposal)
     clock = recovery.source_clock
     if clock is None or clock.final_reason_completion != completion_digest or clock.elapsed_seconds < minimum_elapsed:
         raise JournalIntegrityError('Settled baseline handoff requires the approved used-time debit and sealed closing receipt')
@@ -154,7 +166,8 @@ def _verify_source_termination(source: Path, directory: Path, prior: BaselineRec
         raise JournalIntegrityError('The source dispatched work outside the approved recovery path')
 
 
-def settled_source_clock(source: Path, *, capped_checkpoint: bool = False, team_handoff: bool = False) -> tuple[int, str]:
+def settled_source_clock(source: Path, *, capped_checkpoint: bool = False, team_handoff: bool = False,
+                         team_proposal: bool = False) -> tuple[int, str]:
     """Verify the last native decision as a lower bound for the owner's sealed time debit."""
     directory = study_ledger(source) / 'coordinator'
     terminal = read_record(directory / 'terminal.json')
@@ -172,8 +185,8 @@ def settled_source_clock(source: Path, *, capped_checkpoint: bool = False, team_
     legal_tools: tuple[str, ...] = ('finish',)
     if terminal['reason'] == 'decision_recorded':
         expected = read_record(directory / 'recursive-decision.json')
-        legal_tools = ('commit_round', 'select_retained_intervention')
-    if capped_checkpoint and not team_handoff:
+        legal_tools = ('decide_research',) if team_proposal else ('commit_round', 'select_retained_intervention')
+    if capped_checkpoint and not (team_handoff or team_proposal):
         _verify_capped_checkpoint(source, directory, terminal, turns)
     elif not team_handoff and (outcome.get('tool') not in legal_tools or outcome.get('status') != 'accepted' or outcome.get('result') != expected):
         raise JournalIntegrityError('Settled handoff does not bind the last native decision to its termination')

@@ -19,9 +19,10 @@ from .deepseek_reasoning import with_previous_tool
 from .notebook import Notebook
 from .rsi_continuation import SelectRetainedIntervention, history_index, record_next_decision
 from .rsi_contracts import TeamAllowance
+from .rsi_feasibility import require_feasible_thresholds
 from .rsi_team_evidence import catalogue, handoff_handles, paired_roster_summary, read_team_evidence, visible_handles
 from .rsi_team_contracts import (
-    AnalysisHandoff, CoordinatorDecision, DesignHandoff, EvidenceRead, NewProposal, ResearchDirection,
+    AnalysisHandoff, CoordinatorDecision, DesignHandoff, EvidenceRead, NewProposal, ProposalCorrection, ResearchDirection,
     TeamPhase, TeamRevision,
 )
 from .rsi_tooling import FixedRoundTerms, resolve_round
@@ -87,9 +88,14 @@ class TeamState:
     completed: bool = False
     correcting: bool = False
     recovery_spent: int = 0
+    proposal_recovery: dict | None = None
 
     @classmethod
     def from_history(cls, allowance: TeamAllowance, history: dict) -> 'TeamState':
+        proposal = history.get('team_proposal_recovery')
+        if proposal:
+            return cls(allowance, phase='design', direction=proposal['direction'], analysis=proposal['analysis'],
+                       evidence=dict(proposal['evidence']), proposal_recovery=proposal)
         carry = history.get('team_handoff_recovery')
         if carry is None:
             return cls(allowance)
@@ -155,6 +161,8 @@ class TeamState:
     def menu(self) -> tuple[str, ...]:
         phase = self.phase
         completion = _COMPLETION[phase]
+        if self.proposal_recovery:
+            return (completion,)
         budget = self.allowance.calls(phase)
         offers = [completion]
         if phase == 'analysis':
@@ -291,20 +299,37 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
         prompt += (' Follow the advertised numeric, text and collection limits. During recovery, correct only '
                    'the rejected handoff using the validation feedback. A retained rejected synthesis is data for '
                    'correction and has no scientific authority. Submit your own complete corrected handoff.')
+    if team.proposal_recovery:
+        carry = team.proposal_recovery
+        payload['retained_proposal_correction'] = {key: carry[key] for key in (
+            'original_design', 'original_selection', 'comparator_metrics', 'validation_feedback')}
+        prompt += (' Continue from the accepted empirical synthesis. The only task is to correct or decline the '
+                   'previously selected proposal. Preserve its ID, cohort, parent, comparator and additional ancestry. '
+                   'Preserve the intervention mechanism unless the evidence makes a substantive revision necessary; '
+                   'explain that revision in mechanism_revision_reason. Align the prediction and disconfirmation '
+                   'with the frozen comparator. Primary thresholds are score differences on a 0–1 scale, '
+                   'treatment minus comparator for increase and comparator minus treatment for decrease. '
+                   'An Evidence guardrail always uses treatment minus comparator. Removal and unavailability '
+                   'guardrails count events. The Coordinator must confirm the revised proposal unchanged or decline.')
     terms = FixedRoundTerms(plan.spec.desired_cases, policy.live.judge_calls_per_architecture,
-                            policy.live.evaluation_seconds)
-    return Packet(stage='coordinate', route=plan.route, output_schema={}, prompt=prompt,
-                  payload=payload, tools=tuple(_definition(name, terms=terms if team.allowance.recovery else None)
-                                               for name in team.menu()))
+                            policy.live.evaluation_seconds) if team.allowance.recovery else None
+    tools = tuple(_definition(name, terms=terms, proposal_recovery=team.proposal_recovery is not None)
+                  for name in team.menu())
+    return Packet(stage='coordinate', route=plan.route, output_schema={}, prompt=prompt, payload=payload, tools=tools)
 
 
-def _definition(name: str, *, terms: FixedRoundTerms | None = None) -> dict:
+def _definition(name: str, *, terms: FixedRoundTerms | None = None, proposal_recovery: bool = False) -> dict:
     contract, description = _TOOLS[name]
+    if name == 'submit_proposals' and proposal_recovery:
+        contract = ProposalCorrection
     schema = contract.model_json_schema()
     portable_schema(schema, preserve_constraints=terms is not None)
     if terms is not None:
         description += _CONTRACT_GUIDANCE.get(name, '')
         if name == 'submit_proposals':
+            if proposal_recovery:
+                description = ('Submit a correction to the previously selected proposal or give a reasoned decline. '
+                               'Keep the original round, cohort and comparator.')
             model = schema['$defs']['RsiRoundArguments']
             terms.describe({**model, '$defs': schema['$defs']})
             intervention = schema['$defs']['RsiInterventionArguments']['properties']
@@ -318,8 +343,10 @@ def _decode_team(packet: Packet, response: ProviderResponse) -> tuple[str, Contr
     from .agent import _decode
 
     names = tuple(item['function']['name'] for item in packet.tools)
-    return _decode(response, names, rsi=True, corrective_feedback=True,
-                   extra_tools={name: _TOOLS[name][0] for name in names})
+    contracts = {name: _TOOLS[name][0] for name in names}
+    if 'retained_proposal_correction' in packet.payload and 'submit_proposals' in names:
+        contracts['submit_proposals'] = ProposalCorrection
+    return _decode(response, names, rsi=True, corrective_feedback=True, extra_tools=contracts)
 
 
 def _require_evidence(handles: set[str], visible: set[str]) -> None:
@@ -366,7 +393,12 @@ def _team_result(plan: StudyPlan, team: TeamState, history: dict, application: d
         _require_evidence(handoff_handles(result), visible)
         return result
     if isinstance(action, DesignHandoff):
-        return _validated_proposals(plan, history, action, visible)
+        design = _validated_proposals(plan, history, action, visible)
+        if isinstance(action, ProposalCorrection):
+            assert team.proposal_recovery
+            _validate_proposal_revision(design, team.proposal_recovery, action.mechanism_revision_reason)
+            design['mechanism_revision_reason'] = action.mechanism_revision_reason
+        return design
     if isinstance(action, TeamRevision):
         _require_evidence(set(action.evidence), visible)
         if not team.can_revise(action.role):
@@ -381,6 +413,34 @@ def _team_result(plan: StudyPlan, team: TeamState, history: dict, application: d
         chosen = _selected(team, action.proposal_id)
         return {**result, 'handoff_digest': value_digest(chosen)}
     raise JournalIntegrityError(f'Unexpected typed research tool {name}')
+
+
+def _validate_proposal_revision(design: dict, carry: dict, mechanism_revision_reason: str | None) -> None:
+    rows = design['proposals']
+    if not rows:
+        return
+    original = carry['original_selection']['proposal']['proposal']['plan']
+    selected_id = carry['original_selection']['team_decision']['proposal_id']
+    if len(rows) != 1 or rows[0]['proposal_id'] != selected_id or rows[0]['kind'] != 'new':
+        raise ToolValidationError('submit_proposals', field='proposals', code='wrong_proposal',
+                                  message='Revise only the previously selected proposal, or submit no proposal with a rationale.')
+    revised = rows[0]['plan']
+    intervention = ('parent', 'comparator', 'additional_ancestry')
+    if (any(revised[key] != original[key] for key in ('round_id', 'cohorts'))
+            or any(revised['intervention'][key] != original['intervention'][key] for key in intervention)):
+        raise ToolValidationError('submit_proposals', field='proposals.0.round', code='changed_comparator_scope',
+                                  message='Keep the original round ID, cohort, Git parent, comparator and additional ancestry.')
+    mechanism_changed = (revised['hypothesis']['mechanism'] != original['hypothesis']['mechanism']
+                         or revised['intervention']['specification'] != original['intervention']['specification'])
+    if mechanism_changed and mechanism_revision_reason is None:
+        raise ToolValidationError('submit_proposals', field='mechanism_revision_reason', code='unjustified_mechanism_change',
+                                  message='Preserve the selected mechanism and specification, or explain why a change is scientifically necessary.')
+    plan = RoundPlan.model_validate(revised)
+    try:
+        require_feasible_thresholds(plan.outcome, plan.guardrails, carry['comparator_report'], carry['comparator'])
+    except ToolValidationError as error:
+        error.tool = 'submit_proposals'
+        raise
 
 
 def _selected(team: TeamState, proposal_id: str) -> dict:

@@ -149,8 +149,8 @@ class UntestedRound(Contract):
 class TeamAllowance(Contract):
     direction: int = Field(ge=0, le=3)
     analysis: int = Field(ge=0, le=6)
-    design: int = Field(ge=3, le=6)
-    selection: int = Field(ge=3, le=5)
+    design: int = Field(ge=1, le=6)
+    selection: int = Field(ge=1, le=5)
     recovery: int | None = Field(default=None, ge=1, le=3, exclude_if=lambda value: value is None)
 
     def calls(self, phase: str) -> int:
@@ -169,11 +169,20 @@ class DecisionContinuation(Contract):
     progress_profile: Literal['protected-decision-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     team: TeamAllowance | None = Field(default=None, exclude_if=lambda value: value is None)
     resume_team_handoff: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
+    resume_team_proposal: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def protected_completion(self):
         if self.team and (not self.progress_profile or self.team.total != self.reasoning_calls):
             raise ValueError('The research team requires a progress-aware grant with a fixed sum of role allowances')
+        if self.resume_team_proposal:
+            if (self.resume_team_handoff or not self.team
+                    or (self.team.direction, self.team.analysis, self.team.design,
+                        self.team.selection, self.team.recovery) != (0, 0, 1, 1, 2)):
+                raise ValueError('Proposal correction needs one Designer call, one Coordinator call and two shared corrections')
+            return self
+        if self.team and (self.team.design < 3 or self.team.selection < 3):
+            raise ValueError('A research team needs protected design and selection allowances')
         if self.resume_team_handoff:
             if not self.team or not self.team.recovery or (self.team.direction, self.team.analysis) != (0, 0):
                 raise ValueError('A retained Analyst correction requires shared recovery and zero new direction or investigation calls')

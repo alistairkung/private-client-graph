@@ -3,16 +3,24 @@
 from collections.abc import Callable
 from pathlib import Path
 
+from pydantic import TypeAdapter
+
+from private_client_graph.research.artifacts import Bundle
 from private_client_graph.research.benchmark_v5.comparison import (
     ComparisonPlan, ConfigurationChange, operational_changes, freeze_comparison,
 )
+from private_client_graph.research.benchmark_v5.contracts import Key
 from private_client_graph.research.benchmark_v5.evaluation import (
-    EvaluationPlan, EvaluationRequest, EvaluationResult, continue_evaluation, preflight_evaluation, submit_evaluation, verify_evaluation,
+    EvaluationPlan, EvaluationRequest, EvaluationResult, continue_evaluation, preflight_evaluation,
+    replay_bound_evaluation, submit_evaluation, verify_evaluation, verify_native_binding,
 )
-from private_client_graph.research.benchmark_v5.protected_rsi import ProtectedPair, precommit_rsi_pair
+from private_client_graph.research.benchmark_v5.protected_rsi import (
+    ProtectedPair, precommit_rsi_pair, read_rsi_publication, runtime_digest,
+)
 from private_client_graph.research.benchmark_v5.snapshot import Snapshot
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, put_record, read_record
 from private_client_graph.research.evidence_stage import JUDGE_INPUT_LIMIT, JUDGE_OUTPUT_LIMIT, JUDGE_PRICING, _maximum
+from private_client_graph.research.live_accounting import read_run_authorization
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.rsi.execution import Admission
 
@@ -40,6 +48,27 @@ def architecture_directory(root: Path, runtime: Admission) -> Path:
     if directory.parent.is_symlink() or directory.is_symlink():
         raise JournalIntegrityError('Fixed Evaluation requires trusted architecture custody')
     return directory
+
+
+def verified_comparator(root: Path, snapshot: str, runtime: Admission) -> dict:
+    directory = architecture_directory(root, runtime)
+    if not (directory / 'result.json').exists():
+        raise ValueError('Select the incumbent or an admitted parent with a settled fixed Evaluation')
+    record = read_record(directory / 'run.json')
+    identity = TypeAdapter(Key).validate_python(record['run_id'])
+    try:
+        bundle = Bundle.open(root / identity)
+        binding, fixed, _ = verify_native_binding(bundle)
+        read_run_authorization(bundle, 'v5-authorized')
+        publication = read_rsi_publication(root, record['publication'])
+        report = replay_bound_evaluation(bundle, fixed).model_dump(mode='json')
+    except (ValueError, OSError) as error:
+        raise JournalIntegrityError('Fixed comparator could not be replayed from its sealed Evaluation') from error
+    if (report != read_record(directory / 'result.json') or report != read_record(bundle.path / 'v5-report.json')
+            or publication.admission != runtime_digest(runtime) or fixed.digest != snapshot
+            or publication.snapshot != snapshot or binding.request.protected_rsi_graph != record['publication']):
+        raise JournalIntegrityError('Fixed comparator differs from its admitted runtime, roster or canonical replay')
+    return report
 
 
 def evaluate_architecture(root: Path, owner: StudyPlan, snapshot: Snapshot, runtime: Admission,

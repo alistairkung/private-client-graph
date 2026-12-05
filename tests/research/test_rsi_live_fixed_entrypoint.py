@@ -101,7 +101,7 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
     elif direct:
         invalid = intervention_plan()
         invalid['intervention']['parent'] = 'admitted-incumbent'
-        responses = iter([call('commit_round', **invalid), *_actions()])
+        responses = iter([call('commit_round', **invalid), *_actions(reject_unreachable=scenario == 'normal')])
 
     def reason_reply(body):
         user_message = body['messages'][-1]
@@ -376,6 +376,13 @@ def test_production_entrypoint_evaluates_original_baseline_and_reuses_a_promoted
     assert second['baseline'] == first['treatment']
     assert second['lineage']['parent'] == baseline
     assert second['lineage']['additional_ancestry'] == [first['candidate']]
+    if direct and scenario == 'normal':
+        outcomes = [json.loads(path.read_text()) for path in sorted(
+            (study_directory(root) / 'turns').glob('*/outcome.json'))]
+        issue = next(issue for row in outcomes for issue in row.get('validation_feedback', {}).get('issues', [])
+                     if issue['code'] == 'unreachable_delta')
+        assert issue['field'] == 'outcome.support_at_least'
+        assert first['candidate'] in issue['message']
     first_commit = json.loads((study_directory(root) / 'rounds' / 'first' / 'plan.json').read_text())
     assert first_commit['plan']['intervention']['parent'] == baseline
     assert status['rsi']['incumbent'] == first['candidate']
@@ -454,13 +461,20 @@ def _reasoning_frames(result):
             b'data: [DONE]\n\n']
 
 
-def _actions():
-    first = intervention_plan() | {'run_seconds': 60, 'judge_calls': 8}
-    second = first | {'round_id': 'second', 'intervention': {
+def _actions(*, reject_unreachable=False):
+    first = intervention_plan() | {'run_seconds': 60, 'judge_calls': 8,
+                                   'outcome': {'metric': 'graph_f1', 'support_at_least': 0.01, 'disconfirm_at_most': 0}}
+    # The fixture's promoted comparator scores 1, so only non-regression or degradation is feasible.
+    second = first | {'round_id': 'second',
+                      'outcome': {'metric': 'graph_f1', 'support_at_least': 0, 'disconfirm_at_most': -0.01},
+                      'intervention': {
         **first['intervention'], 'parent': 'baseline', 'comparator': 'incumbent',
         'additional_ancestry': ['candidate:first'],
         'parent_rationale': 'Isolate the competing mechanism from the original baseline.',
     }}
+    invalid_thresholds = second | {'outcome': {'metric': 'graph_f1', 'support_at_least': 0.87,
+                                                'disconfirm_at_most': -0.01}}
+    rejected = [call('commit_round', **invalid_thresholds)] if reject_unreachable else []
     return [
         call('diagnose_development', case_id='v4_a0'),
         ProviderResponse(output={}, tool_calls=[{'type': 'function', 'function': {
@@ -470,6 +484,7 @@ def _actions():
         call('implement_rsi', stage='implementation', round_id='first'),
         call('evaluate', round_id='first'),
         call('promote_candidate', round_id='first', rationale='Adopt this fixed-roster development improvement.'),
+        *rejected,
         call('commit_round', **second),
         call('implement_rsi', stage='implementation', round_id='second'),
         call('evaluate', round_id='second'),
@@ -519,7 +534,9 @@ def test_production_recovery_reuses_baseline_and_continues_after_metered_truncat
         standing=StandingRequirements(graph_f1=0, evidence_adjusted_f1=0, maximum_unavailable=0))
     original = _authorization(old_root, policy, reasoning_profile=DIRECT_PROFILE, max_usd='35',
         deadline=None, dispatch_window_seconds=900, provider_limits=ProviderLimits(deepseek=35))
-    experiment = intervention_plan() | {'run_seconds': 60, 'judge_calls': 8}
+    experiment = intervention_plan() | {'run_seconds': 60, 'judge_calls': 8,
+                                        'outcome': {'metric': 'graph_f1', 'support_at_least': 0,
+                                                    'disconfirm_at_most': -0.01}}
     commit_and_finish = [call('commit_round', **experiment),
                          call('close_round', round_id='first', rationale='The substituted checkpoint is verified.'),
                          call('finish', reason='no_useful_action', interpretation='The comparison transport is omitted.')]
