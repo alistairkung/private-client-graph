@@ -3,7 +3,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 
-from private_client_graph.research.benchmark_v4 import BenchmarkRoster, configured_custody, load_roster
+from private_client_graph.research.benchmark_v4 import BUNDLED_WORKLOAD_PATH, BenchmarkRoster, load_roster
 from .benchmark_cost import BenchmarkCostResult, benchmark_cost_result, read_ci_cost_results
 from .benchmark_v4 import load_private_workload
 from .benchmark_v4_inspection import inspect_frozen_input
@@ -12,10 +12,10 @@ from .run_inspection import RunObservation
 from .semantic_evidence_api import mount_semantic_evidence
 
 
-def mount_benchmark_v4(app: FastAPI, root: Path, prefix: str) -> bool:
-    if configured_custody() is None:
-        return False
-    if not root.is_absolute() or root.resolve() != root or not root.is_dir() or root.stat().st_mode & 0o077:
+def mount_benchmark_v4(app: FastAPI, root: Path, prefix: str, custody: Path) -> None:
+    if custody != BUNDLED_WORKLOAD_PATH and (
+        not root.is_absolute() or root.resolve() != root or not root.is_dir() or root.stat().st_mode & 0o077
+    ):
         raise ValueError('Benchmark v4 requires a private absolute Research artifact directory')
     mount_semantic_evidence(app, root, prefix)
     mount_architecture_baseline(app)
@@ -55,5 +55,3 @@ def mount_benchmark_v4(app: FastAPI, root: Path, prefix: str) -> bool:
         if result is None:
             raise HTTPException(404, 'Input is outside the frozen Benchmark v4 roster')
         return result
-
-    return True

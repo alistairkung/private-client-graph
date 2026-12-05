@@ -1,6 +1,7 @@
 """Provider-free regressions for the operational mixed-reference benchmark."""
 import json
 import os
+import shutil
 import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -19,7 +20,9 @@ from private_client_graph.models.source import Source
 from private_client_graph.models.sourced_extraction import SourcedRelationshipCandidate
 from private_client_graph.research import benchmark_v4
 from private_client_graph.research.agent_designs import get_agent_design
-from private_client_graph.research.artifacts import Bundle, benchmark_v4_scoring_digest, checksum, write_json_once
+from private_client_graph.research.artifacts import (
+    Bundle, benchmark_v4_scoring_digest, benchmark_v4_scoring_identity, checksum, write_json_once,
+)
 from private_client_graph.research.benchmark_v4 import BenchmarkWorkload, load_roster, load_workload
 from private_client_graph.research.benchmark_v4_run import evaluate_retained_run, require_frozen_plan
 from private_client_graph.research.benchmark_v4_scoring import evaluate_benchmark_v4
@@ -139,6 +142,24 @@ def test_manifest_references_all_original_conditions_and_single_u8_input():
     )
     assert roster.definition.consensus.source_file_sha256 == '6897368841e4ac84484783e109e3dd54ea587286322c382c15030465b977f6e1'
     assert roster.definition.consensus.reference_sha256 == 'eb5320f5627128472a5cae90337f22d3f8c88dc408164f0cf0ac03f0f46befca'
+
+
+def test_bundled_workload_reads_all_frozen_inputs_without_custody():
+    workload = load_workload(benchmark_v4.BUNDLED_WORKLOAD_PATH)
+    assert [item.sample_id for item in workload.inputs] == [item.sample_id for item in workload.roster.inputs]
+    assert [len(item.sources) for item in workload.inputs] == [item.source_count for item in workload.roster.inputs]
+    assert len(workload.consensus_state.relationships) == 6
+    assert benchmark_v4_scoring_identity(benchmark_v4_scoring_digest()) == LEGACY_SCORING_DIGEST
+
+
+def test_bundled_workload_rejects_a_changed_qualified_manifest(tmp_path, monkeypatch):
+    bundled = tmp_path / 'benchmark_v4_data'
+    shutil.copytree(benchmark_v4.BUNDLED_WORKLOAD_PATH, bundled)
+    monkeypatch.setattr(benchmark_v4, 'BUNDLED_WORKLOAD_PATH', bundled)
+    manifest = bundled / 'families' / 'A' / 'manifest.json'
+    manifest.write_bytes(manifest.read_bytes() + b'\n')
+    with pytest.raises(ValueError, match='A: bundled manifest differs from admission'):
+        load_workload(bundled)
 
 
 def test_graph_pool_uses_expected_edges_for_every_unavailable_input(workload):
@@ -458,12 +479,18 @@ def test_frozen_private_inputs_reference_and_baseline_reproduction():
     assert checksum((custody / u8.release_id / 'sources.json').read_bytes()) == u8.source_file_sha256
 
 
-def test_private_custody_files_are_absent_from_git():
-    tracked = subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\0')
-    private_names = {'REFERENCE-FREEZE.json', 'WORKBENCH-REFERENCE.json', 'AGREEMENT-MATRIX.json',
-        'BLIND-COMMITMENTS.json', 'EVIDENCE-ADJUDICATED.json', 'MAJORITY-GRAPH.json'}
-    assert not any(Path(path).name in private_names or 'exploratory-scale-65-7d5d252d15fd' in path
-                   or '2026-11-27-u8-consensus' in path for path in tracked)
+def test_git_tracks_only_the_released_custody_files():
+    tracked = map(Path, subprocess.check_output(['git', 'ls-files', '-z']).decode().split('\0'))
+    custody_names = {'ADMISSIONS.json', 'REFERENCE-FREEZE.json', 'WORKBENCH-REFERENCE.json',
+        'AGREEMENT-MATRIX.json', 'BLIND-COMMITMENTS.json', 'EVIDENCE-ADJUDICATED.json', 'MAJORITY-GRAPH.json'}
+    release = load_roster().definition.consensus.release_id
+    reference = '2026-11-27-u8-consensus'
+    bundle = benchmark_v4.BUNDLED_WORKLOAD_PATH.relative_to(Path.cwd().resolve())
+    custody_files = {path for path in tracked
+                     if path.name in custody_names or release in path.parts or reference in path.parts}
+    assert custody_files == {bundle / release / 'manifest.json', bundle / release / 'sources.json',
+                             bundle / reference / 'REFERENCE-FREEZE.json',
+                             bundle / reference / 'WORKBENCH-REFERENCE.json'}
 
 
 def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_path, monkeypatch, workload, capsys):
@@ -594,7 +621,7 @@ def test_substituted_live_v4_run_replays_the_same_workbench_and_cli_summary(tmp_
         with pytest.raises(ValueError, match='scorer differs'):
             read_run(tmp_path, identity, first.id)
     monkeypatch.delenv('PCG_BENCHMARK_V4_CUSTODY')
-    with pytest.raises(ValueError, match='private custody'):
+    with pytest.raises(ValueError, match='Benchmark v4 workload is unavailable'):
         read_run(tmp_path, identity, first.id)
 
 

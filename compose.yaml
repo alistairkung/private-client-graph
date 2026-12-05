@@ -54,12 +54,16 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.research
+      args:
+        PCG_DENSE_RUNTIME: ${PCG_DENSE_RUNTIME:-0}
     depends_on:
       research-database:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://pcg:local-only@research-database:5432/pcg_research
       PCG_RESEARCH_ARTIFACTS: /artifacts
+      PCG_BENCHMARK_V4_CUSTODY: /app/private_client_graph/research/benchmark_v4_data
+      PCG_DENSE_MODEL_DIR: ${PCG_DENSE_MODEL_DIR:-}
       PCG_RESEARCH_LIVE_ENABLED: ${PCG_RESEARCH_LIVE_ENABLED:-0}
       DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
       PCG_RESEARCH_LANGFUSE_ENABLED: ${PCG_RESEARCH_LANGFUSE_ENABLED:-0}

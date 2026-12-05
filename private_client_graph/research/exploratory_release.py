@@ -43,16 +43,16 @@ class ExploratoryRelease:
     directory: Path
     manifest_sha256: str
 
-    def read(self) -> ExploratoryWorkload:
+    def read(self, *, owner_only: bool = True) -> ExploratoryWorkload:
         if (not self.directory.is_absolute() or self.directory.resolve() != self.directory
-                or self.directory.stat().st_mode & 0o077
+                or (owner_only and self.directory.stat().st_mode & 0o077)
                 or {entry.name for entry in self.directory.iterdir()} != _BUNDLE_FILES):
             raise ValueError('Exploratory workload requires a private, source-only directory.')
-        manifest_bytes = self._read_file('manifest.json')
+        manifest_bytes = self._read_file('manifest.json', owner_only=owner_only)
         if checksum(manifest_bytes) != self.manifest_sha256:
             raise ValueError('Exploratory manifest differs from the approved commitment.')
         manifest = ExploratoryManifest.model_validate_json(manifest_bytes)
-        raw = self._read_file('sources.json')
+        raw = self._read_file('sources.json', owner_only=owner_only)
         if checksum(raw) != manifest.source_file_sha256:
             raise ValueError('Exploratory Source file differs from the approved commitment.')
         sources = json.loads(raw)
@@ -67,8 +67,8 @@ class ExploratoryRelease:
             raise ValueError('Exploratory Sources must have unique IDs and nonempty fields.')
         return workload
 
-    def _read_file(self, name: str) -> bytes:
+    def _read_file(self, name: str, *, owner_only: bool) -> bytes:
         path = self.directory / name
-        if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
+        if path.is_symlink() or not path.is_file() or (owner_only and path.stat().st_mode & 0o077):
             raise ValueError('Exploratory workload files must be private regular files.')
         return path.read_bytes()

@@ -1,4 +1,4 @@
-"""Verified Benchmark v4 workload and private reference loading."""
+"""Verified Benchmark v4 workload and reference loading."""
 import json
 import os
 from dataclasses import dataclass
@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict
 
 from benchmark_v3.commissioning import trusted_bytes
 from benchmark_v3.evaluation_protocol import GRAPH_SCORER, PROTOCOL_VERSION, PlannedCondition
-from benchmark_v3.replay_manifest import VerifiedFamily
+from benchmark_v3.replay_manifest import VerifiedFamily, load_family
 from benchmark_v3.retained_evaluation import BASELINE_INVENTORY_SHA256, load_admitted_families
 from private_client_graph.canonical_state import reconstruct_graph
 from private_client_graph.graph import build_canonical_state
@@ -24,6 +24,7 @@ from .exploratory_release import Digest, ExploratoryRelease
 from .inputs import ResearchInput
 
 Methodology = Literal['original_qualification', 'consensus_adjudication']
+BUNDLED_WORKLOAD_PATH = Path(__file__).resolve().with_name('benchmark_v4_data')
 
 
 class QualifiedCohort(BaseModel):
@@ -133,22 +134,27 @@ def configured_custody() -> Path | None:
 
 
 def load_workload(custody: Path) -> BenchmarkWorkload:
-    """Read the exact frozen Sources and references via their separate custody paths."""
+    """Read the exact frozen Sources and references from the checkout or original custody."""
     roster = load_roster()
     u8 = roster.definition.consensus
-    if not custody.is_absolute() or custody.resolve() != custody or custody.stat().st_mode & 0o077:
-        raise ValueError('Benchmark v4 requires a private absolute custody directory')
-    admissions = custody / 'admissions-2026-11-24' / 'ADMISSIONS.json'
-    families = load_admitted_families(admissions)
+    owner_only = custody != BUNDLED_WORKLOAD_PATH
+    if owner_only:
+        if not custody.is_absolute() or custody.resolve() != custody or custody.stat().st_mode & 0o077:
+            raise ValueError('Benchmark v4 requires a private absolute custody directory')
+        admissions = custody / 'admissions-2026-11-24' / 'ADMISSIONS.json'
+        families = load_admitted_families(admissions)
+    else:
+        families = _load_bundled_families(custody, roster.definition.qualified)
     qualified = tuple(PlannedCondition(item.matter, families[item.matter].conditions[item.id])
                       for item in roster.inputs[:-1])
-    release = ExploratoryRelease(custody / u8.release_id, u8.release_manifest_sha256).read()
+    release = ExploratoryRelease(custody / u8.release_id, u8.release_manifest_sha256).read(
+        owner_only=owner_only)
     if (release.manifest.workload_id != u8.release_id
             or release.manifest.source_file_sha256 != u8.source_file_sha256
             or release.manifest.source_array_sha256 != u8.source_array_sha256):
         raise ValueError('Benchmark v4 U8 Source commitments differ')
     sources = [Source.model_validate(source.model_dump()) for source in release.sources]
-    reference = _load_consensus_reference(custody / '2026-11-27-u8-consensus', u8, sources)
+    reference = _load_consensus_reference(custody / '2026-11-27-u8-consensus', u8, sources, owner_only=owner_only)
     state = _consensus_state(reference, sources)
     graph = reconstruct_graph(state)
     truth = GroundTruth(entities=graph.entities, relationships=[
@@ -163,10 +169,30 @@ def load_workload(custody: Path) -> BenchmarkWorkload:
     return BenchmarkWorkload(roster, families, qualified, reference, state, tuple(inputs))
 
 
-def _load_consensus_reference(directory: Path, u8: ConsensusInput, sources: list[Source]) -> ConsensusReference:
+def _load_bundled_families(root: Path, cohort: QualifiedCohort) -> dict[str, VerifiedFamily]:
+    register = trusted_bytes(cohort.public_register)
+    if checksum(register) != cohort.public_register_sha256:
+        raise ValueError('Benchmark v4 qualified cohort commitments differ')
+    families = {}
+    for entry in json.loads(register)['families']:
+        family = entry['family']
+        manifest = root / 'families' / family / 'manifest.json'
+        if manifest.resolve() != manifest or checksum(manifest.read_bytes()) != entry['manifest_sha256']:
+            raise ValueError(f'{family}: bundled manifest differs from admission')
+        verified = load_family(manifest)
+        if (verified.family != family or verified.manifest_sha256 != entry['manifest_sha256']
+                or verified.freeze_sha256 != entry['freeze_sha256']
+                or set(verified.conditions) != set(entry['conditions'])):
+            raise ValueError(f'{family}: bundled family differs from admission')
+        families[family] = verified
+    return families
+
+
+def _load_consensus_reference(directory: Path, u8: ConsensusInput, sources: list[Source],
+                              *, owner_only: bool) -> ConsensusReference:
     path = directory / 'REFERENCE-FREEZE.json'
-    if (directory.resolve() != directory or directory.stat().st_mode & 0o077
-            or path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077):
+    if (directory.resolve() != directory or path.is_symlink() or not path.is_file()
+            or (owner_only and (directory.stat().st_mode | path.stat().st_mode) & 0o077)):
         raise ValueError('Benchmark v4 U8 requires private reference custody')
     raw = path.read_bytes()
     if checksum(raw) != u8.reference_freeze_sha256:
@@ -176,7 +202,8 @@ def _load_consensus_reference(directory: Path, u8: ConsensusInput, sources: list
             u8.reference_sha256, u8.source_file_sha256, u8.reviewer_count):
         raise ValueError('Benchmark v4 U8 reference freeze and manifest differ')
     reference = read_reference(directory / 'WORKBENCH-REFERENCE.json', u8.reference_sha256,
-        workload_id=u8.release_id, source_file_sha256=u8.source_file_sha256, sources=list(sources))
+        workload_id=u8.release_id, source_file_sha256=u8.source_file_sha256, sources=sources,
+        owner_only=owner_only)
     if (reference.majority != u8.support_threshold
             or sum(row.counts.support == u8.reviewer_count for row in reference.relationships)
                 != u8.unanimous_relationships
