@@ -23,8 +23,15 @@ The editorial Flow-led A0 composition is the selected working baseline. Each sec
 | Act | Status | Draft and decision |
 | --- | --- | --- |
 | I · Build | **Provisionally approved** | [Standalone proof and source](sections/build/README.md) at 793 × 305 mm. [Editorial lanes](diagrams/architecture/pilots/README.md) is the approved diagram style. |
-| II.A · Evaluation methodology | **Finalized** | [Standalone proof, source and space budget](sections/evaluate-methodology/README.md) at 793 × 239 mm. |
+| II.A · Evaluation methodology | **Composition-approved · frozen** | [Standalone proof, source and space budget](sections/evaluate-methodology/README.md) at 793 × 239 mm. Approved composition at `fa3ecb34`. |
 | II.B · Architecture Evolution and Experimental Results | **Narrative and layout proposed** | [Review the lineage, five interventions and consolidated comparison](sections/evaluate-results/PROPOSAL.md). The [current standalone proof and space budget](sections/evaluate-results/README.md) remains the 793 × 260 mm reference. |
+
+### Section II.A final assembly notes
+
+- Use the compact agent key for role names and remove the duplicated labels beside the Case Generation icons. Restore a small **Parallelization · Multi-Agent Collaboration** annotation beneath the figure.
+- Define **α** as the proportion of expected relationship instances with formal proof targets. Preserve the verified v4 weight of 71/113.
+- Keep the population counts visually consistent with the benchmark-wide improvement statistics. Check both at actual A0 print size.
+- Keep **Expand benchmark coverage** in the evaluation loop as the link to Autonomous Benchmark Authoring in Act III. Keep the benchmark-wide documentary gains in Section II.B or the poster headline strip.
 
 ## Open scientific measurements
 

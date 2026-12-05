@@ -1,6 +1,6 @@
 # Section II.A · Evaluation methodology
 
-**Finalized standalone module.** [Editable layout](section.html) · [180 dpi preview](previews/section-ii-a-evaluation-methodology.png) · [Print PDF](previews/section-ii-a-evaluation-methodology.pdf)
+**Composition-approved and frozen at `fa3ecb34`.** [Editable layout](section.html) · [180 dpi preview](previews/section-ii-a-evaluation-methodology.png) · [Print PDF](previews/section-ii-a-evaluation-methodology.pdf) · [Final assembly notes](../../REVIEW.md#section-iia-final-assembly-notes)
 
 ## Physical allocation
 
