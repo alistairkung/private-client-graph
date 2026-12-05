@@ -1,0 +1,25 @@
+objective: >-
+  Determine which documentary circumstances make Exact-Edge Reflector v2 remove unsupported relationships
+  while preserving supported relationships, Evidence quality and graph delivery against its own sealed
+  Parallel Discovery v1 parent. Discover a falsifiable mechanism and plausible rivals. Precommit a controlled
+  development design for two independent mechanism histories and two comparable independent controls, or
+  explain why no defensible contrast is available. Choose prediction-independent eligibility, the measures and
+  thresholds, and an inconclusive rule for insufficient data or unequal pruning opportunity. Each selected future
+  Case needs independent qualification, a completed construction objective and formal Evidence. Use one
+  immutable development snapshot and preserve exact parent lineage in the future paired Evaluation.
+desired_cases: 4
+attempts: 12
+max_usd: '15.335424'
+dispatch_window_seconds: 3600
+interpretation_turns: 2
+reasoning_profile: gpt-5.5
+require_preservation: true
+standalone_tools: state-aware-v1
+provider_limits: {openrouter: '15.335424', deepseek: '0'}
+permitted_designs:
+  - {id: parallel-discovery, version: 1}
+  - {id: parallel-discovery-reflector, version: 2}
+# Hypothetical downstream allowances used to check feasibility. No Case or Evaluation spending authority.
+precommitment:
+  planning_case: {attempts: 55, usd: '7.956480'}
+  planning_budget: {attempts: 311, usd: '44.4355584'}

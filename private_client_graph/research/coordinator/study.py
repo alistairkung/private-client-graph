@@ -252,6 +252,10 @@ class Study:
     def commit_round(self, round_plan: RoundPlan) -> dict:
         if self.plan.spec.standalone_execution:
             raise ValueError('This grant executes the retained standalone round without reopening its design')
+        if self.plan.spec.precommitment:
+            commitment = self.precommitment_record(round_plan)
+            return {'round_id': round_plan.round_id, 'digest': commitment['digest'],
+                    'scientific_review': 'pending', 'precommitment_recorded': True}
         policy = self.plan.spec.rsi_study
         if policy and policy.live:
             if policy.live.retry_untested_round:
@@ -265,6 +269,30 @@ class Study:
 
                 require_selection(self.directory, round_plan)
         return self._commit_round(round_plan)
+
+    def precommitment_record(self, round_plan: RoundPlan) -> dict:
+        policy = self.plan.spec.precommitment
+        if policy is None:
+            raise ValueError('The study has no precommitment checkpoint')
+        self._check_round_contract(round_plan)
+        self._check_judge_allowance(round_plan)
+        self._check_designs(round_plan)
+        cohort_counts = {control: sum(row.minimum for row in round_plan.cohorts if row.control == control)
+                         for control in (False, True)}
+        if round_plan.exploratory or cohort_counts != {False: 2, True: 2}:
+            raise ValueError('Precommit two mechanism histories and two comparable control histories')
+        if round_plan.judge_calls > 12 or round_plan.run_seconds > 1800:
+            raise ValueError('The planned Evaluation allows at most twelve judge calls and thirty minutes per arm')
+        if not round_plan.guardrails.minimum_false_positive_removals:
+            raise ValueError('A benefit claim needs a precommitted correct false-positive removal requirement')
+        count = _allocation(round_plan)
+        cases = Budget(attempts=count * policy.planning_case.attempts, usd=count * policy.planning_case.usd)
+        needed = cases + self._paired_budget(round_plan)
+        if not needed.fits(policy.planning_budget):
+            raise ValueError('The proposed contrast exceeds the hypothetical downstream planning envelope')
+        value = round_plan.model_dump(mode='json')
+        return {'plan': value, 'digest': value_digest(value), 'planning_requirement': needed.model_dump(mode='json'),
+                'scientific_review': 'pending', 'dispatch_authorized': False}
 
     @cached_property
     def inherited_research(self) -> dict:
@@ -286,11 +314,8 @@ class Study:
             return {'round_id': round_plan.round_id, 'digest': digest}
         if _open_rounds(self.directory):
             raise ValueError('Close the current round before committing a follow-up')
-        if _allocation(round_plan) > self.plan.spec.desired_cases:
-            raise ValueError('The round allocation exceeds the desired benchmark size')
+        self._check_round_contract(round_plan)
         policy = self.plan.spec.rsi_study
-        if (policy is None) != (round_plan.intervention is None):
-            raise ValueError('Use the experiment contract authorized by the study grant')
         if policy is not None and policy.live is not None:
             live = policy.live
             if live.campaign and round_plan.round_id.startswith('repair-'):
@@ -299,10 +324,7 @@ class Study:
                 raise CapacityError('The fixed development comparison ceiling has been reached')
             if round_plan.judge_calls != live.judge_calls_per_architecture or round_plan.run_seconds != live.evaluation_seconds:
                 raise ValueError('Use the frozen fixed-benchmark judge and Evaluation time envelopes')
-        needs_judge = (policy is not None or round_plan.outcome.metric != 'graph_f1'
-                       or round_plan.guardrails.evidence is not None)
-        if (policy is not None or not round_plan.exploratory) and needs_judge and round_plan.judge_calls == 0:
-            raise ValueError('Precommit a semantic judge allowance for controlled Evaluation')
+        self._check_judge_allowance(round_plan)
         case_budget = self._planned_case_budget()
         execution = self._paired_budget(round_plan)
         needed = execution + self.plan.interpretation + case_budget
@@ -346,7 +368,23 @@ class Study:
         return {'round_id': round_plan.round_id, 'digest': digest,
                 'protected_evaluation': execution.model_dump(mode='json')}
 
+    def _check_round_contract(self, round_plan: RoundPlan) -> None:
+        if _allocation(round_plan) > self.plan.spec.desired_cases:
+            raise ValueError('The round allocation exceeds the desired benchmark size')
+        policy = self.plan.spec.rsi_study
+        if (policy is None) != (round_plan.intervention is None):
+            raise ValueError('Use the experiment contract authorized by the study grant')
+
+    def _check_judge_allowance(self, round_plan: RoundPlan) -> None:
+        policy = self.plan.spec.rsi_study
+        needs_judge = (policy is not None or round_plan.outcome.metric != 'graph_f1'
+                       or round_plan.guardrails.evidence is not None)
+        if (policy is not None or not round_plan.exploratory) and needs_judge and round_plan.judge_calls == 0:
+            raise ValueError('Precommit a semantic judge allowance for controlled Evaluation')
+
     def commission(self, action: Commission) -> dict:
+        if self.plan.spec.precommitment:
+            raise ValueError('The precommitment checkpoint cannot commission Cases')
         if self.plan.spec.rsi_study is not None and self.plan.spec.rsi_study.mode == 'fixed':
             raise ValueError('Fixed mode uses the pinned development Cases and cannot commission Cases')
         directory, round_plan = self._round(action)
@@ -435,6 +473,8 @@ class Study:
         return value
 
     def evaluate(self, action: RoundRef) -> dict:
+        if self.plan.spec.precommitment:
+            raise ValueError('The precommitment checkpoint cannot execute Evaluation')
         directory, plan = self._round(action)
         if (directory / 'result.json').exists():
             return round_summary(read_record(directory / 'result.json'))
@@ -715,6 +755,8 @@ class Study:
         return value
 
     def protected_capacity(self, *, exclude_implementation: bool = False) -> Budget:
+        if self.plan.spec.precommitment:
+            return Budget()
         open_rounds = _open_rounds(self.directory)
         if not open_rounds:
             return self._prospective_capacity()
@@ -1130,6 +1172,9 @@ def study_status(root: Path) -> dict[str, Any]:
             'research_verdict': next((read_record(path)['scientific_result']['verdict']
                                       for path in (directory / 'rounds').glob('*/result.json')), None),
         }
+    if plan.spec.precommitment and (directory / 'precommitment.json').is_file():
+        commitment = read_record(directory / 'precommitment.json')
+        status['precommitment'] = {key: commitment[key] for key in ('digest', 'scientific_review', 'dispatch_authorized')}
     policy = plan.spec.rsi_study
     if policy is not None:
         candidates = []
@@ -1320,6 +1365,8 @@ def _verify_completed_roster(root: Path, directory: Path, enrollments: tuple[Enr
 def verify_study(root: Path) -> dict:
     directory = study_directory(root)
     grant, _ = open_grant(root)
+    if grant.spec.precommitment and any((directory / 'rounds').glob('*')):
+        raise JournalIntegrityError('The checkpoint contains downstream execution custody')
     policy = grant.spec.rsi_study
     live = policy.live if policy else None
     if live and live.retry_untested_round:
@@ -1456,6 +1503,10 @@ def verify_study(root: Path) -> dict:
     verify_capacity(root, grant, terminal=settled)
     notes = [read_record(path) for path in sorted((directory / 'turns').glob('*/research-note.json'))]
     result = {'status': status, 'rounds': rounds, 'research_notes': notes}
+    if grant.spec.precommitment:
+        from .agent import verify_precommitment
+
+        result['precommitment'] = verify_precommitment(root, directory, status)
     if live and live.decision_continuation:
         from .rsi_continuation import verify_decision
 

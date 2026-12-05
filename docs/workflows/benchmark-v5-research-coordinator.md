@@ -12,6 +12,9 @@ alongside native Case and Run artifacts.
 For the smaller DeepSeek standalone pilot following the matched reflection comparison,
 see [Standalone Benchmark v5 Reflector pilot](benchmark-v5-standalone-reflector-pilot.md).
 
+See the [reasoning-only precommitment checkpoint](benchmark-v5-precommitment-checkpoint.md)
+for validating the transition to a frozen controlled design before authorizing native work.
+
 **Human objective.** Determine under what documentary circumstances
 Exact-Edge Reflector v2 removes unsupported relationships while preserving
 supported relationships, Evidence quality and graph delivery compared with its
