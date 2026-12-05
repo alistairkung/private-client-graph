@@ -83,7 +83,9 @@ def _prompt(request: ImplementationRequest) -> str:
     else:
         scope = ['You may refactor the candidate application and add or revise development tests.',
                  'Preserve protected semantics, authorization, accounting, research infrastructure, and runtime declarations.']
-    return '\n'.join([request.intervention, '', *scope, '',
+    recovery = (['Trusted feedback from the previous attempt. Correct this within the unchanged intervention.',
+                 request.recovery_feedback, ''] if request.recovery_feedback else [])
+    return '\n'.join([request.intervention, '', *scope, '', *recovery,
                       'Acceptance criteria', *request.acceptance,
                       'Run the offline suite and summarize the result.'])
 

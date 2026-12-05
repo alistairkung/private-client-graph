@@ -152,6 +152,9 @@ class StudyPlan(Contract):
         policy = self.spec.rsi_study
         if policy and policy.live and policy.live.confirmed_execution:
             return Budget()
+        if policy and policy.live and policy.live.campaign:
+            count = policy.live.campaign.interpretation_requests
+            return Budget(attempts=count, usd=count * self.route.reservation)
         count = self.spec.interpretation_turns
         return Budget(attempts=count, usd=count * self.route.reservation)
 
@@ -283,6 +286,12 @@ def _verify_rsi_study_budget(plan: StudyPlan) -> None:
                 raise ValueError('Confirmed execution requires the exact one-treatment reservation and a protected phase window')
         else:
             required += (semantic if policy.live.baseline_recovery else arm) + arm
+        if policy.live.campaign:
+            from .rsi_campaign_budget import verify_campaign_terms
+
+            verify_campaign_terms(plan)
+            count = policy.live.campaign.team.total + policy.live.campaign.review_requests
+            reasoning = plan.interpretation + Budget(attempts=count, usd=count * plan.route.reservation)
         if policy.live.decision_continuation is not None:
             reasoning = Budget(attempts=policy.live.decision_continuation.reasoning_calls,
                                usd=policy.live.decision_continuation.reasoning_calls * plan.route.reservation)
@@ -344,6 +353,14 @@ def verify_study_inputs(root: Path, plan: StudyPlan):
         if (not snapshot.selection.v4_development or len(snapshot.roster) != plan.spec.desired_cases
                 or not snapshot.weight.numerator):
             raise ValueError('Live fixed mode requires the exact qualified Benchmark v4 development roster')
+        if policy.live.campaign:
+            from .rsi_campaign_budget import verify_candidate_custody
+
+            if root.resolve() != policy.live.campaign.root:
+                raise ValueError('The approved campaign must use its single frozen execution root')
+            if (not (root / 'live-task.json').exists()
+                    or not (study_ledger(root) / 'coordinator' / 'grant.json').exists()):
+                verify_candidate_custody(root, policy)
         if recovery is not None:
             from .rsi_baseline_recovery import recovery_source
 
@@ -417,6 +434,9 @@ def open_grant(root: Path) -> tuple[StudyPlan, str]:
     plan = StudyPlan.model_validate(record['plan'])
     if record['digest'] != plan.digest:
         raise ValueError('Retained study grant differs from its approved commitment')
+    policy = plan.spec.rsi_study
+    if policy and policy.live and policy.live.campaign and root.resolve() != policy.live.campaign.root:
+        raise JournalIntegrityError('The campaign grant was moved outside its frozen execution root')
     if 'authorized_at' in record:
         authorized_at = datetime.fromisoformat(record['authorized_at'])
         if _resolved_deadline(plan.spec, authorized_at) != datetime.fromisoformat(record['dispatch_deadline']):
@@ -571,7 +591,9 @@ def _check_operation(plan: StudyPlan, kind: OperationKind, key: str, bound: Budg
         if standalone and key == RSI_IMPLEMENTATION:
             exact = implementation_budget(standalone.attempts, standalone.request.coding_profile)
         elif study and key.startswith(f'{RSI_IMPLEMENTATION}-'):
-            TypeAdapter(Key).validate_python(key.removeprefix(f'{RSI_IMPLEMENTATION}-'))
+            from .rsi_rounds import job_round
+
+            job_round(key, study)
             exact = implementation_budget(study.implementation_attempts, study.coding_profile)
         else:
             raise CapacityError('RSI implementation requires an owner-approved study or individual grant')
@@ -591,12 +613,22 @@ def _check_operation(plan: StudyPlan, kind: OperationKind, key: str, bound: Budg
 
 def _verify_rsi_round_authority(base: Path, plan: StudyPlan, key: str, digest: str) -> None:
     from .contracts import RoundPlan
-    from .rsi_rounds import verify_intervention_grant
+    from .rsi_rounds import job_key, job_round, verify_intervention_grant
 
     policy = plan.spec.rsi_study
     assert policy is not None
-    round_id = key.removeprefix(f'{RSI_IMPLEMENTATION}-')
+    round_id, recovery = job_round(key, policy)
     directory = base / 'rounds' / round_id
+    if recovery:
+        assert policy.live and policy.live.campaign
+        campaign = policy.live.campaign
+        prior = base / job_key(round_id) / 'result.json'
+        repair = directory / 'coding-recovery.json'
+        others = set((base / 'capacity').glob(f'{RSI_IMPLEMENTATION}-repair-*.json')) - {
+            base / 'capacity' / f'{key}.json'}
+        if (len(others) >= campaign.implementation_recoveries or not prior.is_file() or not repair.is_file()
+                or read_record(repair)['previous'] != value_digest(read_record(prior))):
+            raise CapacityError('Coding recovery requires a settled original attempt and an unused recovery allowance')
     round_file = directory / 'plan.json'
     lineage_file = directory / 'lineage.json'
     grant_file = base / key / 'grant.json'
@@ -604,6 +636,10 @@ def _verify_rsi_round_authority(base: Path, plan: StudyPlan, key: str, digest: s
         raise CapacityError('RSI implementation requires a durably committed intervention round')
     record = read_record(round_file)
     round_plan = RoundPlan.model_validate(record['plan'])
+    if policy.live and policy.live.campaign:
+        from .rsi_campaign import require_selection
+
+        require_selection(base, round_plan)
     retry = policy.live.retry_untested_round if policy.live else None
     if retry is not None and (round_id != retry.round_id or record['digest'] != retry.precommitment):
         raise JournalIntegrityError('The implementation is outside the approved recovery round')

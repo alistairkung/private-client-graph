@@ -1,0 +1,184 @@
+"""Replay campaign phase transitions over sealed native decisions and Evaluations."""
+
+from pathlib import Path
+
+from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, read_record
+from private_client_graph.research.retained_inputs import value_digest
+
+from .authority import StudyPlan, study_ledger
+from .contracts import RoundPlan
+from .deepseek_reasoning import with_previous_tool
+from .rsi_campaign import (
+    evaluated_cycle, failed_cycle, interpretation_decoder, interpretation_packet, missing_interpretation,
+    recovery_feedback, team_decoder, team_packet, team_selection,
+)
+from .rsi_campaign_evidence import campaign_history
+from .rsi_campaign_review import replay_review
+from .rsi_campaign_turn import replay_turn, turn_path
+from .rsi_contracts import ImplementationAdmission
+from .rsi_rounds import job_key
+from .rsi_team import TeamState
+
+
+def verify_campaign(root: Path, owner: StudyPlan, rounds: dict, promotions: list[dict]) -> dict:
+    policy = owner.spec.rsi_study
+    assert policy and policy.live and policy.live.campaign
+    base = study_ledger(root) / 'coordinator'
+    terminal_path = base / 'terminal.json'
+    terminal = read_record(terminal_path) if terminal_path.exists() else None
+    completed: list[dict] = []
+    selections = []
+    used_turns: set[Path] = set()
+    round_ids = set()
+    result = None
+    promoted = {event['round_id']: event for event in promotions}
+    candidates = sorted((base / 'campaign').glob('*'))
+    if any(path.name != f'{i:03d}' for i, path in enumerate(candidates)) or len(candidates) > policy.live.max_rounds:
+        raise JournalIntegrityError('Campaign cycle inventory exceeds or skips the authorized ordering')
+    baseline_ready = (base / 'fixed-baseline' / 'baseline-result.json').exists()
+    if not baseline_ready:
+        if candidates or rounds or promotions or any((base / 'turns').glob('*/request.json')):
+            raise JournalIntegrityError('Campaign research preceded independent baseline Evaluation')
+        return {'cycles': [], 'selections': [], 'incumbent': policy.baseline, 'scope': 'fixed_development'}
+    for cycle in range(policy.live.max_rounds):
+        path = base / 'campaign' / f'{cycle:03d}'
+        if not path.exists() and not turn_path(base, cycle, 0).exists():
+            break
+        history = campaign_history(base, owner, completed)
+        selection = _selection(root, owner, base, cycle, history, used_turns)
+        if (path / 'selection.json').exists():
+            if selection != read_record(path / 'selection.json'):
+                raise JournalIntegrityError('Campaign selection differs from its replayed role decisions')
+            selections.append(selection)
+        elif path.exists() or cycle < len(candidates):
+            raise JournalIntegrityError('Campaign cycle is missing its selection')
+        if selection is None or selection['state'] != 'selected':
+            break
+        plan = RoundPlan.model_validate(selection['plan'])
+        round_ids.add(plan.round_id)
+        round_dir = base / 'rounds' / plan.round_id
+        if (round_dir / 'plan.json').exists() and read_record(round_dir / 'plan.json')['plan'] != selection['plan']:
+            raise JournalIntegrityError('Campaign commitment differs from the selected proposal')
+        _reviews(root, owner, base, cycle, plan, used_turns)
+        result = rounds.get(plan.round_id)
+        if not (path / 'result.json').exists():
+            if result and 'comparison' in result:
+                _interpretation(root, owner, base, cycle, plan, result, used_turns)
+            break
+        if not result:
+            raise JournalIntegrityError('Campaign marked an unsettled experiment complete')
+        incumbent = history['incumbent']
+        if 'comparison' in result:
+            interpretation = _interpretation(root, owner, base, cycle, plan, result, used_turns)
+            if interpretation is None:
+                raise JournalIntegrityError('Campaign closed without its protected interpretation attempts')
+            promotion = promoted.pop(plan.round_id, None)
+            if interpretation.get('decision') == 'promote':
+                if not promotion or promotion['rationale'] != interpretation['rationale']:
+                    raise JournalIntegrityError('Campaign promotion differs from the Coordinator decision')
+                incumbent = result['candidate']
+            elif promotion:
+                raise JournalIntegrityError('Campaign promoted without Coordinator approval')
+            expected = evaluated_cycle(plan, result, interpretation, incumbent)
+        else:
+            if result.get('hypothesis_disposition') != 'untested':
+                raise JournalIntegrityError('An operational failure cannot settle a scientific hypothesis')
+            expected = failed_cycle(plan.round_id, incumbent)
+        if expected != read_record(path / 'result.json'):
+            raise JournalIntegrityError('Campaign cycle differs from canonical experimental replay')
+        completed.append(expected)
+    retained_turns = {path.parent for path in (base / 'turns').glob('*/outcome.json')}
+    retained_rounds = {path.parent.name for path in (base / 'rounds').glob('*/plan.json')}
+    if retained_turns != used_turns or not retained_rounds <= round_ids:
+        raise JournalIntegrityError('Campaign contains unbound role turns or scientific rounds')
+    if promoted:
+        # A crash may leave a promotion before its cycle summary. It must still match the sealed decision.
+        if terminal or not result or len(promoted) != 1 or plan.round_id not in promoted:
+            raise JournalIntegrityError('Campaign contains an unbound provisional promotion')
+        interpretation = _interpretation(root, owner, base, cycle, plan, result, used_turns)
+        if (interpretation is None or interpretation.get('decision') != 'promote'
+                or interpretation['rationale'] != promoted[plan.round_id]['rationale']):
+            raise JournalIntegrityError('Campaign contains an unbound provisional promotion')
+    if terminal and terminal['reason'] in ('no_useful_action', 'progress_limit'):
+        state = 'declined' if terminal['reason'] == 'no_useful_action' else 'exhausted'
+        if not selections or selections[-1]['state'] != state or selections[-1]['interpretation'] != terminal['interpretation']:
+            raise JournalIntegrityError('Campaign closure differs from its research decision or recorded progress limit')
+    return {'cycles': completed, 'selections': selections, 'scope': 'fixed_development',
+            'incumbent': promotions[-1]['to'] if promotions else policy.baseline}
+
+
+def _selection(root, owner, base, cycle, history, used_turns):
+    policy = owner.spec.rsi_study
+    assert policy and policy.live and policy.live.campaign
+    application = read_record(base / 'brief.json')
+    team = TeamState(policy.live.campaign.team, transport_recovery=True)
+    previous = {}
+    index = 0
+    while team.can_dispatch and not team.completed:
+        turn = turn_path(base, cycle, index)
+        if not (turn / 'outcome.json').exists():
+            return None
+        packet = team_packet(owner, team, history, application, previous, turn, root)
+        previous = replay_turn(root, turn, packet, team_decoder(root, owner, team, history, application))
+        used_turns.add(turn)
+        previous = {**previous, 'team_phase': team.phase}
+        team.consume(previous)
+        index += 1
+    return team_selection(team, previous, index)
+
+
+def _reviews(root, owner, base, cycle, plan, used_turns):
+    directory = base / 'rounds' / plan.round_id
+    initial_review = None
+    original = None
+    for recovery in (False, True):
+        path = base / job_key(plan.round_id, recovery=recovery) / 'result.json'
+        if not path.exists():
+            continue
+        result = read_record(path)
+        if recovery:
+            if original is None:
+                raise JournalIntegrityError('Campaign correction is missing the original coding result')
+            feedback = recovery_feedback(root, base, plan.round_id, original, initial_review)
+            if feedback is None or read_record(directory / 'coding-recovery.json') != {
+                    'previous': value_digest(original), 'feedback': feedback}:
+                raise JournalIntegrityError('Campaign coding correction differs from the original operational outcome')
+        else:
+            original = result
+        review_file = directory / ('recovery-review.json' if recovery else 'initial-review.json')
+        if not result['implementation'] or result['implementation']['disposition'] != 'passed':
+            if review_file.exists():
+                raise JournalIntegrityError('Campaign reviewed a candidate that failed trusted admission')
+            continue
+        admission = ImplementationAdmission.model_validate(result['implementation'])
+        if recovery and original and original['implementation'] and original['implementation']['tree'] == admission.tree:
+            if review_file.exists():
+                raise JournalIntegrityError('A correction did not change the previous rejected tree')
+            continue
+        review = replay_review(root, base, owner, directory, admission, cycle, recovery, used_turns)
+        if review_file.exists() and review != read_record(review_file):
+            raise JournalIntegrityError('Campaign implementation review differs from the sealed response')
+        if not recovery:
+            initial_review = review
+        if (directory / 'campaign-admission.json').exists():
+            selected = read_record(directory / 'campaign-admission.json')
+            if selected['job'] == path.parent.name and (not review_file.exists()
+                    or review is None or review['verdict'] != 'faithful' or selected['cycle'] != cycle):
+                raise JournalIntegrityError('Campaign admission differs from the verified independent review')
+
+
+def _interpretation(root, owner, base, cycle, plan, comparison, used_turns):
+    policy = owner.spec.rsi_study
+    assert policy and policy.live and policy.live.campaign
+    previous = {}
+    for offset in range(policy.live.campaign.interpretation_requests):
+        path = turn_path(base, cycle, 60 + offset)
+        if not (path / 'outcome.json').exists():
+            return None
+        packet = interpretation_packet(owner, plan, comparison, previous)
+        packet = with_previous_tool(packet, path, previous, rejection_root=root, include_rejected_handoff=True)
+        previous = replay_turn(root, path, packet, interpretation_decoder(comparison))
+        used_turns.add(path)
+        if previous['status'] == 'accepted':
+            return previous['result']
+    return missing_interpretation()

@@ -209,7 +209,7 @@ def _check_pair(job: _GraphJob, pair: ProtectedPair | None) -> RoundPlan | None:
 
 
 def _check_job(job: _GraphJob, snapshot: Snapshot, *, require_current_runtime: bool = True) -> str:
-    from .rsi_rounds import baseline_runtime, job_key
+    from .rsi_rounds import baseline_runtime, selected_job
 
     owner, approval = open_grant(job.root)
     policy = owner.spec.rsi_study
@@ -235,7 +235,7 @@ def _check_job(job: _GraphJob, snapshot: Snapshot, *, require_current_runtime: b
             raise JournalIntegrityError('Live RSI treatment graph differs from its triggering pair')
         round_plan = _check_pair(job, pair)
         assert round_plan is not None
-        key = job_key(binding.round_id)
+        key = selected_job(job.coordinator, binding.round_id, policy)
         result = verify_implementation(job.root, job.coordinator, owner, key=key).implementation
         if (result is None or result.disposition != 'passed' or not result.trusted_tests
                 or runtime.candidate != result.candidate or binding.seconds != round_plan.run_seconds
@@ -246,6 +246,10 @@ def _check_job(job: _GraphJob, snapshot: Snapshot, *, require_current_runtime: b
             from .rsi_confirmed import require_candidate_review
 
             require_candidate_review(job.coordinator / 'rounds' / binding.round_id, owner, result)
+        if policy.live.campaign:
+            from .rsi_campaign_review import require_campaign_review
+
+            require_campaign_review(job.root, job.coordinator / 'rounds' / binding.round_id, owner, result)
     return approval
 
 
