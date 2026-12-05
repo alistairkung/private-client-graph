@@ -1,7 +1,9 @@
 """Generate the editable Section I HTML from its copy and registered crop geometry."""
 
+from argparse import ArgumentParser
 from html import escape
 import json
+from os.path import relpath
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -88,6 +90,20 @@ def build(data):
 """
 
 
-if __name__ == "__main__":
+def main():
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--diagram", type=Path, help="Architecture SVG to use for a comparison proof")
+    parser.add_argument("--output", default="section.html", help="HTML filename in the Section I directory")
+    args = parser.parse_args()
+    if Path(args.output).name != args.output or not args.output.endswith(".html"):
+        parser.error("--output must be an HTML filename in the Section I directory")
+    if args.diagram and args.output == "section.html":
+        parser.error("An alternate diagram requires a separate --output file")
     content = json.loads((HERE / "content.json").read_text(encoding="utf-8"))
-    (HERE / "section.html").write_text(build(content), encoding="utf-8")
+    if args.diagram:
+        content["architecture"]["path"] = relpath(args.diagram.resolve(), HERE)
+    (HERE / args.output).write_text(build(content), encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
