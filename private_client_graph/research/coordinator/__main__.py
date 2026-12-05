@@ -69,6 +69,9 @@ def _dispatch(args: argparse.Namespace) -> dict:
         return _operator_status(args.root, study_status(args.root))
     _clean_checkout()
     plan, _ = open_grant(args.root)
+    resume = args.action == 'resume'
+    if resume and plan.spec.rsi_runner != 'langgraph':
+        raise ValueError('Use run to continue a native study')
     env_file = getattr(args, 'env_file', REPOSITORY / '.env').expanduser().absolute()
     if plan.spec.rsi_study is not None:
         candidate = plan.spec.rsi_study.repository.resolve()
@@ -93,7 +96,7 @@ def _dispatch(args: argparse.Namespace) -> dict:
                          candidate=partial(invoke_deepseek, api_key=deepseek_key, max_output_tokens=AGENT_OUTPUT_LIMIT),
                          api_key=deepseek_key, rsi_transport=transport, rsi_graphs=live_graphs,
                          candidate_diff_review=_review_admitted_diff if sys.stdin.isatty() else None,
-                         resume=args.action == 'resume')
+                         resume=resume)
     return _operator_status(args.root, status)
 
 
