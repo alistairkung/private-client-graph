@@ -423,9 +423,11 @@ def _known_endpoints(edge: SemanticEdge, texts: dict[str, str]) -> set[str]:
     return {label for label in (edge[0], edge[2]) if label.casefold() not in identifiers}
 
 
-def portable_schema(schema: dict, *, explicit_fields: bool = False) -> None:
+def portable_schema(schema: dict, *, explicit_fields: bool = False, preserve_constraints: bool = False) -> None:
     # Wire constraints use a structural subset. Local validation remains authoritative.
-    for keyword in ('title', 'minLength', 'minItems', 'maxItems', 'pattern', 'default'):
+    removable = ('title', 'default') if preserve_constraints else (
+        'title', 'minLength', 'minItems', 'maxItems', 'pattern', 'default')
+    for keyword in removable:
         schema.pop(keyword, None)
     properties = schema.get('properties', {})
     if explicit_fields and properties:
@@ -434,7 +436,7 @@ def portable_schema(schema: dict, *, explicit_fields: bool = False) -> None:
     if 'items' in schema:
         children.append(schema['items'])
     for child in children:
-        portable_schema(child, explicit_fields=explicit_fields)
+        portable_schema(child, explicit_fields=explicit_fields, preserve_constraints=preserve_constraints)
 
 
 def validate_stage_output(response: ProviderResponse, contract: type[T]) -> T:

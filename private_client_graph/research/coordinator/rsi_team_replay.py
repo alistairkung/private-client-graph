@@ -17,7 +17,7 @@ def verify_team(root: Path, directory: Path, plan: StudyPlan, history: dict) -> 
     """Replay accepted handoffs from the frozen packets and sealed provider completions."""
     live = plan.spec.rsi_study
     assert live and live.live and live.live.decision_continuation and live.live.decision_continuation.team
-    team = TeamState(live.live.decision_continuation.team)
+    team = TeamState.from_history(live.live.decision_continuation.team, history)
     previous: dict = {}
     application = read_record(directory / 'brief.json') if (directory / 'brief.json').exists() else {}
     decision = None
@@ -34,7 +34,8 @@ def verify_team(root: Path, directory: Path, plan: StudyPlan, history: dict) -> 
                 or packet.prompt != expected.prompt or packet.route != expected.route or packet.stage != expected.stage):
             raise JournalIntegrityError('Retained role packet differs from the canonical handoff or menu')
         if previous.get('team_phase') == team.phase:
-            expected = with_previous_tool(expected, path.parent, previous, rejection_root=root)
+            expected = with_previous_tool(expected, path.parent, previous, rejection_root=root,
+                                          include_rejected_handoff=team.correcting)
         if packet.native_history != expected.native_history:
             raise JournalIntegrityError('Retained private reasoning history differs from the authorized role transcript')
         if outcome['status'] == 'accepted':
@@ -56,7 +57,7 @@ def verify_team(root: Path, directory: Path, plan: StudyPlan, history: dict) -> 
 
 
 def _verify_exhaustion(path: Path, team: TeamState, outcome: dict) -> None:
-    if outcome['team_phase'] != team.phase or team.remaining(team.phase):
+    if outcome['team_phase'] != team.phase or team.can_dispatch:
         raise JournalIntegrityError('Research phase stopped before exhausting its protected allowance')
     turn = path.parent
     if (any(item != path for item in turn.iterdir())
@@ -107,3 +108,74 @@ def _verify_team_terminal(directory: Path, previous: dict, decision: dict | None
         raise JournalIntegrityError('Team checkpoint voluntary closure differs from the Coordinator decision')
     if terminal['reason'] == 'progress_limit' and previous.get('status') != 'team_exhausted':
         raise JournalIntegrityError('Team checkpoint progress limit has no exhausted phase')
+
+
+def exhausted_analyst_handoff(source: Path) -> Path:
+    """Identify the original settled Analyst failure without reopening the donor."""
+    from .authority import open_grant, study_ledger, verify_capacity
+
+    owner, _ = open_grant(source)
+    policy = owner.spec.rsi_study
+    decision = policy.live.decision_continuation if policy and policy.live else None
+    directory = study_ledger(source) / 'coordinator'
+    if directory.resolve() != directory or not directory.is_relative_to(source):
+        raise JournalIntegrityError('Original team handoff is outside owner custody')
+    terminal = read_record(directory / 'terminal.json')
+    turns = sorted((directory / 'turns').glob('*/outcome.json'))
+    if (not decision or not decision.team or decision.team.recovery or len(turns) < 2
+            or terminal != {'reason': 'progress_limit', 'rounds': [], 'partial_rounds': [],
+                            'interpretation': 'The analysis phase exhausted its protected allowance without a valid handoff.'}
+            or read_record(turns[-1]) != {'status': 'team_exhausted', 'team_phase': 'analysis'}
+            or (directory / 'cancel.json').exists() or (directory / 'recursive-decision.json').exists()
+            or any((directory / 'rounds').glob('*/plan.json')) or any((directory / 'promotions').glob('*.json'))):
+        raise JournalIntegrityError('Handoff recovery needs the closed original Analyst validation failure')
+    last = turns[-2]
+    rejected = read_record(last)
+    if (rejected.get('status') != 'rejected' or rejected.get('team_phase') != 'analysis'
+            or rejected.get('validation_feedback', {}).get('tool') != 'submit_analysis'):
+        raise JournalIntegrityError('The final Analyst attempt did not contain a correctable synthesis rejection')
+    verify_capacity(source, owner, terminal=True)
+    return last
+
+
+def resumed_team_history(source: Path) -> dict:
+    """Adopt verified direction and evidence and the exact rejected draft as correction input."""
+    from .authority import open_grant, study_ledger
+    from .rsi_continuation import decision_history
+    from .tool_feedback import ToolValidationError
+
+    last = exhausted_analyst_handoff(source)
+    owner, _ = open_grant(source)
+    policy = owner.spec.rsi_study
+    assert policy and policy.live and policy.live.baseline_recovery and policy.live.decision_continuation
+    history = decision_history(policy.live.baseline_recovery.source_root, policy.live.decision_continuation)
+    directory = study_ledger(source) / 'coordinator'
+    if verify_team(source, directory, owner, history) is not None:
+        raise JournalIntegrityError('A recorded research decision cannot be reopened as a handoff failure')
+    request = Packet.model_validate(read_record(last.with_name('request.json')))
+    response = ProviderResponse.model_validate(read_record(last.with_name('response.json')))
+    verify_reason_request(last.parent, request)
+    _, receipt = sealed_reason_completion(source, last.parent, response)
+    rejected = read_record(last)
+    try:
+        _decode_team(request, response)
+    except ToolValidationError as error:
+        if rejected != {**error.rejection(), 'team_phase': 'analysis'}:
+            raise JournalIntegrityError('Rejected Analyst feedback differs from native validation') from error
+    else:
+        raise JournalIntegrityError('The supposedly rejected Analyst synthesis now validates')
+    assert response.tool_calls is not None
+    arguments = response.tool_calls[0]['function']['arguments']
+    if len(arguments.encode()) > 24576:
+        raise JournalIntegrityError('The rejected synthesis does not fit the bounded correction context')
+    outcomes = [read_record(path) for path in sorted((directory / 'turns').glob('*/outcome.json'))]
+    accepted = {row['tool']: row['result'] for row in outcomes if row['status'] == 'accepted'
+                and row['tool'] == 'delegate_research'}
+    if 'delegate_research' not in accepted or any(row.get('tool') == 'submit_analysis' for row in outcomes):
+        raise JournalIntegrityError('Handoff recovery requires a verified direction without an accepted synthesis')
+    evidence = {row['result']['evidence']: row['result'] for row in outcomes
+                if row['status'] == 'accepted' and row['tool'] == 'read_team_evidence'}
+    history['team_handoff_recovery'] = {'direction': accepted['delegate_research'], 'evidence': evidence,
+        'rejected_synthesis': {'tool_arguments_json': arguments, 'validation_feedback': rejected['validation_feedback'],
+                              'source_completion_sha256': receipt, 'disposition': 'rejected'}}
+    return history

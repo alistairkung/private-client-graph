@@ -66,6 +66,15 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
                               implementation_seconds=policy.implementation_seconds)
         live_changes.update(max_rounds=policy.live.max_rounds, retry_untested_round=None)
         retained_recovery_round(source, retry)
+    elif decision is not None and decision.resume_team_handoff:
+        donor = policy.live.decision_continuation
+        if current.coding_profile != 'compacting-v1' or not donor or not donor.team or not decision.team:
+            raise JournalIntegrityError('Analyst handoff recovery requires the original specialized team')
+        paid = sum(read_record(item)['kind'] == 'reasoning' for item in (directory / 'capacity').glob('*.json'))
+        if (decision.reasoning_calls > donor.reasoning_calls - paid or decision.team.design > donor.team.design
+                or decision.team.selection > donor.team.selection):
+            raise JournalIntegrityError('Handoff recovery exceeds the unused team allowance')
+        live_changes.update(decision_continuation=donor)
     elif decision is not None and decision.progress_profile:
         if (current.coding_profile != 'compacting-v1' or policy.live.decision_continuation is None
                 or policy.live.decision_continuation.progress_profile is not None
@@ -90,7 +99,8 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
     _verify_source_termination(source, directory, policy.live.baseline_recovery, recovery,
                                before.dispatch_window_seconds, after.dispatch_window_seconds,
                                retry=retry, decision=decision is not None,
-                               capped_checkpoint=bool(decision and decision.progress_profile))
+                               capped_checkpoint=bool(decision and decision.progress_profile),
+                               team_handoff=bool(decision and decision.resume_team_handoff))
     verify_capacity(source, original, terminal=True)
     providers = provider_available(source, original)
     if (providers is None or after.provider_limits is None or not after.provider_limits.fits(providers)
@@ -107,7 +117,7 @@ def _verify_source_study(source: Path, directory: Path, original: StudyPlan, own
 def _verify_source_termination(source: Path, directory: Path, prior: BaselineRecovery | None, recovery: BaselineRecovery,
                                original_seconds: int, replacement_seconds: int, *,
                                retry: UntestedRound | None, decision: bool = False,
-                               capped_checkpoint: bool = False) -> None:
+                               capped_checkpoint: bool = False, team_handoff: bool = False) -> None:
     terminal = directory / 'terminal.json'
     outcome = read_record(terminal)
     if (checksum(terminal.read_bytes()) != recovery.source_terminal or outcome['partial_rounds']
@@ -125,10 +135,11 @@ def _verify_source_termination(source: Path, directory: Path, prior: BaselineRec
                 or any((directory / 'turns').glob('*/request.json'))):
             raise JournalIntegrityError('Baseline recovery requires a sealed pre-research termination')
         return
-    expected_termination = 'limits_reached' if capped_checkpoint else 'no_useful_action'
+    expected_termination = 'progress_limit' if team_handoff else ('limits_reached' if capped_checkpoint else 'no_useful_action')
     if prior is None or prior.settled != (retry is not None or decision) or outcome['reason'] != expected_termination:
         raise JournalIntegrityError('Settled baseline handoff requires the closed recovery study')
-    minimum_elapsed, completion_digest = settled_source_clock(source, capped_checkpoint=capped_checkpoint)
+    minimum_elapsed, completion_digest = settled_source_clock(source, capped_checkpoint=capped_checkpoint,
+                                                             team_handoff=team_handoff)
     clock = recovery.source_clock
     if clock is None or clock.final_reason_completion != completion_digest or clock.elapsed_seconds < minimum_elapsed:
         raise JournalIntegrityError('Settled baseline handoff requires the approved used-time debit and sealed closing receipt')
@@ -143,23 +154,28 @@ def _verify_source_termination(source: Path, directory: Path, prior: BaselineRec
         raise JournalIntegrityError('The source dispatched work outside the approved recovery path')
 
 
-def settled_source_clock(source: Path, *, capped_checkpoint: bool = False) -> tuple[int, str]:
+def settled_source_clock(source: Path, *, capped_checkpoint: bool = False, team_handoff: bool = False) -> tuple[int, str]:
     """Verify the last native decision as a lower bound for the owner's sealed time debit."""
     directory = study_ledger(source) / 'coordinator'
     terminal = read_record(directory / 'terminal.json')
     turns = sorted((directory / 'turns').glob('*/outcome.json'))
     if not turns:
         raise JournalIntegrityError('Settled handoff is missing the retained closing decision')
-    last = turns[-1]
+    if team_handoff:
+        from .rsi_team_replay import exhausted_analyst_handoff
+
+        last = exhausted_analyst_handoff(source)
+    else:
+        last = turns[-1]
     outcome = read_record(last)
     expected = terminal
     legal_tools: tuple[str, ...] = ('finish',)
     if terminal['reason'] == 'decision_recorded':
         expected = read_record(directory / 'recursive-decision.json')
         legal_tools = ('commit_round', 'select_retained_intervention')
-    if capped_checkpoint:
+    if capped_checkpoint and not team_handoff:
         _verify_capped_checkpoint(source, directory, terminal, turns)
-    elif outcome.get('tool') not in legal_tools or outcome.get('status') != 'accepted' or outcome.get('result') != expected:
+    elif not team_handoff and (outcome.get('tool') not in legal_tools or outcome.get('status') != 'accepted' or outcome.get('result') != expected):
         raise JournalIntegrityError('Settled handoff does not bind the last native decision to its termination')
     request = Packet.model_validate(read_record(last.with_name('request.json')))
     verify_reason_request(last.parent, request)

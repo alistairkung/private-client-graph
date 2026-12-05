@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 
-ProgressMode = Literal['explore', 'decide', 'close']
+ProgressMode = Literal['explore', 'decide', 'close', 'recover']
 
 
 @dataclass(frozen=True)
@@ -59,7 +59,9 @@ class ProgressLimits:
             raise ValueError('Progress thresholds and protected completion must fit the turn ceiling')
 
     def mode(self, progress: Progress, *, used: int, needs_decision: bool = False,
-             completion_only: bool = False) -> ProgressMode:
+             completion_only: bool = False, correcting: bool = False) -> ProgressMode:
+        if correcting:
+            return 'recover'
         if completion_only or used >= self.ceiling - self.completion:
             return 'close'
         if needs_decision or used >= self.discretionary or progress.stalled >= self.stagnation:
