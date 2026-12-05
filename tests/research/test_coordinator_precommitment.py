@@ -206,6 +206,14 @@ def test_checkpoint_opt_in_cannot_be_combined_with_case_authority():
         StudySpec.model_validate(data)
 
 
+def test_checkpoint_tool_menu_cannot_replace_the_retained_execution_menu():
+    retained = PROFILE.with_name('benchmark-v5-standalone-decoy-execution.yml')
+    data = yaml.safe_load(retained.read_text())
+    data['standalone_tools'] = 'state-aware-v1'
+    with pytest.raises(ValueError, match='cannot be combined with RSI or retained execution policies'):
+        StudySpec.model_validate(data)
+
+
 def test_minimum_grant_preserves_a_research_turn_and_two_final_decisions(tmp_path):
     data = yaml.safe_load(PROFILE.read_text())
     data.update(attempts=3, max_usd='0.847872', provider_limits={'openrouter': '0.847872', 'deepseek': '0'})
