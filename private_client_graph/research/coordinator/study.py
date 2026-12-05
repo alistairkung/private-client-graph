@@ -9,7 +9,7 @@ from typing import Any
 
 from private_client_graph.research.agent_designs import get_agent_design
 from private_client_graph.research.benchmark_v5.case import (
-    cancel_case, case_result, case_status, continue_case, dispatch_case, preflight_case, submit_case, verify_case,
+    cancel_case, case_result, case_status, continue_case, dispatch_case, preflight_case, submit_case,
 )
 from private_client_graph.research.benchmark_v5.comparison import (
     ComparisonPlan, ConfigurationChange, freeze_comparison, operational_changes,
@@ -23,6 +23,7 @@ from private_client_graph.research.benchmark_v5.protected_rsi import (
     ProtectedPair, protected_pair, read_protected_pair, read_rsi_publication, runtime_digest,
 )
 from private_client_graph.research.benchmark_v5.providers import CaseProvider, OpenRouter, Packet, ProviderResponse
+from private_client_graph.research.benchmark_v5.retained_case import case_with_custody
 from private_client_graph.research.benchmark_v5.snapshot import (
     SnapshotSelection, inspect_snapshot, load_cases, publish_snapshot, verify_snapshot,
 )
@@ -202,9 +203,22 @@ class Study:
         return 'evaluate' if admission and admission['disposition'] == 'passed' else 'close_round'
 
     def initial_standalone_round(self) -> None:
-        if self.plan.spec.standalone_execution and not (self.directory / 'terminal.json').exists():
-            self.check_dispatch()
-            self._commit_round(retained_round())
+        profile = self.plan.spec.standalone_execution
+        if profile is None or (self.directory / 'terminal.json').exists():
+            return
+        self.check_dispatch()
+        plan = retained_round()
+        self._commit_round(plan)
+        if profile.retained_case is not None:
+            result, cohort = profile.retained_case.verify()
+            prior = profile.retained_case
+            record = {'case_id': result.case_id, 'request': {'cohort': cohort}, 'retained': True}
+            directory = self._round_dir(plan)
+            put_record(self.root / 'v5-retained-cases' / f'{result.case_id}.json', prior.admission.model_dump(mode='json'))
+            assert result.admission is not None
+            put_record(self.root / 'v5-admissions' / f'{result.case_id}.json', result.admission.model_dump(mode='json'))
+            put_record(directory / 'cases' / f'{prior.original_slot}.json', record)
+            self._retain_completed_case(Slot(round_id=plan.round_id, slot=prior.original_slot), record, result)
 
     def commit_round(self, round_plan: RoundPlan) -> dict:
         if self.plan.spec.standalone_execution:
@@ -372,7 +386,7 @@ class Study:
         directory, _ = self._round(decision)
         self._require_unsealed(directory)
         record = self._case(decision)
-        proof = case_result(self.root, record['case_id'])
+        proof = case_with_custody(self.root, record['case_id'])
         self._retain_completed_case(decision, record, proof)
         _verify_eligibility(decision, proof, standalone=self.plan.spec.standalone_execution is not None)
         value = {**decision.model_dump(mode='json'), 'case_id': proof.case_id,
@@ -645,7 +659,8 @@ class Study:
 
     def _retain_completed_case(self, action: Slot, record: dict, result: CaseResult) -> dict:
         directory = self._round_dir(action)
-        settle_case_capacity(self.root, record['operation'])
+        if not record.get('retained'):
+            settle_case_capacity(self.root, record['operation'])
         value = _completed_case_record(self.plan, result)
         put_record(directory / 'completed-cases' / f'{action.slot}.json', value)
         return value
@@ -709,7 +724,8 @@ class Study:
         membership = _cohort_membership(directory)
         if all(len(membership.get(cohort.name, [])) == cohort.count for cohort in plan.cohorts):
             return Budget()
-        remaining = max(0, profile.maximum_commissions - len(_records(directory / 'cases')) - int(next_commission))
+        fresh = sum(not row.get('retained') for row in _records(directory / 'cases'))
+        remaining = max(0, profile.maximum_commissions - fresh - int(next_commission))
         case = self.plan.spec.commissioning_policy().limits
         return Budget(attempts=case.attempts * remaining, usd=case.max_usd * remaining)
 
@@ -1238,9 +1254,16 @@ def verify_study(root: Path) -> dict:
     rounds = {}
     standalone = grant.spec.standalone_execution is not None
     standalone_round = None
+    imported = None
     if grant.spec.standalone_execution:
         verify_independent_review(grant.spec.standalone_execution)
         standalone_round = retained_round()
+        imported = grant.spec.standalone_execution.retained_case
+        imports = list((root / 'v5-retained-cases').glob('*.json'))
+        expected_import = root / 'v5-retained-cases' / f'{imported.admission.case_id}.json' if imported else None
+        if imports and (imported is None or imports != [expected_import]
+                        or read_record(imports[0]) != imported.admission.model_dump(mode='json')):
+            raise JournalIntegrityError('Retained Case custody differs from the continuation grant')
         if len(list((directory / 'capacity').glob('reason-*.json'))) > grant.spec.standalone_execution.reasoning_attempts:
             raise JournalIntegrityError('Standalone replay exceeds the reasoning allowance')
     for path in sorted((directory / 'rounds').glob('*')):
@@ -1249,11 +1272,28 @@ def verify_study(root: Path) -> dict:
         plan = read_round_plan(path)
         if standalone_round is not None and (path.name != standalone_round.round_id or plan != standalone_round):
             raise JournalIntegrityError('Standalone replay differs from the retained scientific commitment')
-        if grant.spec.standalone_execution and len(_records(path / 'cases')) > grant.spec.standalone_execution.maximum_commissions:
-            raise JournalIntegrityError('Standalone replay exceeds the commissioned Case limit')
+        if grant.spec.standalone_execution:
+            commissioned_cases = _records(path / 'cases')
+            fresh = sum(not row.get('retained') for row in commissioned_cases)
+            if fresh > grant.spec.standalone_execution.maximum_commissions:
+                raise JournalIntegrityError('Standalone replay exceeds the commissioned Case limit')
+            carried = [row for row in commissioned_cases if row.get('retained')]
+            if carried:
+                if imported is None:
+                    raise JournalIntegrityError('The standalone grant did not authorize a retained Case')
+                prior_result, cohort = imported.verify()
+                expected_case = {'case_id': prior_result.case_id, 'request': {'cohort': cohort}, 'retained': True}
+                prior_path = path / 'cases' / f'{imported.original_slot}.json'
+                catalog = root / 'v5-admissions' / f'{prior_result.case_id}.json'
+                if (carried != [expected_case] or read_record(prior_path) != expected_case
+                        or prior_result.admission is None
+                        or read_record(catalog) != prior_result.admission.model_dump(mode='json')):
+                    raise JournalIntegrityError('Retained commission does not match the original cohort and Case')
+            elif imported is not None and (commissioned_cases or (path / 'snapshot.json').exists()):
+                raise JournalIntegrityError('The retained Case disappeared from the continuation')
         cases = {}
         for item in _records(path / 'completed-cases'):
-            proof = verify_case(root, item['case_id'])
+            proof = case_with_custody(root, item['case_id'], replay=True)
             if item != _completed_case_record(grant, proof):
                 raise ValueError('Completed Case projection differs from native replay')
             cases[proof.case_id] = proof

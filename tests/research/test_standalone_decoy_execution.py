@@ -8,6 +8,7 @@ import httpx2
 import pytest
 import yaml
 
+from private_client_graph.research.benchmark_v5.case import _documentary_identity, case_result
 from private_client_graph.research.benchmark_v5.comparison import _binding, _verified_exact_parent_evidence
 from private_client_graph.research.benchmark_v5.evaluation import EvaluationResult
 from private_client_graph.research.benchmark_v5.snapshot import verify_snapshot
@@ -23,27 +24,31 @@ from test_semantic_evidence import _judgment
 from test_standalone_coordinator_lifecycle import HISTORIES, direct_graph_reply, sandboxed_reply
 
 
-def coordinator_actions():
+def coordinator_actions(*, carry=False):
     plan = retained_round()
     for group, (key, (current, former, trust, _)) in zip(plan.cohorts, HISTORIES.items(), strict=True):
-        scope = {'round_id': plan.round_id, 'slot': key}
+        scope = {} if carry else {'round_id': plan.round_id, 'slot': key}
         qualification = (f'{former} attended the filing meeting.' if group.control else
                          f'{former} was previously trustee of {trust}.')
-        yield call('commission', **scope, cohort=group.name, brief=f'Fixture history {key}')
-        yield call('await_case', **scope)
+        if not carry or key != next(iter(HISTORIES)):
+            yield call('commission', **scope, cohort=group.name, brief=f'Fixture history {key}')
+            yield call('await_case', **scope)
+        if carry and key == next(iter(HISTORIES)):
+            yield call('assess_case', eligible=True, rationale='Fixture with a deliberately invalid citation.',
+                       evidence=[{'source_id': 'deed', 'quote': 'No such passage.'}])
         yield call('assess_case', **scope, eligible=True,
                    rationale='The docket and operative deed satisfy the retained cohort.',
                    evidence=[{'source_id': 'deed', 'quote': f'{current} is trustee of {trust}.'},
                              {'source_id': 'minute', 'quote': qualification}])
     # The authored graph allowance checkpoints the parent after four of its eight calls.
-    yield call('evaluate', round_id=plan.round_id)
-    yield call('evaluate', round_id=plan.round_id)
+    for _ in range(2):
+        yield call('evaluate', **({} if carry else {'round_id': plan.round_id}))
     yield call('finish', reason='objective_achieved',
                interpretation='Both controls had zero pruning opportunity. The mechanism contrast is inconclusive.')
 
 
-@pytest.mark.parametrize('semantic', (False, True))
-def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, semantic):
+@pytest.mark.parametrize(('semantic', 'carry'), ((False, False), (True, False), (False, True)))
+def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, semantic, carry):
     def no_network(*args, **kwargs):
         pytest.fail('A real network connection was attempted')
 
@@ -56,8 +61,10 @@ def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, 
     spec = StudySpec.model_validate(yaml.safe_load(path.read_text()))
     root = tmp_path / 'standalone'
     plan = preview_study(spec)
-    authorize_study(root, spec, approved_digest=plan.digest, approval_reference='scripted-provider-free')
-    actions = coordinator_actions()
+    if not carry:
+        authorize_study(root, spec, approved_digest=plan.digest, approval_reference='scripted-provider-free')
+    actions = coordinator_actions(carry=carry)
+    preparing_prior = carry
     generations = count(1)
     events = []
     case_stages = []
@@ -95,7 +102,7 @@ def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, 
                 proposal = next(actions)
                 name = proposal.tool_calls[0]['function']['name']
                 assert name in {tool['function']['name'] for tool in body['tools']}
-                if name == 'finish':
+                if name == 'finish' and not preparing_prior:
                     assert prior['result']['verdict'] == 'supports'
                     assert prior['result']['scientific_result']['verdict'] == 'inconclusive'
                 events.append(name)
@@ -133,6 +140,43 @@ def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, 
 
     monkeypatch.setattr(httpx2, 'post', openrouter_post)
     monkeypatch.setattr(httpx2.Client, 'send', deepseek_send)
+    if carry:
+        prior_root = tmp_path / 'prior'
+        authorize_study(prior_root, spec, approved_digest=plan.digest, approval_reference='scripted-source')
+        original = retained_round()
+        scope = {'round_id': original.round_id, 'slot': 'admitted_retry_2'}
+        actions = iter([
+            call('commission', **scope, cohort=original.cohorts[0].name, brief='Fixture history birch'),
+            call('await_case', **scope),
+            call('close_round', round_id=original.round_id, rationale='The original study closed without a roster.'),
+            call('finish', reason='no_useful_action', interpretation='One Case remains available for independent eligibility.'),
+        ])
+        prior = _dispatch(Namespace(action='run', root=prior_root))
+        prior_dir = study_directory(prior_root) / 'rounds' / original.round_id
+        prior_case = case_result(prior_root, read_record(prior_dir / 'cases' / 'admitted_retry_2.json')['case_id'])
+        admission = prior_case.admission
+        assert admission is not None
+        prior_grant = plan.digest
+        spec = StudySpec.model_validate(spec.model_dump(mode='json') | {
+            'standalone_execution': spec.standalone_execution.model_dump(mode='json') | {
+                'state_aware_cases': True,
+                'retained_case': {'admission': {'source_root': str(prior_root), 'case_id': prior_case.case_id,
+                    'result_digest': value_digest(prior_case.model_dump(mode='json')),
+                    'admission_digest': value_digest(admission.model_dump(mode='json')),
+                    'documentary_digest': _documentary_identity(admission)},
+                    'original_grant': prior_grant, 'original_terminal': value_digest(prior['terminal']),
+                    'original_slot': 'admitted_retry_2'},
+            },
+        })
+        prior_artifact = (prior_dir / 'closed.json').read_bytes()
+        plan = preview_study(spec)
+        with pytest.raises(ValueError, match='exact Coordinator plan'):
+            authorize_study(root, spec, approved_digest=prior_grant, approval_reference='scripted-continuation')
+        assert not root.exists()
+        authorize_study(root, spec, approved_digest=plan.digest, approval_reference='scripted-continuation')
+        actions = coordinator_actions(carry=True)
+        preparing_prior = False
+        events.clear()
     status = _dispatch(Namespace(action='run', root=root))
     assert status['terminal']['reason'] == 'objective_achieved', status
     assert [event for event in events if event in ('worker', 'judge', 'reflector', 'finish')] == (
@@ -157,7 +201,26 @@ def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, 
         assert any(change['path'] == 'reuse_from' for change in result['comparison']['operational_differences'])
         assert result['comparison']['right']['assessment']['operations']['reused_judgments'] == 1
         assert_exact_pair_rejects_nonmatching_controls(root, result)
-    assert len(verify_snapshot(root, result['snapshot']).roster) == 4
+    roster = verify_snapshot(root, result['snapshot']).roster
+    assert len(roster) == 4
+    if carry:
+        assert roster[0][0] == prior_case.case_id
+        assert not (root / 'v5-cases' / prior_case.case_id).exists()
+        assert (prior_dir / 'closed.json').read_bytes() == prior_artifact
+        assert len(list((root / 'v5-cases').iterdir())) == 3
+        continuation = study_directory(root) / 'rounds' / retained_round().round_id
+        assert read_record(continuation / 'eligibility' / 'admitted_retry_2.json')['eligible']
+        assert 'verbatim' in read_record(study_directory(root) / 'turns' / '000000' / 'outcome.json')['reason']
+        descriptor = root / 'v5-retained-cases' / f'{prior_case.case_id}.json'
+        retained_descriptor = descriptor.read_bytes()
+        bad = json.loads(retained_descriptor)
+        bad['documentary_digest'] = '0' * 64
+        descriptor.write_text(json.dumps(bad))
+        try:
+            with pytest.raises(ValueError, match='custody differs'):
+                _dispatch(Namespace(action='verify', root=root))
+        finally:
+            descriptor.write_bytes(retained_descriptor)
     assert result['comparison']['right']['operations']['upstream_run_id'] == result['baseline']
     assert result['guardrails'] == {
         'true_positive_removals': 'pass', 'false_positive_removals': 'pass',

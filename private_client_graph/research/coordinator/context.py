@@ -6,7 +6,7 @@ from typing import Any
 
 from pydantic import Field
 
-from private_client_graph.research.benchmark_v5.case import case_result
+from private_client_graph.research.benchmark_v5.retained_case import case_with_custody
 from private_client_graph.research.benchmark_v5.contracts import Contract, Key
 from private_client_graph.research.benchmark_v5.storage import put_record, read_record
 
@@ -119,7 +119,7 @@ def inspect_document(study: Study, action: InspectDocument) -> dict:
 
 def inspect_case(study: Study, action: InspectCase) -> dict:
     case_id = study.case_identifier(action)
-    result = case_result(study.root, case_id)
+    result = case_with_custody(study.root, case_id)
     if result.admission is None:
         return {'case_id': case_id, 'disposition': result.disposition, 'reason': result.reason}
     admission = result.admission

@@ -9,7 +9,8 @@ from pydantic import Field
 
 from private_client_graph.extraction.final_supported_relationships import relationship_key
 from private_client_graph.research.artifacts import Bundle, checksum
-from private_client_graph.research.benchmark_v5.contracts import Contract
+from private_client_graph.research.benchmark_v5.contracts import CaseResult, Contract, Key
+from private_client_graph.research.benchmark_v5.retained_case import RetainedAdmission
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, read_record
 from private_client_graph.research.retained_inputs import value_digest
 
@@ -25,12 +26,49 @@ _PLAN_PATH = _PROTOCOLS / 'benchmark-v5-standalone-decoy-precommitment.json'
 _REVIEW_PATH = _PROTOCOLS / 'benchmark-v5-standalone-decoy-execution-review.md'
 
 
+class PriorStandaloneCase(Contract):
+    admission: RetainedAdmission
+    original_grant: str = Field(pattern=r'^[a-f0-9]{64}$')
+    original_terminal: str = Field(pattern=r'^[a-f0-9]{64}$')
+    original_slot: Key
+
+    def verify(self) -> tuple[CaseResult, str]:
+        from .authority import open_grant
+        from .study import study_directory, verify_study
+
+        source = self.admission.source_root
+        if not source.is_absolute() or source.resolve() != source or not (source / 'live-task.json').is_file():
+            raise JournalIntegrityError('Continuation requires the original standalone custody root')
+        grant, _ = open_grant(source)
+        profile = grant.spec.standalone_execution
+        if grant.digest != self.original_grant or profile is None or profile.retained_case is not None:
+            raise JournalIntegrityError('The continuation does not identify the original standalone grant')
+        replay = verify_study(source)
+        round_id = retained_round().round_id
+        terminal = replay['status']['terminal']
+        if (terminal is None or terminal['reason'] == 'integrity_stop'
+                or value_digest(terminal) != self.original_terminal
+                or replay['rounds'].get(round_id, {}).get('verdict') != 'inconclusive'
+                or (study_directory(source) / 'rounds' / round_id / 'snapshot.json').exists()):
+            raise JournalIntegrityError('The retained standalone round must be closed, settled and unevaluated')
+        directory = study_directory(source) / 'rounds' / round_id
+        selected = read_record(directory / 'cases' / f'{self.original_slot}.json')
+        if selected['case_id'] != self.admission.case_id or (directory / 'eligibility' / f'{self.original_slot}.json').exists():
+            raise JournalIntegrityError('The retained Case must come from the original unassessed commission')
+        cohort = selected['request']['cohort']
+        if cohort not in {group.name for group in retained_round().cohorts}:
+            raise JournalIntegrityError('The retained commission does not belong to the frozen cohorts')
+        return self.admission.result(replay=True), cohort
+
+
 class StandaloneExecution(Contract):
     profile: Literal['pcg-standalone-decoy-execution-v1'] = _PROFILE
     admission_policy: Literal['pcg-development-scientific-admission-v1'] = _PROTOCOL
     precommitment: Literal['d5b914a6e25ca3ed29f6183667fbae01c0003775a9a3b7696f0113294e25a53b'] = _RETAINED
     independent_review: str = Field(pattern=r'^[a-f0-9]{64}$')
-    maximum_commissions: int = Field(ge=4, le=5)
+    maximum_commissions: int = Field(ge=3, le=5)
+    state_aware_cases: bool = Field(default=False, exclude_if=lambda value: not value)
+    retained_case: PriorStandaloneCase | None = Field(default=None, exclude_if=lambda value: value is None)
     reasoning_attempts: int = Field(ge=16, le=50)
 
 

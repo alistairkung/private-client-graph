@@ -57,6 +57,7 @@ from .rsi_diagnostics import (
     DevelopmentFailureRequest, development_failure_packet, development_failure_result,
 )
 from .standalone_execution import retained_round
+from .standalone_actions import bind_action, case_input, next_actions
 from .study import Study, cancel_study, implementation_jobs, read_round_plan, study_directory, study_status
 from .tool_feedback import ToolValidationError
 
@@ -413,6 +414,11 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     if fixed:
         prompt = f'{prompt}\n\n{_FIXED_RESEARCH_GUIDANCE}'
         state['rsi']['baseline_failure_profile'] = study.fixed_failure_profile
+    selection = None
+    contracts = None
+    if standalone and standalone.state_aware_cases:
+        selection, names, feedback = next_actions(study, state, closing=closing)
+        contracts = {name: case_input(name, _tool(name, rsi=False)[0], selection) for name in names}
     packet = Packet(stage='coordinate', prompt=prompt, route=route, output_schema={},
                     payload={'research_objective': study.plan.spec.objective,
                              'desired_independent_cases': study.plan.spec.desired_cases,
@@ -433,6 +439,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                                  'round_id', 'hypothesis', 'cohorts', 'outcome', 'guardrails', 'baseline', 'treatment',
                              }), 'reasoning_attempts_remaining': max(0, standalone.reasoning_attempts - reasoning_used)}
                                 if standalone else {}),
+                             **({'current_study_decision': selection} if selection is not None else {}),
                              'last_tool_result': bounded(previous, 6500),
                              'research_notebook': notebook.context(),
                              'progress': {**(progress.context() if fixed else
@@ -441,7 +448,8 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                                           'protected_interpretation': study.plan.interpretation.model_dump(mode='json'),
                                           'next_action_feedback': feedback, **decision_progress}},
                     tools=tuple(_definition(name, rsi=rsi, references=references, fixed_terms=fixed_terms,
-                                            explicit_fields=not rsi or route.provider != DIRECT_PROVIDER)
+                                            explicit_fields=not rsi or route.provider != DIRECT_PROVIDER,
+                                            input_contract=contracts[name] if contracts is not None else None)
                                 for name in names))
     packet = with_previous_tool(packet, directory, previous, rejection_root=study.root if fixed else None)
     if closing:
@@ -458,10 +466,16 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     try:
         study.check_dispatch()
         advertised = packet.payload['study_status']['rsi']['architecture_references'] if rsi else {}
-        name, action = _decode(response, tuple(tool['function']['name'] for tool in packet.tools), rsi=rsi,
+        advertised_names = tuple(tool['function']['name'] for tool in packet.tools)
+        selection = packet.payload.get('current_study_decision') if standalone and standalone.state_aware_cases else None
+        contracts = ({name: case_input(name, _tool(name, rsi=False)[0], selection) for name in advertised_names}
+                     if selection is not None else None)
+        name, action = _decode(response, advertised_names, rsi=rsi,
                                references=advertised, fixed_terms=fixed_terms,
                                verify_reference=study.verify_architecture_reference if rsi else None,
-                               corrective_feedback=fixed or standalone is not None)
+                               corrective_feedback=fixed or standalone is not None, extra_tools=contracts)
+        if selection is not None:
+            action = bind_action(name, action, _tool(name, rsi=False)[0], selection)
         if rsi:
             fixed_cases = packet.payload['study_status']['rsi'].get('fixed_cases', [])
             _require_rsi_handle(study, notebook, name, action, fixed_cases)
@@ -493,7 +507,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
             raise
         if (study.directory / 'cancel.json').exists():
             raise CapacityError('Owner cancellation was received') from error
-        if rsi and isinstance(error, ToolValidationError):
+        if (rsi or selection is not None) and isinstance(error, ToolValidationError):
             return error.rejection()
         return {'status': 'rejected', 'reason': str(error)[:1600]}
 
@@ -612,9 +626,10 @@ def _tool(name: str, *, rsi: bool) -> tuple[type[Contract], str]:
 
 
 def _definition(name: str, *, rsi: bool = False, references: Mapping[str, str] | None = None,
-                fixed_terms: FixedRoundTerms | None = None, explicit_fields: bool = True) -> dict:
+                fixed_terms: FixedRoundTerms | None = None, explicit_fields: bool = True,
+                input_contract: type[Contract] | None = None) -> dict:
     contract, description = _tool(name, rsi=rsi)
-    schema = contract.model_json_schema()
+    schema = (input_contract or contract).model_json_schema()
     portable_schema(schema, explicit_fields=explicit_fields)
     if rsi:
         describe_architectures(name, schema, references or {})

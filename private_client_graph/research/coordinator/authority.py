@@ -238,6 +238,12 @@ def _verify_standalone_study(plan: StudyPlan) -> None:
     spec, profile = plan.spec, plan.spec.standalone_execution
     assert profile is not None
     verify_independent_review(profile)
+    if profile.retained_case is not None:
+        if not profile.state_aware_cases:
+            raise ValueError('A retained Case requires the state-aware eligibility interface')
+        profile.retained_case.verify()
+    elif profile.maximum_commissions < 4:
+        raise ValueError('A fresh standalone study requires capacity for all four histories')
     round_plan = retained_round()
     baseline, treatment = round_plan.baseline, round_plan.treatment
     assert baseline is not None and treatment is not None
