@@ -16,32 +16,35 @@
     <h1><span>II</span>Evaluate &amp; Improve</h1>
     <p>Human-led evaluation-driven development</p>
   </header>
+  <section class="method" data-region="Human-led evaluation loop">
+    <h2>Our evaluation-driven research process</h2>
+    <figure>
+      <img src="../../diagrams/methodology/editorial/methodology-loop.svg" alt="Researchers define success, build the evaluation and run a baseline, implement an architectural intervention, and compare with control. Reflection feeds later interventions and targeted adversarial tests for future versions.">
+      <figcaption>Matched comparisons use the same frozen benchmark and reuse upstream outputs where required. We measure Graph and Evidence quality, cost and latency.</figcaption>
+    </figure>
+  </section>
   <div class="features">
-    <section class="proof" data-region="Documentary proof">
-      <div class="intro"><h2>Beyond graph correctness</h2><p>Practitioners need verifiable proof. Graph F1 credits a correct edge regardless of its Evidence. Evidence-Adjusted F1 penalizes incomplete proof. Separate metrics track support, completion and Multi-Source coverage.</p></div>
-      <figure>
-        <img src="../../diagrams/methodology/editorial/multi-source-proof.svg" alt="Two B1 Source excerpts joined by DP-7316 prove that Kellan Hugh Sorrel is Leonie Tess Rindle’s parent. Missing and partial evidence both incur one incomplete-proof count; full evidence incurs none. Evidence-Adjusted F1 equals twice TP divided by twice TP plus FP plus FN plus alpha times U, where alpha is 71 divided by 113.">
-        <figcaption>Benchmark v4 · Condition B1 · Illustrative attachments for the same correctly recovered relationship</figcaption>
-      </figure>
-    </section>
     <section class="qualification" data-region="Independent qualification">
-      <div class="intro"><h2>Constructing trustworthy Cases</h2><p>Plausible Sources need independent review. V4 inherited two blind readings and documentary reconciliation. The later v5 five-seat development profile adds a majority vote before independent Evidence adjudication.</p></div>
+      <div class="intro"><h2>Constructing trustworthy ground truth</h2><p>V4 used two blind readings with documentary reconciliation. The later Benchmark v5 design adds a five-seat vote before independent Evidence adjudication.</p></div>
       <figure>
         <div class="agent-flow">
           <img src="../../diagrams/methodology/editorial/multi-agent-case-generation.svg" alt="Benchmark v5 development profile. Matter Designer, Source Authors, frozen Sources, five parallel blind reviewers, at least three affirmative votes per relationship, independent Evidence Adjudicator and qualified ground truth.">
           <img src="../../diagrams/methodology/editorial/multi-agent-case-generation-key.svg" alt="Agent key for Matter Designer, Source Authors, Blind Reviewers and Evidence Adjudicator. The panel uses Parallelization and the workflow uses Multi-Agent Collaboration.">
         </div>
-        <figcaption>Guardrails · Deterministic admission checks precede publication.</figcaption>
+        <figcaption>Benchmark v5 · Five-seat development profile · Deterministic admission follows adjudication</figcaption>
+      </figure>
+    </section>
+    <section class="proof" data-region="Documentary proof">
+      <div class="intro"><h2>Beyond graph correctness</h2><p>Graph F1 credits a correct edge regardless of its documentary Evidence. Evidence-Adjusted F1 penalizes incomplete proof.</p></div>
+      <figure>
+        <img src="../../diagrams/methodology/editorial/multi-source-proof.svg" alt="Two B1 Source excerpts joined by DP-7316 prove that Kellan Hugh Sorrel is Leonie Tess Rindle’s parent. Missing and partial evidence both incur one incomplete-proof count; full evidence incurs none. Evidence-Adjusted F1 equals twice TP divided by twice TP plus FP plus FN plus alpha times U, where alpha is 71 divided by 113.">
+        <figcaption>Benchmark v4 · Condition B1 · Illustrative attachments for one correctly recovered edge</figcaption>
       </figure>
     </section>
   </div>
   <section class="population" data-region="Benchmark v4 population">
     <h2>Benchmark v4 population</h2>
     <img src="../../diagrams/methodology/editorial/benchmark-population.svg" alt="The qualified development cohort has 19 independent histories, 34 qualified Conditions, 113 expected relationship instances, 71 formal proof targets and 30 Multi-Source targets. Matched arms A and B reuse the same frozen roster. The 65-Source U8 challenge is separate from formal proof scoring.">
-  </section>
-  <section class="method" data-region="Human-led evaluation loop">
-    <div class="intro"><h2>Controlled comparisons and Reflection</h2><p>Matched comparisons freeze the benchmark and, where required, upstream outputs. Researchers use failures to plan interventions and adversarial tests for later versions.</p></div>
-    <img src="../../diagrams/methodology/editorial/methodology-loop.svg" alt="Researchers define success, build the evaluation and run a baseline, implement an architectural intervention, and compare with control. Reflection feeds later interventions and targeted adversarial tests for future versions.">
   </section>
 </main>
 </body>

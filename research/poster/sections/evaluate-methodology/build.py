@@ -43,14 +43,14 @@ def build(content):
     <h1><span>II</span>{escape(content["title"])}</h1>
     <p>{escape(content["subtitle"])}</p>
   </header>
+  <section class="method" data-region="Human-led evaluation loop">
+    <h2>{escape(method["heading"])}</h2>
+    <figure>
+      {image(method)}
+      <figcaption>{escape(method["caption"])}</figcaption>
+    </figure>
+  </section>
   <div class="features">
-    <section class="proof" data-region="Documentary proof">
-      {introduction(proof)}
-      <figure>
-        {image(proof)}
-        <figcaption>{escape(proof["caption"])}</figcaption>
-      </figure>
-    </section>
     <section class="qualification" data-region="Independent qualification">
       {introduction(qualification)}
       <figure>
@@ -61,14 +61,17 @@ def build(content):
         <figcaption>{escape(qualification["caption"])}</figcaption>
       </figure>
     </section>
+    <section class="proof" data-region="Documentary proof">
+      {introduction(proof)}
+      <figure>
+        {image(proof)}
+        <figcaption>{escape(proof["caption"])}</figcaption>
+      </figure>
+    </section>
   </div>
   <section class="population" data-region="Benchmark v4 population">
     <h2>{escape(population["heading"])}</h2>
     {image(population)}
-  </section>
-  <section class="method" data-region="Human-led evaluation loop">
-    {introduction(method)}
-    {image(method)}
   </section>
 </main>
 </body>

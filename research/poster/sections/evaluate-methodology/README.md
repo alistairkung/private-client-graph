@@ -4,17 +4,17 @@
 
 ## Physical allocation
 
-The standalone proof measures **793 × 239 mm** within the Flow-led A0 grid’s 24 mm side margins. It gives more width to the B1 proof and metric, puts the independently readable v5 key beside its flow, and gives the population and human-led loop one band each.
+The standalone proof measures **793 × 239 mm** within the Flow-led A0 grid’s 24 mm side margins. The human-led loop leads, followed by v5 qualification on the left and the v4 B1 proof and equation on the right. The v4 population closes the section with five counts and one shared footer. The previous A0 reservations still fit.
 
 | Region | Print size |
 | --- | ---: |
 | Shared Act II heading | 793 × 23 mm |
-| Documentary proof and equation | 444 × 125 mm |
-| V5 qualification and agent key | 332 × 125 mm |
+| Human-led evaluation loop | 793 × 45 mm |
+| V5 qualification and agent key | 332 × 130 mm |
+| Documentary proof and equation | 444 × 130 mm |
 | Gutter between features | 17 mm wide |
 | V4 population strip | 793 × 29 mm |
-| Human-led evaluation loop | 793 × 50 mm |
-| Vertical gaps | 3 × 4 mm |
+| Vertical gaps | 3 × 4 mm, plus 2 mm inside the feature band |
 
 ### Cumulative A0 space budget
 
@@ -38,11 +38,11 @@ II.A takes 20.5% of the usable height. After the masthead, Section I and II.A, 4
 | --- | ---: |
 | Act heading / numeral / subtitle | 54 / 46 / 24 pt |
 | Subsection headings / population heading | 24 / 22 pt |
-| Context and loop bridge | 19.5 / 18 pt |
+| Context | 19.5 pt |
 | Captions | 16 pt |
 | Main SVG labels / compact tags | 18–23 / 16–19 pt |
-| Evidence-Adjusted F1 title / fraction / weight | 28 / 22–24 / 26 pt |
-| Population values / labels | 28 / 18 pt |
+| Evidence-Adjusted F1 title / fraction / weight | 30 / 24–26 / 27 pt |
+| Population values / labels | 34 / 19 pt |
 
 ## Scientific verification
 

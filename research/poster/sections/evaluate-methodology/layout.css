@@ -11,7 +11,7 @@ body {
   width: var(--sheet-width);
   height: var(--sheet-height);
   display: grid;
-  grid-template-rows: 23mm 125mm 29mm 50mm;
+  grid-template-rows: 23mm 45mm 130mm 29mm;
   gap: var(--space-s);
 }
 
@@ -38,9 +38,10 @@ body {
 
 .features {
   display: grid;
-  grid-template-columns: 444mm minmax(0, 1fr);
+  grid-template-columns: 332mm minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   column-gap: 17mm;
+  margin-block-start: 2mm;
 }
 
 h2 {
@@ -50,16 +51,9 @@ h2 {
   font-weight: 600;
   letter-spacing: -.02em;
 }
-.features .intro { min-height: 32mm; }
-.intro h2 { margin-block-end: .8mm; }
+.features .intro { min-height: 28mm; }
+.intro h2 { margin-block-end: 2mm; }
 .features .intro p { max-width: 100ch; }
-.qualification { position: relative; }
-.qualification::before {
-  content: "";
-  position: absolute;
-  inset: 0 auto 0 -8.5mm;
-  border-inline-start: .4mm solid var(--rule);
-}
 
 img { display: block; width: 100%; height: auto; }
 .agent-flow {
@@ -69,26 +63,23 @@ img { display: block; width: 100%; height: auto; }
   align-items: start;
 }
 figcaption {
-  margin-block-start: .9mm;
+  margin-block-start: 1.8mm;
   color: var(--muted);
   font-size: 16pt;
   line-height: 1.13;
 }
 
-.population, .method {
-  border-block-start: .4mm solid var(--rule);
-  padding-block-start: 1mm;
-}
-.population h2 { margin-block-end: 1mm; font-size: 22pt; line-height: 1.03; }
-.method .intro {
+.method h2 { margin-block-end: .8mm; }
+.method figcaption { margin-block-start: .3mm; }
+
+.population {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 12mm;
-  align-items: baseline;
-  margin-block-end: 2mm;
+  grid-template-columns: 147mm minmax(0, 1fr);
+  align-items: start;
+  border-block-start: .4mm solid var(--rule);
+  padding-block-start: 1.3mm;
 }
-.method .intro h2 { margin: 0; }
-.method .intro p { color: var(--muted); font-size: 18pt; }
+.population h2 { font-size: 22pt; line-height: 1.03; padding-block-start: 6mm; }
 
 @media print {
   html, body { width: var(--sheet-width); height: var(--sheet-height); }

@@ -43,7 +43,7 @@ class Figure:
         element(self.root, "title", id="title").text = title
         element(self.root, "desc", id="description").text = description
         defs = element(self.root, "defs")
-        element(defs, "style").text = fonts
+        element(defs, "style").text = fonts + "\ntext { font-variant-ligatures: none; }"
         for tone in ("isolation", "workspace_action"):
             marker = element(defs, "marker", id=f"arrow-{tone}", viewBox="0 0 10 10",
                              refX=9, refY=5, orient="auto", markerWidth=4.4, markerHeight=4.4)
@@ -81,7 +81,7 @@ def proof_figure(reference, colors, fonts):
     proof = reference["proof"]
     statement, attendance = proof["members"]
     first, _, second = proof["edge"]
-    figure = Figure(1066, 202, "A correct relationship can still lack proof",
+    figure = Figure(1066, 219, "A correct relationship can still lack proof",
                     "Benchmark v4 B1. Two verbatim excerpts identify the speaker and establish parentage. "
                     "The three illustrative attachments all recover the correct edge.", colors, fonts)
     for x, letter, member, title, reference_prefix, quote_prefix in (
@@ -104,27 +104,21 @@ def proof_figure(reference, colors, fonts):
     for x, label, attached in (
         (1, "No Evidence", ()), (361, "Partial Evidence", ("A",)), (721, "Complete Evidence", ("A", "B")),
     ):
-        complete = len(attached) == 2
-        figure.rect(x, 107, 344, 29, fill="qualification_fill" if complete else "workspace_paper", radius=4)
-        figure.text(x + 11, 127, label, size=17, weight=600)
+        figure.text(x + 11, 130, label, size=17, weight=600)
         for position, letter in enumerate(("A", "B")):
             included = letter in attached
-            badge = x + 205 + position * 29
-            figure.rect(badge, 113, 20, 17, fill="workspace_action" if included else "paper",
-                        border="workspace_action" if included else "rule", radius=3)
-            figure.text(badge + 10, 126, letter if included else "–", size=14, anchor="middle",
-                        tone="paper" if included else "isolation")
-        figure.text(x + 333, 127, "U +0" if complete else "U +1", size=15, anchor="end", tone="isolation")
+            center = x + 218 + position * 29
+            figure.text(center, 130, letter if included else "–", size=17, weight=600, anchor="middle",
+                        tone="workspace_action" if included else "isolation")
 
-    figure.route("M1 143 H1065", tone="rule", width=1.25)
-    figure.text(1, 173, "Evidence-Adjusted F1 =", size=24, weight=600, tone="forest")
-    figure.text(459, 161, "2TP", size=20, weight=600, anchor="middle")
-    figure.route("M355 166 H563", tone="ink", width=1.35)
-    figure.text(459, 186, "2TP + FP + FN + αU", size=19, anchor="middle")
+    figure.text(1, 177, "Evidence-Adjusted F1 =", size=25, weight=600, tone="forest")
+    figure.text(465, 164, "2TP", size=22, weight=600, anchor="middle")
+    figure.route("M355 170 H575", tone="ink", width=1.35)
+    figure.text(465, 192, "2TP + FP + FN + αU", size=20, anchor="middle")
     q = reference["qualified"]
-    figure.text(590, 173, f"α = {q['formal_targets']}/{q['expected_relationships']}", size=22, weight=600, tone="forest")
-    figure.text(1, 199, "U counts recovered formal targets without a complete approved proof route.",
-                size=15.5, tone="isolation")
+    figure.text(609, 177, f"α = {q['formal_targets']}/{q['expected_relationships']}", size=23, weight=600, tone="forest")
+    figure.text(1, 214, "U counts recovered formal targets without a complete approved proof route.",
+                size=16, tone="isolation")
     return figure
 
 
@@ -160,7 +154,7 @@ def case_figure(colors, fonts):
 
 
 def case_key(colors, fonts):
-    figure = Figure(305, 185, "Case qualification agent key",
+    figure = Figure(305, 170, "Case qualification agent key",
                     "Matter Designer, Source Authors, Blind Reviewers and Evidence Adjudicator.",
                     colors, fonts)
     roles = (
@@ -174,65 +168,55 @@ def case_key(colors, fonts):
         figure.text(35, y + 13, CASE_AGENTS[role][0], size=17, weight=600)
         for offset, line in enumerate(details):
             figure.text(35, y + 31 + 14 * offset, line, size=14.5, tone="isolation")
-    figure.route("M2 170 H303", tone="rule", width=1.25)
-    figure.text(2, 183, "Parallelization · Multi-Agent Collaboration", size=13.5, tone="workspace_action")
     return figure
 
 
 def population_figure(reference, colors, fonts):
     q, u8 = reference["qualified"], reference["u8"]
     arms = " and ".join(reference["arms"])
-    figure = Figure(1900, 43, "Benchmark v4 population",
+    figure = Figure(1550, 65, "Benchmark v4 population",
                     "Formal proof targets are a subset of expected relationships. The two matched arms reuse "
                     "the same roster. The separately reported U8 challenge lies outside formal scoring.",
                     colors, fonts)
-    figure.rect(630, 1, 436, 41, fill="qualification_fill", border="qualification_fill", radius=5)
     for x, value, label in (
         (1, q["histories"], "Independent histories"),
-        (217, q["conditions"], "Qualified Conditions"),
-        (418, q["expected_relationships"], "Expected relationships"),
-        (645, q["formal_targets"], "Formal proof targets"),
-        (852, q["multi_source_targets"], "Multi-Source targets"),
+        (310, q["conditions"], "Qualified Conditions"),
+        (620, q["expected_relationships"], "Expected relationships"),
+        (930, q["formal_targets"], "Formal proof targets"),
+        (1240, q["multi_source_targets"], "Multi-Source targets"),
     ):
-        figure.text(x, 24, value, size=24, weight=600, tone="forest")
-        figure.text(x, 39, label, size=15.5)
-    figure.route("M1091 2 V41 M1460 2 V41", tone="rule", width=1.25)
-    figure.text(1113, 19, f"Matched arms {arms}", size=19, weight=600, tone="forest")
-    figure.text(1113, 39, "Same frozen roster", size=16, tone="isolation")
-    figure.text(1483, 19, f"U8 challenge · {u8['sources']} Sources", size=19, weight=600, tone="forest")
-    figure.text(1483, 39, "Separate from formal proof scoring", size=16, tone="isolation")
+        figure.text(x, 27, value, size=29, weight=600, tone="forest")
+        figure.text(x, 43, label, size=16.5)
+    figure.text(1, 62, f"Matched arms {arms} reuse the same frozen roster. "
+                  f"The separate {u8['sources']}-Source U8 challenge is outside formal proof scoring.",
+                size=15.5, tone="isolation")
     return figure
 
 
 def method_figure(colors, fonts):
-    figure = Figure(1900, 85, "Human-led evaluation-driven development",
+    figure = Figure(1900, 68, "Human-led evaluation-driven development",
                     "Researchers set success criteria, qualify and freeze the benchmark, run a baseline, "
                     "change the architecture, and compare against its control. Reflection informs the next "
                     "intervention and adversarial testing for later benchmark versions.", colors, fonts)
     for x in (426, 915, 1404):
-        figure.route(f"M{x} 18 H{x + 44}", arrow=True)
+        figure.route(f"M{x} 14 H{x + 44}", arrow=True)
     blocks = (
-        (1, "Define success", "Graph and documentary Evidence"),
-        (490, "Build the evaluation", "Qualify Cases · Freeze roster · Run baseline"),
-        (979, "Change architecture", "Specify and implement one intervention"),
-        (1468, "Compare with control", "Evaluation and Monitoring · Quality, cost, latency"),
+        (1, "Define success"),
+        (490, "Build evaluation and run baseline"),
+        (979, "Change architecture"),
+        (1468, "Compare with control"),
     )
-    for x, title, detail in blocks:
+    for x, title in blocks:
         emphasis = x == 1468
         fill = "workspace_action" if emphasis else "workspace_band" if x == 979 else "workspace_paper"
-        figure.rect(x, 1, 425 if not emphasis else 431, 34, fill=fill,
+        figure.rect(x, 1, 425 if not emphasis else 431, 26, fill=fill,
                     border="workspace_action" if emphasis else "rule")
-        figure.text(x + 11, 15, title, size=17, weight=600, tone="paper" if emphasis else "forest")
-        figure.text(x + 11, 29, detail, size=14.5, tone="paper" if emphasis else "isolation")
-    element(figure.root, "rect", x=642, y=46, width=805, height=37, rx=5, fill="none",
-            stroke=figure.colors["workspace_action"], stroke_width=1.35, stroke_dasharray="2 4")
-    figure.text(630, 69, "Adversarial testing", size=16, weight=600, tone="workspace_action", anchor="end")
-    figure.rect(650, 53, 336, 23)
-    figure.text(818, 69, "Targeted tests for later versions", size=16, anchor="middle")
-    figure.rect(1048, 53, 389, 23, fill="qualification_fill", border="workspace_action")
-    figure.text(1061, 69, "Reflection", size=17, weight=600, tone="forest")
-    figure.text(1424, 69, "Form adversarial hypotheses", size=15.5, tone="isolation", anchor="end")
-    for d in ("M1684 35 V64 H1437", "M1048 64 H986", "M818 53 V35", "M1260 53 V35"):
+        figure.text(x + 212, 20, title, size=18, weight=600,
+                    tone="paper" if emphasis else "forest", anchor="middle")
+    figure.rect(1048, 41, 389, 25, fill="qualification_fill", border="workspace_action")
+    figure.text(1242, 59, "Reflection", size=18, weight=600, tone="forest", anchor="middle")
+    figure.text(726, 48, "Adversarial testing for later versions", size=16, tone="workspace_action")
+    for d in ("M1684 27 V54 H1437", "M1048 54 H704 V27", "M1242 41 V27"):
         figure.route(d, tone="workspace_action", arrow=True)
     return figure
 
