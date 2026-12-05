@@ -1,0 +1,51 @@
+{
+  "page_mm": [793, 305],
+  "title": "Build",
+  "subtitle": "An agentic FinTech application",
+  "context": [
+    {
+      "heading": "The practitioner problem",
+      "text": "Private-client advisers reconstruct family and trust relationships from fragmented documentary records."
+    },
+    {
+      "heading": "Our solution",
+      "text": "Private Client Graph (PCG) uses agentic AI to analyse Sources and build an interactive graph that links proposed relationships to documentary Evidence."
+    },
+    {
+      "heading": "Human review",
+      "text": "Practitioners inspect the graph alongside exact Source passages and decide whether to confirm the Matter Proposal."
+    }
+  ],
+  "screenshot": {
+    "path": "../../../../docs/artifacts/ui-consolidation/practitioner-evidence-desktop.png",
+    "source_px": [1512, 982],
+    "title": "Evergreen Family Trust",
+    "scope": "Synthetic Current Matter",
+    "caption": "Two crops from the same capture. The selected Parent of relationship links Alice Chen to Bob Chen and is backed by the highlighted passage.",
+    "crops": [
+      {
+        "box_px": [195, 280, 887, 737],
+        "alt": "Family and trust graph with the Parent of relationship from Alice Chen to Bob Chen selected."
+      },
+      {
+        "box_px": [955, 358, 1506, 452],
+        "alt": "Attendance note with the exact passage highlighted: Alice Chen confirmed that Alice Chen and David Chen are the parents of Bob Chen."
+      }
+    ]
+  },
+  "workflow": {
+    "heading": "Practitioner workflow",
+    "steps": [
+      {"label": "Gather Sources", "detail": "PDF intake · Workspace pilot", "icon": "sources"},
+      {"label": "Generate graph", "detail": "Create a Matter Proposal", "icon": "graph"},
+      {"label": "Inspect Evidence", "detail": "Read exact Source passages", "icon": "evidence"},
+      {"label": "Review and confirm", "detail": "Human in the Loop", "icon": "review"}
+    ]
+  },
+  "architecture": {
+    "title": "From Hackathon Baseline to Dense RAG",
+    "path": "../../diagrams/architecture/pcg-architecture.svg",
+    "alt": "From single-pass extraction to parallel relationship and Evidence collection, dense retrieval and hybrid reconciliation, followed by graph validation and practitioner review.",
+    "caption": "Standard intake uses single-pass analysis by default. Dense RAG was evaluated in an opt-in synthetic pilot."
+  }
+}

@@ -18,6 +18,12 @@ The editorial Flow-led A0 composition is the selected working baseline. Each sec
 | 12 | Headline findings | [Provisional headline copy](design-exploration/flow-content.json), [Hybrid decomposition](quantitative/collaboration/decomposition.svg), [reconciliation savings](quantitative/retrieval/reconciliation_savings.svg), [live U8 paired table](quantitative/live-u8/paired_comparison.md) | Approve the headline selection and independently check precision, denominators, comparator identities and measurement scope. |
 | 13 | Final scientific verification and print preparation | [Reproduction instructions](README.md#reproduce), [measurement gaps](quantitative/COVERAGE.md#missing-evidence-and-smallest-useful-follow-ups), [A0 proof](design-exploration/previews/flow-led.pdf) | Complete the source-by-source claim review, inspect a print proof at actual size, and confirm fonts, final figure contrast and byline. |
 
+## Standalone act review
+
+| Act | Status | Draft and decision |
+| --- | --- | --- |
+| I · Build | **Drafted · awaiting approval** | [Standalone proof and source](sections/build/README.md). Review the synthetic Evergreen capture, verified workflow labels, pilot caption and 793 × 305 mm allocation before assembly. |
+
 ## Open scientific measurements
 
 - Benchmark v4 retains unresolved semantic Evidence bounds, incomplete provider usage in some comparisons and missing reconstructed clocks. The original Dense Q8 failure remains recorded.
