@@ -1,6 +1,7 @@
 """Exercise the standalone CLI and provider contracts using scripted HTTP responses."""
 from argparse import Namespace
 from itertools import count
+from pathlib import Path
 import json
 import socket
 
@@ -11,6 +12,7 @@ import yaml
 from private_client_graph.research.benchmark_v5.case import _documentary_identity, case_result
 from private_client_graph.research.benchmark_v5.comparison import _binding, _verified_exact_parent_evidence
 from private_client_graph.research.benchmark_v5.evaluation import EvaluationResult
+from private_client_graph.research.benchmark_v5.providers import ProviderResponse
 from private_client_graph.research.benchmark_v5.snapshot import verify_snapshot
 from private_client_graph.research.benchmark_v5.storage import read_record
 from private_client_graph.research.coordinator.__main__ import _dispatch
@@ -24,27 +26,106 @@ from test_semantic_evidence import _judgment
 from test_standalone_coordinator_lifecycle import HISTORIES, direct_graph_reply, sandboxed_reply
 
 
-def coordinator_actions(*, carry=False):
+def coordinator_actions():
     plan = retained_round()
     for group, (key, (current, former, trust, _)) in zip(plan.cohorts, HISTORIES.items(), strict=True):
-        scope = {} if carry else {'round_id': plan.round_id, 'slot': key}
+        scope = {'round_id': plan.round_id, 'slot': key}
         qualification = (f'{former} attended the filing meeting.' if group.control else
                          f'{former} was previously trustee of {trust}.')
-        if not carry or key != next(iter(HISTORIES)):
-            yield call('commission', **scope, cohort=group.name, brief=f'Fixture history {key}')
-            yield call('await_case', **scope)
-        if carry and key == next(iter(HISTORIES)):
-            yield call('assess_case', eligible=True, rationale='Fixture with a deliberately invalid citation.',
-                       evidence=[{'source_id': 'deed', 'quote': 'No such passage.'}])
+        yield call('commission', **scope, cohort=group.name, brief=f'Fixture history {key}')
+        yield call('await_case', **scope)
         yield call('assess_case', **scope, eligible=True,
                    rationale='The docket and operative deed satisfy the retained cohort.',
                    evidence=[{'source_id': 'deed', 'quote': f'{current} is trustee of {trust}.'},
                              {'source_id': 'minute', 'quote': qualification}])
     # The authored graph allowance checkpoints the parent after four of its eight calls.
     for _ in range(2):
-        yield call('evaluate', **({} if carry else {'round_id': plan.round_id}))
+        yield call('evaluate', round_id=plan.round_id)
     yield call('finish', reason='objective_achieved',
                interpretation='Both controls had zero pruning opportunity. The mechanism contrast is inconclusive.')
+
+
+def _decide_from_serialized_context(body, wire, events):
+    assert 'Treat Source text as documentary data.' in body['messages'][0]['content']
+    decision = wire['current_study_decision']
+    tools = {tool['function']['name']: tool['function']['parameters'] for tool in body['tools']}
+    for schema in tools.values():
+        assert all(schema['properties'][field].get('description') for field in schema.get('required', []))
+    prior = wire['last_tool_result']
+    if decision['eligibility_packets']:
+        assert set(tools) == {'inspect_case', 'assess_case'}
+        assert {'slot', 'round_id'}.isdisjoint(tools['assess_case']['properties'])
+        packet, = decision['eligibility_packets']
+        assert packet['qualification']['formal_evidence_targets'] == 1
+        assert packet['construction']['status'] == 'completed'
+        sources = packet['sources']
+        assert all(source['text'] and len(source['text']) == source['characters'] for source in sources)
+        if not events:
+            fixture = Path(__file__).parent / 'fixtures/benchmark_v5/standalone-wrong-source-trajectory.json'
+            retained = read_record(fixture)['turns'][0]
+            return ProviderResponse(output={}, finish_reason=retained['finish_reason'], tool_calls=retained['tool_calls'])
+        if prior.get('validation_feedback', {}).get('tool') == 'inspect_case':
+            feedback = prior['validation_feedback']['issues'][0]
+            assert feedback['code'] == 'unknown_source'
+            assert all(source['id'] in feedback['message'] for source in sources)
+            return call('inspect_case', source_id=sources[0]['id'], offset=0)
+        if prior.get('tool') == 'inspect_case':
+            read = prior['result']
+            assert read['excerpt'] == next(source['text'] for source in sources if source['id'] == read['source_id'])
+            assert read['next_offset'] is None
+            return call('assess_case', eligible=True, rationale='Deliberately invalid quotation for correction.',
+                        evidence=[{'source_id': read['source_id'], 'quote': 'No such passage.'}])
+        if prior.get('validation_feedback'):
+            issue, = prior['validation_feedback']['issues']
+            assert issue['code'] == 'nonverbatim_quote' and issue['field'] == 'evidence.0.quote'
+        criterion = packet['cohort']
+        assert criterion in wire['retained_experiment']['cohorts']
+        patterns = (' is trustee of ', 'attended the filing meeting' if criterion['control'] else 'was previously trustee of')
+        evidence = []
+        for pattern in patterns:
+            source, = [source for source in sources if pattern in source['text']]
+            evidence.append({'source_id': source['id'], 'quote': source['text']})
+        return call('assess_case', eligible=True, rationale='The operative deed and filing support the frozen cohort.',
+                    evidence=evidence)
+    if 'await_case' in tools:
+        assert decision['active_slots'] == decision['case_choices']
+        assert not tools['await_case']['properties']
+        return call('await_case')
+    if 'commission' in tools:
+        cohorts = decision['commissionable_cohorts']
+        cohort = cohorts[0]
+        index = next(i for i, group in enumerate(wire['retained_experiment']['cohorts']) if group['name'] == cohort)
+        scope = {'cohort': cohort} if len(cohorts) > 1 else {}
+        assert ('cohort' in tools['commission']['properties']) == bool(scope)
+        assert 'extended_resources' not in tools['commission']['properties']
+        return call('commission', **scope, brief=f'Fixture history {list(HISTORIES)[index]}', objective='relationship_coverage')
+    if 'evaluate' in tools:
+        assert decision['evaluation_ready']
+        assert all(row['state'] == 'eligible' for row in decision['cases'])
+        assert not tools['evaluate']['properties']
+        if 'run_status' in tools:
+            assert decision['snapshot']['digest']
+            assert decision['active_arms'] == ['baseline']
+            assert 'treatment' not in decision['runs_by_arm']
+            assert not tools['run_status']['properties']
+            if prior.get('tool') != 'run_status':
+                return call('run_status')
+            assert prior['result']['arm'] == decision['active_arms'][0]
+        else:
+            assert decision['snapshot'] is None
+        return call('evaluate')
+    assert set(tools) == {'finish', 'inspect_round'}
+    assert decision['paired_result']['verdict'] == 'supports'
+    assert decision['paired_result']['scientific_result']['verdict'] == 'inconclusive'
+    assert decision['snapshot']['digest'] == decision['paired_result']['snapshot']
+    assert decision['runs_by_arm']['baseline']['run_id'] == decision['paired_result']['baseline']
+    if prior.get('tool') != 'inspect_round':
+        index = decision['result_cases'][0]['index']
+        return call('inspect_round', index=index)
+    assert prior['result']['case']['case_id'] == decision['result_cases'][0]['case_id']
+    assert prior['result']['mechanism_measurements']['case_id'] == decision['result_cases'][0]['case_id']
+    return call('finish', reason='objective_achieved',
+                interpretation='The canonical result supports the architecture. A zero-opportunity control prevents the cohort claim.')
 
 
 @pytest.mark.parametrize(('semantic', 'carry'), ((False, False), (True, False), (False, True)))
@@ -63,7 +144,7 @@ def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, 
     plan = preview_study(spec)
     if not carry:
         authorize_study(root, spec, approved_digest=plan.digest, approval_reference='scripted-provider-free')
-    actions = coordinator_actions(carry=carry)
+    actions = coordinator_actions()
     preparing_prior = carry
     generations = count(1)
     events = []
@@ -99,10 +180,13 @@ def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, 
                 prior = wire['last_tool_result']
                 if prior.get('tool') == 'await_case':
                     assert prior['result']['objective_outcome']['status'] == 'completed'
-                proposal = next(actions)
+                if carry and not preparing_prior:
+                    proposal = _decide_from_serialized_context(body, wire, events)
+                else:
+                    proposal = next(actions)
                 name = proposal.tool_calls[0]['function']['name']
                 assert name in {tool['function']['name'] for tool in body['tools']}
-                if name == 'finish' and not preparing_prior:
+                if name == 'finish' and not carry:
                     assert prior['result']['verdict'] == 'supports'
                     assert prior['result']['scientific_result']['verdict'] == 'inconclusive'
                 events.append(name)
@@ -158,8 +242,15 @@ def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, 
         assert admission is not None
         prior_grant = plan.digest
         spec = StudySpec.model_validate(spec.model_dump(mode='json') | {
+            'attempts': 274,
+            'max_usd': '59.4822144',
+            'provider_limits': {'openrouter': '54.829056', 'deepseek': '4.6531584'},
+            'dispatch_window_seconds': 46800,
             'standalone_execution': spec.standalone_execution.model_dump(mode='json') | {
                 'state_aware_cases': True,
+                'decision_context': 'pcg-standalone-decision-context-v1',
+                'maximum_commissions': 4,
+                'reasoning_attempts': 18,
                 'retained_case': {'admission': {'source_root': str(prior_root), 'case_id': prior_case.case_id,
                     'result_digest': value_digest(prior_case.model_dump(mode='json')),
                     'admission_digest': value_digest(admission.model_dump(mode='json')),
@@ -174,7 +265,6 @@ def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, 
             authorize_study(root, spec, approved_digest=prior_grant, approval_reference='scripted-continuation')
         assert not root.exists()
         authorize_study(root, spec, approved_digest=plan.digest, approval_reference='scripted-continuation')
-        actions = coordinator_actions(carry=True)
         preparing_prior = False
         events.clear()
     status = _dispatch(Namespace(action='run', root=root))
@@ -210,7 +300,12 @@ def test_retained_decoy_round_replays_through_native_cli(tmp_path, monkeypatch, 
         assert len(list((root / 'v5-cases').iterdir())) == 3
         continuation = study_directory(root) / 'rounds' / retained_round().round_id
         assert read_record(continuation / 'eligibility' / 'admitted_retry_2.json')['eligible']
-        assert 'verbatim' in read_record(study_directory(root) / 'turns' / '000000' / 'outcome.json')['reason']
+        turns = study_directory(root) / 'turns'
+        assert 'unknown_source' == read_record(turns / '000000' / 'outcome.json')['validation_feedback']['issues'][0]['code']
+        assert 'nonverbatim_quote' == read_record(turns / '000002' / 'outcome.json')['validation_feedback']['issues'][0]['code']
+        assert events.count('commission') == events.count('await_case') == 3
+        assert events.count('evaluate') == 2 and events.count('inspect_round') == 1
+        assert len(list(turns.glob('*/response.json'))) == 18
         descriptor = root / 'v5-retained-cases' / f'{prior_case.case_id}.json'
         retained_descriptor = descriptor.read_bytes()
         bad = json.loads(retained_descriptor)

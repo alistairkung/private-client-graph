@@ -4,12 +4,15 @@ from types import SimpleNamespace
 
 import pytest
 
-from private_client_graph.research.benchmark_v5.providers import ProviderResponse
+from private_client_graph.research.benchmark_v5.contracts import ModelRoute
+from private_client_graph.research.benchmark_v5.providers import Packet, ProviderResponse, input_fits, packet_wire_input
 from private_client_graph.research.benchmark_v5.storage import put_record, read_record
 from private_client_graph.research.coordinator.agent import _TOOLS, _decode
+from private_client_graph.research.coordinator.context import InspectCase, include_decision_sources, inspect_case
 from private_client_graph.research.coordinator.contracts import Eligibility, Slot
 from private_client_graph.research.coordinator.standalone_actions import bind_action, case_input, next_actions
 from private_client_graph.research.coordinator.standalone_execution import retained_round
+from private_client_graph.research.coordinator.tool_feedback import ToolValidationError
 
 
 FIXTURE = Path(__file__).parent / 'fixtures/benchmark_v5/standalone-wrong-slot-trajectory.json'
@@ -41,7 +44,7 @@ def test_multiple_pending_cases_require_a_current_explicit_selection(tmp_path):
     for slot, case, cohort in (('first', 'f1', plan.cohorts[0].name), ('second', 's2', plan.cohorts[1].name)):
         put_record(directory / 'cases' / f'{slot}.json', {'case_id': case, 'request': {'cohort': cohort}})
     study = SimpleNamespace(root=tmp_path, directory=tmp_path,
-        plan=SimpleNamespace(spec=SimpleNamespace(standalone_execution=SimpleNamespace(maximum_commissions=4))))
+        plan=SimpleNamespace(spec=SimpleNamespace(standalone_execution=SimpleNamespace(maximum_commissions=4, decision_context=None))))
     state = {'open_rounds': [plan.round_id]}
     projection, names, _ = next_actions(study, state, closing=False)
     assert names == ('await_case', 'case_status', 'cancel_case')
@@ -57,3 +60,88 @@ def test_multiple_pending_cases_require_a_current_explicit_selection(tmp_path):
     projection, names, _ = next_actions(study, state, closing=False)
     assert projection['remaining_commissions'] == 2
     assert names == ('close_round',)
+
+
+def test_retained_wrong_source_trajectory_gets_current_choices():
+    retained = read_record(FIXTURE.with_name('standalone-wrong-source-trajectory.json'))
+    source_ids = retained['source_ids']
+    selection = {
+        'decision_context': 'pcg-standalone-decision-context-v1',
+        'round_id': retained_round().round_id,
+        'case_choices': ['eligible_pending'],
+        'eligibility_packets': [{'slot': 'eligible_pending', 'case_id': retained['case_id'],
+                                 'sources': [{'id': key, 'characters': 5000} for key in source_ids]}],
+    }
+    contract = _TOOLS['inspect_case'][0]
+    bound_input = case_input('inspect_case', contract, selection)
+    for row in retained['turns']:
+        response = ProviderResponse(output={}, finish_reason=row['finish_reason'], tool_calls=row['tool_calls'])
+        name, action = _decode(response, ('inspect_case',), extra_tools={'inspect_case': bound_input})
+        with pytest.raises(ToolValidationError) as denied:
+            bind_action(name, action, contract, selection)
+        issue, = denied.value.rejection()['validation_feedback']['issues']
+        assert issue['field'] == 'source_id' and issue['code'] == 'unknown_source'
+        assert all(key in issue['message'] for key in source_ids)
+
+    for args in ({'source_id': '', 'offset': 0}, {'source_id': source_ids[0], 'offset': 5000}):
+        with pytest.raises(ToolValidationError):
+            bind_action('inspect_case', bound_input.model_validate(args), contract, selection)
+    corrected = bound_input.model_validate({'source_id': source_ids[0], 'offset': 4500})
+    bound = bind_action('inspect_case', corrected, contract, selection)
+    assert bound.model_dump() == {'round_id': selection['round_id'], 'slot': 'eligible_pending',
+                                  'source_id': source_ids[0], 'offset': 4500}
+
+
+def test_full_documents_use_only_remaining_serialized_allowance(tmp_path, monkeypatch):
+    texts = ('signed disposition', '\f' * 6000, 'related filing')
+    sources = [SimpleNamespace(id=f'paper{i}', text=content) for i, content in enumerate(texts)]
+    packet = Packet(
+        stage='coordinate', prompt='Assess frozen Sources.', route=ModelRoute(input_limit=5000),
+        payload={'current_study_decision': {'eligibility_packets': [{
+            'case_id': 'case',
+            'sources': [{'id': item.id, 'title': item.id, 'characters': len(item.text)} for item in sources],
+        }]}}, output_schema={},
+    )
+    result = SimpleNamespace(admission=SimpleNamespace(reference=SimpleNamespace(sources=sources)))
+    monkeypatch.setattr('private_client_graph.research.coordinator.context.case_with_custody', lambda *_: result)
+    packed = include_decision_sources(packet, SimpleNamespace(root=tmp_path))
+    assert input_fits(packed, *packet_wire_input(packed))
+    inventory = packed.payload['current_study_decision']['eligibility_packets'][0]['sources']
+    assert [item['id'] for item in inventory] == [item.id for item in sources]
+    assert [item.get('text') for item in inventory] == [texts[0], None, texts[2]]
+    assert 'text' not in packet.payload['current_study_decision']['eligibility_packets'][0]['sources'][0]
+
+    study = SimpleNamespace(root=tmp_path, case_identifier=lambda _: 'case', plan=SimpleNamespace(
+        spec=SimpleNamespace(standalone_execution=SimpleNamespace(decision_context=True)),
+    ))
+    action = InspectCase(round_id='round', slot='slot', source_id=inventory[1]['id'])
+    first = inspect_case(study, action)
+    last = inspect_case(study, action.model_copy(update={'offset': first['next_offset']}))
+    assert first['excerpt'] + last['excerpt'] == texts[1]
+    assert last['next_offset'] is None
+
+
+def test_only_achievable_operations_offered_after_parent_failure_and_closure(tmp_path):
+    plan = retained_round()
+    directory = tmp_path / 'rounds' / plan.round_id
+    study = SimpleNamespace(root=tmp_path, directory=tmp_path, plan=SimpleNamespace(
+        spec=SimpleNamespace(standalone_execution=SimpleNamespace(
+            maximum_commissions=4, decision_context='pcg-standalone-decision-context-v1',
+        )),
+    ))
+    put_record(directory / 'baseline-run.json', {'run_id': 'parent'})
+    put_record(directory / 'baseline-result.json', {'state': 'complete_with_failures', 'graph_state': 'incomplete'})
+    state = {'open_rounds': [plan.round_id]}
+    projection, names, feedback = next_actions(study, state, closing=False)
+    assert names == ('close_round',)
+    assert feedback == projection['evaluation_blocked']
+    assert projection['runs_by_arm']['baseline']['run_id'] == 'parent'
+    put_record(directory / 'closed.json', {'verdict': 'inconclusive', 'reason': feedback})
+    projection, names, _ = next_actions(study, {'open_rounds': []}, closing=True)
+    assert names == ('finish',)
+    assert projection['closed_round']['verdict'] == 'inconclusive'
+    native = _TOOLS['finish'][0]
+    contract = case_input('finish', native, projection)
+    assert 'reason' not in contract.model_fields
+    action = contract.model_validate({'interpretation': 'Parent delivery prevented paired comparison.'})
+    assert bind_action('finish', action, native, projection).reason == 'no_useful_action'

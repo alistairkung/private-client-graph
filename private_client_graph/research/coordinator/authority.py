@@ -238,6 +238,8 @@ def _verify_standalone_study(plan: StudyPlan) -> None:
     spec, profile = plan.spec, plan.spec.standalone_execution
     assert profile is not None
     verify_independent_review(profile)
+    if profile.decision_context and not profile.state_aware_cases:
+        raise ValueError('Standalone decision context requires state-aware Case actions')
     if profile.retained_case is not None:
         if not profile.state_aware_cases:
             raise ValueError('A retained Case requires the state-aware eligibility interface')

@@ -68,6 +68,8 @@ class StandaloneExecution(Contract):
     independent_review: str = Field(pattern=r'^[a-f0-9]{64}$')
     maximum_commissions: int = Field(ge=3, le=5)
     state_aware_cases: bool = Field(default=False, exclude_if=lambda value: not value)
+    decision_context: Literal['pcg-standalone-decision-context-v1'] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     retained_case: PriorStandaloneCase | None = Field(default=None, exclude_if=lambda value: value is None)
     reasoning_attempts: int = Field(ge=16, le=50)
 

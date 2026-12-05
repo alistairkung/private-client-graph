@@ -1,0 +1,221 @@
+{
+  "study_commitment": "d4acb999d49e66426cbab8eaaa304d8912d5d52ec191648c8bd22b5ad5fa4be0",
+  "case_id": "24d96ff47a1ef2cae405984cfdf36501",
+  "source_ids": [
+    "S1",
+    "S2",
+    "S3"
+  ],
+  "turns": [
+    {
+      "turn": 1,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_5a658825c8b546f6b8b58af64985ad32",
+          "function": {
+            "name": "inspect_case",
+            "arguments": "{\"source_id\":\"24d96ff47a1ef2cae405984cfdf36501\",\"offset\":0}"
+          }
+        }
+      ]
+    },
+    {
+      "turn": 2,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_a7448b8622fd451498c2df9184ff686f",
+          "function": {
+            "name": "inspect_case",
+            "arguments": "{\"source_id\":\"24d96ff47a1ef2cae405984cfdf36501\",\"offset\":0}"
+          }
+        }
+      ]
+    },
+    {
+      "turn": 3,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_2b977c92919947e59ea0172e87b3b6a4",
+          "function": {
+            "name": "inspect_case",
+            "arguments": "{\"source_id\":\"Instructions for my Will\",\"offset\":0}"
+          }
+        }
+      ]
+    },
+    {
+      "turn": 4,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_ccdd8604b9e84116ae703eb16b0babf1",
+          "function": {
+            "name": "inspect_case",
+            "arguments": "{\"source_id\":\"24d96ff47a1ef2cae405984cfdf36501\",\"offset\":0}"
+          }
+        }
+      ]
+    },
+    {
+      "turn": 5,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_4717f507f8564848bf6c68072ee290b3",
+          "function": {
+            "name": "inspect_case",
+            "arguments": "{\"source_id\":\"Instructions for my Will\",\"offset\":0}"
+          }
+        }
+      ]
+    },
+    {
+      "turn": 6,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_4f7d381e00ce4e5e97581e45e866f526",
+          "function": {
+            "name": "inspect_case",
+            "arguments": "{\"source_id\":\"24d96ff47a1ef2cae405984cfdf36501\",\"offset\":0}"
+          }
+        }
+      ]
+    },
+    {
+      "turn": 7,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_5c2391987ff44673b244c163cd1c97bb",
+          "function": {
+            "name": "inspect_case",
+            "arguments": "{\"source_id\":\"24d96ff47a1ef2cae405984cfdf36501\",\"offset\":0}"
+          }
+        }
+      ]
+    },
+    {
+      "turn": 8,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_cc50f441cbb9492b9de9f3df5ec596fa",
+          "function": {
+            "name": "inspect_case",
+            "arguments": "{\"source_id\":\"24d96ff47a1ef2cae405984cfdf36501\",\"offset\":0}"
+          }
+        }
+      ]
+    },
+    {
+      "turn": 9,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_57d97acca9fc429c9a37457200554306",
+          "function": {
+            "name": "inspect_case",
+            "arguments": "{\"source_id\":\"Issues with the Vance Family Trust Deed\",\"offset\":0}"
+          }
+        }
+      ]
+    },
+    {
+      "turn": 10,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_9390fb7135a340cd82f1c5b02dfca589",
+          "function": {
+            "name": "inspect_case",
+            "arguments": "{\"source_id\":\"24d96ff47a1ef2cae405984cfdf36501\",\"offset\":0}"
+          }
+        }
+      ]
+    },
+    {
+      "turn": 11,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_4fbe666fe90549c2a059e1edb2fe1310",
+          "function": {
+            "name": "inspect_case",
+            "arguments": "{\"source_id\":\"Instructions for my Will\",\"offset\":0}"
+          }
+        }
+      ]
+    },
+    {
+      "turn": 12,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_299550d2ec8a44b0bc7e48c936ea104f",
+          "function": {
+            "name": "inspect_case",
+            "arguments": "{\"source_id\":\"24d96ff47a1ef2cae405984cfdf36501\",\"offset\":0}"
+          }
+        }
+      ]
+    },
+    {
+      "turn": 13,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_a7fb525fbc2448e2b80a49487aea949b",
+          "function": {
+            "name": "inspect_case",
+            "arguments": "{\"source_id\":\"Instructions for my Will\",\"offset\":0}"
+          }
+        }
+      ]
+    },
+    {
+      "turn": 14,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_b8d1c0c7e8c146a790f61adcbb2ea399",
+          "function": {
+            "name": "inspect_case",
+            "arguments": "{\"source_id\":\"Instructions for my Will\",\"offset\":0}"
+          }
+        }
+      ]
+    }
+  ]
+}

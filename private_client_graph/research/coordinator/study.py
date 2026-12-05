@@ -43,6 +43,7 @@ from .authority import (
 from .contracts import CloseRound, Commission, Eligibility, RoundPlan, RoundRef, RunRef, Slot
 from .outcomes import round_result, round_summary
 from .standalone_execution import research_result, retained_round, verify_independent_review
+from .tool_feedback import ToolValidationError
 from .rsi_contracts import PromoteCandidate, RsiAdmissionRequest, RsiImplementationDispatch
 from .rsi_implementation import (
     ImplementationTransport, dispatch_implementation, implementation_active, reconcile_implementation, verify_implementation,
@@ -388,7 +389,9 @@ class Study:
         record = self._case(decision)
         proof = case_with_custody(self.root, record['case_id'])
         self._retain_completed_case(decision, record, proof)
-        _verify_eligibility(decision, proof, standalone=self.plan.spec.standalone_execution is not None)
+        standalone = self.plan.spec.standalone_execution
+        _verify_eligibility(decision, proof, standalone=standalone is not None,
+                            decision_context=bool(standalone and standalone.decision_context))
         value = {**decision.model_dump(mode='json'), 'case_id': proof.case_id,
                  'cohort': record['request']['cohort'], 'native_disposition': proof.disposition}
         put_record(directory / 'eligibility' / f'{decision.slot}.json', value)
@@ -976,7 +979,8 @@ def _comparison_kind(plan: RoundPlan) -> str:
     return 'controlled_intervention' if _design_row(plan.treatment)['upstream'] or stages[0] == stages[1] else 'complete_architectures'
 
 
-def _verify_eligibility(decision: Eligibility, result: CaseResult, *, standalone: bool = False) -> None:
+def _verify_eligibility(decision: Eligibility, result: CaseResult, *, standalone: bool = False,
+                        decision_context: bool = False) -> None:
     if decision.eligible and (result.admission is None or not decision.evidence):
         raise ValueError('Eligibility requires an independent Case admission and documentary citations')
     if standalone and decision.eligible:
@@ -984,8 +988,14 @@ def _verify_eligibility(decision: Eligibility, result: CaseResult, *, standalone
                 or result.objective_outcome is None or result.objective_outcome.status != 'completed'):
             raise ValueError('The retained cohort requires formal Evidence and a completed construction objective')
     sources = {source.id: source.text for source in result.admission.reference.sources} if result.admission else {}
-    for citation in decision.evidence:
+    for index, citation in enumerate(decision.evidence):
         if not citation.quote.strip() or citation.quote not in sources.get(citation.source_id, ''):
+            if decision_context:
+                if citation.source_id not in sources:
+                    raise ToolValidationError('assess_case', field=f'evidence.{index}.source_id', code='unknown_source',
+                                              message=f'Choose an exact Source ID: {", ".join(sources)}.')
+                raise ToolValidationError('assess_case', field=f'evidence.{index}.quote', code='nonverbatim_quote',
+                    message=f'Copy a nonblank verbatim passage from {citation.source_id}. Use inspect_case if its text is missing.')
             raise ValueError('Eligibility evidence must quote the qualified Sources verbatim')
 
 
