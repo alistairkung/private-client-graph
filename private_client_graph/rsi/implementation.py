@@ -7,6 +7,7 @@ from time import monotonic
 from uuid import uuid4
 
 from private_client_graph.research.artifacts import write_json_once
+from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError
 
 from .contracts import Disposition, ImplementationRequest, ImplementationResult
 from .git_store import seal, snapshot
@@ -19,7 +20,7 @@ _RUNTIME_FILES = {'.python-version', 'pyproject.toml', 'uv.lock'}
 
 def implement(repository: Path, root: Path, image: str, request: ImplementationRequest,
               fixtures: list[dict], *, live: LiveCompletion | None = None) -> ImplementationResult:
-    """Give code and a bounded model to OpenCode, then seal and test."""
+    """Run the selected coding harness, then seal and test the isolated result."""
     if (live is None) != request.model.startswith('fixture/'):
         raise ValueError('The selected model requires its matching authorized transport')
     if live is not None and (fixtures or request.continuation or request.resources.substituted_calls):
@@ -53,7 +54,8 @@ def implement(repository: Path, root: Path, image: str, request: ImplementationR
     elif not coding.succeeded or any(not row['permitted'] for row in coding.requests):
         disposition = 'harness_failed'
     elif request.coding_profile is not None and not changes:
-        limitations.append('OpenCode finished without implementing a candidate change')
+        harness = 'OpenCode' if request.harness == 'opencode' else 'Deep Agents'
+        limitations.append(f'{harness} finished without implementing a candidate change')
         disposition = 'harness_failed'
     else:
         try:
@@ -69,7 +71,8 @@ def implement(repository: Path, root: Path, image: str, request: ImplementationR
         'commands': [row.model_dump(mode='json') for row in coding.commands], 'requests': coding.requests})
     usage = tuple(event['part'] for event in coding.events if event.get('type') == 'step_finish')
     result = ImplementationResult(parent=request.parent, candidate=commit, attempt=attempt, disposition=disposition,
-                                  summary=coding.summary, changed_files=changes, tests=tests, image=image[7:],
+                                  summary=coding.summary, blocker=coding.blocker, changed_files=changes,
+                                  tests=tests, image=image[7:],
                                   events=tuple(coding.events), sessions=tuple(coding.sessions),
                                   limitations=tuple(limitations), harness_usage=usage,
                                   substituted_calls=sum(row['permitted'] and
@@ -98,13 +101,23 @@ def _develop(repository: Path, image: str, request: ImplementationRequest,
     try:
         with isolated(repository, request.parent, image) as sandbox:
             try:
-                coding = run_opencode(sandbox, request, fixtures, deadline, live)
+                if request.harness == 'deep-agents':
+                    from .sdk_coding import run_deep_agents
+
+                    coding = run_deep_agents(sandbox, request, fixtures, deadline, live)
+                else:
+                    coding = run_opencode(sandbox, request, fixtures, deadline, live)
+            except JournalIntegrityError:
+                raise
             except (OSError, ValueError, OutputLimit) as error:
-                limitations.append(f'OpenCode boundary: {type(error).__name__}')
+                harness = 'OpenCode' if request.harness == 'opencode' else 'Deep Agents'
+                limitations.append(f'{harness} boundary: {type(error).__name__}')
             with TemporaryDirectory(prefix='rsi-archive-') as directory:
                 archive = Path(directory) / 'candidate.tar'
                 sandbox.archive(archive)
                 files, unsafe = snapshot(archive)
+    except JournalIntegrityError:
+        raise
     except (ValueError, OSError, OutputLimit, subprocess.SubprocessError, tarfile.TarError) as error:
         limitations.append(f'Container or archive failure: {type(error).__name__}')
     return coding, files, unsafe, limitations

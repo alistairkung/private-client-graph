@@ -1,0 +1,168 @@
+import json
+import os
+from pathlib import Path
+import socket
+import subprocess
+from time import monotonic
+
+import pytest
+
+from private_client_graph.rsi.contracts import CodingResources, ImplementationRequest, Resources
+from private_client_graph.rsi.deepseek_relay import constrained_request
+from private_client_graph.rsi.git_store import git
+from private_client_graph.rsi.opencode import _stream
+from private_client_graph.rsi.sandbox import isolated, resolve_image
+
+pytest.importorskip('deepagents')
+from private_client_graph.rsi import sdk_coding
+from private_client_graph.rsi.sdk_workspace import SdkWorkspace
+
+pytestmark = pytest.mark.skipif('PCG_RSI_TEST_IMAGE' not in os.environ, reason='Requires the pinned RSI Docker image')
+
+_FILE = 'private_client_graph/fixture.py'
+_PROTECTED = 'private_client_graph/graph.py'
+_OBJECTIVE = 'Replace the fixture VALUE marker while preserving its context.'
+
+
+def _request(repository: Path, *, symlink=False) -> ImplementationRequest:
+    git(repository, 'init', '--quiet')
+    local = repository / _FILE
+    local.parent.mkdir()
+    local.write_text('VALUE = 1\n' + 'long documentary fixture context for the coding assistant. ' * 2 + '\n'
+                     + '\n'.join(f'value_{i} = "a documentary fixture value with important details"' for i in range(200)))
+    (repository / _PROTECTED).write_text('PROTECTED = 7\n')
+    if symlink:
+        (repository / 'private_client_graph' / 'alias.py').symlink_to('graph.py')
+    git(repository, 'add', '.')
+    git(repository, 'commit', '--quiet', '-m', 'SDK fixture')
+    parent = git(repository, 'rev-parse', 'HEAD').decode().strip()
+    return ImplementationRequest(parent=parent, model='rsi/deepseek-v4-pro', harness='deep-agents',
+        coding_profile='native-v1', coding_request_limit=12, intervention=_OBJECTIVE,
+        acceptance=('Keep the protected carrier unchanged.',), allowed_paths=(_FILE,),
+        resources=Resources(seconds=70, substituted_calls=0))
+
+
+def _call(name, **arguments):
+    return {'tool_calls': [{'name': name, 'arguments': arguments}]}
+
+
+def test_sdk_compacts_then_verifies_a_scoped_edit_without_synthetic_tools(tmp_path, monkeypatch):
+    request = _request(tmp_path)
+    monkeypatch.setattr(sdk_coding, '_SUMMARY_TRIGGER', 900)
+    monkeypatch.setattr(sdk_coding, '_SUMMARY_KEEP', 600)
+
+    def no_socket(*args, **kwargs):
+        pytest.fail('The SDK attempted an actual provider connection')
+
+    monkeypatch.setattr(socket.socket, 'connect', no_socket)
+    monkeypatch.setattr(socket.socket, 'connect_ex', no_socket)
+    actions = iter([
+        _call('execute', command='false'),
+        _call('read_file', file_path=f'/workspace/{_FILE}'),
+        _call('edit_file', file_path=f'/workspace/{_PROTECTED}', old_string='7', new_string='8'),
+        _call('edit_file', file_path=f'/workspace/{_FILE}', old_string='VALUE = 1', new_string='VALUE = 2'),
+        _call('verify_workspace'),
+        {'content': 'Changed and checked the fixture.'},
+    ])
+    wire = []
+    summaries = []
+
+    def substitute(body, _):
+        packet = constrained_request('coding', body, request.coding_profile)
+        index = len(wire)
+        wire.append(packet)
+        if not packet.get('tools'):
+            summaries.append(index)
+            response = {'content': 'Earlier inspection covered the fixture and the protected carrier.'}
+        else:
+            system = packet['messages'][0]['content']
+            assert _OBJECTIVE in system
+            assert any(tool['function']['name'] == 'write_todos' for tool in packet['tools'])
+            assert not any(tool['function']['name'] in {'execute', 'task', 'invalid'} for tool in packet['tools'])
+            response = next(actions)
+        payload = _stream(response, 'deepseek-v4-pro', index)
+        if index == 1:
+            payload = payload.replace('"prompt_tokens": 100', '"prompt_tokens": 1500').replace(
+                '"total_tokens": 120', '"total_tokens": 1520')
+        return f'fixture-{index}', payload.encode()
+
+    image = resolve_image(os.environ['PCG_RSI_TEST_IMAGE'])
+    deadline = monotonic() + request.resources.seconds
+    with isolated(tmp_path, request.parent, image) as sandbox:
+        result = sdk_coding.run_deep_agents(sandbox, request, [], deadline, substitute)
+        assert sandbox.run('head', '-n', '1', _FILE, deadline=deadline).output.strip() == 'VALUE = 2'
+        assert sandbox.run('cat', _PROTECTED, deadline=deadline).output.strip() == 'PROTECTED = 7'
+
+    assert result.succeeded and summaries
+    assert all(_OBJECTIVE in packet['messages'][0]['content'] for packet in wire if packet.get('tools'))
+    assert sum(row['sdk_phase'] == 'compact' for row in result.requests) == len(summaries)
+    assert any(row['type'] == 'workspace_verified' for row in result.events)
+    assert any(row['type'] == 'tool_denied' and row['tool'] == 'execute' for row in result.events)
+    denied = [message for packet in wire for message in packet['messages'] if message.get('tool_call_id') == 'call_0_0']
+    assert denied and all('listed file' in message['content'] for message in denied)
+
+
+def test_sdk_file_tools_reject_a_symlink_seed_and_run_with_no_process_authority(tmp_path, monkeypatch):
+    request = _request(tmp_path, symlink=True)
+    monkeypatch.setenv('PCG_SDK_SENTINEL', 'owner-only')
+    image = resolve_image(os.environ['PCG_RSI_TEST_IMAGE'])
+    deadline = monotonic() + 20
+    with isolated(tmp_path, request.parent, image) as sandbox:
+        details = json.loads(subprocess.check_output(['docker', 'inspect', sandbox.identity]))[0]
+        assert details['HostConfig']['NetworkMode'] == 'none'
+        assert details['HostConfig']['ReadonlyRootfs']
+        assert details['Config']['User'] == '10001:10001'
+        assert sandbox.run('sh', '-ec', 'test -z "$PCG_SDK_SENTINEL"; test ! -e /var/run/docker.sock',
+                           deadline=deadline).exit_code == 0
+        with pytest.raises(ValueError, match='regular files'):
+            SdkWorkspace(sandbox, request, deadline)
+
+
+def test_sdk_returns_a_structured_blocker_without_using_remaining_authority(tmp_path):
+    request = _request(tmp_path)
+    requests = []
+
+    def substitute(body, _):
+        assert not requests
+        requests.append(body)
+        return 'fixture', _stream(_call('report_blocker', reason='The proposed contrast has no implementable edit.'),
+                                  'deepseek-v4-pro', 0).encode()
+
+    with isolated(tmp_path, request.parent, resolve_image(os.environ['PCG_RSI_TEST_IMAGE'])) as sandbox:
+        result = sdk_coding.run_deep_agents(sandbox, request, [], monotonic() + 20, substitute)
+    assert result.blocker == 'The proposed contrast has no implementable edit.'
+    assert len(result.requests) == 1 and not result.succeeded
+
+
+def test_native_opencode_keeps_planning_parallel_calls_and_path_permissions(tmp_path):
+    from private_client_graph.rsi.opencode import run_opencode
+
+    sdk_request = _request(tmp_path)
+    request = sdk_request.model_copy(update={'harness': 'opencode', 'coding_request_limit': 120,
+        'resources': CodingResources(seconds=2400, substituted_calls=0)})
+    reads = [_call('read', filePath=f'/work/repo/{_FILE}', limit=2)] * 7
+    fixtures = [*reads, {'tool_calls': [
+        {'name': 'edit', 'arguments': {'filePath': f'/work/repo/{_FILE}',
+                                       'oldString': 'VALUE = 1', 'newString': 'VALUE = 2'}},
+        {'name': 'edit', 'arguments': {'filePath': f'/work/repo/{_PROTECTED}',
+                                       'oldString': 'PROTECTED = 7', 'newString': 'PROTECTED = 8'}},
+    ]}, {'content': 'Edited the scoped file.'}]
+    packets = []
+
+    def substitute(body, _):
+        index = len(packets)
+        packet = constrained_request('coding', body, request.coding_profile)
+        assert f'Authorized coding requests after this request: {119 - index}.' in packet['messages'][0]['content']
+        if packet['tools']:
+            offered = {item['function']['name'] for item in packet['tools']}
+            assert {'read', 'edit', 'todowrite'} <= offered
+        assert packet.get('parallel_tool_calls') is not False
+        packets.append(packet)
+        return f'fixture-{index}', _stream(fixtures[index], 'deepseek-v4-pro', index).encode()
+
+    deadline = monotonic() + 45
+    with isolated(tmp_path, request.parent, resolve_image(os.environ['PCG_RSI_TEST_IMAGE'])) as sandbox:
+        result = run_opencode(sandbox, request, [], deadline, substitute)
+        assert sandbox.run('head', '-n', '1', _FILE, deadline=deadline).output.strip() == 'VALUE = 2'
+        assert sandbox.run('cat', _PROTECTED, deadline=deadline).output.strip() == 'PROTECTED = 7'
+    assert result.succeeded and len(packets) == len(fixtures)

@@ -50,7 +50,7 @@ def verify_campaign_terms(owner: StudyPlan) -> None:
     assert policy and policy.live and policy.live.campaign and spec.provider_limits
     if policy.live.campaign.root.resolve() != policy.live.campaign.root:
         raise ValueError('The campaign execution root must be canonical')
-    if (spec.reasoning_profile != DIRECT_PROFILE or policy.coding_profile not in ('compacting-v1', 'progress-v1', 'progress-v2')
+    if (spec.reasoning_profile != DIRECT_PROFILE or policy.coding_profile not in ('compacting-v1', 'progress-v1', 'progress-v2', 'native-v1')
             or spec.provider_limits.openrouter != 0):
         raise ValueError('A campaign requires direct DeepSeek and the sealed compacting runtime')
     if policy.live.campaign.continuation and (policy.coding_profile not in ('progress-v1', 'progress-v2')

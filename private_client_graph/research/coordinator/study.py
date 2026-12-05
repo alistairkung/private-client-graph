@@ -782,7 +782,7 @@ class Study:
         return value
 
     def protected_capacity(self, *, exclude_implementation: bool = False) -> Budget:
-        if self.plan.spec.precommitment:
+        if self.plan.spec.precommitment or self.plan.spec.coding_only_root:
             return Budget()
         open_rounds = _open_rounds(self.directory)
         if not open_rounds:
@@ -1477,6 +1477,9 @@ def verify_study(root: Path) -> dict:
     grant, _ = open_grant(root)
     if grant.spec.precommitment and any((directory / 'rounds').glob('*')):
         raise JournalIntegrityError('The checkpoint contains downstream execution custody')
+    if grant.spec.coding_only_root and any(
+            any((directory / stage).glob('*')) for stage in ('rounds', 'turns', 'promotions')):
+        raise JournalIntegrityError('Coding-only replay contains work outside its implementation authority')
     policy = grant.spec.rsi_study
     live = policy.live if policy else None
     if live and live.retry_untested_round:

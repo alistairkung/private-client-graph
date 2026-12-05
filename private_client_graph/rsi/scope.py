@@ -43,10 +43,26 @@ def application_path(path: str) -> bool:
             and path not in _PROTECTED_FILES)
 
 
+def retry_edit_path(path: str) -> bool:
+    return path == ENTRY or _TEST_MODULE.fullmatch(path) is not None
+
+
+def native_edit_permissions(request: ImplementationRequest) -> dict[str, str]:
+    allowed: tuple[str, ...]
+    if request.edit_scope == 'sourced_prompt_append':
+        allowed = (SOURCED_PROMPT,)
+    elif request.edit_scope == 'retry_pilot':
+        allowed = (ENTRY, 'tests/test_*.py', 'tests/development/test_*.py')
+    else:
+        allowed = request.allowed_paths or tuple(root + '*' for root in _APPLICATION_ROOTS)
+    protected = (*_PROTECTED_FILES, *(root + '*' for root in _PROTECTED_ROOTS))
+    return {'*': 'deny', **dict.fromkeys(allowed, 'allow'), **dict.fromkeys(protected, 'deny')}
+
+
 def _retry_pilot_problems(repository: Path, parent: Commit, candidate: Commit,
                           changes: tuple[Change, ...]) -> list[str]:
     problems = [f'Outside permitted scope: {change.path}' for change in changes
-                if change.path != ENTRY and not (_TEST_MODULE.fullmatch(change.path) and change.status != 'deleted')]
+                if not retry_edit_path(change.path) or (change.path != ENTRY and change.status == 'deleted')]
     entries = [change for change in changes if change.path == ENTRY]
     if not entries or entries[0].status != 'modified':
         problems.append('Admission requires a change to the intervention entry point')

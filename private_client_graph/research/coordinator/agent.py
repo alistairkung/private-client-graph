@@ -272,6 +272,11 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
 
 
 def _run_native(study: Study, reason: CaseProvider, candidate_diff_review: CandidateDiffReview | None) -> None:
+    if study.plan.spec.coding_only_root:
+        if not (study.directory / 'terminal.json').exists():
+            study.implement_rsi(RsiImplementationDispatch(stage='implementation'))
+            _terminal(study, 'coding_only_settled', 'The owner-approved coding and independent admission attempt has settled.')
+        return
     policy = study.plan.spec.rsi_study
     study.initial_fixed_baseline()
     if policy and policy.live and policy.live.confirmed_execution:

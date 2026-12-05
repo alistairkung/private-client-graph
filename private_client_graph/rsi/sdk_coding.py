@@ -1,0 +1,238 @@
+"""Embed the Deep Agents SDK in one owner-bound coding attempt."""
+
+from contextlib import nullcontext
+from importlib.metadata import version
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import monotonic, time_ns
+from uuid import uuid4
+
+import httpx
+from deepagents import create_deep_agent
+from deepagents.backends import CompositeBackend, FilesystemBackend
+from deepagents.middleware.summarization import SummarizationMiddleware
+from langchain.agents.middleware import TodoListMiddleware, wrap_model_call, wrap_tool_call
+from langchain_core.messages import HumanMessage, ToolMessage
+from langchain_core.tools import tool
+from langchain_deepseek import ChatDeepSeek
+from langsmith import tracing_context
+from openai import OpenAIError
+from pydantic import Field, SecretStr
+from typing import Annotated
+
+from private_client_graph.research.artifacts import BudgetExceeded
+from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError
+
+from .contracts import ImplementationRequest
+from .deepseek_relay import URL
+from .opencode import CodingRun, LiveCompletion, _stream, _workspace_revision
+from .sandbox import Sandbox
+from .sdk_workspace import SdkWorkspace
+
+_SUMMARY_TRIGGER = 9_000
+_SUMMARY_KEEP = 3_000
+_READS = {'ls', 'glob', 'grep', 'read_file'}
+_WRITES = {'edit_file', 'write_file'}
+SDK_TOOLS = _READS | _WRITES | {'write_todos', 'verify_workspace', 'report_blocker'}
+
+
+def run_deep_agents(sandbox: Sandbox, request: ImplementationRequest, fixtures: list[dict],
+                    deadline: float, live: LiveCompletion | None) -> CodingRun:
+    if version('deepagents') != '0.7.20':
+        raise ValueError('The approved Deep Agents runtime is 0.7.20')
+    run = CodingRun([], [], [uuid4().hex], [])
+    session = _Session(sandbox, request, fixtures, deadline, live, run)
+    with TemporaryDirectory(prefix='rsi-sdk-context-') as scratch, tracing_context(enabled=False):
+        try:
+            session.run_agent(Path(scratch))
+        except (BudgetExceeded, OpenAIError, OSError, ValueError) as error:
+            if isinstance(error, JournalIntegrityError):
+                raise
+            if session.integrity_error is not None:
+                raise session.integrity_error from error
+            category = 'request_limit_reached' if session.exhausted else type(error).__name__
+            run.events.append({'type': 'error', 'category': category})
+        if session.integrity_error is not None:
+            raise session.integrity_error
+    return run
+
+
+class _Session:
+    def __init__(self, sandbox: Sandbox, request: ImplementationRequest, fixtures: list[dict],
+                 deadline: float, live: LiveCompletion | None, run: CodingRun):
+        self.sandbox = sandbox
+        self.request = request
+        self.workspace = SdkWorkspace(sandbox, request, deadline)
+        self.fixtures = fixtures
+        self.deadline = deadline
+        self.live = live
+        self.run = run
+        assert request.coding_request_limit is not None
+        self.limit = request.coding_request_limit if live else min(
+            request.coding_request_limit, request.resources.substituted_calls, len(fixtures))
+        self.stopped = False
+        self.integrity_error: JournalIntegrityError | None = None
+        self.exhausted = False
+        self.revision: str | None = None
+        self.verified_revision: str | None = None
+
+    def run_agent(self, scratch: Path) -> None:
+        backend = CompositeBackend(default=FilesystemBackend(scratch, virtual_mode=True),
+                                   routes={'/workspace/': self.workspace})
+        transport = httpx.MockTransport(self._complete)
+        with httpx.Client(transport=transport, trust_env=False) as client:
+            model = ChatDeepSeek(model='deepseek-v4-pro', api_key=SecretStr('ledger-only'),
+                                 base_url='https://api.deepseek.com', streaming=True,
+                                 stream_usage=True, max_retries=0, http_client=client,
+                                 http_async_client=httpx.AsyncClient(transport=_SyncOnlyTransport(), trust_env=False))
+            summarization = SummarizationMiddleware(
+                model=model, backend=backend, trigger=('tokens', _SUMMARY_TRIGGER),
+                keep=('tokens', _SUMMARY_KEEP), trim_tokens_to_summarize=6_000)
+            agent = create_deep_agent(model=model, backend=backend, tools=self._tools(),
+                                      system_prompt=_brief(self.request), checkpointer=False,
+                                      middleware=[TodoListMiddleware(), summarization,
+                                                  self._model_policy(), self._execution_policy()])
+            result = agent.invoke({'messages': [HumanMessage(content='Implement the frozen objective above.')]},
+                                  {'recursion_limit': self.limit * 4 + 16})
+            answer = result['messages'][-1].text
+            if answer:
+                self.run.events.append({'type': 'text', 'part': {'text': answer}})
+
+    def _model_policy(self):
+        @wrap_model_call
+        def offer_tools(request, handler):
+            tools = [item for item in request.tools if getattr(item, 'name', None) in SDK_TOOLS]
+            return handler(request.override(tools=tools))
+        return offer_tools
+
+    def _execution_policy(self):
+        @wrap_tool_call
+        def guard_tool(request, handler):
+            call = request.tool_call
+            guard = nullcontext() if call['name'] in _READS else self.workspace.lock
+            with guard:
+                started_ms = time_ns() // 1_000_000
+                denial = self._denial(call)
+                if denial:
+                    self.run.events.append({'type': 'tool_denied', 'timestamp': started_ms,
+                                            'tool': call['name'], 'reason': denial})
+                    return ToolMessage(content=denial, name=call['name'], status='error', tool_call_id=call['id'])
+                result = handler(request)
+                self.run.events.append({
+                    'type': 'tool_use', 'timestamp': started_ms,
+                    'part': {'tool': call['name'], 'callID': call['id'],
+                             'state': {'input': call['args'], 'status': getattr(result, 'status', 'success')}},
+                })
+                if call['name'] in _WRITES:
+                    self.revision = _workspace_revision(self.sandbox, self.request, self.deadline)
+                    self.run.events.append({'type': 'workspace', 'timestamp': time_ns() // 1_000_000,
+                                            'revision': self.revision})
+                return result
+        return guard_tool
+
+    def _denial(self, call: dict) -> str | None:
+        name = call['name']
+        if self.stopped or monotonic() >= self.deadline:
+            return 'Coding authority is closed.'
+        if self.run.blocker is not None:
+            return 'The blocker has been recorded. Finish the attempt.'
+        if name not in SDK_TOOLS:
+            return 'Use the listed file, planning or verification tools, or report a concrete blocker.'
+        if name in _WRITES and not call['args'].get('file_path', '').startswith('/workspace/'):
+            return 'Use an allowed file path under /workspace/.'
+        return None
+
+    def _tools(self):
+        @tool
+        def verify_workspace() -> str:
+            """Inspect the actual changed application files against the immutable parent."""
+            self.revision = _workspace_revision(self.sandbox, self.request, self.deadline)
+            self.verified_revision = self.revision
+            if not self.revision:
+                return 'No scoped edit is present. Implement a faithful change or report what blocks it.'
+            self.run.events.append({'type': 'workspace_verified', 'revision': self.revision})
+            return f'Observed scoped workspace revision {self.revision}. Independent tests run after sealing.'
+
+        @tool(return_direct=True)
+        def report_blocker(reason: Annotated[str, Field(min_length=1, max_length=2000)]) -> str:
+            """Record a concrete missing prerequisite or scientifically infeasible implementation."""
+            if not reason.strip():
+                return 'Supply a concrete reason the frozen objective cannot be implemented.'
+            self.run.blocker = reason.strip()
+            return 'Blocker recorded. Finish the attempt.'
+
+        return [verify_workspace, report_blocker]
+
+    def _complete(self, http_request: httpx.Request) -> httpx.Response:
+        if http_request.method != 'POST' or str(http_request.url) != URL:
+            raise ValueError('Expected only the approved DeepSeek coding endpoint')
+        used = len(self.run.requests)
+        if self.stopped or monotonic() >= self.deadline or used >= self.limit:
+            self.exhausted = not self.stopped and monotonic() < self.deadline
+            raise BudgetExceeded('Coding request or deadline authority is exhausted')
+        body = _text_packet(http_request.content)
+        tools = body.get('tools', [])
+        if any(item.get('function', {}).get('name') not in SDK_TOOLS for item in tools):
+            raise ValueError('The SDK attempted to advertise an unapproved coding tool')
+        phase = 'coding' if tools else 'compact'
+        if tools:
+            self._add_progress(body, self.limit - used - 1)
+        row = {'body': body, 'permitted': True, 'sdk_phase': phase, 'workspace_revision': self.revision}
+        try:
+            if self.live is None:
+                payload = _stream(self.fixtures[used], body['model'], used).encode()
+            else:
+                row['attempt'], payload = self.live(body, self.deadline)
+        except JournalIntegrityError as error:
+            self.stopped = True
+            self.integrity_error = error
+            raise
+        except BudgetExceeded as error:
+            self.stopped = True
+            row.update(permitted=False, denial=str(error))
+            self.run.requests.append(row)
+            raise
+        self.run.requests.append(row)
+        return httpx.Response(200, headers={'content-type': 'text/event-stream'}, content=payload)
+
+    def _add_progress(self, body: dict, remaining: int) -> None:
+        self.revision = _workspace_revision(self.sandbox, self.request, self.deadline)
+        status = f'Authorized coding requests after this request: {remaining}. '
+        if self.revision and self.revision == self.verified_revision:
+            status += 'The current workspace change was verified.'
+        elif self.revision:
+            status += 'A scoped workspace change exists and has yet to be verified.'
+        else:
+            status += 'No scoped workspace change has been observed.'
+        first = body['messages'][0]
+        body['messages'][0] = {**first, 'content': first['content'] + '\n\n' + status}
+
+
+class _SyncOnlyTransport(httpx.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        raise httpx.UnsupportedProtocol("The coding attempt uses the synchronous ledger transport")
+
+
+def _brief(request: ImplementationRequest) -> str:
+    criteria = '\n'.join(request.acceptance)
+    scope = ', '.join(request.allowed_paths) if request.allowed_paths else request.edit_scope or 'candidate application scope'
+    recovery = f'\nTrusted feedback from the prior attempt: {request.recovery_feedback}' if request.recovery_feedback else ''
+    return (f'Frozen implementation objective for Git parent {request.parent}:\n{request.intervention}\n\n'
+            f'Frozen acceptance criteria:\n{criteria}\n\nModification scope: {scope}.{recovery}\n'
+            'Use paths under /workspace/ for application files. Implement a '
+            'faithful change. Use verify_workspace to inspect the tracked workspace difference. '
+            'Use report_blocker if the accepted intervention is infeasible or lacks a prerequisite. '
+            'Independent admission and Evaluation happen outside this coding session.')
+
+
+def _text_packet(content: bytes) -> dict:
+    body = json.loads(content)
+    for message in body['messages']:
+        blocks = message.get('content')
+        if isinstance(blocks, list):
+            if any(not isinstance(block, dict) or block.get('type') != 'text'
+                   or not isinstance(block.get('text'), str) for block in blocks):
+                raise ValueError('The direct coding route supports only text messages')
+            message['content'] = '\n\n'.join(block['text'] for block in blocks)
+    return body
