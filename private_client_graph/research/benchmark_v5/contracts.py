@@ -250,7 +250,7 @@ class ConstructionReflection(Contract):
 
 
 class CoordinationPolicy(Contract):
-    version: Literal['pcg-v5-objective-v1'] = 'pcg-v5-objective-v1'
+    version: Literal['pcg-v5-objective-v1', 'pcg-v5-objective-v2'] = 'pcg-v5-objective-v1'
     decisions_per_revision: int = Field(default=3, ge=1, le=10)
     allow_source_extension: bool = False
     allow_documentary_reauthoring: bool = False

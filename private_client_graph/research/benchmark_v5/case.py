@@ -89,6 +89,8 @@ def _check_coordination(request: CaseRequest) -> None:
             raise ValueError('Matched draft Source count exceeds the qualification configuration')
     if not request.coordination:
         return
+    if request.coordination.version == 'pcg-v5-objective-v2' and not request.limits.native_construction:
+        raise ValueError('Record-based completion requires native construction tools')
     reflection = request.coordination.reflection
     if reflection and reflection.findings and not reflection.execution:
         raise ValueError('Tracked reflection findings require bounded native reflection execution')
