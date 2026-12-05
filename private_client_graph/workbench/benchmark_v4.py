@@ -1,4 +1,4 @@
-"""Workbench configuration for the private operational benchmark."""
+"""Workbench configuration for the operational benchmark."""
 import os
 from pathlib import Path
 
@@ -13,11 +13,11 @@ from .workspace_contracts import RunConfiguration, RunDraft
 def load_private_workload() -> BenchmarkWorkload:
     custody = configured_custody()
     if custody is None:
-        raise ValueError('Benchmark v4 private custody is unavailable')
+        raise ValueError('Benchmark v4 workload is unavailable')
     try:
         return load_workload(custody)
     except (KeyError, OSError, ValueError):
-        raise ValueError('Benchmark v4 private workload failed commitment verification') from None
+        raise ValueError('Benchmark v4 workload failed commitment verification') from None
 
 
 def workload_metadata(roster: BenchmarkRoster) -> dict[str, CaseMetadata]:

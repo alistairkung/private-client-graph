@@ -66,7 +66,8 @@ file and the usual private artifact root and database. The environment file
 supplies `PCG_EXPLORATORY_WORKLOAD_DIR` and
 `PCG_EXPLORATORY_MANIFEST_SHA256`. The workload directory contains only the
 approved `manifest.json` and exact ordered `sources.json`. Keep the directory
-and both files owner-only. Keep review records and all Source content outside Git.
+and both installed files owner-only. The frozen synthetic U8 Sources are also
+available in the [Benchmark v4 bundle](benchmark-v4.md#open-the-workbench-from-a-checkout).
 
 ~~~sh
 set -a

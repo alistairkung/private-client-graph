@@ -24,17 +24,16 @@ docker compose up --build -d
 ```
 
 Open [http://127.0.0.1:8080](http://127.0.0.1:8080). The local Workbench
-requires no sign-in. Use the bundled synthetic fixtures for ablation
-experiments and the deterministic demonstration for an offline walkthrough.
-Paid execution is disabled by default and requires explicit authorization for
-each Run.
+requires no sign-in and includes the full synthetic [PCG Benchmark v4](docs/workflows/benchmark-v4.md)
+workload and registered [Agent Designs](docs/workflows/agent-designs.md).
+Use the deterministic demonstration for an offline walkthrough. Live model
+experiments use your own provider key and require explicit authorization for each Run.
+Follow the [Benchmark v4 run instructions](docs/workflows/benchmark-v4.md#open-the-workbench-from-a-checkout).
 
 Stop with `docker compose down`. Keep `runs/research` and its task ledgers together;
 they hold authoritative artifacts and execution accounting. PostgreSQL is a
 rebuildable research index. See the [Research Workbench guide](research/README.md)
-for the current workflow and recovery details. The Workbench uses
-[PCG Benchmark v4](docs/workflows/benchmark-v4.md) for future graph experiments
-when the private synthetic custody is installed.
+for the current workflow and recovery details.
 
 ### Landing and practitioner application
 

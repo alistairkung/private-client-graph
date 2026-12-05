@@ -77,6 +77,16 @@ def offline_journey():
     assert any(row['outcome'] == 'missing' and row['expected'][0]['occurrences'] for row in relationships)
 
 
+def packaged_benchmark_v4():
+    url = '/api/research/v2/benchmark-v4'
+    roster = read(url)
+    assert roster['definition']['version'] == 'pcg-benchmark-v4'
+    assert len(roster['inputs']) == 35
+    assert roster['inputs'][-1]['source_count'] == 65
+    u8 = read(f'{url}/inputs/u8')
+    assert len(u8['benchmark']['expected']['relationships']) == 6
+
+
 def snapshot():
     page = read('/api/research/v1/experiments')
     details = []
@@ -92,6 +102,7 @@ def main() -> None:
         compose('up', '--build', '-d', 'research')
         wait_ready()
         packaged_case_catalog()
+        packaged_benchmark_v4()
         offline_journey()
         original = snapshot()
         assert any(item['history']['kind'] == 'task_b_pilot' for item in original)

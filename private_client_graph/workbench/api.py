@@ -87,13 +87,17 @@ def create_app(*, refresh: Callable[[], None] | None = None, show_exploratory: b
         def frontend():
             return FileResponse(static / 'index.html')
 
+    from private_client_graph.research.benchmark_v4 import BUNDLED_WORKLOAD_PATH, configured_custody
     from .benchmark_v4_api import mount_benchmark_v4
     from .workspace_api import PREFIX as WORKSPACE_PREFIX, mount_workspace_reads
     mount_workspace_reads(app, root, refresh)
-    has_private_benchmark = mount_benchmark_v4(app, root, WORKSPACE_PREFIX)
-    if show_exploratory and not has_private_benchmark:
-        has_private_benchmark = mount_exploratory_workload(app, PREFIX)
-    if has_private_benchmark:
+    custody = configured_custody()
+    if custody is not None:
+        mount_benchmark_v4(app, root, WORKSPACE_PREFIX, custody)
+        requires_loopback = custody != BUNDLED_WORKLOAD_PATH
+    else:
+        requires_loopback = show_exploratory and mount_exploratory_workload(app, PREFIX)
+    if requires_loopback:
         app.middleware('http')(_require_loopback)
     return app
 

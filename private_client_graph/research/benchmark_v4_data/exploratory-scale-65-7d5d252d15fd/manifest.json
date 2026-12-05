@@ -1,0 +1,11 @@
+{
+  "qualification": "unqualified",
+  "read_only": true,
+  "schema_version": 1,
+  "scored": false,
+  "source_array_sha256": "7d5d252d15fd8adf04fcb1417731ac43da7cb242a42da66ad4ea956746ab655a",
+  "source_count": 65,
+  "source_file_sha256": "6897368841e4ac84484783e109e3dd54ea587286322c382c15030465b977f6e1",
+  "workload_id": "exploratory-scale-65-7d5d252d15fd",
+  "workload_kind": "exploratory_scale"
+}

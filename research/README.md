@@ -13,8 +13,9 @@ docker compose up --build -d
 ```
 
 Open **http://127.0.0.1:8080**. Anyone with a checkout can use the local
-Workbench without signing in and run ablations with the bundled synthetic
-fixtures. The `research` service builds the React
+Workbench without signing in and run architecture ablations with the bundled
+[synthetic Benchmark v4 workload](../docs/workflows/benchmark-v4.md#open-the-workbench-from-a-checkout).
+The `research` service builds the React
 frontend, waits for its PostgreSQL service, applies Alembic migrations, indexes
 retained artifacts and starts the research API. Inspect startup with:
 
