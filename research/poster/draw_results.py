@@ -102,7 +102,7 @@ def quality_chart(rows, colors):
     fig = plt.figure(figsize=(width / 25.4, height / 25.4))
     ax = fig.add_axes((0, 0, 1, 1), xlim=(0, width), ylim=(height, 0))
     ax.set_axis_off()
-    headings = ((1, "Agent Design"), (145, "Graph F1"), (264, "Evidence-Adjusted F1"), (398, "Graphs"))
+    headings = ((1, "Agent Design"), (145, "Evidence-Adjusted F1"), (264, "Graph F1"), (398, "Graphs"))
     for x, label in headings:
         ax.text(x, 4.7, label, fontsize=19, weight="semibold", color=colors["forest"], va="center")
     bar_width = 81
@@ -124,7 +124,7 @@ def quality_chart(rows, colors):
                 va="center")
         ax.text(411, y, f"{row['published']}/{row['qualified_conditions']}", fontsize=15.5,
                 ha="center", va="center", color=colors["muted"])
-        for metric, x, alpha in ((GRAPH, 145, .62), (EAF, 264, 1)):
+        for metric, x, alpha in ((EAF, 145, 1), (GRAPH, 264, .62)):
             bounds = row["scores"].get(metric)
             if bounds is None:
                 ax.text(x + 4, y, "Unavailable", fontsize=15, color=colors["muted"], va="center")

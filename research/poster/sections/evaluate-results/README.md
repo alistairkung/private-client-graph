@@ -4,7 +4,7 @@
 
 ## Physical allocation
 
-The standalone proof measures **793 × 260 mm**. The 427:350 mm column split is approximately 55:45. The quality figure uses solid bars for Evidence-Adjusted F1 and translucent bars for Graph F1. Its numbered rows are the key for both trade-off figures, which share the same quality axis and palette. The bottom strip separates the observed live U8 timings from reconstructed Benchmark v4 latency.
+The standalone proof measures **793 × 260 mm**. The 427:350 mm column split is approximately 55:45. The quality figure leads with solid Evidence-Adjusted F1 bars, followed by translucent Graph F1 bars. Its numbered rows are the key for both trade-off figures, which share the same quality axis and palette. The bottom strip separates the observed live U8 timings from reconstructed Benchmark v4 latency.
 
 | Region | Physical size |
 | --- | ---: |
