@@ -55,8 +55,12 @@ def verify_campaign(root: Path, owner: StudyPlan, rounds: dict, promotions: list
             if selection != read_record(path / 'selection.json'):
                 raise JournalIntegrityError('Campaign selection differs from its replayed role decisions')
             selections.append(selection)
-        elif path.exists() or cycle < len(candidates):
-            raise JournalIntegrityError('Campaign cycle is missing its selection')
+        else:
+            # Atomic publication can leave the final directory after the roles finish.
+            # A committed round or another cycle still requires a published selection.
+            if path.exists() and (selection is None or (path / 'result.json').exists() or cycle + 1 < len(candidates)):
+                raise JournalIntegrityError('Campaign cycle is missing its selection')
+            break
         if selection is None or selection['state'] != 'selected':
             break
         plan = RoundPlan.model_validate(selection['plan'])
@@ -68,13 +72,13 @@ def verify_campaign(root: Path, owner: StudyPlan, rounds: dict, promotions: list
         result = rounds.get(plan.round_id)
         if not (path / 'result.json').exists():
             if result and 'comparison' in result:
-                _interpretation(root, owner, base, cycle, plan, result, used_turns)
+                replay_interpretation(root, owner, base, cycle, plan, result, used_turns)
             break
         if not result:
             raise JournalIntegrityError('Campaign marked an unsettled experiment complete')
         incumbent = history['incumbent']
         if 'comparison' in result:
-            interpretation = _interpretation(root, owner, base, cycle, plan, result, used_turns)
+            interpretation = replay_interpretation(root, owner, base, cycle, plan, result, used_turns)
             if interpretation is None:
                 raise JournalIntegrityError('Campaign closed without its protected interpretation attempts')
             promotion = promoted.pop(plan.round_id, None)
@@ -100,7 +104,7 @@ def verify_campaign(root: Path, owner: StudyPlan, rounds: dict, promotions: list
         # A crash may leave a promotion before its cycle summary. It must still match the sealed decision.
         if terminal or not result or len(promoted) != 1 or plan.round_id not in promoted:
             raise JournalIntegrityError('Campaign contains an unbound provisional promotion')
-        interpretation = _interpretation(root, owner, base, cycle, plan, result, used_turns)
+        interpretation = replay_interpretation(root, owner, base, cycle, plan, result, used_turns)
         if (interpretation is None or interpretation.get('decision') != 'promote'
                 or interpretation['rationale'] != promoted[plan.round_id]['rationale']):
             raise JournalIntegrityError('Campaign contains an unbound provisional promotion')
@@ -113,23 +117,31 @@ def verify_campaign(root: Path, owner: StudyPlan, rounds: dict, promotions: list
 
 
 def _selection(root, owner, base, cycle, history, used_turns):
+    team, previous, index = replay_team_progress(root, owner, base, cycle, history, used_turns)
+    if team.can_dispatch and not team.completed:
+        return None
+    return team_selection(team, previous, index)
+
+
+def replay_team_progress(root: Path, owner: StudyPlan, base: Path, cycle: int, history: dict,
+                         used_turns: set[Path]) -> tuple[TeamState, dict, int]:
     policy = owner.spec.rsi_study
     assert policy and policy.live and policy.live.campaign
     application = read_record(base / 'brief.json')
     team = TeamState(policy.live.campaign.team, transport_recovery=True)
-    previous = {}
+    previous: dict = {}
     index = 0
     while team.can_dispatch and not team.completed:
         turn = turn_path(base, cycle, index)
         if not (turn / 'outcome.json').exists():
-            return None
+            break
         packet = team_packet(owner, team, history, application, previous, turn, root)
         previous = replay_turn(root, turn, packet, team_decoder(root, owner, team, history, application))
         used_turns.add(turn)
         previous = {**previous, 'team_phase': team.phase}
         team.consume(previous)
         index += 1
-    return team_selection(team, previous, index)
+    return team, previous, index
 
 
 def _reviews(root, owner, base, cycle, plan, used_turns):
@@ -172,10 +184,11 @@ def _reviews(root, owner, base, cycle, plan, used_turns):
                 raise JournalIntegrityError('Campaign admission differs from the verified independent review')
 
 
-def _interpretation(root, owner, base, cycle, plan, comparison, used_turns):
+def replay_interpretation(root: Path, owner: StudyPlan, base: Path, cycle: int, plan: RoundPlan,
+                          comparison: dict, used_turns: set[Path]) -> dict | None:
     policy = owner.spec.rsi_study
     assert policy and policy.live and policy.live.campaign
-    previous = {}
+    previous: dict = {}
     for offset in range(policy.live.campaign.interpretation_requests):
         path = turn_path(base, cycle, 60 + offset)
         if not (path / 'outcome.json').exists():

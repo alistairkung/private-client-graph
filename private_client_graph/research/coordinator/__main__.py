@@ -35,8 +35,8 @@ def main() -> None:
     authorize.add_argument('spec', type=Path)
     authorize.add_argument('--approve-digest', required=True)
     authorize.add_argument('--approval-reference', required=True)
-    run = commands.add_parser('run')
-    run.add_argument('--env-file', type=Path, default=REPOSITORY / '.env')
+    for name in ('run', 'resume'):
+        commands.add_parser(name).add_argument('--env-file', type=Path, default=REPOSITORY / '.env')
     for name in ('status', 'verify', 'cancel'):
         commands.add_parser(name)
     args = parser.parse_args()
@@ -61,7 +61,7 @@ def _dispatch(args: argparse.Namespace) -> dict:
                                    approval_reference=args.approval_reference)
         return {'digest': plan.digest, **plan.model_dump(mode='json')}
     if args.action == 'status':
-        return study_status(args.root)
+        return _operator_status(args.root, study_status(args.root))
     if args.action == 'verify':
         return verify_study(args.root)
     if args.action == 'cancel':
@@ -83,11 +83,22 @@ def _dispatch(args: argparse.Namespace) -> dict:
         transport = ImplementationTransport(client, deepseek_key) if fixed or plan.spec.rsi_implementation else None
         live_graphs = LiveGraphTransport(client, deepseek_key) if fixed else None
         reason = DeepSeekReasoning(client, deepseek_key) if direct_reasoning else OpenRouter(router_key)
-        return run_study(args.root, reason=reason,
+        status = run_study(args.root, reason=reason,
                          case_provider=_disabled_case_generation if fixed else CaseOpenRouter(router_key),
                          candidate=partial(invoke_deepseek, api_key=deepseek_key, max_output_tokens=AGENT_OUTPUT_LIMIT),
                          api_key=deepseek_key, rsi_transport=transport, rsi_graphs=live_graphs,
-                         candidate_diff_review=_review_admitted_diff if sys.stdin.isatty() else None)
+                         candidate_diff_review=_review_admitted_diff if sys.stdin.isatty() else None,
+                         resume=args.action == 'resume')
+    return _operator_status(args.root, status)
+
+
+def _operator_status(root: Path, status: dict) -> dict:
+    plan, _ = open_grant(root)
+    if plan.spec.rsi_runner == 'langgraph':
+        from .rsi_workflow import workflow_status
+
+        status['workflow'] = workflow_status(root, plan.digest, plan.spec.attempts)
+    return status
 
 
 def _review_admitted_diff(repository: Path, parent: str, candidate: str) -> bool:

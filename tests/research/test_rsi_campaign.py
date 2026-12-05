@@ -1,7 +1,9 @@
 """Rehearse an unattended campaign at the production entry point without provider network access."""
 
 from argparse import Namespace
+from contextlib import closing
 import json
+import sqlite3
 
 import httpx
 import pytest
@@ -28,11 +30,16 @@ from test_rsi_live_fixed_entrypoint import _candidate_rows, _reasoning_frames, v
 from test_semantic_evidence import _response
 
 
-@pytest.mark.parametrize('scenario', (
-    'adapt', 'resume', 'cancel', 'decline', 'deadline', 'spending_limit', 'integrity', 'recovery_exhausted', 'continuation',
-    'selection_recovery', 'selection_recovery_decline',
-))
-def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
+@pytest.mark.parametrize(('scenario', 'runner'), [
+    (scenario, runner)
+    for scenario in ('adapt', 'resume', 'cancel', 'decline', 'deadline', 'spending_limit', 'integrity',
+                     'recovery_exhausted', 'continuation', 'selection_recovery', 'selection_recovery_decline')
+    for runner in ('native', 'langgraph')
+] + [(scenario, 'langgraph') for scenario in (
+    'operational_pause', 'research_pause', 'reason_receipt', 'uncertain_reason',
+    'baseline_publication', 'cancel_after_baseline', 'selection_publication', 'cancel_after_promotion',
+)])
+def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner):
     root = tmp_path / 'study'
     selection_recovery = scenario.startswith('selection_recovery')
     retained_campaign = scenario == 'continuation' or selection_recovery
@@ -56,7 +63,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
                             regression_tests=3, implementation_attempts=12 if retained_campaign else 2,
                             live=live, coding_profile='compacting-v1',
                             standing=StandingRequirements(graph_f1=0, evidence_adjusted_f1=0, maximum_unavailable=0))
-    spec = _authorization(root, policy, reasoning_profile=DIRECT_PROFILE, attempts=43 if scenario == 'spending_limit' else 200,
+    spec = _authorization(root, policy, reasoning_profile=DIRECT_PROFILE, rsi_runner=runner, attempts=43 if scenario == 'spending_limit' else 200,
                           provider_limits=ProviderLimits(deepseek=35), deadline=None, dispatch_window_seconds=22_000)
     if scenario == 'adapt':
         other_root = tmp_path / 'other-study'
@@ -81,6 +88,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
     design_calls = 0
     continuing = False
     correcting_selection = False
+    uncertain = []
 
     def reason_action(data):
         nonlocal cycle, design_calls
@@ -190,6 +198,9 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
         assert request.headers['Authorization'] == 'Bearer substituted-deepseek'
         if data.get('reasoning_effort') == 'high':
             assert data['model'] == 'deepseek-v4-pro' and data['thinking'] == {'type': 'enabled'}
+            if scenario == 'uncertain_reason' and not uncertain:
+                uncertain.append(request)
+                raise httpx.ReadTimeout('Delivery could not be established')
             try:
                 answer = reason_action(data)
             except Exception as error:
@@ -231,7 +242,40 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
     monkeypatch.setattr(cli.httpx, 'HTTPTransport', lambda **_: httpx.MockTransport(deepseek))
     monkeypatch.setattr(rsi_live_graphs, 'execute', graph)
     command = Namespace(action='run', root=root, env_file=env_file)
-    if scenario == 'resume':
+    if runner == 'langgraph' and scenario == 'adapt':
+        checkpoint = study_directory(root) / 'rsi-workflow-v1.sqlite'
+        checkpoint.touch(mode=0o600)
+        assert cli._dispatch(Namespace(action='status', root=root))['workflow']['phase'] == 'authorized'
+        assert checkpoint.stat().st_size == 0
+    if scenario in ('baseline_publication', 'cancel_after_baseline', 'selection_publication'):
+        from private_client_graph.research.coordinator import rsi_workflow_campaign, study
+
+        module, name = ((study, 'baseline-result.json') if scenario != 'selection_publication'
+                        else (rsi_workflow_campaign, 'selection.json'))
+        _interrupt_publication(monkeypatch, module, name)
+        with pytest.raises(KeyboardInterrupt):
+            cli._dispatch(command)
+        assert graphs == [baseline]
+        if scenario == 'cancel_after_baseline':
+            before_cancel = len(research), len(coding), len(graphs), len(judgments)
+            cli._dispatch(Namespace(action='cancel', root=root))
+        command.action = 'resume'
+    if scenario == 'cancel_after_promotion':
+        from private_client_graph.research.coordinator.study import Study
+
+        promote = Study.promote_candidate
+
+        def disconnect_after_promotion(self, action):
+            promote(self, action)
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(Study, 'promote_candidate', disconnect_after_promotion)
+        with pytest.raises(KeyboardInterrupt):
+            cli._dispatch(command)
+        before_cancel = len(research), len(coding), len(graphs), len(judgments)
+        cli._dispatch(Namespace(action='cancel', root=root))
+        command.action = 'resume'
+    if scenario in ('resume', 'operational_pause'):
         native = assessment._dispatch_for_run
         interrupted = []
 
@@ -239,14 +283,61 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
             receipt = native(*args, **kwargs)
             if cycle == 1 and not interrupted:
                 interrupted.append(receipt.request_sha256)
+                if scenario == 'operational_pause':
+                    raise TimeoutError('Simulated transient local I/O after authorizing Evaluation')
                 raise KeyboardInterrupt
             return receipt
 
         monkeypatch.setattr(assessment, '_dispatch_for_run', disconnect)
+        if scenario == 'resume':
+            with pytest.raises(KeyboardInterrupt):
+                cli._dispatch(command)
+        else:
+            paused = cli._dispatch(command)
+            assert paused['workflow']['operator_interrupts'] == [
+                {'reason': 'transient_local_io', 'phase': 'paired_evaluation'}]
+            before = len(coding), len(graphs), len(judgments)
+            assert cli._dispatch(command) == paused
+            assert before == (len(coding), len(graphs), len(judgments))
+        if runner == 'langgraph':
+            command.action = 'resume'
+        assert (len(coding), len(graphs)) == (3, 3)
+    if scenario == 'research_pause':
+        from private_client_graph.research.coordinator import rsi_workflow_campaign
+
+        dispatch = rsi_workflow_campaign.dispatch_team_turn
+
+        def disconnect_role(*args, **kwargs):
+            outcome = dispatch(*args, **kwargs)
+            if len(research) == 1:
+                raise BlockingIOError('Simulated local I/O after sealing the direction')
+            return outcome
+
+        monkeypatch.setattr(rsi_workflow_campaign, 'dispatch_team_turn', disconnect_role)
+        paused = cli._dispatch(command)
+        assert paused['workflow']['operator_interrupts'] == [
+            {'reason': 'transient_local_io', 'phase': 'coordinator_direction'}]
+        assert research == ['delegate_research']
+        assert cli._dispatch(command) == paused
+        command.action = 'resume'
+    if scenario == 'reason_receipt':
+        from private_client_graph.research.coordinator import agent
+
+        retain = agent._retain_reason_completion
+        interrupted = False
+
+        def disconnect_before_receipt(*args, **kwargs):
+            nonlocal interrupted
+            if not interrupted:
+                interrupted = True
+                raise KeyboardInterrupt
+            return retain(*args, **kwargs)
+
+        monkeypatch.setattr(agent, '_retain_reason_completion', disconnect_before_receipt)
         with pytest.raises(KeyboardInterrupt):
             cli._dispatch(command)
-        before = len(coding), len(graphs), len(judgments)
-        assert before[:2] == (3, 3)
+        assert research == ['delegate_research']
+        command.action = 'resume'
     if scenario == 'integrity':
         native_review = rsi_campaign.review_candidate
 
@@ -271,11 +362,39 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
     base = study_directory(root)
     result = cli._dispatch(Namespace(action='verify', root=root))
     before = len(research), len(coding), len(graphs), len(judgments)
+    assert cli._dispatch(Namespace(action='status', root=root)) == status
     assert cli._dispatch(command) == status
+    if runner == 'langgraph':
+        assert status['workflow']['runner'] == 'langgraph'
+        assert status['workflow']['operator_interrupts'] == []
+        checkpoint = study_directory(root) / 'rsi-workflow-v1.sqlite'
+        assert checkpoint.stat().st_mode & 0o077 == 0
+        with closing(sqlite3.connect(f'{checkpoint.as_uri()}?mode=ro', uri=True)) as database:
+            namespaces = database.execute('SELECT DISTINCT checkpoint_ns FROM checkpoints').fetchall()
+        assert all(namespace == '' or namespace.startswith('research_team:') for namespace, in namespaces)
+        checkpoint.rename(checkpoint.with_suffix('.retained-sqlite'))
+        assert cli._dispatch(Namespace(action='verify', root=root)) == result
+    if scenario in ('reason_receipt', 'research_pause', 'uncertain_reason'):
+        assert research.count('delegate_research') == 2
+    if scenario == 'uncertain_reason':
+        assert len(uncertain) == 1
+        assert read_record(study_directory(root) / 'turns/000000/outcome.json')['status'] == 'provider_attempt_unavailable'
     assert before == (len(research), len(coding), len(graphs), len(judgments))
     assert 'development_commission' not in spec.operations
     assert not list((root / 'v5-cases').glob('*/request.json'))
     assert not list((base / 'capacity').glob('case-*.json'))
+    if scenario == 'cancel_after_baseline':
+        assert status['terminal']['reason'] == 'owner_cancelled'
+        assert before_cancel == (len(research), len(coding), len(graphs), len(judgments))
+        assert result['fixed_baseline']['state'] == 'complete'
+        assert not result['rounds']
+        return
+    if scenario == 'cancel_after_promotion':
+        assert status['terminal']['reason'] == 'owner_cancelled'
+        assert before_cancel == (len(research), len(coding), len(graphs), len(judgments))
+        assert len(result['campaign']['cycles']) == 2
+        assert result['campaign']['incumbent'] == result['promotions'][0]['to']
+        return
     if scenario == 'cancel':
         assert status['terminal']['reason'] == 'owner_cancelled'
         assert graphs == [baseline]
@@ -283,6 +402,10 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
     if scenario in ('decline', 'deadline'):
         assert status['terminal']['reason'] == ('no_useful_action' if scenario == 'decline' else 'limits_reached')
         assert not result['rounds']
+        if runner == 'langgraph' and scenario == 'decline':
+            (base / 'fixed-baseline' / 'baseline-result.json').unlink()
+            with pytest.raises(FileNotFoundError):
+                cli._dispatch(Namespace(action='verify', root=root))
         return
     if retained_campaign:
         assert all(row['hypothesis_disposition'] == 'untested' for row in result['campaign']['cycles'])
@@ -360,6 +483,21 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario):
     reviewed.write_text(json.dumps(read_record(reviewed) | {'review': '0' * 64}))
     with pytest.raises(JournalIntegrityError, match='sealed independent Campaign Implementation Review'):
         cli._dispatch(Namespace(action='verify', root=root))
+
+
+def _interrupt_publication(monkeypatch, module, filename):
+    publish = module.put_record
+    interrupted = False
+
+    def disconnect(path, record):
+        nonlocal interrupted
+        if not interrupted and path.name == filename:
+            interrupted = True
+            path.parent.mkdir(parents=True, exist_ok=True)
+            raise KeyboardInterrupt
+        return publish(path, record)
+
+    monkeypatch.setattr(module, 'put_record', disconnect)
 
 
 def _exercise_progress_relay(monkeypatch, mark_coding_attempt):
@@ -471,7 +609,7 @@ def _prepare_retained_campaign(root, tmp_path, scope, custody, source, original_
     remaining = available(root, source)
     attempts = remaining.attempts if correction else 100
     usd = remaining.usd if correction else 20
-    _authorization(target, policy, reasoning_profile=DIRECT_PROFILE, attempts=attempts, max_usd=str(usd),
-                   provider_limits=ProviderLimits(deepseek=usd), deadline=None,
-                   dispatch_window_seconds=11_000 if correction else 12_000)
+    _authorization(target, policy, reasoning_profile=DIRECT_PROFILE, rsi_runner=source.spec.rsi_runner,
+                   attempts=attempts, max_usd=str(usd), provider_limits=ProviderLimits(deepseek=usd),
+                   deadline=None, dispatch_window_seconds=11_000 if correction else 12_000)
     return target

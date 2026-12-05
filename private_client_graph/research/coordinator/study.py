@@ -1120,7 +1120,7 @@ def _rsi_result(root: Path, path: Path, owner, plan: RoundPlan, snapshot: str,
     return result
 
 
-def _verified_fixed_baseline(root: Path, directory: Path, owner: StudyPlan) -> dict:
+def _verified_fixed_baseline(root: Path, directory: Path, owner: StudyPlan, *, publishing: bool = False) -> dict:
     policy = owner.spec.rsi_study
     assert policy is not None and policy.live is not None
     baseline = directory / 'fixed-baseline'
@@ -1132,7 +1132,7 @@ def _verified_fixed_baseline(root: Path, directory: Path, owner: StudyPlan) -> d
     if (publication.admission != runtime_digest(runtime) or publication.snapshot != policy.fixed_snapshot
             or binding.request.protected_rsi_graph != record['publication'] or binding.request.rsi_pair):
         raise JournalIntegrityError('The independent baseline differs from the sealed architecture or roster')
-    if read_record(baseline / 'baseline-result.json') != report:
+    if not publishing and read_record(baseline / 'baseline-result.json') != report:
         raise JournalIntegrityError('The independent baseline differs from canonical replay')
     return report
 
@@ -1272,9 +1272,13 @@ def verify_study(root: Path) -> dict:
                 retained_path = run.parent / 'result.json'
                 if retained_path.exists() and read_record(retained_path) != report:
                     raise JournalIntegrityError('Fixed Evaluation differs from canonical replay')
-            baseline = directory / 'fixed-baseline' / 'baseline-run.json'
-            if baseline.exists():
-                result['fixed_baseline'] = _verified_fixed_baseline(root, directory, grant)
+            baseline = directory / 'fixed-baseline'
+            has_baseline_result = (baseline / 'baseline-result.json').exists()
+            if (baseline / 'baseline-run.json').exists() or has_baseline_result:
+                publishing = (grant.spec.rsi_runner == 'langgraph' and not has_baseline_result
+                              and status['terminal'] is None and not status['rounds']
+                              and not any((directory / 'turns').glob('*/request.json')))
+                result['fixed_baseline'] = _verified_fixed_baseline(root, directory, grant, publishing=publishing)
         if live and live.campaign:
             from .rsi_campaign_replay import verify_campaign
 
