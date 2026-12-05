@@ -28,7 +28,7 @@ from private_client_graph.research.live_accounting import (
     benchmark_stage_grant, initialize_task, is_graph_attempt, read_task, task_lock, task_state,
 )
 from private_client_graph.research.retained_inputs import value_digest
-from private_client_graph.rsi.contracts import CodingProfile
+from private_client_graph.rsi.contracts import CODING_CALLS, LEGACY_CODING_SECONDS, CodingProfile
 from private_client_graph.rsi.live_authority import allowance, runtime_commitments
 
 from .deepseek_reasoning import DIRECT_PROFILE, DIRECT_PROVIDER, DIRECT_ROUTE, DirectReasoningProfile, direct_reasoning_cost
@@ -107,6 +107,7 @@ class StudySpec(Contract):
     require_preservation: bool = False
     rsi_recorded: RsiRecordedGrant | None = Field(default=None, exclude_if=lambda value: value is None)
     rsi_implementation: RsiImplementationGrant | None = Field(default=None, exclude_if=lambda value: value is None)
+    coding_only_root: Path | None = Field(default=None, exclude_if=lambda value: value is None)
     rsi_study: RsiStudyPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
     provider_limits: ProviderLimits | None = Field(default=None, exclude_if=lambda value: value is None)
     staged_case_capacity: bool = Field(default=False, exclude_if=lambda value: not value)
@@ -120,6 +121,19 @@ class StudySpec(Contract):
     def check_window(self):
         if self.rsi_runner == 'langgraph' and (self.rsi_study is None or self.rsi_study.live is None):
             raise ValueError('The LangGraph runner requires a fixed-development RSI grant')
+        if self.rsi_study and self.rsi_study.coding_harness == 'deep-agents' and self.rsi_runner != 'langgraph':
+            raise ValueError('Deep Agents research requires the LangGraph runner')
+        if self.coding_only_root and (self.rsi_implementation is None or self.rsi_study or self.rsi_recorded
+                                    or self.approved_history or self.case_policy or self.extended_case_limits
+                                    or self.standalone_execution or self.standalone_tools or self.precommitment
+                                    or self.provider_limits != ProviderLimits(deepseek=self.max_usd)):
+            raise ValueError('Coding-only authority requires a single implementation and DeepSeek-only limits')
+        if self.rsi_implementation and not self.coding_only_root and (
+                self.rsi_implementation.attempts > CODING_CALLS
+                or self.rsi_implementation.request.resources.seconds > LEGACY_CODING_SECONDS):
+            raise ValueError('Expanded coding capacity requires a coding-only grant')
+        if self.coding_only_root and self.coding_only_root != self.coding_only_root.resolve():
+            raise ValueError('Freeze an absolute, canonical root for each coding-only grant')
         if (self.deadline is None) == (self.dispatch_window_seconds is None):
             raise ValueError('Choose one absolute deadline or an authorization-relative dispatch window')
         if (self.reasoning_profile == DIRECT_PROFILE
@@ -184,7 +198,7 @@ class StudyPlan(Contract):
     @property
     def interpretation(self) -> Budget:
         policy = self.spec.rsi_study
-        if policy and policy.live and policy.live.confirmed_execution:
+        if self.spec.coding_only_root or (policy and policy.live and policy.live.confirmed_execution):
             return Budget()
         if policy and policy.live and policy.live.campaign:
             count = policy.live.campaign.interpretation_requests
@@ -219,7 +233,7 @@ def preview_study(spec: StudySpec) -> StudyPlan:
     if spec.rsi_study:
         spec = _rsi_study_spec(spec)
     fixed = spec.rsi_study is not None and spec.rsi_study.mode == 'fixed'
-    standard, extended = (None, None) if fixed or spec.precommitment else _commissioning_plans(spec)
+    standard, extended = (None, None) if fixed or spec.precommitment or spec.coding_only_root else _commissioning_plans(spec)
     if standard is not None:
         spec = spec.model_copy(update={'case_policy': standard.request})
     for reference in spec.approved_history:
@@ -243,12 +257,15 @@ def preview_study(spec: StudySpec) -> StudyPlan:
     if spec.rsi_implementation:
         if spec.rsi_implementation.test_authority is None:
             raise ValueError('Native RSI implementation requires precommitted trusted test authority')
-        plan = plan.model_copy(update={
-            'operations': (*plan.operations, 'rsi_live_implementation'),
-            'rsi_runtime': runtime_commitments(),
-        })
+        implementation = implementation_budget(spec.rsi_implementation.attempts, spec.rsi_implementation.request.coding_profile)
+        operations = ('rsi_live_implementation',) if spec.coding_only_root else (*plan.operations, 'rsi_live_implementation')
+        plan = plan.model_copy(update={'operations': operations, 'rsi_runtime': runtime_commitments()})
+        if spec.coding_only_root:
+            if spec.budget != implementation:
+                raise ValueError('Coding-only authority must exactly fund its approved request envelope')
+            return plan
         selection = Budget(attempts=1, usd=plan.route.reservation)
-        if not (implementation_budget(spec.rsi_implementation.attempts, spec.rsi_implementation.request.coding_profile) + selection + plan.interpretation).fits(spec.budget):
+        if not (implementation + selection + plan.interpretation).fits(spec.budget):
             raise ValueError('Study capacity must cover the RSI implementation, tool selection and protected interpretation')
     if spec.rsi_study:
         operations = tuple(operation for operation in plan.operations
@@ -434,6 +451,17 @@ def _resolved_deadline(spec: StudySpec, authorized_at: datetime) -> datetime:
 
 def verify_study_inputs(root: Path, plan: StudyPlan):
     """Verify live fixed custody before claiming authority."""
+    if plan.spec.coding_only_root:
+        from .rsi_implementation import check_implementation_inputs
+
+        grant = plan.spec.rsi_implementation
+        assert grant is not None
+        root = root.resolve()
+        candidate = grant.repository.resolve()
+        if root != plan.spec.coding_only_root or root.is_relative_to(candidate) or candidate.is_relative_to(root):
+            raise ValueError('Use the frozen coding-only root outside the candidate repository')
+        check_implementation_inputs(grant, plan)
+        return None
     policy = plan.spec.rsi_study
     recovery = policy.live.baseline_recovery if policy is not None and policy.live is not None else None
     if policy is not None and policy.live is not None:
@@ -531,6 +559,8 @@ def open_grant(root: Path) -> tuple[StudyPlan, str]:
     plan = StudyPlan.model_validate(record['plan'])
     if record['digest'] != plan.digest:
         raise ValueError('Retained study grant differs from its approved commitment')
+    if plan.spec.coding_only_root and root.resolve() != plan.spec.coding_only_root:
+        raise JournalIntegrityError('The coding-only grant was moved outside its frozen execution root')
     policy = plan.spec.rsi_study
     if policy and policy.live and policy.live.campaign and root.resolve() != policy.live.campaign.root:
         raise JournalIntegrityError('The campaign grant was moved outside its frozen execution root')
@@ -669,6 +699,8 @@ def _check_operation(plan: StudyPlan, kind: OperationKind, key: str, bound: Budg
         raise CapacityError('This study can reserve only approved development operations')
     if plan.spec.precommitment and kind != 'reasoning':
         raise CapacityError('The precommitment checkpoint authorizes reasoning only')
+    if plan.spec.coding_only_root and (kind, key) != ('rsi_implementation', RSI_IMPLEMENTATION):
+        raise CapacityError('Coding-only authority permits exactly one implementation operation')
     policy = plan.spec.rsi_study
     if policy and policy.live and policy.live.decision_continuation:
         baseline_key = value_digest([plan.digest, 'fixed-semantic', policy.baseline])[:32]
@@ -1046,6 +1078,8 @@ def _check_reserved_authority(ledger: Path, plan: StudyPlan) -> None:
     confirmed = policy.live.confirmed_execution if policy and policy.live else None
     if confirmed and reason is not None:
         raise JournalIntegrityError('Confirmed execution cannot hold reasoning authority')
+    if plan.spec.coding_only_root and reason is not None:
+        raise JournalIntegrityError('Coding-only authority cannot hold reasoning authority')
     reason_keys = set()
     for path in (base / 'capacity').glob('*.json'):
         entry = read_record(path)
@@ -1056,6 +1090,8 @@ def _check_reserved_authority(ledger: Path, plan: StudyPlan) -> None:
             _check_operation(plan, kind, path.stem, Budget.model_validate(entry['bound']))
         if plan.spec.precommitment and kind != 'reasoning':
             raise JournalIntegrityError('The precommitment checkpoint retained a non-reasoning reservation')
+        if plan.spec.coding_only_root and (kind, path.stem) != ('rsi_implementation', RSI_IMPLEMENTATION):
+            raise JournalIntegrityError('Coding-only grant retained capacity outside its implementation authority')
         if plan.spec.provider_limits is not None:
             if 'provider' not in entry or kind not in OPERATION_PROVIDER or entry['provider'] != _operation_provider(plan, kind):
                 raise JournalIntegrityError('Capacity commitment differs from the operation provider')

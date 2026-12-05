@@ -19,7 +19,7 @@ from private_client_graph.research.evidence_stage import AGENT_OUTPUT_LIMIT
 from private_client_graph.research.provider import invoke_deepseek
 
 from .agent import run_study
-from .authority import REPOSITORY, StudySpec, authorize_study, dispatch_deadline, open_grant, preview_study, verify_study_inputs
+from .authority import REPOSITORY, RSI_IMPLEMENTATION, StudySpec, authorize_study, dispatch_deadline, open_grant, preview_study, verify_study_inputs
 from .deepseek_reasoning import DeepSeekReasoning
 from .rsi_implementation import ImplementationTransport, coding_status
 from .rsi_live_graphs import LiveGraphTransport
@@ -53,7 +53,7 @@ def _dispatch(args: argparse.Namespace) -> dict:
         if args.action == 'preflight':
             plan = preview_study(spec)
             policy = plan.spec.rsi_study
-            if policy and policy.live and (policy.live.confirmed_execution or policy.live.campaign):
+            if spec.coding_only_root or (policy and policy.live and (policy.live.confirmed_execution or policy.live.campaign)):
                 verify_study_inputs(args.root, plan)
         else:
             _clean_checkout()
@@ -73,8 +73,9 @@ def _dispatch(args: argparse.Namespace) -> dict:
     if resume and plan.spec.rsi_runner != 'langgraph':
         raise ValueError('Use run to continue a native study')
     env_file = getattr(args, 'env_file', REPOSITORY / '.env').expanduser().absolute()
-    if plan.spec.rsi_study is not None:
-        candidate = plan.spec.rsi_study.repository.resolve()
+    candidate_policy = plan.spec.rsi_study or plan.spec.rsi_implementation
+    if candidate_policy is not None:
+        candidate = candidate_policy.repository.resolve()
         if any(path.is_relative_to(candidate) for path in (env_file, env_file.resolve())):
             raise ValueError('Provider credentials must stay outside the candidate checkout')
     router_key, deepseek_key = _provider_keys(env_file)
@@ -84,15 +85,15 @@ def _dispatch(args: argparse.Namespace) -> dict:
         return run_study(args.root, reason=OpenRouter(router_key), case_provider=_disabled_checkpoint_dispatch,
                          candidate=_disabled_checkpoint_dispatch)
     fixed = plan.spec.rsi_study is not None and plan.spec.rsi_study.live is not None
-    direct_reasoning = plan.reasoning_provider == 'deepseek'
-    if not deepseek_key or (not router_key and (not direct_reasoning or not fixed)):
+    direct_reasoning = plan.reasoning_provider == 'deepseek' or plan.spec.coding_only_root
+    if not deepseek_key or (not router_key and not (plan.spec.coding_only_root or direct_reasoning and fixed)):
         raise ValueError('Authorized execution requires credentials for each enabled provider')
     with httpx.Client(transport=httpx.HTTPTransport(retries=0, trust_env=False), trust_env=False) as client:
         transport = ImplementationTransport(client, deepseek_key) if fixed or plan.spec.rsi_implementation else None
         live_graphs = LiveGraphTransport(client, deepseek_key) if fixed else None
         reason = DeepSeekReasoning(client, deepseek_key) if direct_reasoning else OpenRouter(router_key)
         status = run_study(args.root, reason=reason,
-                         case_provider=_disabled_case_generation if fixed else CaseOpenRouter(router_key),
+                         case_provider=_disabled_case_generation if fixed or plan.spec.coding_only_root else CaseOpenRouter(router_key),
                          candidate=partial(invoke_deepseek, api_key=deepseek_key, max_output_tokens=AGENT_OUTPUT_LIMIT),
                          api_key=deepseek_key, rsi_transport=transport, rsi_graphs=live_graphs,
                          candidate_diff_review=_review_admitted_diff if sys.stdin.isatty() else None,
@@ -102,7 +103,10 @@ def _dispatch(args: argparse.Namespace) -> dict:
 
 def _operator_status(root: Path, status: dict) -> dict:
     plan, _ = open_grant(root)
-    if plan.spec.rsi_runner == 'langgraph':
+    if plan.spec.coding_only_root:
+        status['coding'] = coding_status(root, study_directory(root), plan, RSI_IMPLEMENTATION)
+        status['dispatch_deadline'] = dispatch_deadline(root, plan).isoformat()
+    elif plan.spec.rsi_runner == 'langgraph':
         from .rsi_workflow import workflow_status
 
         directory = study_directory(root)

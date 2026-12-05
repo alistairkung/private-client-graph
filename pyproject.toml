@@ -31,6 +31,9 @@ dependencies = [
   "pyyaml>=6,<7",
 ]
 
+[project.optional-dependencies]
+rsi-sdk = ["deepagents==0.7.20"]
+
 [dependency-groups]
 dev = [
   "httpx>=0.28,<1",
