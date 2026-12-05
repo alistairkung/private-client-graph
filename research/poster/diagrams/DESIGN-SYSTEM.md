@@ -1,8 +1,8 @@
-# PCG diagram design system · proposal
+# PCG diagram design system
 
 The editorial Flow-led poster and its Section I module set the visual reference. Public Sans, Forest & Chalk, pale Evidence tones and restrained rules carry from the poster into the figures. [Poster tokens](../design-exploration/tokens.css) · [Shared diagram tokens](diagram-tokens.json) · [Architecture pilots](architecture/pilots/README.md)
 
-This proposal is piloted on the Baseline-to-Dense architecture only. Treat the current framework, diagram set and practitioner workflow strip as the technical baseline for later adoption.
+The Editorial lanes treatment is the approved visual foundation for the remaining poster diagrams. The existing diagram wireframes remain the technical references for each later redesign.
 
 ## Visual conventions
 
@@ -40,4 +40,4 @@ This proposal is piloted on the Baseline-to-Dense architecture only. Treat the c
 | [Recursive Self-Improvement](methodology/autonomous-architecture-research.svg) | Keep candidate execution, protected evaluation and trust boundaries distinct. |
 | [Integrated future state](methodology/integrated-future-state.svg) | Preserve the proposed status, protected evaluation and independent human approval. |
 
-The standalone Section I practitioner workflow remains the existing draft. Its adoption of the eventual icon and arrow tokens is deferred to the selection decision.
+The standalone Section I practitioner workflow uses the existing outline icons and thin arrows.

@@ -1,6 +1,6 @@
 # Section I architecture · Editorial lanes selected
 
-The approved [technical wireframe](../pcg-architecture.svg) remains the source of record. The two pilots use the same [proposed design tokens](../../diagram-tokens.json) and fit the same 793 × 305 mm Section I composition. Both occupy its existing 102 mm-high architecture image area with the screenshot, workflow and caption preserved. [Proposed design system](../../DESIGN-SYSTEM.md)
+The approved [technical wireframe](../pcg-architecture.svg) remains the source of record. Both treatments use the [shared diagram tokens](../../diagram-tokens.json) and fit the same 102 mm-high architecture area in the 793 × 305 mm Section I proof. Editorial lanes is the approved visual foundation for the remaining diagrams. [Diagram design system](../../DESIGN-SYSTEM.md)
 
 | Treatment | Art in the 793 mm band | Editable diagram and PNG | Integrated Section I proof |
 | --- | ---: | --- | --- |

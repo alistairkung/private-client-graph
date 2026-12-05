@@ -7,7 +7,7 @@ body {
   background: var(--paper);
 }
 
-h1, h2, p, figure { margin: 0; }
+h1, h2, h3, p, figure { margin: 0; }
 
 .sheet {
   width: var(--sheet-width);
@@ -43,21 +43,30 @@ h1, h2, p, figure { margin: 0; }
 
 .hero {
   display: grid;
-  grid-template-columns: 240mm minmax(0, 1fr);
-  column-gap: 14mm;
-  align-items: start;
+  grid-template-columns: 287mm minmax(0, 1fr);
+  column-gap: 11mm;
+  align-items: center;
 }
 
-.context { display: grid; gap: 5mm; padding-block-start: .8mm; }
+.context { display: grid; gap: 2.4mm; }
 .context h2 {
   color: var(--forest);
-  font-size: 25pt;
+  font-size: 23pt;
   font-weight: 600;
-  line-height: 1.1;
-  letter-spacing: -.018em;
-  margin-block-end: 1.2mm;
+  line-height: 1.05;
+  letter-spacing: -.026em;
+  margin-block-end: .8mm;
 }
-.context p { max-width: 62ch; }
+.context p { font-size: 20pt; line-height: 1.11; }
+.context .context-note { color: var(--muted); font-size: 15.5pt; line-height: 1.15; }
+
+.screenshot {
+  --capture-gap: 10mm;
+  display: grid;
+  grid-template-columns: 179mm minmax(0, 1fr);
+  gap: var(--capture-gap);
+  align-items: start;
+}
 
 .screenshot h2 {
   color: var(--forest);
@@ -72,18 +81,27 @@ h1, h2, p, figure { margin: 0; }
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-s);
-  margin-block-end: 1.6mm;
 }
 .capture-title p { font-size: 17pt; color: var(--muted); }
 
-.capture-panes {
-  display: grid;
-  grid-template-columns: 145mm minmax(0, 1fr);
-  gap: 4mm;
-  align-items: center;
-  background: var(--chalk);
-  padding: 2mm;
-  border: .4mm solid var(--rule);
+.capture-detail { padding-block-start: 6mm; }
+
+.evidence-pair { margin-block-start: 13mm; }
+.evidence-pair h3 {
+  position: relative;
+  margin-block-end: 3mm;
+  color: var(--forest);
+  font-size: 24pt;
+  font-weight: 600;
+  line-height: 1.1;
+}
+.evidence-pair h3::before {
+  position: absolute;
+  inset-inline-start: calc(-1 * var(--capture-gap));
+  inset-block-start: 50%;
+  width: calc(var(--capture-gap) - 2mm);
+  border-block-start: .4mm solid var(--action);
+  content: "";
 }
 
 .capture-pane {
@@ -92,7 +110,7 @@ h1, h2, p, figure { margin: 0; }
   aspect-ratio: var(--crop-ratio);
   background: var(--paper);
 }
-.capture-pane + .capture-pane { width: 320mm; justify-self: center; }
+.capture-graph { outline: .4mm solid var(--rule); outline-offset: -.4mm; }
 .capture-pane img {
   position: absolute;
   display: block;

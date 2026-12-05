@@ -4,21 +4,23 @@
 
 ## Proposed allocation
 
-The standalone canvas is **793 × 305 mm**. It fits the working A0 grid between its 24 mm outer side margins. The current poster allocates 182 mm from the start of Act I to the end of its architecture region. This draft adds 123 mm to that allocation. At about 26% of the 1,156 mm editorial height from the top of the masthead to the footer rule, it exceeds the 18–22% starting range. The extra height preserves native screenshot detail, room for the three context blocks and a readable architecture diagram. Assembly will need to rebalance the remaining acts against that additional 123 mm. [Existing A0 grid](../../design-exploration/layouts.json)
+The standalone canvas is **793 × 305 mm**. It fits the working A0 grid between its 24 mm outer side margins. The current full-poster mockup allocates 182 mm from the start of Act I to the end of its architecture region. Assembly will need to rebalance the remaining acts against the additional 123 mm in this standalone proof. [Existing A0 grid](../../design-exploration/layouts.json)
 
 | Region | Width × height | Treatment |
 | --- | ---: | --- |
 | Act heading | 793 × 23 mm | Same rule, numerals and baseline as the Flow-led act headings |
-| Practitioner story and screenshot | 793 × 122 mm | 240 mm for context, a 14 mm gutter and 539 mm for the captured application |
+| Practitioner story and screenshot | 793 × 122 mm | 287 mm for context, an 11 mm gutter and 495 mm for the paired crops |
 | Workflow | 793 × 24 mm | Compact icons and labels between two thin rules |
 | Architectural evolution | 793 × 124 mm | Full-width band with the Editorial lanes SVG at 766 × 102 mm |
 | Gaps between regions | 4 mm each | Space beyond the module comes from the parent poster grid |
 
-Editorial lanes fills about 97% of the available width. The diagram’s component names print at about 22 pt and its pattern annotations at 15 pt. Small details in the application screenshot remain for close reading, at approximately 10–11 pt.
+Editorial lanes fills about 97% of the available width. The diagram’s component names print at about 22 pt and its pattern annotations at 15 pt. The relationship graph prints at 179 mm wide, up from 145 mm in the earlier proof.
 
 ## Visual and scientific rationale
 
-The upper row reads from the adviser's problem to the product and the practitioner decision. The graph and the exact highlighted passage are the principal visual pair. The strip distinguishes acquiring Sources, creating a Matter Proposal, inspecting exact Evidence and confirming the proposal. The architecture uses the application's pale paper surfaces, restrained outlines and deep teal for the practitioner's decision. An unfilled outline highlights the Dense RAG pilot lane. Its caption identifies Dense RAG as an opt-in synthetic pilot and single-pass analysis as the standard default. [Editable figure](../../diagrams/architecture/pilots/editorial-lanes.svg) · [Dense integration status](../../../../docs/workflows/live-dense-rag-integration.md)
+The introduction follows the covering lawyer’s need to understand an unfamiliar Matter, from client continuity to documentary verification. The motivation follows *Private Client Graph — Project Planning*, revised v2, Q2–Q5. The short practitioner note paraphrases the single qualitative interview reported in Q5 and Q8.
+
+The selected graph edge and highlighted Source passage are paired by the editorial relationship label. The workflow strip distinguishes acquiring Sources, creating a Matter Proposal, inspecting exact Evidence and confirming the proposal. The approved Editorial lanes figure retains its original footprint and caption identifying Dense RAG as an opt-in synthetic pilot. [Editable figure](../../diagrams/architecture/pilots/editorial-lanes.svg) · [Dense integration status](../../../../docs/workflows/live-dense-rag-integration.md)
 
 **Gather Sources** covers PDF intake and the separate synthetic Workspace pilot. Workspace discovery uses direct Google APIs. Remote MCP is a future evaluation. **Review and confirm** follows the actual `Confirm proposal` action and is the point marked **Human in the Loop**. [Workspace pilot boundary](../../../../docs/workflows/workspace-pilot.md) · [Professional confirmation](../../../../docs/adr/0006-require-professional-confirmation-before-current-matter-state.md)
 
@@ -34,8 +36,8 @@ The crop rectangles are recorded in [content.json](content.json), in source pixe
 | --- | ---: |
 | Act heading / numeral / secondary heading | 54 / 46 / 24 pt |
 | Architecture heading | 31 pt |
-| Context headings / context body | 25 / 22 pt |
-| Captured Matter title / scope and captions | 26 / 17 pt |
+| Context headings / context body / interview note | 23 / 20 / 15.5 pt |
+| Captured Matter title / relationship label / scope and captions | 26 / 24 / 17 pt |
 | Workflow heading / step / supporting text | 23 / 20 / 16 pt |
 
 The section imports the poster’s [Public Sans and Forest & Chalk tokens](../../design-exploration/tokens.css). The printed PDF retains vector text, icons and architecture artwork. The authentic screenshot is raster.

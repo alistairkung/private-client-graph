@@ -17,26 +17,32 @@ ICONS = {
 }
 
 
+def crop_markup(capture, region):
+    width, height = capture["source_px"]
+    crop = capture[region]
+    x1, y1, x2, y2 = crop["box_px"]
+    if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
+        raise ValueError(f"Crop outside the source capture: {crop['box_px']}")
+    crop_w, crop_h = x2 - x1, y2 - y1
+    style = (
+        f"--crop-ratio: {crop_w} / {crop_h}; --crop-scale: {100 * width / crop_w:.6f}%; "
+        f"--crop-left: {-100 * x1 / crop_w:.6f}%; --crop-top: {-100 * y1 / crop_h:.6f}%"
+    )
+    return (f'<div class="capture-pane capture-{region}" style="{style}">'
+            f'<img src="{escape(capture["path"])}" alt="{escape(crop["alt"])}"></div>')
+
+
 def screenshot_markup(data):
-    width, height = data["source_px"]
-    panes = []
-    for item in data["crops"]:
-        x1, y1, x2, y2 = item["box_px"]
-        if not (0 <= x1 < x2 <= width and 0 <= y1 < y2 <= height):
-            raise ValueError(f"Crop outside the source capture: {item['box_px']}")
-        crop_w, crop_h = x2 - x1, y2 - y1
-        style = (
-            f"--crop-ratio: {crop_w} / {crop_h}; --crop-scale: {100 * width / crop_w:.6f}%; "
-            f"--crop-left: {-100 * x1 / crop_w:.6f}%; --crop-top: {-100 * y1 / crop_h:.6f}%"
-        )
-        panes.append(
-            f'<div class="capture-pane" style="{style}">'
-            f'<img src="{escape(data["path"])}" alt="{escape(item["alt"])}"></div>'
-        )
-    return f"""<figure class="screenshot">
-  <div class="capture-title"><h2>{escape(data["title"])}</h2><p>{escape(data["scope"])}</p></div>
-  <div class="capture-panes">{"".join(panes)}</div>
-  <figcaption>{escape(data["caption"])}</figcaption>
+    return f"""<figure class="screenshot" aria-labelledby="capture-title">
+  {crop_markup(data, "graph")}
+  <div class="capture-detail">
+    <div class="capture-title"><h2 id="capture-title">{escape(data["title"])}</h2><p>{escape(data["scope"])}</p></div>
+    <figure class="evidence-pair" aria-labelledby="selected-relationship">
+      <h3 id="selected-relationship">{escape(data["relationship"])}</h3>
+      {crop_markup(data, "evidence")}
+      <figcaption>{escape(data["caption"])}</figcaption>
+    </figure>
+  </div>
 </figure>"""
 
 
@@ -73,7 +79,10 @@ def build(data):
 <main class="sheet">
   <header class="act" data-region="Act heading"><h1><span>I</span>{escape(data["title"])}</h1><p>{escape(data["subtitle"])}</p></header>
   <div class="hero" data-region="Practitioner story and screenshot">
-    <div class="context">{copy}</div>
+    <div class="context">
+      {copy}
+      <p class="context-note">{escape(data["context_note"])}</p>
+    </div>
     {screenshot_markup(data["screenshot"])}
   </div>
   <section class="workflow" data-region="Practitioner workflow">{workflow_markup(data["workflow"])}</section>

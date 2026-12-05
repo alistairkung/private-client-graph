@@ -4,34 +4,34 @@
   "subtitle": "An agentic FinTech application",
   "context": [
     {
-      "heading": "The practitioner problem",
-      "text": "Private-client advisers reconstruct family and trust relationships from fragmented documentary records."
+      "heading": "The challenge of client continuity",
+      "text": "Private-client lawyers frequently cover colleagues’ client meetings, requiring them to reconstruct unfamiliar family and trust relationships from extensive documentary records. Clients expect a seamless handover, and appearing underprepared can undermine confidence in the entire advisory team."
     },
     {
-      "heading": "Our solution",
-      "text": "Private Client Graph (PCG) uses agentic AI to analyse Sources and build an interactive graph that links proposed relationships to documentary Evidence."
+      "heading": "From documents to understanding",
+      "text": "Private Client Graph (PCG) uses agentic AI to transform fragmented Matter files into an interactive graph of family and trust relationships, helping lawyers quickly establish client context before a meeting."
     },
     {
-      "heading": "Human review",
-      "text": "Practitioners inspect the graph alongside exact Source passages and decide whether to confirm the Matter Proposal."
+      "heading": "Trust through Evidence",
+      "text": "Rather than relying on an unsupported AI summary, practitioners can trace proposed relationships to exact documentary passages, verify their accuracy and retain professional judgement over the resulting graph."
     }
   ],
+  "context_note": "In one project planning interview, a lawyer noted that missed context can make completed work look unfinished.",
   "screenshot": {
     "path": "../../../../docs/artifacts/ui-consolidation/practitioner-evidence-desktop.png",
     "source_px": [1512, 982],
     "title": "Evergreen Family Trust",
     "scope": "Synthetic Current Matter",
-    "caption": "Two crops from the same capture. The selected Parent of relationship links Alice Chen to Bob Chen and is backed by the highlighted passage.",
-    "crops": [
-      {
-        "box_px": [195, 280, 887, 737],
-        "alt": "Family and trust graph with the Parent of relationship from Alice Chen to Bob Chen selected."
-      },
-      {
-        "box_px": [955, 358, 1506, 452],
-        "alt": "Attendance note with the exact passage highlighted: Alice Chen confirmed that Alice Chen and David Chen are the parents of Bob Chen."
-      }
-    ]
+    "relationship": "Alice Chen is Bob Chen’s parent",
+    "caption": "Exact Evidence from Attendance Note – Meeting with Alice Chen",
+    "graph": {
+      "box_px": [184, 274, 898, 753],
+      "alt": "Five-entity family and trust graph with the Parent of relationship from Alice Chen to Bob Chen selected."
+    },
+    "evidence": {
+      "box_px": [961, 364, 1480, 446],
+      "alt": "Highlighted passage: Alice Chen confirmed that Alice Chen and David Chen are the parents of Bob Chen."
+    }
   },
   "workflow": {
     "heading": "Practitioner workflow",
