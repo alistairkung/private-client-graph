@@ -13,9 +13,11 @@ from deepagents import create_deep_agent
 from deepagents.backends import CompositeBackend, FilesystemBackend
 from deepagents.middleware.summarization import SummarizationMiddleware
 from langchain.agents.middleware import TodoListMiddleware, wrap_model_call, wrap_tool_call
+from langchain_core.runnables import RunnableConfig
 from langchain_core.messages import HumanMessage, ToolMessage
 from langchain_core.tools import tool
 from langchain_deepseek import ChatDeepSeek
+from langgraph.checkpoint.memory import InMemorySaver
 from langsmith import tracing_context
 from openai import OpenAIError
 from pydantic import Field, SecretStr
@@ -24,9 +26,10 @@ from typing import Annotated
 from private_client_graph.research.artifacts import BudgetExceeded
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError
 
-from .contracts import ImplementationRequest
+from .contracts import ImplementationRequest, ImplementationRfi
 from .deepseek_relay import URL
 from .opencode import CodingRun, LiveCompletion, _stream, _workspace_revision
+from .rfi import AskResearch
 from .sandbox import Sandbox
 from .sdk_workspace import SdkWorkspace
 
@@ -34,18 +37,18 @@ _SUMMARY_TRIGGER = 9_000
 _SUMMARY_KEEP = 3_000
 _READS = {'ls', 'glob', 'grep', 'read_file'}
 _WRITES = {'edit_file', 'write_file'}
-SDK_TOOLS = _READS | _WRITES | {'write_todos', 'verify_workspace', 'report_blocker'}
+SDK_TOOLS = _READS | _WRITES | {'write_todos', 'verify_workspace', 'report_blocker', 'request_information'}
 
 
 def run_deep_agents(sandbox: Sandbox, request: ImplementationRequest, fixtures: list[dict],
-                    deadline: float, live: LiveCompletion | None) -> CodingRun:
+                    deadline: float, live: LiveCompletion | None, *, ask_research: AskResearch | None = None) -> CodingRun:
     if version('deepagents') != '0.7.20':
         raise ValueError('The approved Deep Agents runtime is 0.7.20')
     run = CodingRun([], [], [uuid4().hex], [])
     session = _Session(sandbox, request, fixtures, deadline, live, run)
     with TemporaryDirectory(prefix='rsi-sdk-context-') as scratch, tracing_context(enabled=False):
         try:
-            session.run_agent(Path(scratch))
+            session.run_agent(Path(scratch), ask_research)
         except (BudgetExceeded, OpenAIError, OSError, ValueError) as error:
             if isinstance(error, JournalIntegrityError):
                 raise
@@ -77,7 +80,7 @@ class _Session:
         self.revision: str | None = None
         self.verified_revision: str | None = None
 
-    def run_agent(self, scratch: Path) -> None:
+    def run_agent(self, scratch: Path, ask_research: AskResearch | None) -> None:
         backend = CompositeBackend(default=FilesystemBackend(scratch, virtual_mode=True),
                                    routes={'/workspace/': self.workspace})
         transport = httpx.MockTransport(self._complete)
@@ -89,12 +92,28 @@ class _Session:
             summarization = SummarizationMiddleware(
                 model=model, backend=backend, trigger=('tokens', _SUMMARY_TRIGGER),
                 keep=('tokens', _SUMMARY_KEEP), trim_tokens_to_summarize=6_000)
+            checkpointer = InMemorySaver() if self.request.research_feedback else False
             agent = create_deep_agent(model=model, backend=backend, tools=self._tools(),
-                                      system_prompt=_brief(self.request), checkpointer=False,
+                                      system_prompt=_brief(self.request), checkpointer=checkpointer,
                                       middleware=[TodoListMiddleware(), summarization,
                                                   self._model_policy(), self._execution_policy()])
-            result = agent.invoke({'messages': [HumanMessage(content='Implement the frozen objective above.')]},
-                                  {'recursion_limit': self.limit * 4 + 16})
+            config: RunnableConfig = {'recursion_limit': self.limit * 4 + 16,
+                      'configurable': {'thread_id': self.run.sessions[0]}}
+            prompt = 'Implement the frozen objective above.'
+            unanswered = None
+            while True:
+                result = agent.invoke({'messages': [HumanMessage(content=prompt)]}, config)
+                if self.run.rfi is None:
+                    self.run.rfi = unanswered
+                    break
+                if ask_research is None or monotonic() >= self.deadline:
+                    break
+                decision = ask_research(self.run.rfi)
+                if decision is None or not decision.resumes_implementation or monotonic() >= self.deadline:
+                    break
+                prompt = decision.coding_message()
+                unanswered = self.run.rfi if decision.disposition == 'investigate' else None
+                self.run.rfi = None
             answer = result['messages'][-1].text
             if answer:
                 self.run.events.append({'type': 'text', 'part': {'text': answer}})
@@ -162,7 +181,17 @@ class _Session:
             self.run.blocker = reason.strip()
             return 'Blocker recorded. Finish the attempt.'
 
-        return [verify_workspace, report_blocker]
+        @tool(return_direct=True)
+        def request_information(rfi: ImplementationRfi) -> str:
+            """Ask the research team about an ambiguous or infeasible requirement using repository-relative code references."""
+            if self.run.rfi is None:
+                self.run.rfi = rfi
+            return 'The request for information is recorded.'
+
+        tools = [verify_workspace, report_blocker]
+        if self.request.research_feedback:
+            tools.append(request_information)
+        return tools
 
     def _complete(self, http_request: httpx.Request) -> httpx.Response:
         if http_request.method != 'POST' or str(http_request.url) != URL:
@@ -217,12 +246,14 @@ class _SyncOnlyTransport(httpx.AsyncBaseTransport):
 def _brief(request: ImplementationRequest) -> str:
     criteria = '\n'.join(request.acceptance)
     scope = ', '.join(request.allowed_paths) if request.allowed_paths else request.edit_scope or 'candidate application scope'
+    rfi = ('Use request_information when the frozen specification needs research clarification. '
+           if request.research_feedback else '')
     recovery = f'\nTrusted feedback from the prior attempt: {request.recovery_feedback}' if request.recovery_feedback else ''
     return (f'Frozen implementation objective for Git parent {request.parent}:\n{request.intervention}\n\n'
             f'Frozen acceptance criteria:\n{criteria}\n\nModification scope: {scope}.{recovery}\n'
             'Use paths under /workspace/ for application files. Implement a '
             'faithful change. Use verify_workspace to inspect the tracked workspace difference. '
-            'Use report_blocker if the accepted intervention is infeasible or lacks a prerequisite. '
+            f'{rfi}Use report_blocker if the accepted intervention is infeasible or lacks a prerequisite. '
             'Independent admission and Evaluation happen outside this coding session.')
 
 

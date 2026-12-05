@@ -50,6 +50,7 @@ from .standalone_completion import ControlRecovery, EnrolledCase
 from .standalone_execution import research_result, retained_round, verify_independent_review
 from .tool_feedback import ToolValidationError
 from .rsi_implementation import (
+    RfiHandler,
     ImplementationTransport, dispatch_implementation, implementation_active, reconcile_implementation, verify_implementation,
 )
 from .rsi_feasibility import require_feasible_thresholds
@@ -130,7 +131,7 @@ class Study:
         return result.model_dump(mode='json')
 
     def implement_rsi(self, action: RsiImplementationDispatch, *, recovery: bool = False,
-                      extra_protection: Budget = Budget()) -> dict:
+                      extra_protection: Budget = Budget(), research_feedback: RfiHandler | None = None) -> dict:
         if self.rsi_transport is None:
             raise ValueError('The trusted RSI implementation transport is unavailable')
         policy = self.plan.spec.rsi_study
@@ -152,7 +153,8 @@ class Study:
         protected = self.protected_capacity(exclude_implementation=True)
         outcome = dispatch_implementation(self.root, self.directory, self.plan, self.rsi_transport,
             protected=self.plan.interpretation + protected + extra_protection, check_dispatch=self.check_dispatch, key=key,
-            protected_providers=self.protected_providers(exclude_implementation=True, reasoning_extra=extra_protection))
+            protected_providers=self.protected_providers(exclude_implementation=True, reasoning_extra=extra_protection),
+            research_feedback=research_feedback)
         return outcome.model_dump(mode='json')
 
     def verify_architecture_reference(self, reference: str) -> str | None:
@@ -681,7 +683,10 @@ class Study:
         closure = {'verdict': 'inconclusive', 'reason': action.rationale, 'commissioning': _commissioning(directory)}
         if policy and policy.live and policy.live.campaign:
             closure['hypothesis_disposition'] = 'untested'
-            closure['implementation_status'] = 'operational_failure'
+            from .rsi_rfi import unresolved_for_round
+
+            closure['implementation_status'] = ('specification_unresolved'
+                if unresolved_for_round(self.directory, action.round_id) else 'operational_failure')
         if policy and policy.live and (policy.live.retry_untested_round or policy.live.confirmed_execution):
             if policy.live.retry_untested_round and self.pending_recovery_operation() != 'close_round':
                 raise ValueError('Complete the authorized implementation and any eligible paired Evaluation before closing')

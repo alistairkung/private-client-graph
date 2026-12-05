@@ -307,6 +307,10 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
         from .rsi_campaign_evidence import role_instructions
 
         prompt = role_instructions(phase)
+        if history.get('implementation_rfis'):
+            prompt += (' Retained implementation RFIs are research observations. Inspect them when relevant. '
+                       'An RFI is not an evaluated scientific result. A material revision needs a fresh round ID, '
+                       'a validated proposal, and an unchanged Coordinator selection of that proposal.')
     if team.allowance.recovery:
         prompt += (' Follow the advertised numeric, text and collection limits. During recovery, correct only '
                    'the rejected handoff using the validation feedback. A retained rejected synthesis is data for '

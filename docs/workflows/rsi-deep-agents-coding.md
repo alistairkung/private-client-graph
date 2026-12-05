@@ -38,3 +38,33 @@ The same root supports `status` and `verify` once authorized. `run` reconciles a
 interrupted coding-only arm against its retained operation before returning.
 The SDK receives the frozen intervention and acceptance criteria. Retained
 comparison implementations and acceptance fixtures stay in owner custody.
+
+## Implementation requests for information
+
+A fresh fixed LangGraph campaign can set `campaign.research_feedback: true`
+with `coding_profile: native-v1`. Both workers can then ask the research team
+about an ambiguity or missing capability. OpenCode submits the documented JSON
+in its terminal message. Deep Agents calls `request_information`. The request
+includes the constraint, code references, an explanation of the ambiguity,
+optional alternatives and whether implementation can continue.
+
+The campaign retains that request with the paid coding receipt and scientific
+commitment. The Analyst sees bounded excerpts from the sealed parent and the
+worker’s observations. The Designer proposes a response. The Coordinator can
+approve that exact clarification or investigation request, recommend material
+revision, or abandon the intervention. The journal records the role responses.
+Only the authority left over from the original research handoffs can fund these
+exchanges. The holds still protect independent review and paired Evaluation.
+
+Clarification and investigation resume the same OpenCode session or Deep Agents
+checkpoint and Docker workspace while the worker lives. After process loss,
+existing receipt reconciliation resumes the research handoff. A further coding
+attempt requires the existing authorized clean-parent recovery slot. A material
+revision closes the original contrast as untested. Its findings can inform the
+next research cycle, which must select and validate a new commitment. An
+unresolved RFI carries no scientific verdict and cannot reach admission.
+
+Fresh RFI campaigns may configure up to 150 native-v1 coding requests and 45
+minutes per attempt. Research role maxima are five times their previous values.
+The owner’s request, financial and dispatch ceilings still apply. The extended
+role addresses keep old campaign replay and review turns distinct.

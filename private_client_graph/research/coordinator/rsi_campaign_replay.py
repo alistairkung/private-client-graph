@@ -14,9 +14,10 @@ from .rsi_campaign import (
 )
 from .rsi_campaign_evidence import campaign_history
 from .rsi_campaign_review import replay_review
-from .rsi_campaign_turn import replay_turn, turn_path
+from .rsi_campaign_turn import replay_turn, research_turn_path, turn_path
 from .rsi_contracts import ImplementationAdmission
 from .rsi_rounds import job_key
+from .rsi_rfi import replay_rfis
 from .rsi_team import TeamState
 
 
@@ -68,6 +69,7 @@ def verify_campaign(root: Path, owner: StudyPlan, rounds: dict, promotions: list
         round_dir = base / 'rounds' / plan.round_id
         if (round_dir / 'plan.json').exists() and read_record(round_dir / 'plan.json')['plan'] != selection['plan']:
             raise JournalIntegrityError('Campaign commitment differs from the selected proposal')
+        replay_rfis(root, owner, base, cycle, plan, used_turns)
         _reviews(root, owner, base, cycle, plan, used_turns)
         result = rounds.get(plan.round_id)
         if not (path / 'result.json').exists():
@@ -92,7 +94,10 @@ def verify_campaign(root: Path, owner: StudyPlan, rounds: dict, promotions: list
         else:
             if result.get('hypothesis_disposition') != 'untested':
                 raise JournalIntegrityError('An operational failure cannot settle a scientific hypothesis')
-            expected = failed_cycle(plan.round_id, incumbent)
+            expected = failed_cycle(plan.round_id, incumbent, base)
+            closure = round_dir / 'closed.json'
+            if closure.exists() and read_record(closure).get('implementation_status') != expected['state']:
+                raise JournalIntegrityError('Campaign closure differs from its operational or RFI disposition')
         if expected != read_record(path / 'result.json'):
             raise JournalIntegrityError('Campaign cycle differs from canonical experimental replay')
         completed.append(expected)
@@ -132,7 +137,7 @@ def replay_team_progress(root: Path, owner: StudyPlan, base: Path, cycle: int, h
     previous: dict = {}
     index = 0
     while team.can_dispatch and not team.completed:
-        turn = turn_path(base, cycle, index)
+        turn = research_turn_path(base, cycle, index)
         if not (turn / 'outcome.json').exists():
             break
         packet = team_packet(owner, team, history, application, previous, turn, root)
