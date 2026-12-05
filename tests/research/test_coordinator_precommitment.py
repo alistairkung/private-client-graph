@@ -8,7 +8,7 @@ import httpx2
 import pytest
 import yaml
 
-from private_client_graph.research.benchmark_v5.providers import ProviderResponse
+from private_client_graph.research.benchmark_v5.providers import ProviderResponse, packet_wire_input
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, read_record
 from private_client_graph.research.coordinator.__main__ import _dispatch
 from private_client_graph.research.coordinator.agent import run_study
@@ -19,6 +19,7 @@ from private_client_graph.research.coordinator.study import cancel_study, study_
 from test_research_coordinator import call, round_plan
 
 PROFILE = REPOSITORY / 'research/protocols/benchmark-v5-deepseek-precommitment-checkpoint.yml'
+GPT_PROFILE = PROFILE.with_name('benchmark-v5-gpt55-precommitment-checkpoint.yml')
 RESPONSES = read_record(Path(__file__).with_name('fixtures') / 'benchmark_v5/deepseek-uncommitted-responses.json')['responses']
 REFLECTOR = 'docs/agent_architectures/parallel-discovery-reflector.md'
 DECLINE = call('finish', reason='no_useful_action', interpretation='The retained documentary observations cannot separate the mechanism.')
@@ -37,10 +38,13 @@ def block_network(monkeypatch):
 
 
 @pytest.fixture
-def checkpoint(tmp_path):
-    spec = StudySpec.model_validate(yaml.safe_load(PROFILE.read_text()))
+def checkpoint(tmp_path, request):
+    return authorize_checkpoint(tmp_path / 'planning-checkpoint', getattr(request, 'param', PROFILE))
+
+
+def authorize_checkpoint(root, profile):
+    spec = StudySpec.model_validate(yaml.safe_load(profile.read_text()))
     plan = preview_study(spec)
-    root = tmp_path / 'planning-checkpoint'
     authorize_study(root, spec, approved_digest=plan.digest, approval_reference='Offline checkpoint fixture')
     return root, plan
 
@@ -68,7 +72,7 @@ def run_script(root, responses):
         packets.append(packet)
         response = next(scripted)
         return response.model_copy(update={
-            'model': 'deepseek/deepseek-v4-pro', 'provider': 'DeepInfra',
+            'model': packet.route.model, 'provider': 'OpenAI' if packet.route.family == 'openai' else 'DeepInfra',
             'prompt_tokens': 500, 'completion_tokens': 80, 'generation_id': f'fixture-{len(packets)}', 'usd': Decimal(0),
         })
 
@@ -132,6 +136,7 @@ def test_retained_note_citations_receive_exact_fields_and_valid_turns(checkpoint
     assert verify_study(root)['research_notes'] == []
 
 
+@pytest.mark.parametrize('checkpoint', [PROFILE, GPT_PROFILE], indirect=True)
 def test_closure_rejects_retained_out_of_menu_read_then_commits_in_last_turn(checkpoint):
     root, plan = checkpoint
     held = [call('inspect_document', path=REFLECTOR, line=1)] * 10
@@ -215,8 +220,10 @@ def test_minimum_grant_preserves_a_research_turn_and_two_final_decisions(tmp_pat
     assert verify_study(tmp_path)['precommitment'] is None
 
 
+@pytest.mark.parametrize('checkpoint', [PROFILE, GPT_PROFILE], indirect=True)
 def test_wire_keeps_high_reasoning_and_prominent_single_action_instructions(checkpoint, monkeypatch):
-    root, _ = checkpoint
+    root, plan = checkpoint
+    serving_label = 'OpenAI' if plan.route.family == 'openai' else 'DeepInfra'
     monkeypatch.setenv('OPENROUTER_API_KEY', 'fixture-router')
     monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
     monkeypatch.setattr('private_client_graph.research.coordinator.__main__._clean_checkout', lambda: None)
@@ -230,16 +237,40 @@ def test_wire_keeps_high_reasoning_and_prominent_single_action_instructions(chec
         assert 'Case commissioning and Evaluation are outside this grant' in json['messages'][0]['content']
         assert json['reasoning'] == {'effort': 'high', 'exclude': True}
         assert json['tool_choice'] == 'auto' and 'parallel_tool_calls' not in json
-        assert json['provider']['only'] == ['deepinfra/fp8']
+        assert json['provider']['only'] == [plan.route.provider]
         assert json['provider']['require_parameters'] and not json['provider']['allow_fallbacks']
         return httpx2.Response(200, request=httpx2.Request('POST', url), json={
-            'model': json['model'], 'provider': 'DeepInfra', 'id': 'fixture-wire', 'usage': {'cost': 0},
+            'model': json['model'], 'provider': serving_label, 'id': 'fixture-wire', 'usage': {'cost': 0},
             'choices': [{'finish_reason': 'tool_calls', 'message': {'tool_calls': DECLINE.tool_calls}}],
         })
 
     monkeypatch.setattr(httpx2, 'post', post)
     result = _dispatch(Namespace(action='run', root=root))
     assert result['terminal']['reason'] == 'no_useful_action' and len(observed) == 1
+
+
+def test_matched_checkpoint_changes_only_provider_configuration(tmp_path):
+    script = [call('inspect_document', path=REFLECTOR, line=1)] * 10 + [plan_call()]
+    deepseek_root, deepseek = authorize_checkpoint(tmp_path / 'deepseek', PROFILE)
+    gpt_root, gpt = authorize_checkpoint(tmp_path / 'gpt', GPT_PROFILE)
+    provider_fields = {'reasoning_profile', 'max_usd', 'provider_limits'}
+    assert deepseek.spec.model_dump(exclude=provider_fields) == gpt.spec.model_dump(exclude=provider_fields)
+    assert gpt.spec.max_usd == Decimal('15.335424') == gpt.spec.attempts * gpt.route.reservation
+    assert gpt.spec.provider_limits.deepseek == 0
+    assert deepseek.operations == gpt.operations == ('coordinator_reasoning',)
+    assert deepseek.case_path == gpt.case_path
+    assert deepseek.route.input_limit == gpt.route.input_limit == 65536
+    assert deepseek.route.output_limit == gpt.route.output_limit == 24576
+
+    _, deepseek_packets = run_script(deepseek_root, script)
+    _, gpt_packets = run_script(gpt_root, script)
+    for left, right in zip(deepseek_packets, gpt_packets, strict=True):
+        assert left.prompt == right.prompt and left.tools == right.tools
+        assert left.payload['study_status']['standalone_tools'] == right.payload['study_status']['standalone_tools']
+        assert left.payload['brief'] == right.payload['brief']
+        assert packet_wire_input(left)[1]['tool_choice'] == packet_wire_input(right)[1]['tool_choice'] == 'auto'
+    assert packet_wire_input(gpt_packets[0].model_copy(update={'tool_choice': None}))[1]['tool_choice'] == 'required'
+    assert verify_study(deepseek_root)['precommitment'] == verify_study(gpt_root)['precommitment']
 
 
 def test_tampering_with_frozen_plan_is_detected_provider_free(checkpoint):

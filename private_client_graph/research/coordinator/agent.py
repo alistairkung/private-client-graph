@@ -453,6 +453,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
             feedback = 'No round is open. A commitment is required before Cases or Evaluation become available.'
         feedback = f'{feedback} {SINGLE_ACTION}'
     packet = Packet(stage='coordinate', prompt=prompt, route=route, output_schema={},
+                    tool_choice='auto' if checkpoint and route.family == 'openai' else None,
                     payload={'research_objective': study.plan.spec.objective,
                              'desired_independent_cases': study.plan.spec.desired_cases,
                              'dispatch_deadline': study.deadline.isoformat(),

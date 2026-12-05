@@ -128,14 +128,16 @@ class StudySpec(Contract):
 
     def _check_precommitment(self) -> None:
         if (not self.standalone_tools or self.case_policy or self.extended_case_limits or self.staged_case_capacity
-                or self.reasoning_profile != 'deepseek-v4-pro' or self.desired_cases != 4 or not self.require_preservation
+                or self.reasoning_profile not in ('deepseek-v4-pro', 'gpt-5.5')
+                or self.desired_cases != 4 or not self.require_preservation
                 or self.permitted_designs != (Design(id='parallel-discovery', version=1),
                                               Design(id='parallel-discovery-reflector', version=2))):
             raise ValueError('The checkpoint requires the standalone four-history Reflector contrast and reasoning-only authority')
+        ceiling = 12 * _reasoning_route(self.reasoning_profile).reservation
         if (self.dispatch_window_seconds is None or self.dispatch_window_seconds > 3600 or not 3 <= self.attempts <= 12
-                or self.interpretation_turns != 2 or self.max_usd > Decimal('3.391488')
+                or self.interpretation_turns != 2 or self.max_usd > ceiling
                 or self.provider_limits != ProviderLimits(openrouter=self.max_usd)):
-            raise ValueError('The checkpoint is bounded to 12 reasoning attempts, USD 3.391488, one hour and two final turns')
+            raise ValueError(f'The checkpoint is bounded to 12 reasoning attempts, USD {ceiling}, one hour and two final turns')
         assert self.precommitment is not None
         case = self.precommitment.planning_case
         if not case.attempts or not case.usd or not case.fits(self.precommitment.planning_budget):
