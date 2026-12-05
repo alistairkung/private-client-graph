@@ -100,6 +100,7 @@ def test_condition_and_false_positive_disconfirmation_are_applied_beside_primary
 def test_prompt_scope_allows_only_append_to_existing_sourced_prompt(tmp_path):
     from private_client_graph.rsi.contracts import Change, ImplementationRequest, Resources
     from private_client_graph.rsi.git_store import git
+    from private_client_graph.rsi.opencode import _prompt
     from private_client_graph.rsi.scope import SOURCED_PROMPT, scope_problems
 
     git(tmp_path, 'init', '--quiet')
@@ -113,6 +114,10 @@ def test_prompt_scope_allows_only_append_to_existing_sourced_prompt(tmp_path):
     request = ImplementationRequest(parent=parent, intervention='A synthetic prompt scope probe.',
         acceptance=('Keep existing instructions.',), model='rsi/deepseek-v4-pro',
         resources=Resources(substituted_calls=0), edit_scope='sourced_prompt_append')
+    instructions = _prompt(request)
+    assert f'SOURCED_EXTRACTION_PROMPT in {SOURCED_PROMPT}' in instructions
+    assert 'Preserve all existing prompt text and every other file and code statement.' in instructions
+    assert 'You may refactor' not in instructions
     for candidate_text, accepted in [
         (original.replace('rules.\n', 'rules.\nFixture text.\n'), True),
         (original.replace('Keep the baseline rules.', 'Replace the baseline.'), False),
@@ -123,7 +128,6 @@ def test_prompt_scope_allows_only_append_to_existing_sourced_prompt(tmp_path):
         git(tmp_path, 'commit', '--quiet', '-m', 'candidate')
         candidate = git(tmp_path, 'rev-parse', 'HEAD').decode().strip()
         assert bool(scope_problems(tmp_path, request, candidate, (Change(path=SOURCED_PROMPT, status='modified'),))) != accepted
-
 
 
 def test_incomplete_evaluation_does_not_establish_a_scientific_refutation():
