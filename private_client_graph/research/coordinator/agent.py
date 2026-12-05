@@ -875,7 +875,7 @@ def _apply(study: Study, directory: Path, name: str, action: Contract, notebook:
         put_record(directory / 'research-note.json', value)
         return value
     if isinstance(action, Finish):
-        if study.plan.spec.precommitment:
+        if study.plan.spec.rsi_study is None and study.plan.spec.precommitment:
             return _checkpoint_decline(action)
         status = study_status(study.root)
         if status['active_children']:
