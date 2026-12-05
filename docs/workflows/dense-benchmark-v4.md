@@ -13,7 +13,21 @@ uv run --no-sync python -m tools.acquire_dense_model /absolute/private/bge-model
 export PCG_DENSE_MODEL_DIR=/absolute/private/bge-model
 ```
 
-For the Linux Workbench image, build `Dockerfile.research` with `--build-arg PCG_DENSE_RUNTIME=1` and supply a local verified asset directory. Acquisition verifies SHA-256 at the publisher's pinned revision. Inference reads the verified local bytes. Use `uv run --no-sync` for the optional runtime so a standard environment sync does not remove the overlay. The exact binding includes the CPU profile and runtime artifacts. Historical graph and retrieval replay uses the matching original BM25 environment when its installed distribution records differ.
+For the Docker Workbench, put `PCG_DENSE_RUNTIME=1` and
+`PCG_DENSE_MODEL_DIR=/artifacts/dense-model` in your ignored `.env` before
+building the service and downloading the encoder.
+
+```sh
+docker compose up --build -d research
+docker compose exec research python -m tools.acquire_dense_model /artifacts/dense-model
+```
+
+Acquisition verifies SHA-256 at the publisher's pinned revision. Inference reads
+the verified local bytes. Use `uv run --no-sync` for the optional native runtime
+so a standard environment sync does not remove the overlay. The exact binding
+includes the CPU profile and runtime artifacts. Historical graph and retrieval
+replay uses the matching original BM25 environment when its installed
+distribution records differ.
 
 ## Prepare each frozen Run
 

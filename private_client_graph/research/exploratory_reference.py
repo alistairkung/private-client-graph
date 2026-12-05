@@ -64,9 +64,10 @@ class ConsensusReference(ReferenceContract):
 
 def read_reference(
     path: Path, digest: str, *, workload_id: str, source_file_sha256: str, sources: list[Source],
+    owner_only: bool = True,
 ) -> ConsensusReference:
     if (not path.is_absolute() or path.resolve() != path or not path.is_file()
-            or path.stat().st_mode & 0o077 or path.parent.stat().st_mode & 0o077):
+            or (owner_only and (path.stat().st_mode | path.parent.stat().st_mode) & 0o077)):
         raise ValueError('The exploratory reference must be a private regular file.')
     raw = path.read_bytes()
     if checksum(raw) != digest:

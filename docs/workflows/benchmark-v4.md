@@ -83,12 +83,45 @@ The frozen DeepSeek baseline retains TP 91, FP 10 and FN 22, graph micro-F1
 Multi-Source proofs. Those figures describe the original 34 Conditions. A new
 full-context v4 Run will supply the first measured 35-input baseline.
 
-## Open the private Workbench
+## Open the Workbench from a checkout
 
-Use the same private Benchmark v3 custody root and a dedicated local
-Workbench artifact root and PostgreSQL database. Create the artifact directory
-with owner-only permissions. Set these values in the owner-only environment
-used to start the Workbench.
+Start the Research Workbench from the repository root.
+
+```sh
+docker compose up --build -d research
+```
+
+Open [the local Research Workbench](http://127.0.0.1:8080). **Benchmark v4**
+lists all 35 frozen inputs. The checkout includes the ordered synthetic Sources,
+qualified graph and Evidence references, and frozen U8 consensus reference.
+The loader verifies these against the existing public admissions register and
+Benchmark v4 manifest. The published v4 references support reproducible
+experiments.
+
+For live experiments, add `DEEPSEEK_API_KEY` and
+`PCG_RESEARCH_LIVE_ENABLED=1` to your ignored `.env` file. Build or recreate the
+service with the same Compose command. Provision a zero-allowance task once per
+new artifact directory.
+
+```sh
+docker compose exec research python -m private_client_graph.workbench.approval \
+  /artifacts --label "Benchmark v4 ablations"
+```
+
+Create an **Experiment**. For a shared-upstream ablation, start with **Parallel
+Discovery**, then use that completed Run as the origin for separate **Reasoned
+Reconciliation**, **Hybrid Reconciliation**, or **Parallel Discovery + Reflector**
+Runs in the same Experiment. Compare the resulting Runs in Workbench. Dense and
+Lexical–Dense Reconciliation also need the [pinned local encoder](dense-benchmark-v4.md#prepare-the-local-cpu-runtime).
+Use the normal per-Run [review and authorization](#run-and-approve-benchmark-v4)
+for every live Run.
+
+## Use historical custody
+
+For replay with the custodian's original archives, use the original Benchmark v3
+custody root and a dedicated local Workbench artifact root and PostgreSQL
+database. Create the artifact directory with owner-only permissions and set
+these values in the environment used to start the Workbench.
 
 | Setting | Purpose |
 | --- | --- |
@@ -115,13 +148,11 @@ for the catalog and [Extractor v2](extractor-v2.md) for its evaluation plan.
 
 ## Run and approve Benchmark v4
 
-Start the private execution Workbench with
-`private_client_graph.workbench.execution_api:app` and
-`PCG_RESEARCH_LIVE_ENABLED=1`, using the same loopback and proxy options.
-Load `DEEPSEEK_API_KEY` into the worker environment. Keep the dedicated
-database at Alembic head and retain the owner-only artifact directory with
-its task ledger. Provision the task registry with zero paid allowance using
-the [execution workflow](persistent-research-workspaces.md).
+Use the execution Workbench with live mode, your provider key, and a provisioned
+task ledger. Compose starts the execution app and applies migrations. When
+running outside Docker, follow the [execution workflow](persistent-research-workspaces.md)
+and start `private_client_graph.workbench.execution_api:app` on loopback with
+the options above. Retain the artifact directory together with its task ledger.
 
 1. Create or select an Experiment. Choose **PCG Benchmark v4** and an
    **Agent Design**. Canonical semantic evaluation is the default. Select

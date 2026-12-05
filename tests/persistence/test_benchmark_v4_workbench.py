@@ -1,14 +1,13 @@
 """Benchmark v4 Workbench HTTP and PostgreSQL integration tests."""
 import json
-import os
 import subprocess
 import sys
-from pathlib import Path
 
 from fastapi.testclient import TestClient
 import pytest
 
 from private_client_graph.research.artifacts import Bundle
+from private_client_graph.research.benchmark_v4 import BUNDLED_WORKLOAD_PATH
 from private_client_graph.research.live_accounting import initialize_task
 from private_client_graph.workbench import supervisor
 
@@ -68,14 +67,11 @@ def test_v4_execution_app_accepts_only_same_origin_local_writes(database, tmp_pa
 
 
 def test_exact_v4_workbench_freezes_authorizes_starts_and_indexes(database, tmp_path, monkeypatch):
-    location = os.getenv('PCG_V3_PRIVATE_BASELINE_CUSTODY')
-    if not location:
-        pytest.skip('Set PCG_V3_PRIVATE_BASELINE_CUSTODY for the exact private Workbench test')
     root = tmp_path / 'workbench'
     root.mkdir(mode=0o700)
-    task = initialize_task(root, 'Substituted private integration test')
+    task = initialize_task(root, 'Substituted Benchmark v4 integration test')
     monkeypatch.setenv('PCG_RESEARCH_ARTIFACTS', str(root))
-    monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(Path(location).resolve()))
+    monkeypatch.setenv('PCG_BENCHMARK_V4_CUSTODY', str(BUNDLED_WORKLOAD_PATH))
     monkeypatch.setenv('PCG_RESEARCH_LIVE_ENABLED', '1')
     monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
     pricing = tmp_path / 'pricing.json'
@@ -95,7 +91,7 @@ def test_exact_v4_workbench_freezes_authorizes_starts_and_indexes(database, tmp_
         return popen(args, *pargs, **kwargs)
 
     monkeypatch.setattr(supervisor.subprocess, 'Popen', launch)
-    with TestClient(create_execution_app(), client=('127.0.0.1', 50000)) as client:
+    with TestClient(create_execution_app(), client=('192.0.2.2', 50000)) as client:
         client.headers['origin'] = 'http://testserver'
         workspace_url = '/api/research/v2/experiments'
         response = client.post(workspace_url, json={'request_id': 'new', 'name': 'Benchmark v4 integration'})
