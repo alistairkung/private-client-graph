@@ -1,0 +1,104 @@
+{
+  "control": [
+    [
+      {
+        "type": "function",
+        "index": 0,
+        "id": "chatcmpl-tool-ba7a9b523b26abb6",
+        "function": {
+          "name": "inspect_source",
+          "arguments": "{\"rationale\": \"Read the Hartwell Settlement deed to understand the trust creation.\", \"source_id\": \"S1\", \"offset\": 0}"
+        }
+      },
+      {
+        "type": "function",
+        "index": 1,
+        "id": "chatcmpl-tool-a4f6f7725c38fcc8",
+        "function": {
+          "name": "inspect_source",
+          "arguments": "{\"rationale\": \"Read the deed appointing an additional trustee.\", \"source_id\": \"S2\", \"offset\": 0}"
+        }
+      },
+      {
+        "type": "function",
+        "index": 2,
+        "id": "chatcmpl-tool-83e136a6296c5785",
+        "function": {
+          "name": "inspect_source",
+          "arguments": "{\"rationale\": \"Read the bank mandate receipt.\", \"source_id\": \"S3\", \"offset\": 0}"
+        }
+      }
+    ],
+    [
+      {
+        "type": "function",
+        "index": 0,
+        "id": "chatcmpl-tool-814f73edd0a47a67",
+        "function": {
+          "name": "inspect_assessment",
+          "arguments": "{\"rationale\": \"Review the first proof to understand what relationships have been asserted and how they are supported.\", \"artifact\": \"proofs\", \"index\": 0}"
+        }
+      }
+    ]
+  ],
+  "progress": [
+    [
+      {
+        "type": "function",
+        "index": 0,
+        "id": "chatcmpl-tool-8fed452d9330d89e",
+        "function": {
+          "name": "inspect_assessment",
+          "arguments": "{\"rationale\": \"Review the three proofs to understand what relationships have been claimed.\", \"artifact\": \"proofs\", \"index\": 0}"
+        }
+      },
+      {
+        "type": "function",
+        "index": 1,
+        "id": "chatcmpl-tool-aa4b21be8c4d71f4",
+        "function": {
+          "name": "inspect_assessment",
+          "arguments": "{\"rationale\": \"Review the three proofs to understand what relationships have been claimed.\", \"artifact\": \"proofs\", \"index\": 1}"
+        }
+      },
+      {
+        "type": "function",
+        "index": 2,
+        "id": "chatcmpl-tool-bd7e20d15a67ebbe",
+        "function": {
+          "name": "inspect_assessment",
+          "arguments": "{\"rationale\": \"Review the three proofs to understand what relationships have been claimed.\", \"artifact\": \"proofs\", \"index\": 2}"
+        }
+      },
+      {
+        "type": "function",
+        "index": 3,
+        "id": "chatcmpl-tool-909f9092623f5ea1",
+        "function": {
+          "name": "inspect_assessment",
+          "arguments": "{\"rationale\": \"Review the two disputes to understand what has been challenged.\", \"artifact\": \"disputes\", \"index\": 0}"
+        }
+      },
+      {
+        "type": "function",
+        "index": 4,
+        "id": "chatcmpl-tool-9c46e050c1d24d37",
+        "function": {
+          "name": "inspect_assessment",
+          "arguments": "{\"rationale\": \"Review the two disputes to understand what has been challenged.\", \"artifact\": \"disputes\", \"index\": 1}"
+        }
+      }
+    ],
+    [
+      {
+        "type": "function",
+        "index": 0,
+        "id": "chatcmpl-tool-88dbdac25221fbb3",
+        "function": {
+          "name": "inspect_assessment",
+          "arguments": "{\"rationale\": \"Examine the first proof to understand what relationships have been asserted.\", \"artifact\": \"proofs\", \"index\": 0}"
+        }
+      }
+    ]
+  ]
+}

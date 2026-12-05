@@ -1,0 +1,113 @@
+{
+  "source_grant": "8c5ec789095db3c8f2213c9934bc7ea1fe084c0f4d66ab40ff6bc9d59302dec3",
+  "admitted_slot": "mechanism_decoy_history_A_retry_2",
+  "turns": [
+    {
+      "turn": 7,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_91d206db05fd4c35a4e242ddb7ac2cdb",
+          "function": {
+            "name": "commission",
+            "arguments": "{\"round_id\":\"exact_edge_reflector_v2_source_decoy_mechanism_amended_2026_12_05\",\"slot\":\"mechanism_decoy_history_B\",\"cohort\":\"mechanism_decoy_history_B\",\"brief\":\"Commission an independent synthetic private-client documentary history for the frozen Exact-Edge Reflector v2 source-decoy mechanism round. Eligibility is prediction-independent and must be determined only from the frozen Sources and formal answer/evidence, before any Parallel Discovery v1 or Reflector v2 run. Required: exactly 3 ordered Sources; at least 1 formal relationship target with documentary Evidence; natural private-client documents; no real persons or client data; independent from any prior admitted or failed history in this round; include at least one pre-specified relationship-like decoy circumstance (title, heading, list label, recital, draft reference, non-operative mention, or similar wording) that names persons or entities in a relationship-like context but is not admitted as formal support for the exact endpoint, relationship type, and direction. Do not condition construction on parent delivery, observed false positives, pruning opportunity, or reflector outcome. Prefer a document-type mix and expected relationship burden comparable to the admitted decoy history (3 sources, moderate family/trust relationship burden) while avoiding copied names, facts, or text.\",\"objective\":\"relationship_coverage\",\"extended_resources\":false,\"resource_rationale\":\"No extended case limits were approved; the retained design requires four independently qualified histories under the frozen cohort criteria within the standard case budget.\"}"
+          }
+        }
+      ],
+      "historical_status": "rejected"
+    },
+    {
+      "turn": 8,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_6dbc05b2d8794c02ae31b0a9ecc70ae8",
+          "function": {
+            "name": "case_status",
+            "arguments": "{\"round_id\": \"exact_edge_reflector_v2_source_decoy_mechanism_amended_2026_12_05\", \"slot\": \"mechanism_decoy_history_A\"}"
+          }
+        },
+        {
+          "type": "function",
+          "index": 1,
+          "id": "call_2e23b04c955945a7becea0eec323139a",
+          "function": {
+            "name": "case_status",
+            "arguments": "{\"round_id\": \"exact_edge_reflector_v2_source_decoy_mechanism_amended_2026_12_05\", \"slot\": \"mechanism_decoy_history_B\"}"
+          }
+        },
+        {
+          "type": "function",
+          "index": 2,
+          "id": "call_f1935a8c02e4464e8f4640730d870073",
+          "function": {
+            "name": "case_status",
+            "arguments": "{\"round_id\": \"exact_edge_reflector_v2_source_decoy_mechanism_amended_2026_12_05\", \"slot\": \"control_no_decoy_history_C\"}"
+          }
+        },
+        {
+          "type": "function",
+          "index": 3,
+          "id": "call_2b16af0668c741afb56ce60ea0d99bd3",
+          "function": {
+            "name": "case_status",
+            "arguments": "{\"round_id\": \"exact_edge_reflector_v2_source_decoy_mechanism_amended_2026_12_05\", \"slot\": \"control_no_decoy_history_D\"}"
+          }
+        }
+      ],
+      "historical_status": "rejected"
+    },
+    {
+      "turn": 9,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_e98e860dbd1d49219607c3e5e05f1be8",
+          "function": {
+            "name": "case_status",
+            "arguments": "{\"round_id\":\"exact_edge_reflector_v2_source_decoy_mechanism_amended_2026_12_05\",\"slot\":\"mechanism_decoy_history_A\"}"
+          }
+        }
+      ],
+      "historical_status": "accepted"
+    },
+    {
+      "turn": 10,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_6cefeaa5d77a4858a9292982448ebf61",
+          "function": {
+            "name": "inspect_case",
+            "arguments": "{\"round_id\":\"exact_edge_reflector_v2_source_decoy_mechanism_amended_2026_12_05\",\"slot\":\"control_no_decoy_history_C\",\"source_id\":\"metadata\",\"offset\":0}"
+          }
+        }
+      ],
+      "historical_status": "rejected"
+    },
+    {
+      "turn": 12,
+      "finish_reason": "tool_calls",
+      "tool_calls": [
+        {
+          "type": "function",
+          "index": 0,
+          "id": "call_be1f6ab359964e51ad8abf3dae518a06",
+          "function": {
+            "name": "case_status",
+            "arguments": "{\"round_id\":\"exact_edge_reflector_v2_source_decoy_mechanism_amended_2026_12_05\",\"slot\":\"mechanism_decoy_history_B\"}"
+          }
+        }
+      ],
+      "historical_status": "rejected"
+    }
+  ]
+}

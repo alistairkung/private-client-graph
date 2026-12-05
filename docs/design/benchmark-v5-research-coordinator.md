@@ -1,5 +1,9 @@
 # Benchmark v5 Research Coordinator
 
+The [standalone operating workflow](../workflows/benchmark-v5-standalone-research.md)
+and its [completed development study](../artifacts/benchmark-v5-standalone/study.md)
+document the production boundaries and the observed outcome.
+
 Design draft. Sections record decisions agreed during the design grill.
 
 ## Q1 · Research objective and success criteria

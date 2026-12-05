@@ -7,7 +7,16 @@ round commitments, capacity records and final interpretation are retained
 alongside native Case and Run artifacts.
 [Design decisions](https://github.com/alistairkung/private-client-graph/pull/273)
 
-## Proposed first live development study
+## Standalone development workflow
+
+See the [consolidated standalone workflow](benchmark-v5-standalone-research.md)
+and the [completed four-history study](../artifacts/benchmark-v5-standalone/study.md).
+The following proposal describes the earlier six-history planning envelope.
+The [reasoning-only checkpoint](benchmark-v5-precommitment-checkpoint.md)
+and the [initial DeepSeek pilot](benchmark-v5-standalone-reflector-pilot.md)
+describe earlier stages of development.
+
+### Historical six-history proposal
 
 **Human objective.** Determine under what documentary circumstances
 Exact-Edge Reflector v2 removes unsupported relationships while preserving

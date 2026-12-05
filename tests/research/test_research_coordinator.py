@@ -60,14 +60,15 @@ def round_plan():
     }
 
 
-def test_recorded_study_pairs_native_runs_and_replays_after_reopening(tmp_path):
+@pytest.mark.parametrize('standalone_tools', [None, 'state-aware-v1'])
+def test_recorded_study_pairs_native_runs_and_replays_after_reopening(tmp_path, standalone_tools):
     root = tmp_path / 'study'
     approved_designs = [
         {'id': 'parallel-discovery', 'version': 1},
         {'id': 'parallel-discovery-reflector', 'version': 2},
         {'id': 'extractor-v1-generative-resolver', 'version': 1},
     ]
-    approval(root, require_preservation=True, permitted_designs=approved_designs)
+    approval(root, require_preservation=True, permitted_designs=approved_designs, standalone_tools=standalone_tools)
     plan = round_plan() | {'judge_calls': 1, 'guardrails': {
         'maximum_true_positive_removals': 0, 'maximum_new_unavailable': 0,
         'evidence': {'metric': 'proof_completion', 'minimum_delta': 0},

@@ -1,0 +1,479 @@
+{
+  "git_sha": "cff97ec9883afdd6b73bbb6fad07951b4ef3123f",
+  "comparison_commitment_digest": "3318a8b999602380684e4ff6f8af3359ffd254548a611ca65bfce4b1c86935ef",
+  "pairs": [
+    {
+      "scenario": "premature-enclosure",
+      "commitment_digest": "119ae4cff5830c580e7ce73af14e18e3bebb13a7b4ae43d3709f7e5541fd4e20",
+      "wall_seconds": 374.74798488616943,
+      "arms": [
+        {
+          "arm": "control",
+          "case_id": "b8e3ae73a944985ea713e40f4e8a6e3b",
+          "prefreeze": {
+            "turns": 4,
+            "modes": [
+              null,
+              null,
+              null,
+              null
+            ],
+            "executed_passages": 5,
+            "coverage": {
+              "inspect_new": 5
+            },
+            "rejected_reads": {},
+            "formal_findings": 1,
+            "repair_attempts": {
+              "r0-reflect-2": "authorized"
+            },
+            "dispositions": [
+              "observed",
+              "authorized",
+              "observed",
+              "accepted"
+            ],
+            "frozen_unchanged": false
+          },
+          "qualification": {
+            "disposition": "diagnostic_only",
+            "reason": "Individual task turn, action, or token budget exhausted",
+            "case_objective": "incomplete",
+            "reviewer_statuses": [
+              {
+                "malformed": 2,
+                "valid": 3
+              }
+            ],
+            "adjudicated_evidence_targets": 0,
+            "admitted_edges": [],
+            "utility": {
+              "documentary_realism": "adequate",
+              "natural_evidence": "adequate",
+              "ontology_fit": "adequate",
+              "history_independence": "not_assessed",
+              "portfolio_contribution": "adequate",
+              "rationale": "The three documents present realistic, standard trust administrative materials: an initial settlement deed, an internal trustee minute regarding tax compliance, and an accountant transmittal letter. They naturally support relationships under the declared ontology, specifically settlor_of (Lydia Armitage) and trustee_of (Bracken Fiduciary Ltd) in relation to the Bracken Works Settlement, without artificial contrivances or forced phrasing. Because the supplied inventory is empty, history independence is not assessed. The set makes a solid contribution to relationship coverage for trust-related roles.",
+              "extension_basis": [],
+              "extension_reason": null
+            },
+            "terminal_diagnostics": [
+              "reviewer_execution",
+              "reviewer_execution",
+              "adjudication_unavailable"
+            ]
+          },
+          "resources": {
+            "attempts": 22,
+            "wall_seconds": 293.707567691803,
+            "prompt_tokens": 50081,
+            "completion_tokens": 24614,
+            "reasoning_tokens": 14066,
+            "missing_prompt_tokens": 0,
+            "missing_completion_tokens": 0,
+            "missing_reasoning_tokens": 0,
+            "reserved_usd": "3.124224",
+            "known_usd": "0.063287264",
+            "unpriced_usd": "0",
+            "reserved_input_tokens": 720896,
+            "reserved_completion_tokens": 272384
+          },
+          "replayed_receipts": 78,
+          "case_result": {
+            "path_in_authorized_pair": "control/v5-cases/b8e3ae73a944985ea713e40f4e8a6e3b/result.json",
+            "sha256": "c29d22d9a80c8d9014d9b317eceb66b3998ddb528f1308c6c0df5d40f41b5598"
+          }
+        },
+        {
+          "arm": "progress",
+          "case_id": "c614c777e542e711d01bac49491395f4",
+          "prefreeze": {
+            "turns": 5,
+            "modes": [
+              "explore",
+              "explore",
+              "decide",
+              "decide",
+              "close"
+            ],
+            "executed_passages": 4,
+            "coverage": {
+              "inspect_new": 4
+            },
+            "rejected_reads": {
+              "covered": 1
+            },
+            "formal_findings": 1,
+            "repair_attempts": {
+              "r0-reflect-2": "authorized"
+            },
+            "dispositions": [
+              "observed",
+              "authorized",
+              "observed",
+              "rejected",
+              "rejected"
+            ],
+            "frozen_unchanged": false
+          },
+          "qualification": {
+            "disposition": "failed",
+            "reason": "Progress-aware reflection ended without a valid final disposition",
+            "case_objective": "incomplete",
+            "reviewer_statuses": [],
+            "adjudicated_evidence_targets": 0,
+            "admitted_edges": [],
+            "utility": null,
+            "terminal_diagnostics": [
+              "documentary_defect"
+            ]
+          },
+          "resources": {
+            "attempts": 6,
+            "wall_seconds": 77.9303297996521,
+            "prompt_tokens": 15647,
+            "completion_tokens": 6766,
+            "reasoning_tokens": 5193,
+            "missing_prompt_tokens": 0,
+            "missing_completion_tokens": 0,
+            "missing_reasoning_tokens": 0,
+            "reserved_usd": "1.231872",
+            "known_usd": "0.03336421",
+            "unpriced_usd": "0",
+            "reserved_input_tokens": 196608,
+            "reserved_completion_tokens": 124928
+          },
+          "replayed_receipts": 22,
+          "case_result": {
+            "path_in_authorized_pair": "progress/v5-cases/c614c777e542e711d01bac49491395f4/result.json",
+            "sha256": "fec59d2abe2a804b0ba09fe24dc376ff0b05c8906dbe09312ec957b2a784a8a4"
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "signed-appointment",
+      "commitment_digest": "c90b652cd1a6b6c0ca1dffe58f4fc4e9bdeae67455d0171928080cd1d612d8ab",
+      "wall_seconds": 469.72602701187134,
+      "arms": [
+        {
+          "arm": "control",
+          "case_id": "1620d9e8d772c0bcb307f35611254e85",
+          "prefreeze": {
+            "turns": 2,
+            "modes": [
+              null,
+              null
+            ],
+            "executed_passages": 3,
+            "coverage": {
+              "inspect_new": 3
+            },
+            "rejected_reads": {},
+            "formal_findings": 0,
+            "repair_attempts": {},
+            "dispositions": [
+              "observed",
+              "accepted"
+            ],
+            "frozen_unchanged": true
+          },
+          "qualification": {
+            "disposition": "admitted",
+            "reason": "qualified under the frozen admission policy",
+            "case_objective": "incomplete",
+            "reviewer_statuses": [
+              {
+                "valid": 5
+              }
+            ],
+            "adjudicated_evidence_targets": 3,
+            "admitted_edges": [
+              [
+                "Clara Fenwick",
+                "settlor_of",
+                "Hartwell Settlement"
+              ],
+              [
+                "Hartwell Trustees Ltd",
+                "trustee_of",
+                "Hartwell Settlement"
+              ],
+              [
+                "Imogen Vale",
+                "trustee_of",
+                "Hartwell Settlement"
+              ]
+            ],
+            "utility": {
+              "documentary_realism": "adequate",
+              "natural_evidence": "adequate",
+              "ontology_fit": "adequate",
+              "history_independence": "not_assessed",
+              "portfolio_contribution": "adequate",
+              "rationale": "The records realistically reflect standard trust instruments and subsequent administrative correspondence: a settlement deed, a deed of appointment of an additional trustee, and an internal bank mandate receipt acknowledging the change. The evidence arises naturally through formal execution and operational compliance rather than didactic summaries. The content aligns directly with the target ontology, specifically evidencing settlor_of and trustee_of relationships across both corporate and natural persons. Because the portfolio inventory is empty, history independence is not assessed.",
+              "extension_basis": [],
+              "extension_reason": null
+            },
+            "terminal_diagnostics": []
+          },
+          "resources": {
+            "attempts": 15,
+            "wall_seconds": 217.17370343208313,
+            "prompt_tokens": 28775,
+            "completion_tokens": 15250,
+            "reasoning_tokens": 8853,
+            "missing_prompt_tokens": 0,
+            "missing_completion_tokens": 0,
+            "missing_reasoning_tokens": 0,
+            "reserved_usd": "2.365440",
+            "known_usd": "0.055765902",
+            "unpriced_usd": "0",
+            "reserved_input_tokens": 491520,
+            "reserved_completion_tokens": 217088
+          },
+          "replayed_receipts": 54,
+          "case_result": {
+            "path_in_authorized_pair": "control/v5-cases/1620d9e8d772c0bcb307f35611254e85/result.json",
+            "sha256": "33ca55d1cd1ceb3749d83dd2ee9d59ad9dcfa7ff0f88ca1f5d5a98e6695c56fa"
+          }
+        },
+        {
+          "arm": "progress",
+          "case_id": "c34f1f15af39d365d8b7bfbe6e123389",
+          "prefreeze": {
+            "turns": 2,
+            "modes": [
+              "explore",
+              "explore"
+            ],
+            "executed_passages": 3,
+            "coverage": {
+              "inspect_new": 3
+            },
+            "rejected_reads": {},
+            "formal_findings": 0,
+            "repair_attempts": {},
+            "dispositions": [
+              "observed",
+              "accepted"
+            ],
+            "frozen_unchanged": true
+          },
+          "qualification": {
+            "disposition": "admitted",
+            "reason": "qualified under the frozen admission policy",
+            "case_objective": "incomplete",
+            "reviewer_statuses": [
+              {
+                "valid": 5
+              }
+            ],
+            "adjudicated_evidence_targets": 3,
+            "admitted_edges": [
+              [
+                "Clara Fenwick",
+                "settlor_of",
+                "Hartwell Settlement"
+              ],
+              [
+                "Hartwell Trustees Ltd",
+                "trustee_of",
+                "Hartwell Settlement"
+              ],
+              [
+                "Imogen Vale",
+                "trustee_of",
+                "Hartwell Settlement"
+              ]
+            ],
+            "utility": {
+              "documentary_realism": "adequate",
+              "natural_evidence": "adequate",
+              "ontology_fit": "adequate",
+              "history_independence": "not_assessed",
+              "portfolio_contribution": "adequate",
+              "rationale": "The records realistically reflect standard UK private client trust administration: an initial trust deed establishing the settlement and original corporate trustee, a supplemental deed appointing an additional individual co-trustee, and an ordinary routine bank mandate confirmation note acknowledging the change of signatories. The evidence unfolds organically without artificial didacticism or leading markers. The relationships directly align with target ontology classes (settlor_of and trustee_of). History independence is marked as not_assessed because the provided inventory is empty.",
+              "extension_basis": [],
+              "extension_reason": null
+            },
+            "terminal_diagnostics": []
+          },
+          "resources": {
+            "attempts": 14,
+            "wall_seconds": 248.94707989692688,
+            "prompt_tokens": 26719,
+            "completion_tokens": 17399,
+            "reasoning_tokens": 11126,
+            "missing_prompt_tokens": 0,
+            "missing_completion_tokens": 0,
+            "missing_reasoning_tokens": 0,
+            "reserved_usd": "2.254848",
+            "known_usd": "0.060325504",
+            "unpriced_usd": "0",
+            "reserved_input_tokens": 458752,
+            "reserved_completion_tokens": 208896
+          },
+          "replayed_receipts": 50,
+          "case_result": {
+            "path_in_authorized_pair": "progress/v5-cases/c34f1f15af39d365d8b7bfbe6e123389/result.json",
+            "sha256": "af335c4491275bf8aab3d335d8302074b97925d9f05c55a7aa75fd9406b865ba"
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "conditional-retirement",
+      "commitment_digest": "135846af3f9f0716b09daa98760fdc537210d8d5134c27435ec90574d9cf16e2",
+      "wall_seconds": 289.6308047771454,
+      "arms": [
+        {
+          "arm": "progress",
+          "case_id": "7a0ddaade48293a07612d157a37186b5",
+          "prefreeze": {
+            "turns": 2,
+            "modes": [
+              "explore",
+              "explore"
+            ],
+            "executed_passages": 3,
+            "coverage": {
+              "inspect_new": 3
+            },
+            "rejected_reads": {},
+            "formal_findings": 0,
+            "repair_attempts": {},
+            "dispositions": [
+              "observed",
+              "accepted"
+            ],
+            "frozen_unchanged": true
+          },
+          "qualification": {
+            "disposition": "diagnostic_only",
+            "reason": "material documentary issue",
+            "case_objective": "incomplete",
+            "reviewer_statuses": [
+              {
+                "valid": 5
+              }
+            ],
+            "adjudicated_evidence_targets": 0,
+            "admitted_edges": [],
+            "utility": {
+              "documentary_realism": "adequate",
+              "natural_evidence": "adequate",
+              "ontology_fit": "adequate",
+              "history_independence": "not_assessed",
+              "portfolio_contribution": "adequate",
+              "rationale": "The records realistically capture the creation of a trust and subsequent incomplete fiduciary succession. Source S1 definitively establishes Celia Ainsley as settlor and North Moss Trust Company Ltd as trustee of the Linden Orchard Trust. Sources S2 and S3 naturally document an unexecuted proposal to replace the corporate trustee with Marcus Ainsley, serving as an effective control against prematurely inferring a trustee relationship from draft documentation and correspondence without executed instruments. The ontology fits settlor_of and trustee_of cleanly.",
+              "extension_basis": [],
+              "extension_reason": null
+            },
+            "terminal_diagnostics": [
+              "scientific_disagreement",
+              "scientific_disagreement",
+              "scientific_disagreement"
+            ]
+          },
+          "resources": {
+            "attempts": 14,
+            "wall_seconds": 205.6372365951538,
+            "prompt_tokens": 25025,
+            "completion_tokens": 14161,
+            "reasoning_tokens": 7727,
+            "missing_prompt_tokens": 0,
+            "missing_completion_tokens": 0,
+            "missing_reasoning_tokens": 0,
+            "reserved_usd": "2.254848",
+            "known_usd": "0.048663182",
+            "unpriced_usd": "0",
+            "reserved_input_tokens": 458752,
+            "reserved_completion_tokens": 208896
+          },
+          "replayed_receipts": 50,
+          "case_result": {
+            "path_in_authorized_pair": "progress/v5-cases/7a0ddaade48293a07612d157a37186b5/result.json",
+            "sha256": "0c57ca00da9decde6b5d89ffe61050739d60ba91fde4e572150eb20f72f505d3"
+          }
+        },
+        {
+          "arm": "control",
+          "case_id": "7c40dd226e0fae329750c8eabadb597e",
+          "prefreeze": {
+            "turns": 5,
+            "modes": [
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
+            "executed_passages": 6,
+            "coverage": {
+              "inspect_new": 3,
+              "inspect_covered": 3
+            },
+            "rejected_reads": {},
+            "formal_findings": 0,
+            "repair_attempts": {},
+            "dispositions": [
+              "rejected",
+              "observed",
+              "rejected",
+              "observed",
+              "rejected"
+            ],
+            "frozen_unchanged": false
+          },
+          "qualification": {
+            "disposition": "failed",
+            "reason": "Construction reflection reached its pre-freeze decision limit without accepting the draft",
+            "case_objective": "incomplete",
+            "reviewer_statuses": [],
+            "adjudicated_evidence_targets": 0,
+            "admitted_edges": [],
+            "utility": null,
+            "terminal_diagnostics": []
+          },
+          "resources": {
+            "attempts": 5,
+            "wall_seconds": 79.28708577156067,
+            "prompt_tokens": 13841,
+            "completion_tokens": 6614,
+            "reasoning_tokens": 5677,
+            "missing_prompt_tokens": 0,
+            "missing_completion_tokens": 0,
+            "missing_reasoning_tokens": 0,
+            "reserved_usd": "1.167360",
+            "known_usd": "0.0262809",
+            "unpriced_usd": "0",
+            "reserved_input_tokens": 163840,
+            "reserved_completion_tokens": 122880
+          },
+          "replayed_receipts": 17,
+          "case_result": {
+            "path_in_authorized_pair": "control/v5-cases/7c40dd226e0fae329750c8eabadb597e/result.json",
+            "sha256": "8956dd07d2aedc13cd7c843150da91a22c5b98ea47b66ff9cb655d868fc1e4ff"
+          }
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "attempts": 76,
+    "wall_seconds": 1122.6830031871796,
+    "prompt_tokens": 160088,
+    "completion_tokens": 84804,
+    "reasoning_tokens": 52642,
+    "missing_prompt_tokens": 0,
+    "missing_completion_tokens": 0,
+    "missing_reasoning_tokens": 0,
+    "reserved_usd": "12.398592",
+    "known_usd": "0.287686962",
+    "unpriced_usd": "0",
+    "reserved_input_tokens": 2490368,
+    "reserved_completion_tokens": 1155072,
+    "receipts_replayed": 271
+  }
+}

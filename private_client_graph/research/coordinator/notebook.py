@@ -75,7 +75,7 @@ def _empirical_key(outcome: dict) -> tuple[str, str, str] | None:
 
 
 class Notebook:
-    def __init__(self, directory: Path):
+    def __init__(self, directory: Path, *, before: int | None = None):
         self.reads: dict[str, dict] = {}
         self.entries: dict[int, dict] = {}
         self.rejections: list[dict] = []
@@ -84,6 +84,8 @@ class Notebook:
         self.progress = Progress()
         for path in sorted((directory / 'turns').glob('*/outcome.json')):
             turn = int(path.parent.name)
+            if before is not None and turn >= before:
+                break
             outcome = read_record(path)
             self.outcomes.append(outcome)
             status = outcome.get('status')

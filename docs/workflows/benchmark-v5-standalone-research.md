@@ -1,0 +1,126 @@
+# Standalone autonomous Benchmark Research
+
+A human defines the research objective and controls provider authority. The
+Research Coordinator investigates retained observations, proposes a falsifiable
+contrast, commissions documentary histories, assesses eligibility, and interprets
+the paired results. Native Case Generation, qualification and Evaluation remain
+the authoritative execution paths. The development study and any independent
+final Evaluation have separate grants, budgets and custody.
+
+## Research and commitment
+
+1. The Coordinator uses its notebook and documentary inspection to record
+   hypotheses, rival explanations, controls and disconfirmation criteria.
+   State-dependent tools expose valid references and reachable actions.
+   Each reasoning turn selects one action and waits for its result.
+2. A reasoning-only checkpoint can freeze a native-valid plan and can record a
+   reasoned decline. Protected decision turns remain available at closure.
+   This grant issues zero Case or Evaluation authority. A native commitment
+   remains pending scientific review even when it passes syntax and resource
+   validation. [Checkpoint workflow](benchmark-v5-precommitment-checkpoint.md)
+3. Scientific admission records the exact proposal, independent assessment and
+   decision under a named policy. Under `pcg-development-scientific-admission-v1`,
+   blocking defects must be resolved before dispatch, reviewable matters require
+   independent scientific judgment, and advisory findings retain their audit
+   trail. A redundant fallback and equivalent wording can be advisory.
+   Prediction-independent enrollment, feasible workloads, independent
+   qualification, paired lineage, measurement and preservation remain
+   approval requirements. [Retained execution review](../../research/protocols/benchmark-v5-standalone-decoy-execution-review.md)
+4. A separate owner grant binds the accepted design, runtime revision, provider
+   routes, ceilings and window. Preserve the Coordinator's scientific choices
+   and record any operator interpretation separately. In the completed study,
+   the Coordinator chose the decoy mechanism, controls, eligibility,
+   predictions, thresholds, aggregation and verdict precedence. The operator
+   mapped pruning opportunities to canonical parent false positives. Independent
+   review accepted that mapping and limited its interpretation to the full
+   Reflector stage in this development contrast.
+
+## Documentary histories and enrollment
+
+Construction drafts and reflects on the documentary Sources. The bounded
+reflection policy can retain unverified suspicions, require exact citations for
+findings, reject overlapping reads, validate scoped rewrites, and reserve turns
+to inspect changed Sources and make a terminal decision. The successful grant
+allowed 20 reflection turns, three justified pre-freeze repairs, three protected
+disposition turns and up to eight correction turns per reviewer seat. These
+are versioned ceilings. The matched comparison left progress-aware reflection
+experimental and opt-in. [Matched reflection evidence](../artifacts/benchmark-v5-matched-reflection/consolidated-experimental-report.md)
+
+After Source freeze an independent blind panel derives the reference. Citation
+handles identify exact passages. Mechanical citation validity and scientific
+Evidence sufficiency are separate. The panel uses cross-family quorum,
+independent adjudication and formal Evidence targets. Construction completion
+also requires its commissioned objective and adequate utility. Utility covers
+documentary realism, natural Evidence, ontology fit, documentary-history
+independence and portfolio contribution. An admitted Case can have an incomplete
+construction objective.
+
+The Coordinator evaluates precommitted cohort criteria using the current Case
+packet, independent qualification, construction outcome, valid Source IDs and
+available Source text. Larger histories can be inspected by identifier and
+offset. Unambiguous administrative references can bind automatically.
+Eligibility, independence and control comparability remain scientific decisions
+made before seeing either arm's predictions.
+
+A continuation has separate authority. It verifies and binds the original
+scientific commitment, enrolled eligibility, admission and documentary
+lineage. It can seed reflection with an exact retained pre-freeze draft once
+under scoped authority and run independent qualification on the resulting Case.
+An imported admission adds no commission. A fresh runtime Case ID assigned to a
+recovered draft adds no documentary history. Prior closures, receipts and
+accounting stay in their original custody.
+
+## Model roles in the completed grant
+
+| Role | Configured model and route |
+| --- | --- |
+| Research coordination and scientific interpretation | GPT-5.5, OpenRouter OpenAI |
+| Case design, reflection and construction reasoning | DeepSeek V4 Pro, OpenRouter DeepInfra FP8 |
+| Documentary authoring | DeepSeek V4 Flash, OpenRouter DeepInfra |
+| Five-seat independent qualification | Two DeepSeek V4 Flash, two GPT-5 Mini, one Claude Haiku 4.5 through their committed OpenRouter routes |
+| Independent Case Evidence adjudication | Gemini 3.8 Flash, OpenRouter Google AI Studio |
+| Parallel Discovery graph and Evidence workers and Exact-Edge Reflector | DeepSeek Flash via direct DeepSeek |
+| Canonical semantic Evidence equivalence | DeepSeek V4 Pro via direct DeepSeek |
+
+These are the roles bound in the final continuation, with configurable roles
+available in the underlying native contracts. Case Evidence adjudication
+establishes the independent reference. Evaluation equivalence judges evidence
+pairs against that reference.
+
+## Paired Evaluation and interpretation
+
+The complete eligible roster is published as one immutable development snapshot.
+Run the sealed Parallel Discovery parent and pass its exact publication to its
+Exact-Edge Reflector child. Canonical Evaluation compares the native paired
+records. Formal Evidence deltas require compatible, complete coverage with
+matched assessment policy and exact pair identity. Verified judgments from the
+settled parent can be reused for the child's identical pairs. Preserve separate
+unknown, unavailable, and zero-opportunity states.
+
+The standalone mechanism profile applies the retained plan's ordered rules to
+per-history canonical false positives and validated child removal decisions.
+It keeps that verdict separate from the pooled architecture verdict. Supported
+edge loss, weaker Evidence and newly unavailable graphs are separate
+preservation outcomes. A missing graph can warrant an inconclusive study even
+when the pooled Graph F1 delta is positive. Any post-result exploratory analysis
+is labelled separately from precommitted tests.
+
+## Authority, cancellation and replay
+
+Preview the native plan and review its digest from a clean revision. Authorize
+dispatch through the existing Coordinator CLI only for the exact reviewed
+commitment. Reservations apply per provider and protect required Cases and
+controls, both Evaluation arms and interpretation. Settlements retain priced
+receipts or conservative exposures. Record confirmed charges separately from
+tariff estimates and grant accounting. Owner cancellation stops further
+dispatch and retains partial results. Audits can verify the grant, terminal
+records, exact lineage and native artifacts without provider credentials or
+network access.
+
+Use the original checkout at the indexed revision for exact historical replay
+on the private custody root. With the repository dependencies installed, run
+`uv run python -m private_client_graph.research.coordinator --root "$STUDY_ROOT" verify`.
+Compare the persisted result and the SHA-256 artifact index. Keep provider
+requests, raw Sources and receipts in private custody.
+[Coordinator CLI and recovery workflow](benchmark-v5-research-coordinator.md) ·
+[Completed study and verification index](../artifacts/benchmark-v5-standalone/study.md)

@@ -1,0 +1,409 @@
+{
+  "format": "pcg-standalone-study-verification-v1",
+  "scope": "retained controlled development design, execution grants only",
+  "execution_revision": "e827f066fc8bb42025832fe6050b0386c21ae650",
+  "execution_ci": "https://github.com/alistairkung/private-client-graph/actions/runs/47525293013",
+  "execution_grants": [
+    {
+      "stage": "initial-execution",
+      "revision": "75e83adaaebff7584b37570a3ee2d8bf3c1a0122",
+      "digest": "8c5ec789095db3c8f2213c9934bc7ea1fe084c0f4d66ab40ff6bc9d59302dec3",
+      "attempts": 75,
+      "billed_openrouter_calls": 75,
+      "billed_openrouter_usd": "1.495982134",
+      "direct_calls": 0,
+      "direct_usage_estimate_usd": "0",
+      "capacity": {
+        "openrouter": {
+          "issued_ceiling_usd": "49.428480",
+          "settled_attempts": "75",
+          "settled_usd": "1.495982134",
+          "released_ceiling_usd": "47.932497866"
+        }
+      },
+      "imported_admission_ids": [],
+      "commissions": [
+        {
+          "slot": "mechanism_decoy_history_A",
+          "case": "548d5d5516e1eb939732bed6b3768d41",
+          "documentary_lineage": "548d5d5516e1eb939732bed6b3768d41",
+          "kind": "fresh",
+          "cohort_requested": "mechanism_decoy_history_A",
+          "disposition": "failed",
+          "construction": "incomplete",
+          "formal_evidence_targets": 0,
+          "source_frozen": false,
+          "terminal_record": {
+            "file": "result.json",
+            "sha256": "7422968c544f51f5b3805973f21155e1ac6ef3d637c939b03482815b35f39326"
+          }
+        },
+        {
+          "slot": "mechanism_decoy_history_A_retry_1",
+          "case": "fce90258e3aae5a105a448edc30126ee",
+          "documentary_lineage": "fce90258e3aae5a105a448edc30126ee",
+          "kind": "fresh",
+          "cohort_requested": "mechanism_decoy_history_A",
+          "disposition": "diagnostic_only",
+          "construction": "incomplete",
+          "formal_evidence_targets": 0,
+          "source_frozen": true,
+          "terminal_record": {
+            "file": "result.json",
+            "sha256": "111e56f5f06bbcbb9221398e8f8d7b4cf02910cd6d7b4ab9475585f322da393e"
+          }
+        },
+        {
+          "slot": "mechanism_decoy_history_A_retry_2",
+          "case": "24d96ff47a1ef2cae405984cfdf36501",
+          "documentary_lineage": "24d96ff47a1ef2cae405984cfdf36501",
+          "kind": "fresh",
+          "cohort_requested": "mechanism_decoy_history_A",
+          "disposition": "admitted",
+          "construction": "completed",
+          "formal_evidence_targets": 7,
+          "source_frozen": true,
+          "terminal_record": {
+            "file": "result.json",
+            "sha256": "6bdf4d834fd22967ab163cceafcfbfae8d626cac2c8b2d3b1b307a12a0ac8e38"
+          }
+        }
+      ],
+      "verification": [
+        {
+          "file": "closed.json",
+          "sha256": "cd1a2584d1d8ea0472f4a81a39e35d23e1eedd4e021f46ebe7185835877a999d"
+        },
+        {
+          "file": "terminal-accounting-and-replay.json",
+          "sha256": "48142cf6ad43181bf1d341a4894042cb0c1c2e1043a4e63ea66a1cc7b9187f52"
+        },
+        {
+          "file": "terminal-offline-replay.json",
+          "sha256": "a6754ee207becb0d4a2bc267801a8148c22123b685682d3e606ee66ec9497fed"
+        }
+      ]
+    },
+    {
+      "stage": "case-identifier-continuation",
+      "revision": "d2f51fce7b79a1884aad646286e82ee8cd81b46b",
+      "digest": "d4acb999d49e66426cbab8eaaa304d8912d5d52ec191648c8bd22b5ad5fa4be0",
+      "attempts": 16,
+      "billed_openrouter_calls": 16,
+      "billed_openrouter_usd": "0.630449",
+      "direct_calls": 0,
+      "direct_usage_estimate_usd": "0",
+      "capacity": {
+        "openrouter": {
+          "issued_ceiling_usd": "20.447232",
+          "settled_attempts": "16",
+          "settled_usd": "0.630449",
+          "released_ceiling_usd": "19.816783"
+        }
+      },
+      "imported_admission_ids": [
+        "24d96ff47a1ef2cae405984cfdf36501"
+      ],
+      "commissions": [],
+      "verification": [
+        {
+          "file": "closed.json",
+          "sha256": "a1e8137faad3213e8ca19a0513e196e125ea6a23fe7e8ab2b02a52812c994a98"
+        },
+        {
+          "file": "terminal-accounting-and-replay.json",
+          "sha256": "8ec238b06e04f522032b955e38282c4ae426917c9534ea692eab99f739dd9ade"
+        },
+        {
+          "file": "terminal-offline-replay.json",
+          "sha256": "02c99f5a00d127b69f8522d7f9c8a7bd316e76280e2c8df852bbaed2b444f772"
+        }
+      ]
+    },
+    {
+      "stage": "eligibility-packet-continuation",
+      "revision": "63354baa9208e51945734b5ea7b9cf49dd23ee20",
+      "digest": "c64895b78ab703135320372fc781276ab0030f1e7bffb9535cc1e8ca47993f45",
+      "attempts": 75,
+      "billed_openrouter_calls": 75,
+      "billed_openrouter_usd": "1.35285017",
+      "direct_calls": 0,
+      "direct_usage_estimate_usd": "0",
+      "capacity": {
+        "openrouter": {
+          "issued_ceiling_usd": "48.439296",
+          "settled_attempts": "75",
+          "settled_usd": "1.35285017",
+          "released_ceiling_usd": "47.08644583"
+        }
+      },
+      "imported_admission_ids": [
+        "24d96ff47a1ef2cae405984cfdf36501"
+      ],
+      "commissions": [
+        {
+          "slot": "commission_01",
+          "case": "27e06bed5078d7aad60903647ae986ea",
+          "documentary_lineage": "27e06bed5078d7aad60903647ae986ea",
+          "kind": "fresh",
+          "cohort_requested": "mechanism_decoy_history_B",
+          "disposition": "admitted",
+          "construction": "completed",
+          "formal_evidence_targets": 11,
+          "source_frozen": true,
+          "terminal_record": {
+            "file": "result.json",
+            "sha256": "bb33369e4194d780059fb7360be29b33bb60ffd6f4bf06d838f9a78ee1acbb6c"
+          }
+        },
+        {
+          "slot": "commission_02",
+          "case": "6a9718bf7eea69480669ddebc79694d2",
+          "documentary_lineage": "6a9718bf7eea69480669ddebc79694d2",
+          "kind": "fresh",
+          "cohort_requested": "control_no_decoy_history_C",
+          "disposition": "failed",
+          "construction": "incomplete",
+          "formal_evidence_targets": 0,
+          "source_frozen": false,
+          "terminal_record": {
+            "file": "result.json",
+            "sha256": "23dcb325730612daa47a492f5752fdf660d39c0f75e4c9c8f8fcb6c8b0ead151"
+          }
+        },
+        {
+          "slot": "commission_03",
+          "case": "9346e6bacf5f00f8ba5e84ccade52a37",
+          "documentary_lineage": "9346e6bacf5f00f8ba5e84ccade52a37",
+          "kind": "fresh",
+          "cohort_requested": "control_no_decoy_history_C",
+          "disposition": "admitted",
+          "construction": "completed",
+          "formal_evidence_targets": 7,
+          "source_frozen": true,
+          "terminal_record": {
+            "file": "result.json",
+            "sha256": "529b9dba304c997660ed8efdfbc95ccdb52c956c55e1e35983e7e548b7fbe9c0"
+          }
+        },
+        {
+          "slot": "commission_04",
+          "case": "3a16efad6cb1a78f58a05c91a963a1d4",
+          "documentary_lineage": "3a16efad6cb1a78f58a05c91a963a1d4",
+          "kind": "fresh",
+          "cohort_requested": "control_no_decoy_history_D",
+          "disposition": "failed",
+          "construction": "incomplete",
+          "formal_evidence_targets": 0,
+          "source_frozen": false,
+          "terminal_record": {
+            "file": "result.json",
+            "sha256": "dddc4ff213d05a98d68b921dc12e2516fa2be68ab25a9bc7f5ebb2dae79377bc"
+          }
+        }
+      ],
+      "verification": [
+        {
+          "file": "closed.json",
+          "sha256": "9a03c0a8abf64e84a43d7a051e2f7a4f9876cf2a7933cc8e8989ca5a9fa83457"
+        },
+        {
+          "file": "terminal-accounting-and-replay.json",
+          "sha256": "b26c0ceda5d7de9b197949a80da4697383d5819f66d7effd8112cc04b202ae79"
+        },
+        {
+          "file": "terminal-offline-replay.json",
+          "sha256": "fb7c6cf4ee3c2c18ea773d7f8b1a0ea816e13b0cf52dd56ae6a260fd53f88358"
+        }
+      ]
+    },
+    {
+      "stage": "roster-completion",
+      "revision": "e827f066fc8bb42025832fe6050b0386c21ae650",
+      "digest": "c6fdf4c206119b3fd0bfb5ac6a50b60c4e27d986bcfb8d233c902d6eaea07a81",
+      "attempts": 109,
+      "billed_openrouter_calls": 91,
+      "billed_openrouter_usd": "1.61906213",
+      "direct_calls": 18,
+      "direct_usage_estimate_usd": "0.016922842",
+      "capacity": {
+        "openrouter": {
+          "issued_ceiling_usd": "77.531136",
+          "settled_attempts": "91",
+          "settled_usd": "1.61906213",
+          "released_ceiling_usd": "75.91207387"
+        },
+        "deepseek": {
+          "issued_ceiling_usd": "4.3287552",
+          "settled_attempts": "18",
+          "settled_usd": "3.7901952",
+          "released_ceiling_usd": "0.5385600"
+        }
+      },
+      "imported_admission_ids": [
+        "27e06bed5078d7aad60903647ae986ea",
+        "9346e6bacf5f00f8ba5e84ccade52a37",
+        "24d96ff47a1ef2cae405984cfdf36501"
+      ],
+      "commissions": [
+        {
+          "slot": "commission_02",
+          "case": "c83a75aced0bd889b6ef374d59b8795f",
+          "documentary_lineage": "3a16efad6cb1a78f58a05c91a963a1d4",
+          "kind": "retained_draft_recovery",
+          "cohort_requested": "control_no_decoy_history_D",
+          "disposition": "admitted",
+          "construction": "incomplete",
+          "formal_evidence_targets": 12,
+          "source_frozen": true,
+          "terminal_record": {
+            "file": "result.json",
+            "sha256": "58fe48d0115e7f0a14568e6c9d76e72439b1522cebf968121f4cc5830b952f99"
+          }
+        },
+        {
+          "slot": "commission_04",
+          "case": "964de6a011e4f0b4ca9f8794a619e395",
+          "documentary_lineage": "964de6a011e4f0b4ca9f8794a619e395",
+          "kind": "fresh",
+          "cohort_requested": "control_no_decoy_history_D",
+          "disposition": "admitted",
+          "construction": "incomplete",
+          "formal_evidence_targets": 11,
+          "source_frozen": true,
+          "terminal_record": {
+            "file": "result.json",
+            "sha256": "255f7bd82e7de2eb5833d17f63acfebf8471a7d64662637ba90c6a1d461ef8fe"
+          }
+        },
+        {
+          "slot": "commission_05",
+          "case": "f2dd1a9bc624fac6d0ffe1ace1741214",
+          "documentary_lineage": "f2dd1a9bc624fac6d0ffe1ace1741214",
+          "kind": "fresh",
+          "cohort_requested": "control_no_decoy_history_D",
+          "disposition": "admitted",
+          "construction": "completed",
+          "formal_evidence_targets": 13,
+          "source_frozen": true,
+          "terminal_record": {
+            "file": "result.json",
+            "sha256": "dc3f263f1cf5191ea5ed2a42fa69a0ed08012fe96bc4dae4b964e089763aaf78"
+          }
+        }
+      ],
+      "verification": [
+        {
+          "file": "result.json",
+          "sha256": "b0ce51b394ed0c8e09b7290e7242db3746ba07f0ce0b7e888a6a4220425f138e"
+        },
+        {
+          "file": "terminal-accounting-and-replay.json",
+          "sha256": "3ff7113401a1eb603478da5f602b72d1375b25752943d50399459ea7246e4a89"
+        },
+        {
+          "file": "terminal-offline-replay.json",
+          "sha256": "192f3f29cebcd655d2c8f86398b6e025c88c72f39de81c85739bccbd3439e32c"
+        }
+      ]
+    }
+  ],
+  "totals": {
+    "fresh_commissions": 9,
+    "draft_recovery_commissions": 1,
+    "unique_histories": 9,
+    "source_frozen_histories": 7,
+    "scientific_admissions": 6,
+    "construction_completions": 4,
+    "enrolled_histories": 4,
+    "formal_evidence_targets": 38,
+    "paid_attempts": 275,
+    "billed_openrouter_calls": 257,
+    "billed_openrouter_usd": "5.098343434",
+    "direct_calls": 18,
+    "direct_usage_estimate_usd": "0.016922842"
+  },
+  "completion": {
+    "elapsed_seconds": 2976,
+    "scientific_precommitment": "d5b914a6e25ca3ed29f6183667fbae01c0003775a9a3b7696f0113294e25a53b",
+    "snapshot": "888ce4ff71e6c2bb4bb3e0a3c876995d257aa72a28b367eb4be2e6e0c383b154",
+    "parallel_discovery_run": "fa3c25c2af6b367e74ab0bcef53eedef",
+    "exact_edge_reflector_run": "91d370ccd2d2cf1a272b875555608002",
+    "canonical_architecture_verdict": "inconclusive",
+    "mechanism_verdict": "inconclusive",
+    "mechanism_rule": "paired_delivery_incomplete_no_prior_breach",
+    "paired_states": {
+      "mechanism_opportunity": "unmeasured",
+      "control_opportunity": "unmeasured",
+      "imbalance": "undefined",
+      "cohort_signal": "undefined",
+      "lineage": "valid",
+      "enrollment": "complete",
+      "preservation": "unknown",
+      "paired_delivery": "incomplete",
+      "formal_evidence": "withheld_or_insufficient",
+      "graph_signal": "support_range"
+    },
+    "pooled_graph": {
+      "left": {
+        "graph_f1": 0.8450704225352113,
+        "true_positive": 30,
+        "false_positive": 3,
+        "false_negative": 8
+      },
+      "right": {
+        "graph_f1": 0.8823529411764706,
+        "true_positive": 30,
+        "false_positive": 0,
+        "false_negative": 8
+      }
+    },
+    "formal_evidence_classification": "withheld",
+    "formal_evidence_withheld": [
+      "Exact-parent Evidence requires complete, identical assessment requests and verified coverage"
+    ],
+    "verified_parent_judgments_reused": 7,
+    "roster": [
+      {
+        "cohort": "mechanism_decoy_history_B",
+        "case": "27e06bed5078d7aad60903647ae986ea",
+        "formal_evidence_targets": 11,
+        "parent_delivery": "scored",
+        "child_delivery": "scored",
+        "parent_pruning_opportunities": 3,
+        "removed_false_positives": 3,
+        "removed_supported_edges": 0
+      },
+      {
+        "cohort": "control_no_decoy_history_C",
+        "case": "9346e6bacf5f00f8ba5e84ccade52a37",
+        "formal_evidence_targets": 7,
+        "parent_delivery": "scored",
+        "child_delivery": "scored",
+        "parent_pruning_opportunities": 0,
+        "removed_false_positives": 0,
+        "removed_supported_edges": 0
+      },
+      {
+        "cohort": "control_no_decoy_history_D",
+        "case": "f2dd1a9bc624fac6d0ffe1ace1741214",
+        "formal_evidence_targets": 13,
+        "parent_delivery": "scored",
+        "child_delivery": "scored",
+        "parent_pruning_opportunities": 0,
+        "removed_false_positives": 0,
+        "removed_supported_edges": 0
+      },
+      {
+        "cohort": "mechanism_decoy_history_A",
+        "case": "24d96ff47a1ef2cae405984cfdf36501",
+        "formal_evidence_targets": 7,
+        "parent_delivery": "parse_error",
+        "child_delivery": "parse_error",
+        "parent_pruning_opportunities": null,
+        "removed_false_positives": null,
+        "removed_supported_edges": null
+      }
+    ]
+  }
+}
