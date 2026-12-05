@@ -13,13 +13,13 @@
 <body>
 <main class="sheet">
   <header class="heading" data-region="Results heading">
-    <h1>Experimental results</h1><p>Benchmark v4 · More stages did not reliably improve documentary reasoning</p>
+    <h1>Experimental results</h1><p>Benchmark v4 · One observation per Agent Design</p>
   </header>
   <div class="charts">
     <section class="quality" data-region="Architecture quality and findings">
       <h2>Quality across agentic design patterns</h2>
-      <figure><img src="figures/architecture-quality.svg" alt="Evidence-Adjusted F1 appears first with solid bars. Graph F1 follows with translucent bars. The chart includes graph delivery and all 14 designs, grouped by pattern family. The numbered rows are also the scatter plot key."></figure>
-      <div class="findings"><p><strong>Parallelization and Multi-Agent Collaboration.</strong> Discovery lost graph quality. Hybrid Reconciliation recovered most of it and improved documentary proof.</p><p><strong>Reflection.</strong> Pruning removed supported relationships. Evidence Completeness yielded small potential gains.</p><p><strong>Knowledge Retrieval and Resource Aware Optimization.</strong> Dense RAG kept similar quality, cut provider cost and ran longer with local embeddings. It remains the leading deployment candidate. All retrieval variants failed Q8.</p></div>
+      <figure><img src="figures/architecture-quality.svg" alt="Selected Evidence-Adjusted F1, Graph F1 and publication counts for 14 Agent Designs, one paired observation per design."></figure>
+      <div class="findings"><p><strong>Parallelization and Multi-Agent Collaboration.</strong> Discovery lost graph quality. Hybrid Reconciliation recovered most of it and improved documentary proof.</p><p><strong>Reflection.</strong> Pruning paused after 3 canary graph failures and 1 true relationship removal. Evidence Completeness improved Multi-Source Coverage.</p><p><strong>Knowledge Retrieval and Resource Aware Optimization.</strong> Dense RAG traded lower provider cost for longer runtime in the original matched study. It remains the leading deployment candidate. All retrieval variants failed the original Q8 criteria.</p></div>
       <aside class="live-note" aria-labelledby="live-title">
       <h3 id="live-title">Live U8 · synthetic 65-Source Matter</h3>
       <p>Both recovered 6/6 relationships. Standard → Dense RAG matched
@@ -30,17 +30,18 @@
     </section>
     <section class="tradeoffs" data-region="Architecture cost and latency">
       <h2>Quality and resource trade-offs</h2>
-      <figure><img src="figures/evidence-f1-vs-cost.svg" alt="Evidence-Adjusted F1 versus reference provider cost per arm. Numbered labels match the architecture quality chart. Bounded costs and incomplete usage are shown with caps and right arrows."></figure>
-      <figure><img src="figures/evidence-f1-vs-latency.svg" alt="Evidence-Adjusted F1 versus reconstructed operational latency per arm for the designs with both measurements. The same quality axis and identifiers are used as in the cost chart."></figure>
+      <figure><img src="figures/evidence-f1-vs-cost.svg" alt="Selected Evidence-Adjusted F1 versus reference provider cost per benchmark run. The arrow for 08 represents a known historical subtotal."></figure>
+      <figure><img src="figures/evidence-f1-vs-latency.svg" alt="Selected Evidence-Adjusted F1 versus reconstructed runtime per benchmark run for each design with both measurements."></figure>
       <div class="coverage">
-        <p>Whole architectures, equal-arm means. Horizontal caps show cost bounds, right arrows start at known subtotals, and vertical caps show unresolved Evidence credit.</p>
-        <p>Comparable latency unavailable for IDs 08, 09, 10, 11. ID 10 has exact-only Evidence. Graphs count published outputs across both qualified arms.</p>
+        <p>Completed targeted replications replace historical observations with incomplete measurements.</p>
+        <p>Two matched benchmark runs. Quality covers 34 qualified Conditions per run. Reference-rate cost and runtime cover 35, including U8.</p>
+        <p>08 has a historical cost subtotal with no verified upper bound or comparable runtime. 10 has exact-only Evidence. Caps show semantic bounds.</p>
       </div>
     </section>
   </div>
   <section class="benchmark" data-region="Benchmark v4 documentary gains">
     <header><h2>Documentary quality across Benchmark v4</h2>
-      <p>Hackathon Baseline → full-context Hybrid Reconciliation · Matched arms A and B · 34 qualified Conditions per arm</p></header>
+      <p>Historical comparison · Hackathon Baseline → full-context Hybrid Reconciliation · Matched benchmark runs A and B · 34 qualified Conditions per run</p></header>
     <div class="benchmark-measures"><div><strong>+3.62 pp</strong>
         <div class="benchmark-detail"><h3>Evidence-Adjusted F1</h3><p>80.56% → 84.18%</p></div>
       </div><div><strong>+21.83 pp</strong>

@@ -1,12 +1,13 @@
-"""Assemble the standalone Section II.B print module with values from M1/M2."""
+"""Assemble the selected Section II.B comparison and historical headline."""
 
 from decimal import Decimal
 from html import escape
 import json
 from pathlib import Path
 
-from draw_results import EAF, HYBRID, design_rows, load_data, paired_u8
+from draw_results import EAF, HYBRID, design_rows, load_data, paired_u8, poster_design_rows
 from quantitative_data import GRAPH, MULTI, PROOF
+from selected_observations import load_selected
 
 HERE = Path(__file__).resolve().parent
 
@@ -48,11 +49,11 @@ def benchmark_strip(rows, data, *, print_headline=False):
     graph_before, graph_after = (score_label(score_bounds(design, GRAPH)) for design in (baseline, hybrid))
     scope = (
         f"Two matched benchmark runs · {conditions} qualified Conditions per run"
-        if print_headline else f"Matched arms A and B · {conditions} qualified Conditions per arm"
+        if print_headline else f"Matched benchmark runs A and B · {conditions} qualified Conditions per run"
     )
     return f"""<section class="benchmark" data-region="Benchmark v4 documentary gains">
     <header><h2>Documentary quality across Benchmark v4</h2>
-      <p>Hackathon Baseline → full-context Hybrid Reconciliation · {scope}</p></header>
+      <p>Historical comparison · Hackathon Baseline → full-context Hybrid Reconciliation · {scope}</p></header>
     <div class="benchmark-measures">{"".join(metrics)}</div>
     <p class="benchmark-note">Documentary quality improved while Graph F1 stayed broadly comparable ({graph_before} → {graph_after}).
       The Multi-Source range reflects unresolved semantic credit. Deltas use unrounded scores.</p>
@@ -60,10 +61,16 @@ def benchmark_strip(rows, data, *, print_headline=False):
 
 
 def coverage_note(rows):
-    missing_clocks = ", ".join(f"{i:02d}" for i, row in rows if row["reconstructed_seconds"] is None)
+    pruning, = (i for i, row in rows if row["design_id"] == "hybrid-pruning")
     exact_only, = (i for i, row in rows if EAF not in row["scores"])
-    return (f"Comparable latency unavailable for IDs {missing_clocks}. ID {exact_only:02d} has exact-only Evidence. "
-            "Graphs count published outputs across both qualified arms.")
+    return (f"{pruning:02d} has a historical cost subtotal with no verified upper bound or comparable runtime. "
+            f"{exact_only:02d} has exact-only Evidence. Caps show semantic bounds.")
+
+
+def pruning_note(canary):
+    failed = canary["conditions"] - canary["published"]
+    removed = canary["confirmed_true_positives_removed"]
+    return f"Pruning paused after {failed} canary graph failures and {removed} true relationship removal."
 
 
 def live_note(data, content):
@@ -76,19 +83,25 @@ def live_note(data, content):
     dense_citations = dense["exact_reference_citations"]
     standard_time = standard["observed_wall_seconds"]
     dense_time = dense["observed_wall_seconds"]
+    qualification = content.get("live_note")
+    qualification_markup = f"\n      <p>{escape(qualification)}</p>" if qualification else ""
     return f"""<aside class="live-note" aria-labelledby="live-title">
       <h3 id="live-title">Live U8 · synthetic {source_count}-Source Matter</h3>
       <p>Both recovered {recovered}/{reference} relationships. Standard → Dense RAG matched
         {standard_citations}/{citation_count} → {dense_citations}/{citation_count} exact citations.
-        Observed time to private result was {standard_time:.2f} → {dense_time:.2f} s.</p>
-      <p>{escape(content["live_note"])}</p>
+        Observed time to private result was {standard_time:.2f} → {dense_time:.2f} s.</p>{qualification_markup}
     </aside>"""
 
 
 def build(content, data):
     width, height = content["page_mm"]
-    rows = design_rows(data)
-    findings = "".join(f"<p><strong>{escape(label)}.</strong> {escape(text)}</p>" for label, text in content["findings"])
+    selection = load_selected()
+    rows = poster_design_rows(selection)
+    canary = pruning_note(selection["pruning_canary"])
+    findings = dict(content["findings"])
+    findings["Reflection"] = f"{canary} {findings['Reflection']}"
+    findings_html = "".join(f"<p><strong>{escape(label)}.</strong> {escape(text)}</p>"
+                            for label, text in findings.items())
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -109,21 +122,22 @@ def build(content, data):
   <div class="charts">
     <section class="quality" data-region="Architecture quality and findings">
       <h2>{escape(content["quality_heading"])}</h2>
-      <figure><img src="figures/architecture-quality.svg" alt="Evidence-Adjusted F1 appears first with solid bars. Graph F1 follows with translucent bars. The chart includes graph delivery and all 14 designs, grouped by pattern family. The numbered rows are also the scatter plot key."></figure>
-      <div class="findings">{findings}</div>
+      <figure><img src="figures/architecture-quality.svg" alt="Selected Evidence-Adjusted F1, Graph F1 and publication counts for 14 Agent Designs, one paired observation per design."></figure>
+      <div class="findings">{findings_html}</div>
       {live_note(data, content)}
     </section>
     <section class="tradeoffs" data-region="Architecture cost and latency">
       <h2>{escape(content["tradeoffs_heading"])}</h2>
-      <figure><img src="figures/evidence-f1-vs-cost.svg" alt="Evidence-Adjusted F1 versus reference provider cost per arm. Numbered labels match the architecture quality chart. Bounded costs and incomplete usage are shown with caps and right arrows."></figure>
-      <figure><img src="figures/evidence-f1-vs-latency.svg" alt="Evidence-Adjusted F1 versus reconstructed operational latency per arm for the designs with both measurements. The same quality axis and identifiers are used as in the cost chart."></figure>
+      <figure><img src="figures/evidence-f1-vs-cost.svg" alt="Selected Evidence-Adjusted F1 versus reference provider cost per benchmark run. The arrow for 08 represents a known historical subtotal."></figure>
+      <figure><img src="figures/evidence-f1-vs-latency.svg" alt="Selected Evidence-Adjusted F1 versus reconstructed runtime per benchmark run for each design with both measurements."></figure>
       <div class="coverage">
+        <p>Completed targeted replications replace historical observations with incomplete measurements.</p>
         <p>{escape(content["tradeoff_notes"])}</p>
         <p>{escape(coverage_note(rows))}</p>
       </div>
     </section>
   </div>
-  {benchmark_strip(rows, data)}
+  {benchmark_strip(design_rows(data), data)}
 </main>
 </body>
 </html>

@@ -64,6 +64,29 @@ def authoring(colors, fonts, *, model_labels=False):
     return fig
 
 
+def research_harness(colors, fonts):
+    fig = Figure(1000, 135, "Autonomous Research Harness",
+                 "An owner mandate governs the Research Coordinator, multi-agent Case Generation, "
+                 "Independent Qualification and Paired Evaluation. Reflection informs the next decision.",
+                 colors, fonts)
+    mandate(fig, 1000, [(500, "Owner mandate · Goal Setting · Resources · Guardrails")])
+    fig.route("M155 29 V38", tone="isolation", arrow=True)
+    boundary(fig, 15, 39, 280, 61, fill="control_fill", tone="control")
+    label(fig, 155, 64, "Research Coordinator", tone="control")
+    label(fig, 155, 86, "GPT-5.5 · Planning", size=17, tone="isolation", weight=400)
+    fig.rect(333, 39, 368, 61, fill="paper", border="rule")
+    label(fig, 517, 64, "Multi-agent Case Generation", size=22)
+    label(fig, 517, 86, "Independent Qualification", size=19, tone="qualification")
+    fig.rect(740, 39, 259, 61, fill="qualification", border="qualification")
+    label(fig, 869, 77, "Paired Evaluation", tone="paper")
+    for route in ("M296 69 H329", "M702 69 H736"):
+        fig.route(route, tone="workspace_action", arrow=True, width=2.4)
+    fig.route("M870 102 V122 H4 V85 H15", tone="workspace_action", arrow=True, width=2)
+    fig.rect(389, 110, 256, 24, fill="workspace_band", border="workspace_band", radius=3)
+    label(fig, 517, 129, "Reflection", size=20, tone="workspace_action")
+    return fig
+
+
 def rsi(colors, fonts):
     fig = Figure(1500, 135, "Recursive Self-Improvement architecture",
                  "The owner controls the research grant, access policy and scientific objective. In the Improver "
@@ -119,7 +142,8 @@ def future_route(figure, d, *, stroke_tone, arrow=False):
             stroke_width=1.55, stroke_linejoin="round", **attrs)
 
 
-def future(colors, fonts, *, light_background=False):
+def future(colors, fonts, *, light_background=False, authoring_title="Autonomous Benchmark Authoring",
+           show_loop_subtitles=True):
     fig = Figure(1440, 83, "Proposed shared evaluation infrastructure",
                  "In the proposed integrated future state, the human mandate governs both autonomous systems. "
                  "Qualified Cases extend the portfolio between rounds. RSI submits candidate architectures. "
@@ -140,11 +164,12 @@ def future(colors, fonts, *, light_background=False):
     for route in ("M440 9 H175 V20", "M1000 9 H1265 V20"):
         element(fig.root, "path", d=route, stroke=colors[route_tone], fill="none",
                 stroke_width=1.3, stroke_dasharray="3 3")
-    for x, center, title in [(1, 175, "Autonomous Benchmark Authoring"),
+    for x, center, title in [(1, 175, authoring_title),
                              (1090, 1265, "Recursive Self-Improvement")]:
         fig.rect(x, 20, 349, 37, fill=card_fill, border=card_border, radius=4)
-        label(fig, center, 36, title, size=18)
-        label(fig, center, 51, "Monitoring · Planning", size=14.5, weight=400)
+        label(fig, center, 36 if show_loop_subtitles else 44, title, size=18)
+        if show_loop_subtitles:
+            label(fig, center, 51, "Monitoring · Planning", size=14.5, weight=400)
     fig.rect(516, 20, 408, 37, fill=evaluator_fill, border=evaluator_fill, radius=4)
     label(fig, 720, 36, "Protected Canonical Evaluation", size=19, tone=evaluator_text)
     label(fig, 720, 51, "Quality · Cost · Latency · Frozen snapshots", size=14.5, tone=evaluator_text, weight=400)

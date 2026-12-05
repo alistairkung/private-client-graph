@@ -6,7 +6,7 @@
   "claims": [
     {
       "poster_region": "Headline gains",
-      "verified_statement": "Hackathon Baseline to full-context Hybrid Reconciliation: +3.6 pp Evidence-Adjusted F1, +21.8 pp Proof Completion and +30.2–30.5 pp Multi-Source Coverage. Calculated before display rounding.",
+      "verified_statement": "Historical Hackathon Baseline to full-context Hybrid Reconciliation comparison. Gains remain +3.6 pp Evidence-Adjusted F1, +21.8 pp Proof Completion and +30.2–30.5 pp Multi-Source Coverage.",
       "source_groups": [
         "poster-quantitative",
         "V4"
@@ -56,6 +56,13 @@
       ]
     },
     {
+      "poster_region": "Section II.B observation selection",
+      "verified_statement": "One matched observation per Agent Design. Hybrid Reconciliation, BM25 Hybrid and Hybrid + Evidence Completeness use complete replication tuples. The other designs use historical observations. Pruning stopped after three newly unavailable canary graphs and one confirmed true-positive removal. Its historical estimate supplies a known USD 0.230 subtotal per run with no verified upper bound or comparable runtime. The original progression verdicts and unresolved Evidence bounds are preserved.",
+      "source_groups": [
+        "V4-REPLICATION"
+      ]
+    },
+    {
       "poster_region": "Section II.B live U8",
       "verified_statement": "Both designs recovered 6/6 adjudicated relationships. Exact citation matches went from 6/87 to 15/87 and observed time to private result from 2.25 to 22.56 seconds. The initial Dense attempt failed and practitioner utility remains unmeasured. The successful comparison used direct deepseek-flash.",
       "source_groups": [
@@ -64,17 +71,34 @@
       ]
     },
     {
-      "poster_region": "Section II.C authoring",
-      "verified_statement": "9 live development cohorts, with 16 commissioned, 9 frozen, 9 reaching review and 2 admitted. The two admissions had 0 and 17 formal proof targets. The first and progress Coordinator studies used GPT-5.5. Case design varied by cohort. Live study goal attainment remains unverified.",
+      "poster_region": "Section III Autonomous Research Harness",
+      "verified_statement": "The standalone live Reflection study completed across separately authorized continuations with human scientific review. Four independently qualified histories provided 38 formal Evidence targets. Parallel Discovery versus its exact Reflector child yielded Graph F1 84.51% versus 88.24% (+3.73 percentage points), three false positive removals and zero supported edge removals. Both verdicts were inconclusive. Only three histories scored in both arms, formal Evidence preservation was unresolved and the controls had no pruning opportunities. The frozen snapshot and source comparison and terminal replay hashes are recorded in the projection.",
       "source_groups": [
-        "poster-quantitative",
-        "V5",
-        "DEV"
+        "ARH"
+      ]
+    },
+    {
+      "poster_region": "Section III RSI LangGraph successor",
+      "verified_statement": "The opt-in LangGraph Improver Harness and progress-v2 coding profile add SQLite checkpoints, interrupt and resume, progress-aware routing, bounded recovery and enforcement of the active coding tool menu. Independent tests and Implementation Review precede paired Evaluation. The successor has provider-free verification; live validation is pending. The published trial outcomes and receipt-estimated costs come from the native runner.",
+      "source_references": [
+        "https://github.com/alistairkung/private-client-graph/pull/310",
+        "https://github.com/alistairkung/private-client-graph/blob/22f6f237b55535fc06046b9905717b45a60eb358/docs/workflows/rsi-langgraph-improver.md",
+        "https://github.com/alistairkung/private-client-graph/blob/22f6f237b55535fc06046b9905717b45a60eb358/docs/workflows/rsi-coding-progress.md"
+      ],
+      "source_groups": [
+        "RSI"
+      ]
+    },
+    {
+      "poster_region": "Section III RSI provider cost",
+      "verified_statement": "Receipt-estimated provider cost was US$0.241886148 for the completed R2 trial and US$0.103616900 for the completed R4 trial, or US$0.345503048 combined. Totals include implementation and Evaluation. R2 also includes three in-trial Coordinator calls. Earlier research, baseline establishment and failed runs are excluded. The estimates use metered usage and applicable rates.",
+      "source_groups": [
+        "RSI"
       ]
     },
     {
       "poster_region": "Section III RSI",
-      "verified_statement": "Two completed live pairs, zero promotions and baseline retained. R2 −5.09 pp disconfirmed. R4 −2.04 pp inconclusive with failed guardrails. Independent final Evaluation remains pending. The DeepSeek V4 Pro research route used high reasoning. OpenCode bound the V4 Pro coding route with thinking disabled.",
+      "verified_statement": "Two supervised paired trials used the original sealed Hackathon Baseline at 86.43% Evidence-Adjusted F1 and the same 34-Condition development roster. R2 emitted distinct supporting Evidence and resolved local trust references, −5.09 pp, disconfirmed. The Analyst separated delivery failures from extraction regressions and the Designer redirected the work toward delivery reliability. R4 tested valid empty-result fallback, −2.04 pp, with 31 to 32 substantive deliveries and zero empty publications. It was inconclusive under the mixed-delivery rule and failed promotion guardrails. The original incumbent was retained with zero promotions. Independent final Evaluation remains pending. Separately, the unattended campaign ran 32 min 42 s with zero post-launch human interventions, two commitments and zero completed treatment Evaluations. The coding audit counted 155 repeated file reads across 72 admitted coding requests and no edits. Its independently evaluated baseline scores are excluded from the paired trials. The supervised DeepSeek V4 Pro research route used high reasoning. OpenCode bound the V4 Pro coding route with thinking disabled.",
       "source_groups": [
         "poster-quantitative",
         "RSI"
@@ -82,6 +106,9 @@
     }
   ],
   "source_groups": {
+    "ARH": {
+      "research/poster/assembly/final/arh-study.json": "12c57f2a3596b93d7dc54c90d422b6dae4edf07107fbb15ecc25b50902c8fa05"
+    },
     "editorial-reference": {
       "research/poster/diagrams/methodology/reference.json": "81a2500671c5a256cabcfa3cb361ef1b788af853e21cf97199dd7807a68bd86d",
       "docs/evaluation-methodology.md": "3738df8a57d1d30524d07184abf961b0ba36bbbeefc54ff4396efcb331197e33",
@@ -141,13 +168,34 @@
       "runs/rsi-coding-recovery/581d25c7d8dede1447701c9b39580d342235f68f/frozen-authorization-plan.json": "87d54de629895b5c3eac023e290575bc42cf2e27761b1e86ffeda543ac4dd7eb",
       "runs/rsi-coding-recovery/581d25c7d8dede1447701c9b39580d342235f68f/live-study-replay-confirmation.json": "a6b45134a9ab9bb3f203d5241e12ce051d62bcf240db19196eb1bdc213b01321",
       "runs/rsi-coding-recovery/581d25c7d8dede1447701c9b39580d342235f68f/coding-and-admission-evidence.json": "7714ab6bc9e1745af667a02ac1a1857ec0b2d3104da3d9bd398a3f7e412f0379",
+      "runs/rsi-coding-recovery/581d25c7d8dede1447701c9b39580d342235f68f/live-study-report-evidence.json": "fca010080fd5f6405b050e8eed4a8d29cac65135029292049bab196b8b3b1660",
       "runs/rsi-confirmed-follow-on/recovery-120m/5060dd7de9f115245dbc57bf99522469e6d562d0/frozen-authorization-plan.json": "2e9c58cfd8f47463f51bb7bad5d180efe2964ad60344190b759f2ff09e00da57",
       "runs/rsi-confirmed-follow-on/recovery-120m/5060dd7de9f115245dbc57bf99522469e6d562d0/live-study-verified.json": "709e1622e53c6b01b28a669bc520d3320d72e9f858598e58668caa1c581cdb32",
+      "runs/rsi-confirmed-follow-on/recovery-120m/5060dd7de9f115245dbc57bf99522469e6d562d0/terminal-audit.json": "71d4051dddd6b1142aa528f4a820f48e431045d69d28339b0f1b4ae442b9388c",
       "runs/rsi-team-handoff-recovery/79cb1d49d886939743a8f77510119d5ac4e45542/live-recovery-verified.json": "9874c310bd7ef474d49138ed738d8b7b5083f6b8ec69d92d97a99415e692ee6c",
+      "runs/rsi-team-handoff-recovery/79cb1d49d886939743a8f77510119d5ac4e45542/live-handoff-recovery-report.md": "65c167cf9d8004e4c52a999e164d87a8b51fb25e45d3382609f4424482ded323",
+      "runs/rsi-confirmed-follow-on/recovery-120m/5060dd7de9f115245dbc57bf99522469e6d562d0/experimental-result.md": "373f604c629f15a4a9c2da2e911b89bd167f2af4467e5c0b990d15726fb77d7c",
+      "runs/rsi-confirmed-follow-on/recovery-120m/5060dd7de9f115245dbc57bf99522469e6d562d0/independent-admission.json": "24df67be5e05059f6d2124232bd2e7ac802590a39ee730ab6ca0b7117df3b74d",
+      "runs/rsi-unattended-campaign/plan/campaign-report.md": "35512fa962ba260a3d36ec13078c3daf63b7135a7a19d03fe93e99eae37df3ce",
+      "runs/rsi-unattended-campaign/plan/campaign-report-evidence.json": "55f4ade249afa701ca7f02a3d58c4c79f1e33c8c978b8b0e79fe4cf06eb3828b",
+      "runs/rsi-unattended-campaign/plan/live-study-verified.json": "801d3e5c4d5bed7017e13adda9e775fa1c08868b971280051227da1f7d778d27",
+      "runs/rsi-unattended-campaign/plan/coding-bottleneck-audit.json": "755a5afe24b45a041f28b14575b553206ec22185cff556f5b7d8625b4208e00d",
+      "research/poster/sections/rsi-hierarchy/unattended-feasibility.json": "5b021161863323aedaecd6f983efd8c33f5f8f419a1df09ab0035e4a8db66135",
+      "research/poster/sections/rsi-hierarchy/completed-trial-costs.json": "1ee864fab2b9b770b6510aaaf546c2009e9ff16a7eed692fc40cdfd11f9ce88d",
       "private_client_graph/research/coordinator/deepseek_reasoning.py": "d750706f1570bcab5be1a7e726c4d00608538da39dbaeb23119656a3edd1d991",
       "private_client_graph/research/coordinator/rsi_rounds.py": "cb27c8f37c8d670e1d6a0c62eb3070540fe524239faf3a73f95d709a8dae9c00",
       "private_client_graph/rsi/deepseek_relay.py": "323af1cbd876a549cce17ea778128022fec8c6277f579378e03c7a053a23711c",
       "private_client_graph/rsi/live_authority.py": "8c84f14f36764c8e2f6918d73cee494aa1a64aad550fad78b005f4fbd5fe6918"
+    },
+    "V4-REPLICATION": {
+      "research/poster/quantitative/data/v4-replication.json": "4cdfc174ec00f817e9a361608e8f216ddfe4b74377c53eec900fcd67ad260153",
+      "runs/benchmark-v4-targeted-replication-2026-12-05/graph-accounting.json": "9f8ad0ff55709a49348afe4e1c7ec6fa1a28cfd37c9d452076efdb2d1b0cf4d2",
+      "runs/benchmark-v4-targeted-replication-2026-12-05/graph-integrity.json": "54a72f1713848979441cc03739d7334230ad53682bd061ada898da2fe8f48517",
+      "runs/benchmark-v4-targeted-replication-2026-12-05/child-canary-review.json": "5a4888808417acebe85bb7c31c1e273374f90a16e7e8bb531b6ad03c98c4a7b4",
+      "runs/benchmark-v4-targeted-replication-2026-12-05/historical-reflector-runtime-overlay.json": "a416b8793bc2af951fb34c49acb64aa8dd7b81bc17363bd92ece6cbaca93281d",
+      "runs/benchmark-v4-targeted-replication-2026-12-05/separate-semantic-review/approval-inventory.json": "9879063217af30b37205854779b32b2189a8b4440606f0b48bb9861a988ca619",
+      "runs/benchmark-v4-targeted-replication-2026-12-05/separate-semantic-review/semantic-settlement.json": "25c8a4093321361ecf80f72c5435d268d6a2166f3db794695e470653926dce3b",
+      "research/poster/quantitative/data/v4-selected-observations.json": "8b1890fcfef97d2c58a601759f887993797fc373086cfe10fe7bcde84d701c25"
     }
   }
 }

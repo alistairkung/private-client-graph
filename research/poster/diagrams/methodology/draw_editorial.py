@@ -308,13 +308,13 @@ def _adversarial_feedback(figure):
     element(figure.root, "rect", x=1, y=33, width=1001, height=36, rx=5,
             fill=colors["workspace_paper"], stroke=colors["workspace_action"],
             stroke_width=1.25, stroke_dasharray="3 4")
-    figure.text(14, 48, "Aliases and identity ambiguity · Distracting relationships", size=16, tone="forest")
-    figure.text(14, 64, "Superseded roles · Multi-Source proof · Large Source collections", size=16, tone="forest")
-    figure.rect(551, 39, 444, 24, fill="workspace_band", border="workspace_action", radius=5)
-    figure.text(773, 56, "Adversarial Testing · Build targeted Cases", size=18, weight=600,
+    figure.rect(24, 39, 390, 24, radius=5)
+    figure.text(219, 56, "Later benchmark versions", size=18, weight=600, tone="forest", anchor="middle")
+    figure.rect(480, 39, 496, 24, fill="workspace_band", border="workspace_action", radius=5)
+    figure.text(728, 56, "Adversarial Testing · Build targeted Cases", size=18, weight=600,
                 tone="forest", anchor="middle")
-    figure.route("M1048 54 H996", tone="workspace_action", arrow=True)
-    figure.route("M773 39 V27", tone="workspace_action", arrow=True)
+    figure.route("M1048 51 H977", tone="workspace_action", arrow=True, width=2.1)
+    figure.route("M480 51 H415", tone="workspace_action", arrow=True, width=2.1)
 
 
 def main():

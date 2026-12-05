@@ -8,6 +8,7 @@ from matplotlib.ticker import MaxNLocator, PercentFormatter
 
 from quantitative_data import AVAIL, COLLABORATION, EAF, GRAPH, HYBRID, MULTI, PROOF, RETRIEVAL
 from quantitative_style import FAMILY_COLORS, INK, MUTED, family_legend
+from replication_data import archive_timing
 
 NAMES = {GRAPH: 'Graph F1', EAF: 'Evidence-Adjusted F1', PROOF: 'Proof Completion',
          MULTI: 'Multi-Source Coverage', AVAIL: 'Availability'}
@@ -15,15 +16,17 @@ ACCENT = {GRAPH: 1, EAF: .43, PROOF: .65}
 KEY_DESIGNS = {'extractor-v1', HYBRID, RETRIEVAL[2]}
 
 
-def inventory(data):
+def inventory(data, overlay=None):
     rows = _group(data['architecture']['designs'])
+    historical = archive_timing(rows, overlay) if overlay else rows
+    replication = overlay['designs'] if overlay else ()
     index = {row['design_id']: row for row in rows}
     retrieval = [index[identity] for identity in RETRIEVAL]
     collaboration = [index[identity] for identity in COLLABORATION]
     return {
         'architecture/quality_grouped': partial(quality_bars, rows),
         'architecture/quality_wide': partial(quality_wide, rows),
-        **{f'architecture/{field}_vs_{axis}': partial(tradeoff, rows, field, axis)
+        **{f'architecture/{field}_vs_{axis}': partial(tradeoff, historical, field, axis, replication)
            for axis in ('cost', 'latency') for field in (GRAPH, EAF)},
         'collaboration/decomposition': partial(quality_bars, collaboration, (GRAPH, EAF, PROOF)),
         'reflection/paired_deltas': partial(paired_deltas, data['reflection']['means'], True),
@@ -94,27 +97,30 @@ def _labels(ax, rows):
     ax.tick_params(axis='y', length=0, labelsize=9)
 
 
-def _bounds(ax, at, bound, color, *, vertical=False, marker='o'):
+def _bounds(ax, at, bound, color, *, vertical=False, marker='o', zorder=2):
     lower, upper = bound['lower'], bound['upper']
     if lower is None:
         return
     plot = (lambda values, positions, **kw: ax.plot(positions, values, **kw)) if vertical else ax.plot
     if upper is None:
-        plot(lower, at, marker='^' if vertical else '>', color=color, linestyle='none', ms=7)
+        plot(lower, at, marker='^' if vertical else '>', color=color, linestyle='none', ms=7, zorder=zorder)
     elif lower == upper:
         if marker:
-            plot(lower, at, marker=marker, color=color, linestyle='none', ms=5)
+            plot(lower, at, marker=marker, color=color, linestyle='none', ms=5, zorder=zorder)
     else:
-        plot([lower, upper], [at, at], color=color, marker='_' if vertical else '|', lw=1.6, ms=7)
+        plot([lower, upper], [at, at], color=color, marker='_' if vertical else '|', lw=1.6, ms=7, zorder=zorder)
 
 
-def tradeoff(rows, metric, xkind):
+def tradeoff(rows, metric, xkind, replication=()):
     fig, ax = plt.subplots(figsize=(10.2, 5))
     fig.subplots_adjust(left=.085, right=.68, bottom=.17, top=.95)
     cost = xkind == 'cost'
     limits = []
     positions = []
-    for i, row in enumerate(rows, 1):
+    indices = {row['design_id']: i for i, row in enumerate(rows, 1)}
+    for row in [*rows, *replication]:
+        i = indices[row['design_id']]
+        is_replication = row.get('series') == 'Replication'
         x = row['cache_aware_cost'] if cost else dict.fromkeys(('lower', 'upper'), row['reconstructed_seconds'])
         y = row['scores'].get(metric, {})
         x_low, x_high = x['lower'], x['upper']
@@ -125,19 +131,27 @@ def tradeoff(rows, metric, xkind):
             center_x = x_low if x_high is None else (x_low + x_high) / 2
             center_y = (y_low + y_high) / 2
             marker = 'D' if row['design_id'] in KEY_DESIGNS else 'o'
-            _bounds(ax, center_y, x, color, marker=marker)
-            _bounds(ax, center_x, y, color, vertical=True, marker='')
+            if is_replication:
+                ax.plot(center_x, center_y, marker=marker, ls='none', markerfacecolor='white',
+                        markeredgecolor=color, markeredgewidth=1.4, ms=6.5, zorder=5)
+            else:
+                _bounds(ax, center_y, x, color, marker=marker)
+            _bounds(ax, center_x, y, color, vertical=True, marker='', zorder=6 if is_replication else 2)
             limits.extend(value for value in x.values() if value is not None)
-            positions.append((i, center_x, center_y, color))
-        fig.text(.705, .903 - (i - 1) * .0475,
-                 f'{i:>2}   {row["label"]}' + ('' if present else '  ·  n/a'),
-                 fontsize=8.8, color=color, va='center', weight='bold' if row['design_id'] in KEY_DESIGNS else 'normal')
+            positions.append((f'{i}R' if is_replication else i, center_x, center_y, color))
+        if not is_replication:
+            fig.text(.705, .903 - (i - 1) * .0475,
+                     f'{i:>2}   {row["label"]}' + ('' if present else '  ·  n/a'),
+                     fontsize=8.8, color=color, va='center',
+                     weight='bold' if row['design_id'] in KEY_DESIGNS else 'normal')
+    if replication:
+        fig.text(.705, .17, 'Outlined markers (R) · replication', color=MUTED, fontsize=9)
     maximum = max(limits)
     ax.set_xlim(0, maximum * 1.14)
     ax.set_ylim(0, 1.02)
     ax.set_ylabel(NAMES[metric])
-    ax.set_xlabel('Cache-aware provider cost (reference USD / arm)' if cost
-                  else 'Reconstructed operational duration (s / arm)')
+    ax.set_xlabel('Provider cost (reference USD / benchmark run)' if cost
+                  else 'Reconstructed runtime (s / benchmark run)')
     ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
     ax.grid()
     _tradeoff_labels(ax, positions)

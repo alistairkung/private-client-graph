@@ -7,6 +7,8 @@ import pytest
 
 from quantitative_data import COMPLETENESS, EAF, GRAPH, HYBRID, RECOVERY, RETRIEVAL
 from quantitative_tables import inventory
+from replication_data import archive_timing, load_overlay
+from selected_observations import load_selected, project
 
 HERE = Path(__file__).resolve().parent
 
@@ -90,6 +92,68 @@ def test_editable_table_cells_match_display_precision(data):
         assert all(len(row) == len(table.headers) for row in table.rows)
     u8 = tables['live-u8/paired_comparison'].rows
     assert u8[1][3:] == ('15/87', '+9', '22.56', '0.008912')
+
+
+def test_replication_stays_separate_and_preserves_historical_evidence_qualification(data):
+    overlay = load_overlay()
+    historical = data['architecture']['designs']
+    projected = archive_timing(historical, overlay)
+    recovered = next(row for row in projected if row['design_id'] == RECOVERY)
+    assert recovered['reconstructed_seconds'] == pytest.approx(308.633145, abs=1e-6)
+    assert EAF not in recovered['scores']
+    assert next(row for row in historical if row['design_id'] == RECOVERY)['reconstructed_seconds'] is None
+
+    replicated = overlay['designs']
+    assert [row['design_id'] for row in replicated] == [HYBRID, RETRIEVAL[1], 'hybrid-evidence-completeness']
+    assert len({run_id for row in replicated for run_id in row['arms']}) == 6
+    for row in replicated:
+        assert row['published'] == 54
+        for metric, bounds in row['scores'].items():
+            for endpoint, value in bounds.items():
+                assert value == pytest.approx(
+                    sum(arm['scores'][metric][endpoint] for arm in row['run_observations']) / 2)
+    assert replicated[-1]['scores'][EAF]['lower'] < replicated[-1]['scores'][EAF]['upper']
+    assert overlay['pruning_canary']['published'] == 5
+    assert overlay['pruning_canary']['confirmed_true_positives_removed'] == 1
+
+    table = inventory(data, overlay)['architecture/results']
+    assert table.headers[-1] == 'Series'
+    assert [row[-1] for row in table.rows] == ['Historical'] * 14 + ['Replication'] * 3
+
+
+def test_principal_charts_select_the_complete_tuple_without_ranking_runs(data):
+    selection = load_selected()
+    historical = {row['design_id']: row for row in data['architecture']['designs']}
+    replicated = {row['design_id']: row for row in load_overlay()['designs']}
+    selected = {row['design_id']: row for row in selection['designs']}
+    assert len(selection['designs']) == len(selected) == len(historical) == 14
+    assert {key for key, row in selected.items() if row['series'] == 'Targeted replication'} == replicated.keys()
+    for identity, replica in replicated.items():
+        assert all(selected[identity][key] == replica[key] for key in (
+            'arms', 'scores', 'cache_aware_cost', 'reconstructed_seconds', 'published', 'qualified_conditions'))
+        assert selected[identity]['cache_aware_cost']['lower'] == selected[identity]['cache_aware_cost']['upper']
+    assert selected[HYBRID]['scores'][GRAPH]['lower'] < historical[HYBRID]['scores'][GRAPH]['lower']
+    assert selected['hybrid-evidence-completeness']['scores'][EAF]['upper'] > (
+        selected['hybrid-evidence-completeness']['scores'][EAF]['lower'])
+    pruning = selected['hybrid-pruning']
+    assert pruning['cache_aware_cost'] == historical['hybrid-pruning']['cache_aware_cost']
+    assert pruning['cache_aware_cost']['lower'] == pytest.approx(.230293491)
+    assert pruning['cache_aware_cost']['upper'] is None
+    assert pruning['reconstructed_seconds'] is None
+    assert selection['pruning_canary']['published'] == 5
+    assert selection['headline_comparison']['run_ids'][HYBRID] == historical[HYBRID]['arms']
+
+
+def test_selection_keeps_history_when_replication_lacks_a_required_measurement(data):
+    overlay = load_overlay()
+    overlay['designs'][0]['reconstructed_seconds'] = None
+    rows = project(data['architecture']['designs'], overlay)
+    historical = next(row for row in data['architecture']['designs'] if row['design_id'] == HYBRID)
+    hybrid = next(row for row in rows if row['design_id'] == HYBRID)
+    assert hybrid['series'] == 'Historical'
+    assert hybrid['arms'] == historical['arms']
+    assert hybrid['cache_aware_cost'] == historical['cache_aware_cost']
+    assert hybrid['scores'] == historical['scores']
 
 
 def test_retrieval_tables_focus_on_quality_and_resources(data):

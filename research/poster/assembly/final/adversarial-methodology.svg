@@ -28,12 +28,12 @@ text { font-variant-ligatures: none; }</style>
   <rect x="1048" y="41" width="389" height="25" rx="6" fill="#e7f1ec" stroke="#15584d" stroke-width="1.25" />
   <text x="1242" y="59" fill="#173f31" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="18" font-weight="600">Reflection · Analyze failure modes</text>
   <rect x="1" y="33" width="1001" height="36" rx="5" fill="#f9fbf8" stroke="#15584d" stroke-width="1.25" stroke-dasharray="3 4" />
-  <text x="14" y="48" fill="#173f31" text-anchor="start" font-family="Public Sans, Arial, sans-serif" font-size="16" font-weight="400">Aliases and identity ambiguity · Distracting relationships</text>
-  <text x="14" y="64" fill="#173f31" text-anchor="start" font-family="Public Sans, Arial, sans-serif" font-size="16" font-weight="400">Superseded roles · Multi-Source proof · Large Source collections</text>
-  <rect x="551" y="39" width="444" height="24" rx="5" fill="#eff4ed" stroke="#15584d" stroke-width="1.25" />
-  <text x="773" y="56" fill="#173f31" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="18" font-weight="600">Adversarial Testing · Build targeted Cases</text>
-  <path d="M1048 54 H996" fill="none" stroke="#15584d" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-workspace_action)" />
-  <path d="M773 39 V27" fill="none" stroke="#15584d" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-workspace_action)" />
+  <rect x="24" y="39" width="390" height="24" rx="5" fill="#f9fbf8" stroke="#c7d3c8" stroke-width="1.25" />
+  <text x="219" y="56" fill="#173f31" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="18" font-weight="600">Later benchmark versions</text>
+  <rect x="480" y="39" width="496" height="24" rx="5" fill="#eff4ed" stroke="#15584d" stroke-width="1.25" />
+  <text x="728" y="56" fill="#173f31" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="18" font-weight="600">Adversarial Testing · Build targeted Cases</text>
+  <path d="M1048 51 H977" fill="none" stroke="#15584d" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-workspace_action)" />
+  <path d="M480 51 H415" fill="none" stroke="#15584d" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-workspace_action)" />
   <path d="M1684 27 V54 H1437" fill="none" stroke="#15584d" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-workspace_action)" />
   <path d="M1242 41 V27" fill="none" stroke="#15584d" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-workspace_action)" />
 </svg>

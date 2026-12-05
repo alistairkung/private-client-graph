@@ -14,35 +14,40 @@
 @page { size: 793mm 216mm; margin: 0; }
 :root { --sheet-height: 215.7mm; }
 .sheet { grid-template-rows: 23mm minmax(0, 1fr); }
+.heading .comparison-scope { margin-inline-start: auto; font-size: 19pt; color: var(--forest); }
 .tradeoffs figure + figure { margin-block-start: 2mm; }
 .coverage { margin-block-start: 1.4mm; }
+.coverage p { text-wrap: pretty; }
+.findings { margin-block-start: 1.8mm; gap: 1mm; }
+.live-note { margin-block-start: 2mm; padding-block-start: 1mm; }
 </style>
 </head>
 <body>
 <main class="sheet">
   <header class="heading" data-region="Results heading">
-    <h1>Experimental results</h1><p>Benchmark v4 · 14 Agent Designs across two matched benchmark runs</p>
+    <h1>Experimental results</h1><p>Reconciliation improved documentary proof in the original matched comparison.</p>
+    <p class="comparison-scope">Benchmark v4 · One selected observation per design</p>
   </header>
   <div class="charts">
     <section class="quality" data-region="Architecture quality and findings">
       <h2>Quality across agentic design patterns</h2>
-      <figure><img src="figures/architecture-quality.svg" alt="Evidence-Adjusted F1 appears first with solid bars. Graph F1 follows with translucent bars. The chart includes graph delivery and all 14 designs, grouped by pattern family. The numbered rows are also the scatter plot key."></figure>
-      <div class="findings"><p><strong>Parallelization and Multi-Agent Collaboration.</strong> Discovery lost graph quality. Hybrid Reconciliation recovered most of it and improved documentary proof.</p><p><strong>Reflection.</strong> Pruning removed supported relationships. Evidence Completeness yielded small potential gains.</p><p><strong>Knowledge Retrieval and Resource Aware Optimization.</strong> Dense RAG kept similar quality, cut provider cost and ran longer with local embeddings. It remains the leading deployment candidate. All retrieval variants failed Q8.</p></div>
+      <figure><img src="figures/architecture-quality.svg" alt="Selected Evidence-Adjusted F1, Graph F1 and publication counts for 14 Agent Designs, one paired observation per design."></figure>
+      <div class="findings"><p><strong>Parallelization and Multi-Agent Collaboration.</strong> Parallel Discovery lost graph quality. Hybrid Reconciliation recovered most of it.</p><p><strong>Reflection.</strong> Pruning paused after 3 canary graph failures and 1 true relationship removal. Evidence Completeness improved Multi-Source Coverage.</p><p><strong>Knowledge Retrieval and Resource Aware Optimization.</strong> In the original matched retrieval study, Dense RAG lowered provider cost versus full-context Hybrid and ran longer. Dense remains the leading deployment candidate. All retrieval variants failed the original Q8 criteria.</p></div>
       <aside class="live-note" aria-labelledby="live-title">
       <h3 id="live-title">Live U8 · synthetic 65-Source Matter</h3>
       <p>Both recovered 6/6 relationships. Standard → Dense RAG matched
         6/87 → 15/87 exact citations.
         Observed time to private result was 2.25 → 22.56 s.</p>
-      <p>The initial Dense attempt failed in Discovery. Practitioner utility remains unmeasured.</p>
     </aside>
     </section>
     <section class="tradeoffs" data-region="Architecture cost and latency">
       <h2>Quality and resource trade-offs</h2>
-      <figure><img src="../../assembly/final/scatter/evidence-f1-vs-cost.svg" alt="Evidence-Adjusted F1 versus reference-rate provider cost per benchmark run. Numbered labels match the architecture quality chart. Bounded costs and incomplete usage are shown with caps and right arrows."></figure>
-      <figure><img src="../../assembly/final/scatter/evidence-f1-vs-latency.svg" alt="Evidence-Adjusted F1 versus reconstructed runtime per benchmark run for the designs with both measurements. The same quality axis and identifiers are used as in the cost chart."></figure>
+      <figure><img src="../../assembly/final/scatter/evidence-f1-vs-cost.svg" alt="Selected Evidence-Adjusted F1 versus reference provider cost per benchmark run. The arrow for 08 represents a known historical subtotal."></figure>
+      <figure><img src="../../assembly/final/scatter/evidence-f1-vs-latency.svg" alt="Selected Evidence-Adjusted F1 versus reconstructed runtime per benchmark run for each design with both measurements."></figure>
       <div class="coverage">
-        <p>Average across both runs. Quality covers 34 qualified Conditions per run. Reference-rate cost and reconstructed runtime cover all 35 Conditions per run, including U8.</p>
-        <p>Cost caps mark bounds. Arrows start at known subtotals. Vertical caps show unresolved Evidence credit. Runtime is unavailable for 08–11. ID 10 has exact-only Evidence. Graph counts pool both benchmark runs.</p>
+        <p>Completed targeted replications replace historical observations with incomplete measurements.</p>
+        <p>Two matched runs. Quality covers 34 qualified Conditions each. Reference-rate cost and runtime cover 35, including U8.</p>
+        <p>08 has a historical cost subtotal with no verified upper bound or comparable runtime. 10 has exact-only Evidence. Caps show semantic bounds.</p>
       </div>
     </section>
   </div>

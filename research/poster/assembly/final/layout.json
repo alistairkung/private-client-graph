@@ -44,18 +44,25 @@
       "proof": "results.pdf"
     },
     {
-      "name": "II.C · Benchmark authoring",
-      "proof": "section-ii-c.pdf",
-      "height_mm": 45,
-      "gap_after_mm": 5,
-      "check_text": "Towards autonomous benchmark construction"
-    },
-    {
       "name": "III · Automate",
       "proof": "rsi.pdf",
-      "height_mm": 182,
+      "height_mm": 131,
+      "gap_after_mm": 2,
+      "check_text": "Completed native RSI trials"
+    },
+    {
+      "name": "III · Autonomous Research Harness",
+      "proof": "arh.pdf",
+      "height_mm": 45,
+      "gap_after_mm": 5,
+      "check_text": "Autonomous Research Harness (ARH)"
+    },
+    {
+      "name": "III · Proposed integration",
+      "proof": "integration.pdf",
+      "height_mm": 49,
       "gap_after_mm": 4,
-      "check_text": "One protected evaluator."
+      "check_text": "Towards an Agent-Driven Development Lifecycle"
     },
     {
       "name": "Key Learnings",

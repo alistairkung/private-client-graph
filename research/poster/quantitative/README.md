@@ -27,3 +27,11 @@ uv run --locked --with matplotlib==3.10.8 pytest research/poster/test_poster.py 
 ```
 
 The [poster workspace](../README.md#canonical-extracts) retains the M1/M2 datasets and first-pass figures. M1/M2 extraction can be rerun separately with the private Benchmark v4 input custody.
+
+## Benchmark v4 targeted replication
+
+The separate series adds full-roster observations for Hybrid Reconciliation, BM25 Hybrid and Hybrid + Evidence Completeness. The 54-call semantic assessment left three judgments unresolved. The charts preserve their score bounds and the results table identifies each series. Pruning failed its canary and remains outside the full-roster replication. The historical timing recovery is scoped to its matching outcomes. Reflector + Recovery retains exact-only Evidence. [Replication closeout](../../protocols/benchmark-v4-targeted-replication-execution.md) · [Aggregate data](data/v4-replication.json) · [Architecture results](architecture/results.md)
+
+Recreate the aggregate overlay from the private sealed graph and semantic summaries with `uv run python research/poster/replication_data.py runs/benchmark-v4-targeted-replication-2026-12-05`. The figure renderer reads the committed aggregate overlay and makes no provider calls.
+
+The main poster selects one paired observation per design from the same sources. Rebuild its [selected-observation dataset](data/v4-selected-observations.json) with `uv run python research/poster/selected_observations.py`. The supplementary charts and table retain both series.

@@ -178,7 +178,7 @@ L 485.278039 18
      </g>
     </g>
     <g id="text_10">
-     <text style="font-size: 10.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #182a36" x="280.908" y="327.940391" transform="rotate(-0 280.908 327.940391)">Cache-aware provider cost (reference USD / arm)</text>
+     <text style="font-size: 10.5px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #182a36" x="280.908" y="327.940391" transform="rotate(-0 280.908 327.940391)">Provider cost (reference USD / benchmark run)</text>
     </g>
    </g>
    <g id="matplotlib.axis_2">
@@ -691,8 +691,105 @@ z
     </g>
     <text style="font-weight: 700; font-size: 8px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #84600e" x="220.69469" y="53.070043" transform="rotate(-0 220.69469 53.070043)">14</text>
    </g>
+   <g id="patch_33">
+    <path d="M 224.440299 68.10051
+Q 225.576073 66.964736 226.711847 65.828962
+" style="fill: none; stroke: #24736d; stroke-width: 0.65; stroke-linecap: round"/>
+   </g>
+   <g id="text_32">
+    <g id="patch_34">
+     <path d="M 212.650121 77.898813
+L 225.016371 77.898813
+L 225.016371 69.516313
+L 212.650121 69.516313
+z
+" style="fill: #ffffff"/>
+    </g>
+    <text style="font-weight: 700; font-size: 8px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #24736d" x="218.833246" y="75.915063" transform="rotate(-0 218.833246 75.915063)">6R</text>
+   </g>
+   <g id="patch_35">
+    <path d="M 247.018371 75.339957
+Q 238.90359 69.409926 230.78881 63.479894
+" style="fill: none; stroke: #84600e; stroke-width: 0.65; stroke-linecap: round"/>
+   </g>
+   <g id="text_33">
+    <g id="patch_36">
+     <path d="M 245.402582 84.902698
+L 263.335082 84.902698
+L 263.335082 76.520198
+L 245.402582 76.520198
+z
+" style="fill: #ffffff"/>
+    </g>
+    <text style="font-weight: 700; font-size: 8px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #84600e" x="254.368832" y="82.918948" transform="rotate(-0 254.368832 82.918948)">12R</text>
+   </g>
+   <g id="patch_37">
+    <path d="M 297.677267 59.314616
+Q 296.541493 60.45039 295.405719 61.586164
+" style="fill: none; stroke: #984567; stroke-width: 0.65; stroke-linecap: round"/>
+   </g>
+   <g id="text_34">
+    <g id="patch_38">
+     <path d="M 297.101195 57.898813
+L 309.467445 57.898813
+L 309.467445 49.516313
+L 297.101195 49.516313
+z
+" style="fill: #ffffff"/>
+    </g>
+    <text style="font-weight: 700; font-size: 8px; font-family: 'DejaVu Sans'; text-anchor: middle; fill: #984567" x="303.28432" y="55.915063" transform="rotate(-0 303.28432 55.915063)">9R</text>
+   </g>
+   <g id="line2d_45">
+    <defs>
+     <path id="mc6d3370e80" d="M -0 4.596194
+L 4.596194 0
+L 0 -4.596194
+L -4.596194 -0
+z
+" style="stroke: #24736d; stroke-width: 1.4; stroke-linejoin: miter"/>
+    </defs>
+    <g clip-path="url(#paaa4c39770)">
+     <use xlink:href="#mc6d3370e80" x="228.833246" y="63.707563" style="fill: #ffffff; stroke: #24736d; stroke-width: 1.4; stroke-linejoin: miter"/>
+    </g>
+   </g>
+   <g id="line2d_46">
+    <defs>
+     <path id="m2f0214ef86" d="M 0 3.25
+C 0.86191 3.25 1.688635 2.907559 2.298097 2.298097
+C 2.907559 1.688635 3.25 0.86191 3.25 0
+C 3.25 -0.86191 2.907559 -1.688635 2.298097 -2.298097
+C 1.688635 -2.907559 0.86191 -3.25 0 -3.25
+C -0.86191 -3.25 -1.688635 -2.907559 -2.298097 -2.298097
+C -2.907559 -1.688635 -3.25 -0.86191 -3.25 0
+C -3.25 0.86191 -2.907559 1.688635 -2.298097 2.298097
+C -1.688635 2.907559 -0.86191 3.25 0 3.25
+z
+" style="stroke: #84600e; stroke-width: 1.4"/>
+    </defs>
+    <g clip-path="url(#paaa4c39770)">
+     <use xlink:href="#m2f0214ef86" x="228.368832" y="61.711448" style="fill: #ffffff; stroke: #84600e; stroke-width: 1.4"/>
+    </g>
+   </g>
+   <g id="line2d_47">
+    <defs>
+     <path id="me2db53a334" d="M 0 3.25
+C 0.86191 3.25 1.688635 2.907559 2.298097 2.298097
+C 2.907559 1.688635 3.25 0.86191 3.25 0
+C 3.25 -0.86191 2.907559 -1.688635 2.298097 -2.298097
+C 1.688635 -2.907559 0.86191 -3.25 0 -3.25
+C -0.86191 -3.25 -1.688635 -2.907559 -2.298097 -2.298097
+C -2.907559 -1.688635 -3.25 -0.86191 -3.25 0
+C -3.25 0.86191 -2.907559 1.688635 -2.298097 2.298097
+C -1.688635 2.907559 -0.86191 3.25 0 3.25
+z
+" style="stroke: #984567; stroke-width: 1.4"/>
+    </defs>
+    <g clip-path="url(#paaa4c39770)">
+     <use xlink:href="#me2db53a334" x="293.28432" y="63.707563" style="fill: #ffffff; stroke: #984567; stroke-width: 1.4"/>
+    </g>
+   </g>
    <g id="legend_1">
-    <g id="line2d_45">
+    <g id="line2d_48">
      <path d="M 407.817 275.39375
 L 415.817 275.39375
 L 423.817 275.39375
@@ -706,10 +803,10 @@ L 0 -3
       <use xlink:href="#m48133205fc" x="415.817" y="275.39375" style="fill: #536674; stroke: #536674"/>
      </g>
     </g>
-    <g id="text_32">
+    <g id="text_35">
      <text style="font-size: 8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #182a36" x="430.217" y="278.19375" transform="rotate(-0 430.217 278.19375)">Bounded cost</text>
     </g>
-    <g id="line2d_46">
+    <g id="line2d_49">
      <path d="M 407.817 287.13625
 L 415.817 287.13625
 L 423.817 287.13625
@@ -725,52 +822,55 @@ z
       <use xlink:href="#m9e3266f6bc" x="415.817" y="287.13625" style="fill: #536674; stroke: #536674; stroke-linejoin: miter"/>
      </g>
     </g>
-    <g id="text_33">
+    <g id="text_36">
      <text style="font-size: 8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #182a36" x="430.217" y="289.93625" transform="rotate(-0 430.217 289.93625)">Known subtotal</text>
     </g>
    </g>
   </g>
-  <g id="text_34">
+  <g id="text_37">
    <text style="font-weight: 700; font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #276288" x="517.752" y="37.34825" transform="rotate(-0 517.752 37.34825)"> 1   Hackathon Baseline</text>
   </g>
-  <g id="text_35">
+  <g id="text_38">
    <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #276288" x="517.752" y="54.44825" transform="rotate(-0 517.752 54.44825)"> 2   Evidence-Focused Extraction</text>
   </g>
-  <g id="text_36">
+  <g id="text_39">
    <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #6753a0" x="517.752" y="71.54825" transform="rotate(-0 517.752 71.54825)"> 3   Extraction + Name Resolution</text>
   </g>
-  <g id="text_37">
+  <g id="text_40">
    <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #24736d" x="517.752" y="88.64825" transform="rotate(-0 517.752 88.64825)"> 4   Parallel Discovery</text>
   </g>
-  <g id="text_38">
+  <g id="text_41">
    <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #24736d" x="517.752" y="105.74825" transform="rotate(-0 517.752 105.74825)"> 5   Reasoned Reconciliation</text>
   </g>
-  <g id="text_39">
+  <g id="text_42">
    <text style="font-weight: 700; font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #24736d" x="517.752" y="122.813875" transform="rotate(-0 517.752 122.813875)"> 6   Hybrid Reconciliation</text>
   </g>
-  <g id="text_40">
+  <g id="text_43">
    <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #984567" x="517.752" y="139.94825" transform="rotate(-0 517.752 139.94825)"> 7   Exact-Edge Reflector</text>
   </g>
-  <g id="text_41">
+  <g id="text_44">
    <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #984567" x="517.752" y="157.04825" transform="rotate(-0 517.752 157.04825)"> 8   Hybrid + Pruning</text>
   </g>
-  <g id="text_42">
+  <g id="text_45">
    <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #984567" x="517.752" y="174.14825" transform="rotate(-0 517.752 174.14825)"> 9   Hybrid + Evidence Completeness</text>
   </g>
-  <g id="text_43">
+  <g id="text_46">
    <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #984567" x="517.752" y="191.24825" transform="rotate(-0 517.752 191.24825)">10   Reflector + Recovery</text>
   </g>
-  <g id="text_44">
+  <g id="text_47">
    <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #984567" x="517.752" y="208.34825" transform="rotate(-0 517.752 208.34825)">11   Reflector + Completeness</text>
   </g>
-  <g id="text_45">
+  <g id="text_48">
    <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #84600e" x="517.752" y="225.44825" transform="rotate(-0 517.752 225.44825)">12   BM25 Hybrid</text>
   </g>
-  <g id="text_46">
+  <g id="text_49">
    <text style="font-weight: 700; font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #84600e" x="517.752" y="242.54825" transform="rotate(-0 517.752 242.54825)">13   Dense RAG</text>
   </g>
-  <g id="text_47">
+  <g id="text_50">
    <text style="font-size: 8.8px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #84600e" x="517.752" y="259.64825" transform="rotate(-0 517.752 259.64825)">14   Lexical–Dense RRF</text>
+  </g>
+  <g id="text_51">
+   <text style="font-size: 9px; font-family: 'DejaVu Sans'; text-anchor: start; fill: #536674" x="517.752" y="298.8" transform="rotate(-0 517.752 298.8)">Outlined markers (R) · replication</text>
   </g>
  </g>
  <defs>

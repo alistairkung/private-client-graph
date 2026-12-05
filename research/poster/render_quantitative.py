@@ -12,15 +12,16 @@ from charts import save_figure  # noqa: E402
 from quantitative_figures import inventory as figures  # noqa: E402
 from quantitative_tables import inventory as tables, render_table, write_markdown  # noqa: E402
 from quantitative_style import configure  # noqa: E402
+from replication_data import load_overlay  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 
 
-def render(data, output):
+def render(data, output, overlay=None):
     configure()
     by_section: dict[str, list[Path]] = {}
-    table_inventory = tables(data)
-    chart_inventory = figures(data)
+    table_inventory = tables(data, overlay)
+    chart_inventory = figures(data, overlay)
     for name in [*chart_inventory, *table_inventory]:
         destination = output / name
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -74,7 +75,8 @@ def main():
     parser.add_argument('--input', type=Path, default=HERE / 'quantitative/data/quantitative.json')
     parser.add_argument('--output', type=Path, default=HERE / 'quantitative')
     args = parser.parse_args()
-    render(json.loads(args.input.read_text()), args.output)
+    overlay = load_overlay() if args.input.resolve() == HERE / 'quantitative/data/quantitative.json' else None
+    render(json.loads(args.input.read_text()), args.output, overlay)
 
 
 if __name__ == '__main__':

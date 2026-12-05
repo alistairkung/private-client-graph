@@ -4,8 +4,9 @@ from importlib.util import module_from_spec, spec_from_file_location
 import json
 from pathlib import Path
 import re
+from string import Template
 
-from draw_automation import authoring, future, serialize
+from draw_automation import future, research_harness, serialize
 from draw_editorial import embedded_fonts, labelled_case_figure, method_figure, palette, population_figure
 
 HERE = Path(__file__).resolve().parent
@@ -78,8 +79,8 @@ def build_methodology():
     data = json.loads((directory / "content.json").read_text(encoding="utf-8"))
     data["page_mm"][1] = 217
     data["subtitle"] = "Adversarial testing-led, evaluation-driven development"
-    data["method"]["caption"] = ("Targeted Cases expand later benchmark versions. Comparisons freeze inputs, including reused "
-                                   "upstream outputs. Failure-led Case design risks benchmark overfitting.")
+    data["method"]["caption"] = ("Matched comparisons use frozen inputs and reuse upstream outputs where required. "
+                                   "Failure-led Case design risks benchmark overfitting.")
     data["method"]["alt"] = ("Reflection and failure-mode analysis guide the next intervention and targeted adversarial "
                                "Cases, covering alias ambiguity, distracting relationships, superseded roles, joint "
                                "documentary proof and large Source collections. Comparisons use frozen inputs.")
@@ -91,9 +92,10 @@ def build_methodology():
     data["population"]["alt"] = data["population"]["alt"].replace(
         "Matched arms A and B reuse the same frozen roster.", "Both benchmark runs use the same frozen population."
     )
-    data["qualification"]["text"] = ("V4 used two blind readings and documentary reconciliation. Both retained v5 "
-                                      "admissions used the five-seat profile shown here.")
-    data["qualification"]["caption"] = ("Benchmark v5 · Parallelization and Multi-Agent Collaboration · "
+    data["qualification"]["heading"] = "Benchmark v5 qualification"
+    data["qualification"]["text"] = ("Benchmark v4 used two blind readings and documentary reconciliation. "
+                                      "Both preliminary v5 admissions used this five-seat profile.")
+    data["qualification"]["caption"] = ("Parallelization and Multi-Agent Collaboration · "
                                            "Deterministic admission follows adjudication")
     data["qualification"]["alt"] = (
         "Benchmark v5 qualification profile. DeepSeek V4 Flash for Matter design and Source authoring. "
@@ -103,8 +105,9 @@ def build_methodology():
     )
     qualification = labelled_case_figure(palette(), embedded_fonts())
     (HERE / "qualification.svg").write_text(serialize(qualification), encoding="utf-8")
+    data["proof"]["heading"] = "Benchmark v4 proof example"
     data["proof"]["text"] = "Graph F1 credits a correct edge regardless of its documentary Evidence."
-    data["proof"]["caption"] = ("Benchmark v4 · Condition B1. α is the proportion of expected relationship instances "
+    data["proof"]["caption"] = ("Condition B1. α is the proportion of expected relationship instances "
                                  "with formal proof targets.")
     builder = load_builder("methodology_section", directory)
     source = builder.build(data, qualification_artwork="../../assembly/final/qualification.svg")
@@ -112,25 +115,48 @@ def build_methodology():
                             'src="../../assembly/final/adversarial-methodology.svg"')
     source = source.replace('src="../../diagrams/methodology/editorial/benchmark-population.svg"',
                             'src="../../assembly/final/benchmark-population.svg"')
+    source = source.replace(
+        '</h2>\n    <figure>',
+        '</h2>\n'
+        '    <p class="test-dimensions">Adversarial test dimensions · Aliases and identity ambiguity · '
+        'Distracting relationships · Superseded roles · Multi-Source proof · Large Source collections</p>\n'
+        '    <figure>',
+        1,
+    )
     write_variant("methodology", source, "evaluate-methodology", """
-.sheet { grid-template-rows: 23mm 41mm 115mm 29mm; gap: 3mm; }
+.sheet { grid-template-rows: 23mm 46mm 113mm 29mm; gap: 2mm; }
 .features { margin-block-start: 0; }
 .features .intro { min-height: 23mm; }
 .method { position: relative; }
-.method figcaption { position: absolute; inset: .7mm 0 auto auto; max-width: 554mm; }
+.test-dimensions { position: absolute; inset: .7mm 0 auto auto; color: var(--muted); font-size: 16pt; }
 .proof .intro { display: flex; align-items: baseline; gap: 5mm; min-height: 12mm; }
 .proof .intro h2 { white-space: nowrap; margin-block-end: 0; }
+.qualification .intro h2 { margin-block-end: .3mm; }
 .qualification figcaption { margin-block-start: .5mm; }
 """)
 
 
 def build_results():
-    source = (SECTIONS / "evaluate-results/section.html").read_text(encoding="utf-8")
+    directory = SECTIONS / "evaluate-results"
+    builder = load_builder("results_section", directory)
+    data = builder.load_data()
+    content = json.loads((directory / "content.json").read_text(encoding="utf-8"))
+    content["subtitle"] = "Reconciliation improved documentary proof in the original matched comparison."
+    content.pop("live_note", None)
+    content["tradeoff_notes"] = ("Two matched runs. Quality covers 34 qualified Conditions each. "
+                                 "Reference-rate cost and runtime cover 35, including U8.")
+    content["findings"] = [
+        ("Parallelization and Multi-Agent Collaboration", "Parallel Discovery lost graph quality. "
+         "Hybrid Reconciliation recovered most of it."),
+        content["findings"][1],
+        ("Knowledge Retrieval and Resource Aware Optimization", "In the original matched retrieval study, Dense RAG "
+         "lowered provider cost versus full-context Hybrid and ran longer. Dense remains the leading deployment "
+         "candidate. All retrieval variants failed the original Q8 criteria."),
+    ]
+    source = builder.build(content, data)
     before, section, _ = source.partition('  <section class="benchmark"')
     if not section:
         raise ValueError("Expected the canonical Benchmark v4 documentary gains strip.")
-    builder = load_builder("results_section", SECTIONS / "evaluate-results")
-    data = builder.load_data()
     gains = builder.benchmark_strip(builder.design_rows(data), data, print_headline=True)
     masthead_strip = before.partition('<main class="sheet">')[0] + f'<main class="sheet">\n{gains}\n</main>\n</body>\n</html>'
     write_variant("documentary-gains", masthead_strip, "evaluate-results", """
@@ -146,18 +172,9 @@ body { position: relative; width: 793mm; height: 43.7mm; }
 """)
 
     charts = before + "</main>\n</body>\n</html>\n"
-    charts = charts.replace(
-        "Benchmark v4 · More stages did not reliably improve documentary reasoning",
-        "Benchmark v4 · 14 Agent Designs across two matched benchmark runs",
-    )
-    start = charts.index('      <div class="coverage">')
-    end = charts.index("      </div>", start) + len("      </div>")
-    charts = charts[:start] + """      <div class="coverage">
-        <p>Average across both runs. Quality covers 34 qualified Conditions per run. Reference-rate cost and reconstructed runtime cover all 35 Conditions per run, including U8.</p>
-        <p>Cost caps mark bounds. Arrows start at known subtotals. Vertical caps show unresolved Evidence credit. Runtime is unavailable for 08–11. ID 10 has exact-only Evidence. Graph counts pool both benchmark runs.</p>
-      </div>""" + charts[end:]
-    charts = charts.replace("reference provider cost per arm", "reference-rate provider cost per benchmark run")
-    charts = charts.replace("reconstructed operational latency per arm", "reconstructed runtime per benchmark run")
+    charts = charts.replace('  </header>',
+                            '    <p class="comparison-scope">Benchmark v4 · One selected observation per design</p>\n'
+                            '  </header>', 1)
     for basis in ("cost", "latency"):
         file = f"evidence-f1-vs-{basis}.svg"
         charts = charts.replace(f'src="figures/{file}"', f'src="../../assembly/final/scatter/{file}"')
@@ -165,58 +182,61 @@ body { position: relative; width: 793mm; height: 43.7mm; }
 @page { size: 793mm 216mm; margin: 0; }
 :root { --sheet-height: 215.7mm; }
 .sheet { grid-template-rows: 23mm minmax(0, 1fr); }
+.heading .comparison-scope { margin-inline-start: auto; font-size: 19pt; color: var(--forest); }
 .tradeoffs figure + figure { margin-block-start: 2mm; }
 .coverage { margin-block-start: 1.4mm; }
+.coverage p { text-wrap: pretty; }
+.findings { margin-block-start: 1.8mm; gap: 1mm; }
+.live-note { margin-block-start: 2mm; padding-block-start: 1mm; }
 """)
 
 
-def build_authoring():
-    source = (SECTIONS / "automation-allocation/section-ii-c.html").read_text(encoding="utf-8")
-    diagram = authoring(palette(), embedded_fonts(), model_labels=True)
+def build_arh():
+    study = json.loads((HERE / "arh-study.json").read_text(encoding="utf-8"))
+    if study["architecture_verdict"] != study["mechanism_verdict"]:
+        raise ValueError("The ARH result strip needs separate verdict labels.")
+    diagram = research_harness(palette(), embedded_fonts())
     (HERE / "authoring.svg").write_text(serialize(diagram), encoding="utf-8")
-    source = source.replace(
-        'src="../../diagrams/methodology/editorial-automation/autonomous-benchmark-authoring.svg"',
-        'src="../../assembly/final/authoring.svg"',
+    template = Template((HERE / "arh.template.html").read_text(encoding="utf-8"))
+    parent_f1 = study["parent_graph_f1"]
+    reflector_f1 = study["reflector_graph_f1"]
+    source = template.substitute(
+        study,
+        parent_f1=f"{parent_f1:.2%}",
+        reflector_f1=f"{reflector_f1:.2%}",
+        gain=f"{100 * (reflector_f1 - parent_f1):+.2f}",
+        verdict=study["architecture_verdict"],
     )
-    prior = ("Expanding benchmark coverage motivated a goal-driven authoring loop. Live development cohorts exercised "
-             "Case generation and independent qualification.")
-    updated = ("The Coordinator commissioned targeted adversarial Cases for evaluation gaps. "
-               "Independent qualification controlled admission.")
-    if prior not in source:
-        raise ValueError("Expected the retained Benchmark v5 authoring introduction.")
-    write_variant("section-ii-c", source.replace(prior, updated), "automation-allocation", "")
+    write_variant("arh", source, "automation-allocation", "")
 
 
 def build_rsi():
     directory = SECTIONS / "rsi-hierarchy"
     builder = load_builder("rsi_section", directory)
     (HERE / "rsi-architecture.svg").write_text(
-        serialize(builder.architecture(compact=True, model_labels=True)), encoding="utf-8"
+        serialize(builder.architecture(compact=True)), encoding="utf-8"
     )
-    proposed_integration = future(palette(), embedded_fonts(), light_background=True)
+    proposed_integration = future(palette(), embedded_fonts(), light_background=True,
+                                  authoring_title="Autonomous Research Harness", show_loop_subtitles=False)
     (HERE / "proposed-integration.svg").write_text(serialize(proposed_integration), encoding="utf-8")
+    builder.build()
     source = (directory / "section.html").read_text(encoding="utf-8")
     source = source.replace('src="rsi-architecture.svg"', 'src="../../assembly/final/rsi-architecture.svg"')
-    source = source.replace('src="../../diagrams/methodology/editorial-automation/integrated-future-state.svg"',
-                            'src="../../assembly/final/proposed-integration.svg"')
-    source = source.replace("Completed paired trials", "Completed live paired trials")
-    source = source.replace("Fixed 34-Condition development roster",
-                            "Exploratory · 34 fixed development Conditions · Provider-free replay verified")
-    source = source.replace("      <p>Qualified Cases expand the portfolio between rounds.</p>\n", "")
-    write_variant("rsi", source, "rsi-hierarchy", """
-@page { size: 793mm 182mm; margin: 0; }
-body { height: 181.7mm; }
-.sheet { grid-template-rows: 23mm 99mm minmax(0, 1fr); gap: 2mm; }
-.future { padding-block-start: 2mm; background: var(--frame); color: var(--ink); }
-.future h2 { color: var(--forest); }
-.future .proposal { color: var(--action); }
-.future img { inset-inline: 30mm; width: calc(100% - 60mm); bottom: 1.5mm; }
+    rsi, future_start, _ = source.partition('  <section class="future"')
+    if not future_start:
+        raise ValueError("Expected a proposed integration section in the standalone RSI module.")
+    write_variant("rsi", rsi + "</main>\n</body>\n</html>\n", "rsi-hierarchy", """
+@page { size: 793mm 131mm; margin: 0; }
+body { height: 130.7mm; }
+.sheet { grid-template-rows: 23mm 106mm; gap: 2mm; }
 """)
+    integration = (HERE / "integration.template.html").read_text(encoding="utf-8")
+    write_variant("integration", integration, "rsi-hierarchy", "")
 
 
 if __name__ == "__main__":
     build_product()
     build_methodology()
     build_results()
-    build_authoring()
+    build_arh()
     build_rsi()

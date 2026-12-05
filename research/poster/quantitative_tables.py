@@ -8,6 +8,7 @@ import matplotlib.pyplot as plt
 
 from quantitative_data import EAF, GRAPH, MULTI, PROOF, RETRIEVAL
 from quantitative_style import FAMILY_COLORS, INK, SHORT_FAMILY
+from replication_data import archive_timing
 
 DASH = '—'
 
@@ -21,9 +22,9 @@ class Table:
     width: float = 11.4
 
 
-def inventory(data):
+def inventory(data, overlay=None):
     return {
-        'architecture/results': architecture_table(data['architecture']['designs']),
+        'architecture/results': architecture_table(data['architecture']['designs'], overlay),
         'reflection/matched_results': reflection_table(data['reflection']['means']),
         'retrieval/comparison': retrieval_table(data),
         'retrieval/whole_provider_savings': whole_provider_savings_table(data['retrieval']['pairs']),
@@ -35,18 +36,29 @@ def inventory(data):
     }
 
 
-def architecture_table(designs):
+def architecture_table(designs, overlay=None):
+    if overlay is not None:
+        designs = archive_timing(designs, overlay)
     rows = [row for family in FAMILY_COLORS for row in designs if row['family'] == family]
-    return Table(
-        ('Agent Design', 'Pattern family', 'Graph\nF1', 'E-Adj.\nF1', 'Proof\nCompletion', 'Multi-Source\nCoverage',
-         'Provider\ncost (USD)', 'Pipeline\ntime (s)', 'Graphs\npublished'),
-        [(row['label'], _table_family(row['family']),
-          *(_percent(row['scores'].get(metric)) for metric in (GRAPH, EAF, PROOF, MULTI)), _cost(row['cache_aware_cost']),
-          _number(row['reconstructed_seconds'], '.0f'), f'{row["published"]}/{row["qualified_conditions"]}')
-         for row in rows],
-        (.223, .159, .068, .078, .079, .084, .116, .086, .107),
-        [FAMILY_COLORS[row['family']] for row in rows], width=12.8,
-    )
+    replicated = overlay['designs'] if overlay else []
+    rows += replicated
+    headers = ('Agent Design', 'Pattern family', 'Graph\nF1', 'E-Adj.\nF1', 'Proof\nCompletion',
+               'Multi-Source\nCoverage', 'Provider\ncost (USD)', 'Pipeline\ntime (s)', 'Graphs\npublished')
+    widths = (.223, .159, .068, .078, .079, .084, .116, .086, .107)
+    records = [_architecture_record(row) for row in rows]
+    if replicated:
+        headers = (*headers[:6], 'Provider cost\n(USD / run)', 'Reconstructed\nruntime (s / run)',
+                   headers[-1], 'Series')
+        widths = (.223, .155, .068, .078, .079, .084, .113, .108, .098, .102)
+        records = [(*record, row.get('series', 'Historical')) for row, record in zip(rows, records, strict=True)]
+    return Table(headers, records, widths, [FAMILY_COLORS[row['family']] for row in rows],
+                 width=14.1 if replicated else 12.8)
+
+
+def _architecture_record(row):
+    return (row['label'], _table_family(row['family']),
+            *(_percent(row['scores'].get(metric)) for metric in (GRAPH, EAF, PROOF, MULTI)), _cost(row['cache_aware_cost']),
+            _number(row['reconstructed_seconds'], '.0f'), f'{row["published"]}/{row["qualified_conditions"]}')
 
 
 def _table_family(family):

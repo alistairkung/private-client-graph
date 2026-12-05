@@ -1,4 +1,4 @@
-"""Render Section II.B charts from the canonical quantitative projection."""
+"""Render the three Section II.B charts from one selected observation per design."""
 
 from argparse import ArgumentParser
 from base64 import b64encode
@@ -18,6 +18,7 @@ from matplotlib.ticker import PercentFormatter  # noqa: E402
 from quantitative_data import EAF, GRAPH, HYBRID, RETRIEVAL, point  # noqa: E402
 from quantitative_figures import _bounds, _group  # noqa: E402
 from quantitative_style import FAMILY_COLORS, configure  # noqa: E402
+from selected_observations import load_selected  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 SECTION = HERE / "sections/evaluate-results"
@@ -33,17 +34,23 @@ FAMILIES = (
 LABEL_OFFSETS = {
     "cost": {
         1: (6, 17, "left"), 2: (-8, -17, "right"), 3: (11, 3, "left"),
-        4: (-10, -12, "right"), 5: (12, 0, "left"), 6: (0, 28, "center"),
-        7: (-11, 11, "right"), 8: (10, -15, "left"), 9: (11, 9, "left"),
-        11: (-4, -17, "center"), 12: (13, -13, "left"), 13: (12, 25, "left"),
-        14: (-12, 12, "right"),
+        4: (-10, -12, "right"), 5: (12, 0, "left"), 6: (-25, 26, "right"),
+        7: (8, -14, "left"), 8: (23, -15, "left"), 9: (11, 17, "left"),
+        11: (-11, -18, "right"), 12: (-36, 3, "right"), 13: (16, 26, "left"),
+        14: (18, 5, "left"),
     },
     "latency": {
         1: (4, 17, "left"), 2: (-6, -15, "right"), 3: (11, 2, "left"),
-        4: (-12, -10, "right"), 5: (-8, -9, "right"), 6: (0, 26, "center"),
-        7: (-12, -7, "right"), 12: (-11, 13, "right"), 13: (10, 12, "left"),
+        4: (-12, -10, "right"), 5: (-8, -9, "right"), 6: (-10, 27, "right"),
+        7: (12, -11, "left"), 9: (25, -16, "left"),
+        11: (0, -24, "center"), 12: (-25, 10, "right"), 13: (17, 20, "left"),
         14: (-12, -14, "right"),
     },
+}
+POSTER_LABEL_OFFSETS = {
+    "cost": {6: (-22, -18, "right"), 12: (-29, 24, "right"),
+             13: (36, 8, "left"), 14: (12, 24, "left")},
+    "latency": {5: (11, 4, "left"), 6: (17, 24, "left"), 12: (-22, 7, "right")},
 }
 
 
@@ -56,6 +63,10 @@ def load_data():
 
 def design_rows(data):
     return list(enumerate(_group(data["architecture"]["designs"]), 1))
+
+
+def poster_design_rows(selection):
+    return list(enumerate(_group(selection["designs"]), 1))
 
 
 def paired_u8(data):
@@ -142,7 +153,7 @@ def quality_chart(rows, colors):
     return fig
 
 
-def _tradeoff_point(ax, row, x, y, *, anchor_upper=False):
+def _tradeoff_point(ax, row, x, y):
     color = FAMILY_COLORS[row["family"]]
     x_low, x_high = x["lower"], x["upper"]
     y_low, y_high = y["lower"], y["upper"]
@@ -153,14 +164,13 @@ def _tradeoff_point(ax, row, x, y, *, anchor_upper=False):
                     arrowprops={"arrowstyle": "-|>", "color": color, "lw": 1.5})
         ax.plot(x_low, center_y, color=color, marker="|", ms=8)
     elif x_high > x_low:
-        ax.hlines(center_y, x_low, x_high, color=color, lw=1.15,
-                  linestyle="dashed" if anchor_upper else "solid")
+        ax.hlines(center_y, x_low, x_high, color=color, lw=1.15)
         ax.plot((x_low, x_high), (center_y, center_y), color=color, marker="|", ls="none", ms=7)
     else:
         marker = "D" if row["design_id"] in FEATURED else "o"
         _bounds(ax, center_y, x, color, marker=marker)
-    _bounds(ax, center_x, y, color, vertical=True, marker="")
-    return x_high if anchor_upper else center_x, center_y, color
+    _bounds(ax, center_x, y, color, vertical=True, marker="", zorder=3)
+    return center_x, center_y, color
 
 
 def tradeoff_chart(rows, basis, *, larger_labels=False):
@@ -168,16 +178,13 @@ def tradeoff_chart(rows, basis, *, larger_labels=False):
     fig = plt.figure(figsize=(350 / 25.4, height / 25.4))
     ax = fig.add_axes((.096, .228, .888, .718))
     cost = basis == "cost"
-    if larger_labels:
-        xlabel = "Provider cost (USD / benchmark run)" if cost else "Reconstructed runtime (seconds / benchmark run)"
-    else:
-        xlabel = "Reference provider cost (USD per arm)" if cost else "Reconstructed operational latency (s per arm)"
-    ax.set(xlim=(0, .418) if cost else (0, 450), ylim=(.30, 1),
+    xlabel = "Provider cost (USD / benchmark run)" if cost else "Reconstructed runtime (seconds / benchmark run)"
+    ax.set(xlim=(0, .29) if cost else (0, 450), ylim=(.30, 1),
            xlabel=xlabel,
            ylabel="Evidence-Adjusted F1")
-    ax.set_xticks([0, .1, .2, .3, .4] if cost else [0, 100, 200, 300, 400])
+    ax.set_xticks([0, .05, .1, .15, .2, .25] if cost else [0, 100, 200, 300, 400])
     if cost:
-        ax.set_xticklabels(["$0", "$0.10", "$0.20", "$0.30", "$0.40"])
+        ax.set_xticklabels(["$0", "$0.05", "$0.10", "$0.15", "$0.20", "$0.25"])
     ax.set_yticks([.3, .5, .7, .9, 1])
     ax.yaxis.set_major_formatter(PercentFormatter(1, decimals=0))
     ax.tick_params(length=0, pad=5, labelsize=17 if larger_labels else 15)
@@ -185,14 +192,17 @@ def tradeoff_chart(rows, basis, *, larger_labels=False):
         ax.xaxis.label.set_size(18)
         ax.yaxis.label.set_size(18)
         ax.yaxis.set_label_coords(-.064, .44)
+    label_offsets = LABEL_OFFSETS[basis]
+    if larger_labels:
+        label_offsets = label_offsets | POSTER_LABEL_OFFSETS[basis]
     ax.grid(axis="y", alpha=.8)
     for index, row in rows:
         x = row["cache_aware_cost"] if cost else point(row["reconstructed_seconds"])
         y = row["scores"].get(EAF)
         if x["lower"] is None or y is None:
             continue
-        anchor_x, anchor_y, color = _tradeoff_point(ax, row, x, y, anchor_upper=cost and row["design_id"] == RETRIEVAL[1])
-        dx, dy, align = LABEL_OFFSETS[basis][index]
+        anchor_x, anchor_y, color = _tradeoff_point(ax, row, x, y)
+        dx, dy, align = label_offsets[index]
         featured = FEATURED.get(row["design_id"])
         label = f"{index:02d} {featured}" if featured else f"{index:02d}"
         label_size = (17 if featured else 16) if larger_labels else (15 if featured else 13.7)
@@ -218,7 +228,7 @@ def main():
     args = parser.parse_args()
     output = args.output
     output.mkdir(parents=True, exist_ok=True)
-    rows = design_rows(load_data())
+    rows = poster_design_rows(load_selected())
     with TemporaryDirectory() as temp:
         colors, fonts = print_style(Path(temp))
         if not args.poster_scatter:
