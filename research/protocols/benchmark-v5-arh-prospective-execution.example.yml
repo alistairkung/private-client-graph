@@ -1,0 +1,200 @@
+# Complete the checkpoint and independent review before filling in these bindings.
+# Then run production Coordinator preflight to compute the separate owner approval digest.
+objective: Execute the independently admitted four-history prospective Reflector comparison
+  and interpret its canonical and mechanism outcomes.
+arh_runner: langgraph
+desired_cases: 4
+attempts: 891
+max_usd: '230.4758784'
+dispatch_window_seconds: 172800
+interpretation_turns: 10
+reasoning_profile: gpt-5.5
+require_preservation: true
+provider_limits:
+  openrouter: '225.822720'
+  deepseek: '4.6531584'
+permitted_designs:
+- id: parallel-discovery
+  version: 1
+- id: parallel-discovery-reflector
+  version: 2
+standalone_execution:
+  profile: pcg-standalone-prospective-execution-v1
+  precommitment: REPLACE_WITH_REPLAYED_PRECOMMITMENT_DIGEST
+  independent_review: REPLACE_WITH_REVIEW_FILE_SHA256
+  prospective:
+    checkpoint_root: /absolute/canonical/checkpoint-root
+    checkpoint_grant: REPLACE_WITH_CHECKPOINT_GRANT_DIGEST
+    review: /absolute/canonical/approved-review.json
+  maximum_commissions: 7
+  reasoning_attempts: 50
+  state_aware_cases: true
+  decision_context: pcg-standalone-decision-context-v1
+case_policy:
+  terminal_diagnostics: pcg-v5-terminal-diagnostics-v1
+  objective: relationship_coverage
+  qualification:
+    version: pcg-v5-qualification-v2
+    citation_selection: pcg-v5-citation-selection-v1
+    vote_comparison: pcg-v5-documentary-casing-v1
+    reviewer_contract: pcg-v5-reviewer-v1
+    seats:
+    - id: r1
+      route:
+        model: deepseek/deepseek-v4-flash
+        provider: deepinfra
+        family: deepseek
+        temperature: null
+        timeout_seconds: 90
+        input_limit: 32768
+        output_limit: 8192
+        input_usd_per_million: '1.5'
+        output_usd_per_million: '7.5'
+    - id: r2
+      route:
+        model: deepseek/deepseek-v4-flash
+        provider: deepinfra
+        family: deepseek
+        temperature: null
+        timeout_seconds: 90
+        input_limit: 32768
+        output_limit: 8192
+        input_usd_per_million: '1.5'
+        output_usd_per_million: '7.5'
+    - id: r3
+      route:
+        model: openai/gpt-6.1-terra
+        provider: openai
+        family: openai
+        temperature: null
+        timeout_seconds: 90
+        input_limit: 32768
+        output_limit: 8192
+        input_usd_per_million: '1.5'
+        output_usd_per_million: '7.5'
+    - id: r4
+      route:
+        model: openai/gpt-6.1-terra
+        provider: openai
+        family: openai
+        temperature: null
+        timeout_seconds: 90
+        input_limit: 32768
+        output_limit: 8192
+        input_usd_per_million: '1.5'
+        output_usd_per_million: '7.5'
+    - id: r5
+      route:
+        model: anthropic/claude-haiku-4.5
+        provider: anthropic
+        family: anthropic
+        temperature: null
+        timeout_seconds: 90
+        input_limit: 32768
+        output_limit: 8192
+        input_usd_per_million: '1.5'
+        output_usd_per_million: '7.5'
+    threshold: 3
+    designer:
+      model: deepseek/deepseek-v4-pro
+      provider: deepinfra/fp8
+      family: deepseek
+      temperature: null
+      timeout_seconds: 240
+      input_limit: 32768
+      output_limit: 24576
+      input_usd_per_million: '1.5'
+      output_usd_per_million: '7.5'
+    author:
+      model: deepseek/deepseek-v4-flash
+      provider: deepinfra
+      family: deepseek
+      temperature: null
+      timeout_seconds: 90
+      input_limit: 32768
+      output_limit: 2048
+      input_usd_per_million: '1.5'
+      output_usd_per_million: '7.5'
+    adjudicator:
+      model: google/gemini-3.8-flash
+      provider: google-ai-studio
+      family: google
+      temperature: null
+      timeout_seconds: 90
+      input_limit: 32768
+      output_limit: 4096
+      input_usd_per_million: '1.5'
+      output_usd_per_million: '7.5'
+    search_followup: true
+    max_sources: 3
+  limits:
+    attempts: 115
+    max_usd: '23.132160'
+    repairs: 0
+    output_retries: 0
+    tool_execution:
+      model_turns: 4
+      tool_actions: 4
+      input_tokens: 131072
+      output_tokens: 32768
+      seconds: 540
+      version: pcg-v5-tool-execution-v2
+      stages:
+      - design
+      - author
+      - review
+      reviewer_reconsideration: true
+      stage_limits:
+        design:
+          model_turns: 16
+          tool_actions: 16
+          input_tokens: 1048576
+          output_tokens: 393216
+          seconds: 4440
+        author:
+          model_turns: 1
+          tool_actions: 1
+          input_tokens: 65536
+          output_tokens: 8192
+          seconds: 900
+        review:
+          model_turns: 8
+          tool_actions: 8
+          input_tokens: 524288
+          output_tokens: 65536
+          seconds: 2400
+    parallelism: 5
+    seconds: 21600
+    total_input_tokens: 7536640
+    total_output_tokens: 1576960
+    input_context:
+      version: pcg-v5-input-context-v1
+      tiers:
+      - wire_bytes: 49152
+        input_tokens: 49152
+      - wire_bytes: 65536
+        input_tokens: 65536
+    native_construction: true
+    construction_handoff: pcg-v5-construction-handoff-v1
+  visibility: development
+  coordination:
+    version: pcg-v5-objective-v2
+    decisions_per_revision: 2
+    allow_source_extension: false
+    allow_documentary_reauthoring: false
+    reflection:
+      version: pcg-v5-construction-reflection-v2
+      findings: pcg-v5-reflection-findings-v1
+      draft_turns: 20
+      draft_repairs: 3
+      execution:
+        version: pcg-v5-reflection-execution-v1
+        max_inspections: 3
+      progress:
+        version: pcg-reflection-progress-v1
+        discretionary_turns: 15
+        stagnation_turns: 5
+        completion_turns: 5
+  criteria:
+  - unit: formal_targets
+    minimum: 1

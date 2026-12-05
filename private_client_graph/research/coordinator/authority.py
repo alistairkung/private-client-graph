@@ -6,7 +6,7 @@ from decimal import Decimal
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import AwareDatetime, Field, TypeAdapter, model_validator
 
@@ -34,7 +34,11 @@ from private_client_graph.rsi.live_authority import allowance, runtime_commitmen
 from .deepseek_reasoning import DIRECT_PROFILE, DIRECT_PROVIDER, DIRECT_ROUTE, DirectReasoningProfile, direct_reasoning_cost
 from .history import inspect_retained_history
 from .rsi_contracts import RsiImplementationGrant, RsiRecordedGrant, RsiStudyPolicy
-from .standalone_execution import StandaloneExecution, retained_round, verify_independent_review
+from .standalone_execution import StandaloneExecution, retained_round, reviewed_round
+
+
+if TYPE_CHECKING:
+    from .contracts import RoundPlan
 
 
 REPOSITORY = Path(__file__).resolve().parents[3]
@@ -87,6 +91,8 @@ class HistoricalRun(Contract):
 
 
 class PrecommitmentPolicy(Contract):
+    profile: Literal['pcg-arh-expanded-precommitment-v1'] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     planning_case: Budget
     planning_budget: Budget
 
@@ -158,17 +164,26 @@ class StudySpec(Contract):
 
     def _check_precommitment(self) -> None:
         if (not self.standalone_tools or self.case_policy or self.extended_case_limits or self.staged_case_capacity
+                or self.standalone_execution
                 or self.reasoning_profile not in ('deepseek-v4-pro', 'gpt-5.5')
                 or self.desired_cases != 4 or not self.require_preservation
                 or self.permitted_designs != (Design(id='parallel-discovery', version=1),
                                               Design(id='parallel-discovery-reflector', version=2))):
             raise ValueError('The checkpoint requires the standalone four-history Reflector contrast and reasoning-only authority')
-        ceiling = 12 * _reasoning_route(self.reasoning_profile).reservation
-        if (self.dispatch_window_seconds is None or self.dispatch_window_seconds > 3600 or not 3 <= self.attempts <= 12
-                or self.interpretation_turns != 2 or self.max_usd > ceiling
-                or self.provider_limits != ProviderLimits(openrouter=self.max_usd)):
-            raise ValueError(f'The checkpoint is bounded to 12 reasoning attempts, USD {ceiling}, one hour and two final turns')
         assert self.precommitment is not None
+        route = _reasoning_route(self.reasoning_profile)
+        expanded = self.precommitment.profile is not None
+        if expanded and (self.arh_runner != 'langgraph' or self.reasoning_profile != 'gpt-5.5'):
+            raise ValueError('The expanded checkpoint requires LangGraph and GPT-5.5')
+        attempts, final_turns, seconds = (30, 5, 9000) if expanded else (12, 2, 3600)
+        ceiling = attempts * route.reservation
+        if (self.dispatch_window_seconds is None or self.dispatch_window_seconds > seconds
+                or not final_turns < self.attempts <= attempts or self.interpretation_turns != final_turns
+                or self.max_usd > ceiling or self.provider_limits != ProviderLimits(openrouter=self.max_usd)):
+            raise ValueError(f'The checkpoint allows at most {attempts} reasoning attempts, USD {ceiling}, '
+                             f'{seconds} seconds and {final_turns} final turns')
+        if expanded and self.dispatch_window_seconds <= self.attempts * route.timeout_seconds:
+            raise ValueError('The expanded checkpoint window must cover all reserved reasoning attempts')
         case = self.precommitment.planning_case
         if not case.attempts or not case.usd or not case.fits(self.precommitment.planning_budget):
             raise ValueError('Supply a bounded hypothetical Case path and downstream planning capacity')
@@ -199,11 +214,24 @@ class StudyPlan(Contract):
     extended_case_path: CasePathCapacity | None = None
     route: ModelRoute
     rsi_runtime: tuple[str, str] | None = Field(default=None, exclude_if=lambda value: value is None)
+    admitted_round: dict | None = Field(default=None, exclude_if=lambda value: value is None)
     operations: tuple[str, ...] = ('development_commission', 'paired_evaluation', 'coordinator_reasoning')
 
     @property
     def digest(self) -> str:
         return value_digest(self.model_dump(mode='json'))
+
+    def standalone_round(self) -> 'RoundPlan':
+        from .contracts import RoundPlan
+
+        profile = self.spec.standalone_execution
+        if profile is None:
+            raise ValueError('The study has no standalone execution grant')
+        if profile.prospective is None:
+            return retained_round()
+        if self.admitted_round is None or value_digest(self.admitted_round) != profile.precommitment:
+            raise JournalIntegrityError('The admitted scientific plan differs from its checkpoint commitment')
+        return RoundPlan.model_validate(self.admitted_round)
 
     @property
     def interpretation(self) -> Budget:
@@ -290,7 +318,10 @@ def preview_study(spec: StudySpec) -> StudyPlan:
         plan = plan.model_copy(update={'operations': operations, 'rsi_runtime': runtime_commitments()})
         _verify_rsi_study_budget(plan)
     if spec.standalone_execution:
-        _verify_standalone_study(plan)
+        round_plan = reviewed_round(spec.standalone_execution)
+        if spec.standalone_execution.prospective is not None:
+            plan = plan.model_copy(update={'admitted_round': round_plan.model_dump(mode='json')})
+        _verify_standalone_study(plan, round_plan)
     if spec.provider_limits and not plan.provider_capacity(reasoning=plan.interpretation).fits(spec.provider_limits):
         raise ValueError('The Coordinator provider capacity must cover the protected interpretation')
     if not plan.interpretation.fits(spec.budget) or spec.attempts <= spec.interpretation_turns:
@@ -298,12 +329,11 @@ def preview_study(spec: StudySpec) -> StudyPlan:
     return plan
 
 
-def _verify_standalone_study(plan: StudyPlan) -> None:
+def _verify_standalone_study(plan: StudyPlan, round_plan: 'RoundPlan') -> None:
     from .study import _arm_budget
 
     spec, profile = plan.spec, plan.spec.standalone_execution
     assert profile is not None
-    verify_independent_review(profile)
     if profile.decision_context and not profile.state_aware_cases:
         raise ValueError('Standalone decision context requires state-aware Case actions')
     if profile.completion is not None:
@@ -321,9 +351,10 @@ def _verify_standalone_study(plan: StudyPlan) -> None:
         profile.retained_case.verify()
     elif profile.maximum_commissions < 4:
         raise ValueError('A fresh standalone study requires capacity for all four histories')
-    round_plan = retained_round()
     baseline, treatment = round_plan.baseline, round_plan.treatment
     assert baseline is not None and treatment is not None
+    if profile.prospective and (baseline, treatment) != REGISTERED_DESIGNS[:2]:
+        raise ValueError('Prospective admission requires the exact Parallel Discovery parent and Reflector child')
     if (spec.rsi_study or spec.rsi_implementation or spec.rsi_recorded or spec.extended_case_limits
             or spec.desired_cases != 4 or not spec.require_preservation
             or spec.reasoning_profile != 'gpt-5.5' or spec.interpretation_turns < 2
@@ -338,6 +369,8 @@ def _verify_standalone_study(plan: StudyPlan) -> None:
     reasoning = Budget(attempts=profile.reasoning_attempts, usd=profile.reasoning_attempts * plan.route.reservation)
     evaluation = _arm_budget(baseline, 4, round_plan.judge_calls) + _arm_budget(treatment, 4, round_plan.judge_calls)
     required = plan.provider_capacity(openrouter=construction, deepseek=evaluation, reasoning=reasoning)
+    if profile.prospective and spec.interpretation_turns >= profile.reasoning_attempts:
+        raise ValueError('Standalone execution needs discretionary reasoning before protected interpretation')
     if (not (construction + evaluation + reasoning).fits(spec.budget)
             or spec.provider_limits is None or not required.fits(spec.provider_limits)):
         raise ValueError('Fund every permitted Case, both Evaluation arms and the full reasoning allowance')

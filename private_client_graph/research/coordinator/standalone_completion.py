@@ -57,7 +57,8 @@ class StandaloneCompletion(Contract):
             raise JournalIntegrityError('Completion requires the original standalone continuation custody')
         grant, _ = open_grant(root)
         profile = grant.spec.standalone_execution
-        if grant.digest != self.source_grant or profile is None or profile.completion is not None:
+        if (grant.digest != self.source_grant or profile is None
+                or profile.prospective is not None or profile.completion is not None):
             raise JournalIntegrityError('Completion must bind the prior standalone grant')
         round_plan = retained_round()
         directory = study_directory(root) / 'rounds' / round_plan.round_id

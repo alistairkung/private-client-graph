@@ -52,6 +52,7 @@ _FRONTIER_BY_ROUTE = {_identity(contract.route): contract for contract in _FRONT
 _APPROVED_ROUTES = {
     ('deepseek/deepseek-v4-flash', 'deepinfra', 'deepseek'): ('deepinfra',),
     ('openai/gpt-5-mini', 'openai', 'openai'): ('openai',),
+    ('openai/gpt-6.1-terra', 'openai', 'openai'): ('openai',),
     ('anthropic/claude-haiku-4.5', 'anthropic', 'anthropic'): ('anthropic',),
     ('google/gemini-3.8-flash', 'google-ai-studio', 'google'): ('google ai studio', 'google-ai-studio'),
     **{identity: contract.serving_labels for identity, contract in _FRONTIER_BY_ROUTE.items()},

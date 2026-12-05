@@ -46,6 +46,13 @@ allows 12 reasoning attempts, USD 3.391488 on OpenRouter and a one-hour dispatch
 window. The last two reserved turns offer a commitment or reasoned decline.
 There is no direct DeepSeek, Case Generation or Evaluation allowance.
 
+The [expanded prospective profile](../../research/protocols/benchmark-v5-arh-prospective-precommitment.yml)
+uses GPT-5.5 on LangGraph and allows 30 reasoning attempts, including five
+protected final decision turns, with a 9,000-second relative dispatch window.
+Its OpenRouter ceiling is $38.338560. It has no Case Generation, direct
+DeepSeek or Evaluation authority. The native progress policy can settle a
+valid decision early.
+
 A native-valid plan freezes to `precommitment.json` with scientific review
 pending and downstream dispatch disabled. The verifier reconstructs actions
 from sealed reasoning responses, checks the plan and reconciles the native

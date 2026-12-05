@@ -109,7 +109,7 @@ is labelled separately from precommitted tests.
 
 Standalone studies use the native Coordinator by default. Set
 `arh_runner: langgraph` before preflight to opt a fresh reasoning-only
-precommitment or retained standalone execution grant into the ARH StateGraph.
+precommitment, retained execution, or prospective execution grant into the ARH StateGraph.
 The approved grant binds the runner and reviewed revision for its lifetime.
 Use the same private study root and approved checkout for `run`, `status`,
 `resume`, `cancel`, and `verify`.
@@ -126,6 +126,43 @@ and account for uncertain attempts.
 The opt-in runner has provider-free parity and recovery evidence. Live
 validation requires a separately reviewed and authorized prospective grant.
 [Architecture, implementation and status examples](../design/arh-langgraph-migration.md)
+
+## Execute a newly reviewed checkpoint
+
+The [prospective execution template](../../research/protocols/benchmark-v5-arh-prospective-execution.example.yml)
+covers four independently qualified histories, up to seven commissions, 50
+Coordinator turns including ten protected interpretation turns, and a 48-hour
+dispatch window. Each Case has 115 reserved attempts. The native policy allows
+16 design turns, 20 reflection turns including five protected disposition
+turns, three verified documentary repairs, and eight turns per blind reviewer.
+The reviewer seats retain the two DeepSeek, two OpenAI and one Anthropic
+distribution, with Google adjudication. The OpenAI seats use GPT-6.1 Terra.
+[OpenAI model deprecations](https://developers.openai.com/api/docs/deprecations)
+
+1. Verify the reasoning-only checkpoint through the production Coordinator
+   CLI. Record the checkpoint root, checkpoint grant digest and replayed
+   `precommitment.digest`. A reasoned decline ends the process.
+2. Obtain independent scientific review under the existing proportionate
+   policy. Resolve blocking findings and record the disposition of reviewable
+   findings. The approval artifact is JSON with fields `checkpoint_grant`,
+   `precommitment`, `decision` (`approved`), `reviewer`, and `rationale`.
+   Keep the artifact and the original checkpoint in private custody.
+3. Copy the template and replace its checkpoint root, checkpoint grant digest,
+   precommitment digest, canonical review path and SHA-256 of the review file.
+   Run `preflight` with a fresh private execution root and the complete YAML.
+   Preflight replays the checkpoint and freezes its exact authored RoundPlan
+   in the execution grant. A changed approval or commitment fails preflight.
+4. Review the frozen routes, provider capacity, independent final Evaluation
+   reserves and execution revision. Obtain separate owner authorization
+   for the exact resulting digest. Use the same grant for run, cancellation,
+   resume and replay.
+
+The admitted plan determines all cohort criteria, hypotheses, guardrails
+and stopping rules. The Coordinator applies the authored mechanism rule in
+its terminal interpretation using retained per-history measurements. Native
+Evaluation calculates the canonical verdict, and completed protected work
+is bound to the same immutable snapshot and exact parent. The separate
+retained decoy profile keeps its original rule table and five-commission cap.
 
 ## Authority, cancellation and replay
 
