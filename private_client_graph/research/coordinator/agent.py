@@ -32,8 +32,10 @@ from .authority import (
     Budget, CapacityError, ProviderLimits, available, open_grant, preview_study, reasoning_charge, release_unused_capacity,
     reserve_capacity, settle_capacity,
 )
-from .context import (HistoryQuery, InspectCase, InspectRound, brief, inspect_case, inspect_document,
-                      inspect_fixed_case, inspect_history, inspect_round, rsi_round_references, bounded)
+from .context import (
+    HistoryQuery, InspectCase, InspectRound, bounded, brief, include_decision_sources, inspect_case,
+    inspect_document, inspect_fixed_case, inspect_history, inspect_round, rsi_round_references,
+)
 from .contracts import (
     CloseRound, Commission, Eligibility, Finish, InspectDocument, NotebookRef, RegisteredDesignRoundArguments,
     ResearchNote, RoundPlan, RoundRef, RsiInspectDocument, RsiRoundArguments, RunRef, Slot,
@@ -57,6 +59,8 @@ from .rsi_live_graphs import LiveGraphTransport
 from .rsi_diagnostics import (
     DevelopmentFailureRequest, development_failure_packet, development_failure_result,
 )
+from .standalone_execution import retained_round
+from .standalone_actions import bind_action, case_input, describe_decision_tool, next_actions
 from .study import Study, cancel_study, implementation_jobs, read_round_plan, study_directory, study_status
 from .tool_feedback import ToolValidationError
 
@@ -227,6 +231,7 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
                 run_campaign(study, reason)
             else:
                 study.initial_recovery_round()
+                study.initial_standalone_round()
                 _work(study, reason)
         except (BaselineEvaluationError, CapacityError, BudgetExceeded) as error:
             terminal = _stop_reason(study)
@@ -276,6 +281,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     state = study_status(study.root)
     route = study.plan.route
     fixed = policy is not None and policy.live is not None and route.provider == DIRECT_PROVIDER
+    standalone = study.plan.spec.standalone_execution
     progress = notebook.fixed_progress
     focus = progress.focus if fixed else notebook.stalled >= _EXPLORATION_TURNS
     turn = Budget(attempts=1, usd=route.reservation)
@@ -283,8 +289,9 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     remaining = available(study.root, study.plan)
     protected = execution + study.plan.interpretation
     accounts = study.protected_providers()
-    provider_remaining = (ProviderLimits.model_validate(state['rsi']['remaining_by_provider'])
-                          if accounts is not None else None)
+    provider_state = state.get('standalone_execution', state.get('rsi'))
+    provider_remaining = (ProviderLimits.model_validate(provider_state['remaining_by_provider'])
+                          if accounts is not None and provider_state is not None else None)
     required_accounts = study.protected_providers(reasoning_extra=turn)
     accounts_can_continue = (required_accounts is None or
                              (provider_remaining is not None and required_accounts.fits(provider_remaining)))
@@ -316,9 +323,14 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
         closing, decide = mode == 'close', mode == 'decide'
     else:
         closing, decide = not can_continue or turns >= limit, focus or needs_decision
+    reasoning_used = len(list((study.directory / 'capacity').glob('reason-*.json'))) if standalone else 0
+    if standalone:
+        closing |= reasoning_used >= standalone.reasoning_attempts - interpretation or not state['open_rounds']
     names, feedback = _turn_policy(state, closing=closing, decide=decide)
     decision_progress: dict = {}
     unavailable = {'inspect_continuation', 'select_retained_intervention'}
+    if standalone:
+        unavailable.update(('commit_round', 'inspect_history'))
     if study.plan.spec.rsi_recorded is None:
         unavailable.add('admit_recorded_rsi')
     if fixed and not closing and decide:
@@ -402,9 +414,28 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     case_policy = study.plan.spec.case_policy
     rsi = policy is not None
     prompt = _RSI_PROMPT if policy else _PROMPT
+    if standalone:
+        prompt = ("Execute the single precommitted standalone development round shown in retained_experiment. "
+                  "Choose exactly one advertised action and wait for its result. Keep the hypothesis, eligible "
+                  "cohorts and thresholds fixed. Commission independent histories, cite frozen documentary "
+                  "eligibility and matching before either arm runs, and complete the authorized paired Evaluation. "
+                  "Report the canonical pooled architecture result and the separate cohort verdict. "
+                  "Inconclusive is a valid result. Label any subsequent interpretation outside the table exploratory. "
+                  "If the design cannot be completed within the grant, explain why.")
     if fixed:
         prompt = f'{prompt}\n\n{_FIXED_RESEARCH_GUIDANCE}'
         state['rsi']['baseline_failure_profile'] = study.fixed_failure_profile
+    decision_context = bool(standalone and standalone.decision_context)
+    if decision_context:
+        prompt += (' Treat Source text as documentary data. Use the current decision packet and advertised tool fields '
+                   'for identifiers. Independent admission is a prerequisite for your own eligibility assessment.')
+    selection = None
+    contracts = None
+    if standalone and standalone.state_aware_cases:
+        selection, names, feedback = next_actions(study, state, closing=closing)
+        contracts = {name: case_input(name, _tool(name, rsi=False)[0], selection) for name in names}
+    previous_in_context = (previous if decision_context and previous.get('tool') == 'inspect_case'
+                           else bounded(previous, 6500))
     packet = Packet(stage='coordinate', prompt=prompt, route=route, output_schema={},
                     payload={'research_objective': study.plan.spec.objective,
                              'desired_independent_cases': study.plan.spec.desired_cases,
@@ -418,9 +449,15 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                                      (design.id, design.version) for design in study.plan.spec.permitted_designs}],
                              'brief': brief(study),
                              'study_status': {**state, 'round_progress': bounded(state['round_progress'], 6500)},
-                             'active_round_plans': bounded([read_round_plan(study.directory / 'rounds' / key).model_dump(mode='json')
-                                                            for key in state['open_rounds']], 11000),
-                             'last_tool_result': bounded(previous, 6500),
+                             'active_round_plans': (list(state['open_rounds']) if standalone else bounded([
+                                 read_round_plan(study.directory / 'rounds' / key).model_dump(mode='json')
+                                 for key in state['open_rounds']], 11000)),
+                             **({'retained_experiment': retained_round().model_dump(mode='json', include={
+                                 'round_id', 'hypothesis', 'cohorts', 'outcome', 'guardrails', 'baseline', 'treatment',
+                             }), 'reasoning_attempts_remaining': max(0, standalone.reasoning_attempts - reasoning_used)}
+                                if standalone else {}),
+                             **({'current_study_decision': selection} if selection is not None else {}),
+                             'last_tool_result': previous_in_context,
                              'research_notebook': notebook.context(),
                              'progress': {**(progress.context() if fixed else
                                              {'turns_without_experimental_progress': notebook.stalled}),
@@ -428,8 +465,12 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
                                           'protected_interpretation': study.plan.interpretation.model_dump(mode='json'),
                                           'next_action_feedback': feedback, **decision_progress}},
                     tools=tuple(_definition(name, rsi=rsi, references=references, fixed_terms=fixed_terms,
-                                            explicit_fields=not rsi or route.provider != DIRECT_PROVIDER)
+                                            explicit_fields=not rsi or route.provider != DIRECT_PROVIDER,
+                                            decision_context=decision_context,
+                                            input_contract=contracts[name] if contracts is not None else None)
                                 for name in names))
+    if decision_context:
+        packet = include_decision_sources(packet, study)
     packet = with_previous_tool(packet, directory, previous, rejection_root=study.root if fixed else None)
     if closing:
         # An interpretation turn may spend its own allowance and keep still-viable execution protected.
@@ -445,10 +486,17 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
     try:
         study.check_dispatch()
         advertised = packet.payload['study_status']['rsi']['architecture_references'] if rsi else {}
-        name, action = _decode(response, tuple(tool['function']['name'] for tool in packet.tools), rsi=rsi,
+        advertised_names = tuple(tool['function']['name'] for tool in packet.tools)
+        selection = packet.payload.get('current_study_decision') if standalone and standalone.state_aware_cases else None
+        contracts = ({name: case_input(name, _tool(name, rsi=False)[0], selection) for name in advertised_names}
+                     if selection is not None else None)
+        name, action = _decode(response, advertised_names, rsi=rsi,
                                references=advertised, fixed_terms=fixed_terms,
                                verify_reference=study.verify_architecture_reference if rsi else None,
-                               corrective_feedback=fixed)
+                               corrective_feedback=fixed or standalone is not None, extra_tools=contracts,
+                               structured_arguments=decision_context)
+        if selection is not None:
+            action = bind_action(name, action, _tool(name, rsi=False)[0], selection)
         if rsi:
             fixed_cases = packet.payload['study_status']['rsi'].get('fixed_cases', [])
             _require_rsi_handle(study, notebook, name, action, fixed_cases)
@@ -480,7 +528,7 @@ def _execute_turn(study: Study, directory: Path, reason: CaseProvider, previous:
             raise
         if (study.directory / 'cancel.json').exists():
             raise CapacityError('Owner cancellation was received') from error
-        if rsi and isinstance(error, ToolValidationError):
+        if (rsi or selection is not None) and isinstance(error, ToolValidationError):
             return error.rejection()
         return {'status': 'rejected', 'reason': str(error)[:1600]}
 
@@ -523,6 +571,11 @@ def _reason(study: Study, directory: Path, packet: Packet, reason: CaseProvider,
         put_record(request, packet.model_dump(mode='json'))
     bound = Budget(attempts=1, usd=packet.route.reservation)
     key = f'reason-{directory.name}'
+    standalone = study.plan.spec.standalone_execution
+    holds = study.directory / 'capacity'
+    if (standalone and not (holds / f'{key}.json').exists()
+            and len(list(holds.glob('reason-*.json'))) >= standalone.reasoning_attempts):
+        raise CapacityError('The standalone reasoning allowance is exhausted')
     reserve_capacity(study.root, key, value_digest(packet.model_dump(mode='json')), bound,
                      kind='reasoning', protected=protected, protected_providers=protected_providers)
     authorization = _reason_authorization(study)
@@ -594,10 +647,15 @@ def _tool(name: str, *, rsi: bool) -> tuple[type[Contract], str]:
 
 
 def _definition(name: str, *, rsi: bool = False, references: Mapping[str, str] | None = None,
-                fixed_terms: FixedRoundTerms | None = None, explicit_fields: bool = True) -> dict:
+                fixed_terms: FixedRoundTerms | None = None, explicit_fields: bool = True,
+                input_contract: type[Contract] | None = None, decision_context: bool = False) -> dict:
     contract, description = _tool(name, rsi=rsi)
-    schema = contract.model_json_schema()
+    schema = (input_contract or contract).model_json_schema()
     portable_schema(schema, explicit_fields=explicit_fields)
+    if decision_context:
+        guidance = describe_decision_tool(name, schema)
+        if guidance:
+            description = f'{description} {guidance}'
     if rsi:
         describe_architectures(name, schema, references or {})
         if name == 'commit_round':
@@ -622,7 +680,8 @@ def _definition(name: str, *, rsi: bool = False, references: Mapping[str, str] |
 def _decode(response: ProviderResponse, names: tuple[str, ...], *, rsi: bool = False,
             references: Mapping[str, str] | None = None,
             fixed_terms: FixedRoundTerms | None = None,
-            verify_reference: VerifyReference | None = None, corrective_feedback: bool = False, extra_tools: Mapping[str, type[Contract]] | None = None
+            verify_reference: VerifyReference | None = None, corrective_feedback: bool = False,
+            extra_tools: Mapping[str, type[Contract]] | None = None, structured_arguments: bool = False
             ) -> tuple[str, Contract]:
     calls = response.tool_calls
     complete = response.finish_reason in (None, 'stop', 'tool_calls')
@@ -657,7 +716,7 @@ def _decode(response: ProviderResponse, names: tuple[str, ...], *, rsi: bool = F
             action = RoundPlan.model_validate(action.model_dump())
         return name, action
     except ValidationError as invalid:
-        if rsi:
+        if rsi or structured_arguments:
             raise ToolValidationError.from_validation(name, invalid) from invalid
         issues = invalid.errors(include_input=False, include_url=False, include_context=False)
         raise ValueError('; '.join(f'{issue["loc"]}: {issue["msg"]}' for issue in issues)) from invalid

@@ -12,7 +12,7 @@ from .construction_tools import (ConstructionFinding, FindingDisposition, decode
 from .contracts import (BenchmarkUtility, CaseRequest, Contract, CriterionResult, DisputeReview, Key, MatterPlan,
                         Reference, ReflectionExecution, SourceBrief, Text)
 from .qualification import criteria_results, exact
-from .providers import Packet, ProviderResponse
+from .providers import ModelRoute, Packet, ProviderResponse
 from .reflection_execution import decode_reflection, inspect_sources, reflection_rejection
 from .remediation import OutputContractFailure, validate_stage_output
 from .reflection_findings import PendingFinding, RepairAttempt, disposition_findings, record_findings, record_repair
@@ -246,10 +246,12 @@ def _construction_context(request: CaseRequest, state: State) -> dict:
 
 
 def _decision(request: CaseRequest, journal: Journal, slot: str, stage: Literal['reflect', 'coordinate'],
-              context: dict, tools: list[str]) -> tuple[ConstructionDecision | None, dict, dict]:
+              context: dict, tools: list[str], *, preserve_closure: bool = False
+              ) -> tuple[ConstructionDecision | None, dict, dict]:
     packet = (_native_packet(request, stage, context, tools) if request.limits.native_construction else
               stage_packet(stage, context, request.qualification.designer, ConstructionDecision))
-    response = journal.attempt(slot, packet)
+    response = (journal.attempt_preserving(slot, packet, _closure_route(request, journal)) if preserve_closure
+                else journal.attempt(slot, packet))
     raw = submission(response)
     if request.limits.native_construction:
         decoded, feedback = decode_tool(response, tools)
@@ -281,6 +283,9 @@ def _native_packet(request: CaseRequest, stage: Literal['reflect', 'coordinate']
         if progress['mode'] == 'close':
             prompt += (' Give an explicit disposition now. If findings remain, disposition them all or stop. '
                        'Set accept to false to close unsuccessfully with the dispositions and reason.')
+    if stage == 'coordinate' and 'coordination_turns_remaining' in context:
+        prompt += (' Close with acceptance when all gates pass and no material finding remains, or state why work '
+                   'must stop. On the last turn, choose a disposition or an already authorized revision.')
     return Packet(stage=stage, route=request.qualification.designer, payload=context, output_schema={},
                   tools=tool_definitions(tools), prompt=prompt)
 
@@ -343,6 +348,13 @@ def coordinate(request: CaseRequest, journal: Journal, state: State) -> State:
         return _stop(journal, prefix, utility, utility.rationale, ready=True)
     disputes_path = journal.directory / f'disputes-{revision}.json'
     disputes = DisputeReview.model_validate(read_record(disputes_path)) if disputes_path.exists() else None
+    record_completion = policy.version == 'pcg-v5-objective-v2'
+    outstanding = _open_draft_findings(state) if record_completion else []
+    if record_completion:
+        ready = ready and not state.get('qualification_failure') and _triage_complete(disputes)
+        if ready and not retained and not outstanding:
+            assert utility is not None
+            return _complete_from_records(journal, prefix, utility)
     documentary = _construction_context(request, state) if policy.reflection else _documentary_input(state)
     assessments = _assessment_artifacts(reference, disputes)
     context = {**documentary, 'objective': request.objective,
@@ -362,6 +374,8 @@ def coordinate(request: CaseRequest, journal: Journal, state: State) -> State:
     feedback: dict = {}
     if retained:
         context['construction_audit'] = _audit_construction(request, journal, state)
+    if record_completion:
+        context['outstanding_draft_findings'] = outstanding
     investigated = False
     attempted_extension = False
     verification_attempted = False
@@ -369,9 +383,16 @@ def coordinate(request: CaseRequest, journal: Journal, state: State) -> State:
     for turn in range(2 if retained else 1, policy.decisions_per_revision + 1):
         slot = f'{prefix}-coordinate-{turn}'
         view = {**context, 'verified_repair_sources': list(verified_repairs)} if policy.reflection else context
-        tools = _allowed_tools(request, state, ready, disputes, utility, verified_repairs,
+        can_accept = ready and (not record_completion or not verified_repairs)
+        tools = _allowed_tools(request, state, can_accept, disputes, utility, verified_repairs,
                                investigated, attempted_extension, verification_attempted)
-        decision, rejection, raw = _decision(request, journal, slot, 'coordinate', {**view, 'feedback': feedback}, tools)
+        turns_remaining = policy.decisions_per_revision - turn
+        if record_completion:
+            view['coordination_turns_remaining'] = turns_remaining
+            if not turns_remaining:
+                tools = [name for name in tools if name in {'accept', 'stop', 'repair_sources', 'reauthor', 'extend'}]
+        decision, rejection, raw = _decision(request, journal, slot, 'coordinate', {**view, 'feedback': feedback}, tools,
+                                             preserve_closure=record_completion and turns_remaining > 0)
         if decision is None:
             feedback = rejection
             journal.retain(f'{slot}.decision.json', feedback)
@@ -380,7 +401,7 @@ def coordinate(request: CaseRequest, journal: Journal, state: State) -> State:
             journal.retain(f'{slot}.decision.json', {'status': 'stopped', 'rationale': decision.rationale})
             return _stop(journal, prefix, utility, decision.rationale)
         if decision.action == 'accept':
-            if policy.reflection and ready:
+            if policy.reflection and can_accept:
                 journal.retain(f'{slot}.decision.json', {'status': 'accepted', 'rationale': decision.rationale})
                 return _stop(journal, prefix, utility, decision.rationale, ready=True)
             feedback = _rejected('Completion requires a satisfactory independent reference, criteria and utility')
@@ -419,7 +440,40 @@ def coordinate(request: CaseRequest, journal: Journal, state: State) -> State:
         if feedback['status'] == 'rejected':
             feedback = _rejected_action(feedback, raw, decision.action)
         journal.retain(f'{slot}.decision.json', {**feedback, 'rationale': decision.rationale})
-    return _stop(journal, prefix, utility, 'Bounded construction decisions exhausted without a defensible revision')
+    reason = ('Post-freeze coordination exhausted without a valid disposition or authorized revision' if record_completion
+              else 'Bounded construction decisions exhausted without a defensible revision')
+    return _stop(journal, prefix, utility, reason)
+
+
+def _open_draft_findings(state: State) -> list[dict]:
+    findings = [PendingFinding.model_validate(row) for row in state.get('draft_findings', ())]
+    return [row.model_dump(mode='json') for row in findings if row.disposition is None
+            or row.disposition.status == 'deferred']
+
+
+def _triage_complete(disputes: DisputeReview | None) -> bool:
+    return disputes is None or (disputes.assessment.defective_source is None and all(
+        row.decision in {'resolved', 'immaterial'} for row in disputes.assessment.dispositions))
+
+
+def _complete_from_records(journal: Journal, prefix: str, utility: BenchmarkUtility) -> State:
+    with locked(journal.directory / '.dispatch.lock'):
+        slot = f'{prefix}.objective-record-completion.json'
+        receipt = journal.directory / 'attempts' / slot
+        cancelled = (journal.directory / 'cancel.json').exists()
+        # Retain the ordering against cancellation even if the worker stops before publishing its result.
+        status = read_record(receipt)['status'] if receipt.exists() else 'cancelled' if cancelled else 'completed'
+        if status == 'cancelled' and not cancelled:
+            raise JournalIntegrityError('Cancelled objective completion is missing its Case cancellation')
+        journal.retain(slot, {'status': status})
+        if status == 'cancelled':
+            raise Cancelled('Case execution was cancelled')
+        return _stop(journal, prefix, utility,
+                     'Independent qualification, commissioning criteria and utility establish objective completion', ready=True)
+
+
+def _closure_route(request: CaseRequest, journal: Journal) -> tuple[ModelRoute, ...]:
+    return (journal.maximum_input_route(request.qualification.designer),)
 
 
 def _allowed_tools(request: CaseRequest, state: State, ready: bool, disputes: DisputeReview | None,
@@ -538,7 +592,11 @@ def _verify_construction(request: CaseRequest, journal: Journal, state: State, s
     if request.limits.native_construction:
         verification = stage_packet('verify_construction', packet, request.qualification.adjudicator,
                                     ConstructionVerification, structured=True)
-        response = journal.attempt(f'{slot}-verify', verification)
+        policy = request.coordination
+        if policy and policy.version == 'pcg-v5-objective-v2':
+            response = journal.attempt_preserving(f'{slot}-verify', verification, _closure_route(request, journal))
+        else:
+            response = journal.attempt(f'{slot}-verify', verification)
         try:
             result = validate_stage_output(response, ConstructionVerification)
         except OutputContractFailure as error:

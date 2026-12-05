@@ -229,15 +229,21 @@ class ReflectionProgressPolicy(Contract):
 
 
 class ConstructionReflection(Contract):
-    version: Literal['pcg-v5-construction-reflection-v1'] = 'pcg-v5-construction-reflection-v1'
+    version: Literal['pcg-v5-construction-reflection-v1', 'pcg-v5-construction-reflection-v2'] = (
+        'pcg-v5-construction-reflection-v1')
     findings: Literal['pcg-v5-reflection-findings-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
-    draft_turns: int = Field(default=6, ge=1, le=8)
-    draft_repairs: int = Field(default=2, ge=0, le=2)
+    draft_turns: int = Field(default=6, ge=1, le=20)
+    draft_repairs: int = Field(default=2, ge=0, le=3)
     execution: ReflectionExecution | None = Field(default=None, exclude_if=lambda value: value is None)
     progress: ReflectionProgressPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def bounded_progress(self):
+        if self.version == 'pcg-v5-construction-reflection-v1':
+            if self.draft_turns > 8 or self.draft_repairs > 2:
+                raise ValueError('The original reflection contract allows eight turns and two repairs')
+        elif self.progress is None or self.progress.completion_turns < 3:
+            raise ValueError('Expanded reflection requires progress tracking and three protected completion turns')
         if self.progress:
             if not self.execution or not self.findings:
                 raise ValueError('Progress-aware reflection requires native execution and tracked findings')
@@ -250,7 +256,7 @@ class ConstructionReflection(Contract):
 
 
 class CoordinationPolicy(Contract):
-    version: Literal['pcg-v5-objective-v1'] = 'pcg-v5-objective-v1'
+    version: Literal['pcg-v5-objective-v1', 'pcg-v5-objective-v2'] = 'pcg-v5-objective-v1'
     decisions_per_revision: int = Field(default=3, ge=1, le=10)
     allow_source_extension: bool = False
     allow_documentary_reauthoring: bool = False
