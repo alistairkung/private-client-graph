@@ -113,7 +113,11 @@ def decision_history(source: Path, decision: DecisionContinuation) -> dict:
     """Use the completed experiment and, for a spent checkpoint, replay its eligible reads."""
     if not decision.progress_profile:
         return continuation_history(source, expected=decision.history_sha256)
-    if decision.resume_team_handoff:
+    if decision.resume_team_proposal:
+        from .rsi_team_replay import resumed_proposal_history
+
+        history = resumed_proposal_history(source)
+    elif decision.resume_team_handoff:
         from .rsi_team_replay import resumed_team_history
 
         history = resumed_team_history(source)

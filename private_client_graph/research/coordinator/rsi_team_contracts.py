@@ -86,6 +86,13 @@ class DesignHandoff(Contract):
     unresolved_questions: tuple[Statement, ...] = Field(max_length=4)
 
 
+class ProposalCorrection(DesignHandoff):
+    proposals: tuple[Proposal, ...] = Field(max_length=1)
+    mechanism_revision_reason: Statement | None = Field(
+        default=None, description='Explain the scientific necessity of changing the selected mechanism or implementation specification.',
+    )
+
+
 class TeamRevision(Contract):
     role: Literal['analyst', 'designer']
     question: Statement

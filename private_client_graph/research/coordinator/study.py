@@ -45,9 +45,11 @@ from .rsi_contracts import PromoteCandidate, RsiAdmissionRequest, RsiImplementat
 from .rsi_implementation import (
     ImplementationTransport, dispatch_implementation, implementation_active, reconcile_implementation, verify_implementation,
 )
+from .rsi_feasibility import require_feasible_thresholds
 from .rsi_live_graphs import LiveGraphTransport, reconcile_live_graphs
 from .rsi_live_fixed import (
-    BaselineEvaluationError, architecture_budget, architecture_directory, evaluate_architecture, settle_architecture,
+    BaselineEvaluationError, architecture_budget, architecture_directory, evaluate_architecture,
+    settle_architecture, verified_comparator,
 )
 from .rsi_operations import active_rsi_jobs, admit_recorded_rsi, cancel_rsi_jobs, verify_rsi_jobs
 from .rsi_rounds import (
@@ -242,8 +244,9 @@ class Study:
             lineage = round_lineage(self.root, self.directory, self.plan, round_plan)
             if policy.live is not None:
                 comparator = admitted_runtime(self.root, self.directory, self.plan, lineage['comparator'])
-                if not (architecture_directory(self.root, comparator) / 'result.json').exists():
-                    raise ValueError('Select the incumbent or an admitted parent with a settled fixed Evaluation')
+                assert policy.fixed_snapshot is not None
+                report = verified_comparator(self.root, policy.fixed_snapshot, comparator)
+                require_feasible_thresholds(round_plan.outcome, round_plan.guardrails, report, lineage['comparator'])
         if not needed.fits(available(self.root, self.plan)):
             raise CapacityError('The study cannot protect the required work and interpretation')
         commitment = {'plan': proposed, 'digest': digest}
