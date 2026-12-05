@@ -30,7 +30,7 @@ def mandate(figure, width, items):
         figure.route(f"M{center - offset} 7 V23", tone="rule", width=1.2)
 
 
-def authoring(colors, fonts):
+def authoring(colors, fonts, *, model_labels=False):
     fig = Figure(1000, 135, "Autonomous Benchmark Authoring",
                  "The human owner sets the goal and limits. The Coordinator commissions Cases according to "
                  "objective and portfolio gaps. Independent reviewers evaluate frozen Sources and trusted "
@@ -40,11 +40,17 @@ def authoring(colors, fonts):
     fig.route("M149 29 V38", tone="isolation", arrow=True)
     boundary(fig, 15, 39, 280, 61, fill="control_fill", tone="control")
     label(fig, 155, 62, "Authoring Coordinator", size=22, tone="control")
-    label(fig, 155, 87, "Goal Monitoring · Planning", size=20, tone="control", weight=400)
+    if model_labels:
+        label(fig, 155, 87, "GPT-5.5 · Monitoring & Planning", size=16.5, tone="isolation", weight=400)
+    else:
+        label(fig, 155, 87, "Goal Monitoring · Planning", size=20, tone="control", weight=400)
 
     fig.rect(333, 38, 368, 63, fill="paper", border="rule")
-    label(fig, 517, 61, "Multi-agent Case generation")
-    fig.rect(334, 70, 366, 30, fill="qualification_fill", border="qualification_fill", radius=3)
+    label(fig, 517, 54 if model_labels else 61, "Multi-agent Case generation", size=20 if model_labels else 22)
+    if model_labels:
+        label(fig, 517, 68, "DeepSeek V4 Flash · admitted Cases", size=15, tone="isolation", weight=400)
+    top = 72 if model_labels else 70
+    fig.rect(334, top, 366, 100 - top, fill="qualification_fill", border="qualification_fill", radius=3)
     label(fig, 517, 92, "Independent qualification", size=20, tone="qualification")
     fig.rect(740, 39, 259, 61, fill="qualification", border="qualification")
     label(fig, 869, 64, "Qualified Cases", tone="paper")

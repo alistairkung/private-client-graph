@@ -163,16 +163,66 @@ def case_figure(colors, fonts):
     return figure
 
 
-def case_key(colors, fonts, *, model_labels=False):
+def labelled_case_figure(colors, fonts):
+    figure = Figure(
+        760, 186, "Independent Case qualification",
+        "Benchmark v5 admission profile. DeepSeek V4 Flash designs the Matter and authors the Sources. "
+        "Five independent reviewers vote per relationship, using two DeepSeek V4 Flash seats, "
+        "two GPT-5 Mini seats and one Claude Haiku 4.5 seat. Gemini 3.8 Flash adjudicates Evidence "
+        "after the majority vote and deterministic checks gate admission.",
+        colors, fonts,
+    )
+    reviewers = (
+        ("deepseek", "DeepSeek V4 Flash"),
+        ("deepseek", "DeepSeek V4 Flash"),
+        ("openai", "GPT-5 Mini"),
+        ("openai", "GPT-5 Mini"),
+        ("claude", "Claude Haiku 4.5"),
+    )
+    for x, role in ((155, "designer"), (410, "authors")):
+        figure.agent(x, 2, role, size=28)
+        figure.text(x + 22, 13, CASE_AGENTS[role][0], size=15, weight=600)
+        figure.text(x + 22, 27, "DeepSeek V4 Flash", size=13, tone="isolation")
+    figure.route("M313 16 H393", arrow=True)
+    figure.route("M410 31 V37 H380 V40", arrow=True)
+    figure.rect(245, 41, 270, 18, radius=4)
+    figure.text(380, 55, "Frozen Sources", size=15, weight=600, anchor="middle")
+
+    figure.route("M380 59 V65 M76 65 H684", tone="workspace_action")
+    figure.route("M76 115 H684", tone="workspace_action")
+    for seat, (brand, model) in enumerate(reviewers, 1):
+        center = 76 + (seat - 1) * 152
+        figure.route(f"M{center} 65 V73", tone="workspace_action", arrow=True)
+        figure.route(f"M{center} 107 V115", tone="workspace_action")
+        figure.rect(center - 70, 73, 140, 34, fill="qualification_fill", border="rule", radius=4)
+        _brand_icon(figure, brand, center - 62, 82)
+        figure.text(center - 41, 87, f"Reviewer {seat}", size=14, weight=600, tone="qualification")
+        figure.text(center - 41, 101, model, size=11.6, tone="isolation")
+
+    for start, end in ((115, 119), (136, 140), (164, 170)):
+        figure.route(f"M380 {start} V{end}", tone="workspace_action", arrow=True)
+    figure.rect(245, 119, 270, 17, fill="workspace_paper", border="workspace_action", radius=4)
+    figure.text(380, 132, "Majority vote · ≥3 of 5", size=15, weight=600, anchor="middle")
+    figure.agent(380, 140, "evidence", size=24)
+    figure.text(402, 150, "Independent Evidence Adjudicator", size=15, weight=600)
+    figure.text(402, 163, "Gemini 3.8 Flash", size=13, tone="isolation")
+    figure.rect(245, 170, 270, 15, fill="workspace_action", border="workspace_action", radius=4)
+    figure.text(380, 182, "Qualified ground truth", size=14, weight=600, tone="paper", anchor="middle")
+    return figure
+
+
+def _brand_icon(figure, brand, x, y):
+    icon = ET.parse(HERE / "model-icons" / f"{brand}.svg").getroot()
+    mark = element(figure.root, "svg", x=x, y=y, width=16, height=16, viewBox=icon.attrib["viewBox"],
+                   fill=figure.colors["qualification"], fill_rule=icon.attrib["fill-rule"], aria_hidden="true")
+    mark.extend(icon.findall(f"{{{SVG}}}path"))
+
+
+def case_key(colors, fonts):
     figure = Figure(305, 170, "Case qualification agent key",
                     "Matter Designer, Source Authors, Blind Reviewers and Evidence Adjudicator.",
                     colors, fonts)
     roles = (
-        ("designer", ("DeepSeek V4 Flash · both roles",)),
-        ("authors", ("Draft participant documents",)),
-        ("reviewers", ("2 DeepSeek V4 Flash · 2 GPT-5 mini", "1 Claude Haiku 4.5")),
-        ("evidence", ("Gemini 3.8 Flash",)),
-    ) if model_labels else (
         ("designer", ("Plans the history and briefs",)),
         ("authors", ("Draft participant documents",)),
         ("reviewers", ("Read independently", "with intended answers withheld")),
@@ -229,10 +279,15 @@ def method_figure(colors, fonts, *, adversarial=False):
     for x, title in blocks:
         emphasis = x == 1468
         fill = "workspace_action" if emphasis else "workspace_band" if x == 979 else "workspace_paper"
+        model = {490: "Baseline extraction · deepseek-flash",
+                 1468: "Semantic Evidence judge · DeepSeek V4 Pro"}.get(x) if adversarial else None
         figure.rect(x, 1, 425 if not emphasis else 431, 26, fill=fill,
                     border="workspace_action" if emphasis else "rule")
-        figure.text(x + 212, 20, title, size=18, weight=600,
+        figure.text(x + 212, 13 if model else 20, title, size=16 if model else 18, weight=600,
                     tone="paper" if emphasis else "forest", anchor="middle")
+        if model:
+            figure.text(x + 212, 24, model, size=11.5, tone="workspace_band" if emphasis else "isolation",
+                        anchor="middle")
     figure.rect(1048, 41, 389, 25, fill="qualification_fill", border="workspace_action")
     reflection = "Reflection · Analyze failure modes" if adversarial else "Reflection"
     figure.text(1242, 59, reflection, size=18, weight=600, tone="forest", anchor="middle")

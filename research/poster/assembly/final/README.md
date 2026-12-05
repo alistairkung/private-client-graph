@@ -17,7 +17,7 @@ The proof is **841 × 1189 mm portrait**, with a **793 mm** content width and **
 | Inter-module gaps | 29 mm | 29 mm | Preserve the existing total |
 | **Usable height** | **1,165 mm** | **1,165 mm** | |
 
-The Evidence-Adjusted F1 formula, proof routes and α weight are carried forward from the approved methodology. The qualification figure uses the existing key for roles and model identities. Experimental model annotations also appear in the Build caption, results subtitle, Authoring note and RSI harness. [Editable placement manifest](layout.json)
+The Evidence-Adjusted F1 formula, proof routes and α weight are carried forward from the approved methodology. The Build architecture, evaluation methodology, independent qualification panel, Authoring loop and RSI harness place model identities directly beside their roles. The five reviewer seats carry monochrome family marks from [Lobe Icons](https://github.com/lobehub/lobe-icons) version `1.107.0`. [Icon license](../../diagrams/methodology/model-icons/LICENSE) · [Editable placement manifest](layout.json)
 
 ## Publication evidence check
 
@@ -61,7 +61,7 @@ These sizes are measured from the assembled vector PDF in print points, rounded 
 | Introductory copy in Build and methodology | 19.5–20 pt |
 | Documentary gains / metric labels / supporting detail | 46 / 18 / 16–17 pt |
 | Adversarial test examples | 19 pt |
-| Model annotations | 17–23 pt |
+| Model annotations / v5 reviewer model names | 13–17 pt / 14.4 pt |
 | Quality chart headings / design labels | 19 / 16.5 pt |
 | Publication counts / bar values / family key | 15.5 / 15 / 14.1 pt |
 | Scatter axis titles / ticks / featured labels / numbered labels | 18 / 17 / 17 / 16 pt |
@@ -72,7 +72,7 @@ These sizes are measured from the assembled vector PDF in print points, rounded 
 
 The title and gains strip share the same left and right edges. The gains appear once. The results subtitle describes the comparison instead of repeating the interpretation now developed in Key Learnings. The earlier cleanup of duplicate reviewer roles is retained, and the authoring and RSI loops keep their existing print allocations.
 
-At a standing distance, the first items to check on a 100% test print are the 14.1 pt family key, 14.3 pt qualification-stage labels, 15 pt bar values and the small relationship labels baked into the application screenshot. The scatter identifiers now print at 16–17 pt. Their thin leaders and the overlapping cost bounds near Hybrid and BM25 still warrant close inspection. The proof was digitally rendered and visually checked at its A0 dimensions.
+At a standing distance, the first items to check on a 100% test print are the 13–14 pt model labels, the 14.1 pt chart family key, 14.3 pt qualification-stage labels, 15 pt bar values and the small relationship labels baked into the application screenshot. The scatter identifiers print at 16–17 pt. Their thin leaders and the overlapping cost bounds near Hybrid and BM25 still warrant close inspection. The proof was digitally rendered and visually checked at its A0 dimensions.
 
 ## Reproduce
 

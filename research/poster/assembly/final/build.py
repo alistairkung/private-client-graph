@@ -4,19 +4,17 @@ from importlib.util import module_from_spec, spec_from_file_location
 import json
 from pathlib import Path
 import re
-from xml.etree import ElementTree as ET
 
-from draw_automation import future, serialize
-from draw_editorial import case_key, embedded_fonts, method_figure, palette, population_figure
-from draw_methodology import SVG
+from draw_automation import authoring, future, serialize
+from draw_editorial import embedded_fonts, labelled_case_figure, method_figure, palette, population_figure
 
 HERE = Path(__file__).resolve().parent
 POSTER = HERE.parents[1]
 SECTIONS = POSTER / "sections"
 
 
-def load_builder(name, directory):
-    spec = spec_from_file_location(name, directory / "build.py")
+def load_builder(name, directory, filename="build.py"):
+    spec = spec_from_file_location(name, directory / filename)
     module = module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -53,10 +51,14 @@ def build_product():
         },
     ]
     data["practitioner_insight"]["text"] = "Clients expect continuity when another lawyer steps in."
-    data["architecture"]["caption"] = (
-        "Evaluation models · DeepSeek Flash for generative stages · BGE-small-en-v1.5 for Dense Retrieval. "
-        "Standard intake is single-pass. Dense RAG was an opt-in pilot."
+    architecture = load_builder("architecture_diagram", POSTER / "diagrams/architecture/pilots", "generate.py")
+    (HERE / "build-architecture.svg").write_bytes(architecture.lanes(model_labels=True))
+    data["architecture"]["path"] = "../../assembly/final/build-architecture.svg"
+    data["architecture"]["alt"] += (
+        " Benchmark v4 generation uses the historical deepseek-flash alias. "
+        "The Dense RAG encoder is BAAI/bge-small-en-v1.5."
     )
+    data["workflow"]["steps"][1]["detail"] += " · deepseek-flash"
     builder = load_builder("product_section", directory)
     source = builder.build(data)
     insight = re.search(r'<aside class="practitioner-insight".*?</aside>', source, re.DOTALL).group()
@@ -93,29 +95,19 @@ def build_methodology():
                                       "admissions used the five-seat profile shown here.")
     data["qualification"]["caption"] = ("Benchmark v5 · Parallelization and Multi-Agent Collaboration · "
                                            "Deterministic admission follows adjudication")
-    data["qualification"]["key_alt"] = (
+    data["qualification"]["alt"] = (
         "Benchmark v5 qualification profile. DeepSeek V4 Flash for Matter design and Source authoring. "
-        "The five blind seats use two DeepSeek V4 Flash, two GPT-5 mini and one Claude Haiku 4.5. "
-        "Gemini 3.8 Flash adjudicates Evidence."
+        "The five blind seats use two DeepSeek V4 Flash, two GPT-5 Mini and one Claude Haiku 4.5, "
+        "with a majority threshold of at least three votes. Gemini 3.8 Flash adjudicates Evidence. "
+        "Deterministic checks gate admission."
     )
-    key = case_key(palette(), embedded_fonts(), model_labels=True)
-    (HERE / "qualification-key.svg").write_text(serialize(key), encoding="utf-8")
+    qualification = labelled_case_figure(palette(), embedded_fonts())
+    (HERE / "qualification.svg").write_text(serialize(qualification), encoding="utf-8")
     data["proof"]["text"] = "Graph F1 credits a correct edge regardless of its documentary Evidence."
     data["proof"]["caption"] = ("Benchmark v4 · Condition B1. α is the proportion of expected relationship instances "
                                  "with formal proof targets.")
-    art = POSTER / "diagrams/methodology/editorial/multi-agent-case-generation.svg"
-    diagram = ET.parse(art)
-    root = diagram.getroot()
-    duplicate_roles = {"Matter Designer", "Source Authors", "Blind reviewers", "Evidence Adjudicator"}
-    for item in root.findall(f"{{{SVG}}}text"):
-        if item.text in duplicate_roles:
-            root.remove(item)
-    diagram.write(HERE / "qualification.svg", encoding="utf-8", xml_declaration=True)
     builder = load_builder("methodology_section", directory)
-    source = builder.build(data).replace('src="../../diagrams/methodology/editorial/multi-agent-case-generation.svg"',
-                                         'src="../../assembly/final/qualification.svg"')
-    source = source.replace('src="../../diagrams/methodology/editorial/multi-agent-case-generation-key.svg"',
-                            'src="../../assembly/final/qualification-key.svg"')
+    source = builder.build(data, qualification_artwork="../../assembly/final/qualification.svg")
     source = source.replace('src="../../diagrams/methodology/editorial/methodology-loop.svg"',
                             'src="../../assembly/final/adversarial-methodology.svg"')
     source = source.replace('src="../../diagrams/methodology/editorial/benchmark-population.svg"',
@@ -156,8 +148,7 @@ body { position: relative; width: 793mm; height: 43.7mm; }
     charts = before + "</main>\n</body>\n</html>\n"
     charts = charts.replace(
         "Benchmark v4 · More stages did not reliably improve documentary reasoning",
-        "Benchmark v4 · Provider aliases: deepseek-flash (generation), deepseek-v4-pro (semantic Evidence) · "
-        "Dense encoder: BGE-small-en-v1.5",
+        "Benchmark v4 · 14 Agent Designs across two matched benchmark runs",
     )
     start = charts.index('      <div class="coverage">')
     end = charts.index("      </div>", start) + len("      </div>")
@@ -181,9 +172,15 @@ body { position: relative; width: 793mm; height: 43.7mm; }
 
 def build_authoring():
     source = (SECTIONS / "automation-allocation/section-ii-c.html").read_text(encoding="utf-8")
+    diagram = authoring(palette(), embedded_fonts(), model_labels=True)
+    (HERE / "authoring.svg").write_text(serialize(diagram), encoding="utf-8")
+    source = source.replace(
+        'src="../../diagrams/methodology/editorial-automation/autonomous-benchmark-authoring.svg"',
+        'src="../../assembly/final/authoring.svg"',
+    )
     prior = ("Expanding benchmark coverage motivated a goal-driven authoring loop. Live development cohorts exercised "
              "Case generation and independent qualification.")
-    updated = ("In Coordinator studies, GPT-5.5 commissioned targeted adversarial Cases for evaluation gaps. "
+    updated = ("The Coordinator commissioned targeted adversarial Cases for evaluation gaps. "
                "Independent qualification controlled admission.")
     if prior not in source:
         raise ValueError("Expected the retained Benchmark v5 authoring introduction.")

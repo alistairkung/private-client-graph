@@ -28,23 +28,23 @@ text { font-variant-ligatures: none; }</style>
   <path d="M1056 45 V50" fill="none" stroke="#52665f" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-isolation)" />
   <g transform="translate(0 -16)">
     <rect x="17" y="67" width="400" height="140" rx="6" fill="#edf2f5" stroke="#355873" stroke-width="1.4" stroke-dasharray="2 4" />
-    <text x="217" y="90" fill="#355873" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="20" font-weight="600">Improver Harness · DeepSeek V4 Pro</text>
+    <text x="217" y="90" fill="#355873" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="20" font-weight="600">Improver Harness · Research team</text>
     <rect x="33" y="101" width="367" height="25" rx="4" fill="#ffffff" stroke="#c7d3c8" stroke-width="1.25" />
     <text x="44" y="118" fill="#355873" text-anchor="start" font-family="Public Sans, Arial, sans-serif" font-size="16.5" font-weight="600">Research Analyst</text>
-    <text x="390" y="118" fill="#355873" text-anchor="end" font-family="Public Sans, Arial, sans-serif" font-size="15.5" font-weight="400">Interpret results</text>
+    <text x="390" y="118" fill="#52665f" text-anchor="end" font-family="Public Sans, Arial, sans-serif" font-size="15.5" font-weight="400">DeepSeek V4 Pro</text>
     <rect x="33" y="137" width="367" height="25" rx="4" fill="#ffffff" stroke="#c7d3c8" stroke-width="1.25" />
     <text x="44" y="154" fill="#355873" text-anchor="start" font-family="Public Sans, Arial, sans-serif" font-size="16.5" font-weight="600">Intervention Designer</text>
-    <text x="390" y="154" fill="#355873" text-anchor="end" font-family="Public Sans, Arial, sans-serif" font-size="15.5" font-weight="400">Propose experiments</text>
+    <text x="390" y="154" fill="#52665f" text-anchor="end" font-family="Public Sans, Arial, sans-serif" font-size="15.5" font-weight="400">DeepSeek V4 Pro</text>
     <rect x="33" y="173" width="367" height="25" rx="4" fill="#ffffff" stroke="#c7d3c8" stroke-width="1.25" />
     <text x="44" y="190" fill="#355873" text-anchor="start" font-family="Public Sans, Arial, sans-serif" font-size="16.5" font-weight="600">Coordinator</text>
-    <text x="390" y="190" fill="#355873" text-anchor="end" font-family="Public Sans, Arial, sans-serif" font-size="15.5" font-weight="400">Select and commit</text>
+    <text x="390" y="190" fill="#52665f" text-anchor="end" font-family="Public Sans, Arial, sans-serif" font-size="15.5" font-weight="400">DeepSeek V4 Pro</text>
     <path d="M216 126 V136" fill="none" stroke="#52665f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-isolation)" />
     <path d="M216 162 V172" fill="none" stroke="#52665f" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-isolation)" />
     <rect x="462" y="67" width="304" height="140" rx="6" fill="#eff4ed" stroke="#15584d" stroke-width="1.4" stroke-dasharray="5 4" />
     <text x="614" y="90" fill="#173f31" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="20" font-weight="600">Development Docker</text>
     <rect x="475" y="103" width="278" height="39" rx="5" fill="#ffffff" stroke="#c7d3c8" stroke-width="1.25" />
     <text x="614" y="120" fill="#173f31" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="18.5" font-weight="600">OpenCode agent</text>
-    <text x="614" y="136" fill="#52665f" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="15.5" font-weight="400">DeepSeek V4 Pro · Coding</text>
+    <text x="614" y="136" fill="#52665f" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="15.5" font-weight="400">DeepSeek V4 Pro</text>
     <rect x="475" y="158" width="278" height="39" rx="5" fill="#ffffff" stroke="#c7d3c8" stroke-width="1.25" />
     <text x="614" y="175" fill="#173f31" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="18.5" font-weight="600">Candidate checkout</text>
     <text x="614" y="191" fill="#52665f" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="15.5" font-weight="400">Editable candidate code</text>
@@ -52,14 +52,16 @@ text { font-variant-ligatures: none; }</style>
     <rect x="809" y="67" width="490" height="140" rx="6" fill="#ffffff" stroke="#15584d" stroke-width="1.4" stroke-dasharray="2 4" />
     <text x="1054" y="90" fill="#15584d" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="20" font-weight="600">Protected Evaluation Harness</text>
     <rect x="827" y="113" width="217" height="29" rx="6" fill="#e7f1ec" stroke="#15584d" stroke-width="1.4" stroke-dasharray="5 4" />
-    <text x="935.5" y="132" fill="#15584d" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="17" font-weight="600">Incumbent Docker</text>
+    <text x="935.5" y="128" fill="#15584d" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="16.5" font-weight="600">Incumbent Docker</text>
+    <text x="935.5" y="139" fill="#52665f" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="12.5" font-weight="400">deepseek-flash</text>
     <rect x="1062" y="113" width="217" height="29" rx="6" fill="#e7f1ec" stroke="#15584d" stroke-width="1.4" stroke-dasharray="5 4" />
-    <text x="1170.5" y="132" fill="#15584d" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="17" font-weight="600">Candidate Docker</text>
+    <text x="1170.5" y="128" fill="#15584d" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="16.5" font-weight="600">Candidate Docker</text>
+    <text x="1170.5" y="139" fill="#52665f" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="12.5" font-weight="400">deepseek-flash</text>
     <path d="M936 142 V153 H1171 V142" fill="none" stroke="#15584d" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" />
     <path d="M1056 153 V165" fill="none" stroke="#15584d" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-workspace_action)" />
     <rect x="827" y="166" width="452" height="37" rx="5" fill="#15584d" stroke="#15584d" stroke-width="1.25" />
     <text x="1053" y="183" fill="#ffffff" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="19" font-weight="600">Canonical Evaluation</text>
-    <text x="1053" y="198" fill="#ffffff" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="15.5" font-weight="400">Graph and Evidence · Same frozen roster</text>
+    <text x="1053" y="198" fill="#eff4ed" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="15.5" font-weight="400">Frozen roster · Evidence judge: DeepSeek V4 Pro</text>
     <path d="M400 186 H437 V123 H462" fill="none" stroke="#15584d" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-workspace_action)" />
     <path d="M753 178 H790 V104 H1171 V112" fill="none" stroke="#15584d" stroke-width="2.35" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-workspace_action)" />
     <path d="M1056 204 V229 H4 V113 H32" fill="none" stroke="#15584d" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-workspace_action)" />

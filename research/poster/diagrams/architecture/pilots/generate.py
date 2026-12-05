@@ -24,6 +24,14 @@ NODES = {
     "practitioner-review": ("human", ("Practitioner", "review")),
 }
 
+MODEL_NODES = {
+    "single-pass": ("Single-pass extraction", "deepseek-flash"),
+    "relationship-collection": ("Relationship collection", "deepseek-flash"),
+    "evidence-collection": ("Evidence collection", "deepseek-flash"),
+    "dense-retrieval": ("Dense retrieval", "BAAI/bge-small-en-v1.5"),
+    "reconciliation": ("Hybrid reconciliation", "deepseek-flash"),
+}
+
 # A consistent 24-unit outline scale, matching the Section I workflow glyphs.
 ROLE_GLYPHS = {
     "source": "M5 3h10l4 4v14H5z M15 3v4h4 M8 11h8 M8 15h8",
@@ -161,7 +169,7 @@ class Figure:
                       type_role="annotation" if secondary else "body",
                       weight="regular" if secondary else "emphasis")
 
-    def workspace_node(self, name, x, y, width, height):
+    def workspace_node(self, name, x, y, width, height, *, model_labels=False):
         role, labels = NODES[name]
         group = element(self.components, "g", id=name, data_role=role)
         fill, border, glyph = {
@@ -180,8 +188,16 @@ class Figure:
                 stroke_linejoin="round", aria_hidden="true")
 
         label_x = x + 53 / self.scale
-        start = y + height / 2 + 8 - (len(labels) - 1) * 11.5
         foreground = "paper" if role == "human" else "workspace_ink"
+        if model_labels and name in MODEL_NODES:
+            title, model = MODEL_NODES[name]
+            center_y = y + height / 2
+            self.text(group, label_x, center_y - 3, title, tone=foreground)
+            self.text(group, label_x, center_y + 17, model, tone="isolation",
+                      type_role="annotation", weight="regular")
+            return
+
+        start = y + height / 2 + 8 - (len(labels) - 1) * 11.5
         for i, label in enumerate(labels):
             secondary = role == "retrieval" and i == 1
             self.text(group, label_x, start + i * 23, label, tone=glyph if secondary else foreground,
@@ -202,7 +218,7 @@ class Figure:
         return ET.tostring(self.root, encoding="utf-8", xml_declaration=True)
 
 
-def lanes():
+def lanes(*, model_labels=False):
     f = Figure(1.57, 322, "Horizontal baseline and Dense RAG pilot routes share Document Sources, "
                "graph validation and practitioner review. A solid outline highlights the Dense RAG pilot, "
                "which adds parallel collection and retrieved context.")
@@ -234,13 +250,15 @@ def lanes():
         "validated-graph": (1137, 140, 176, 84),
         "practitioner-review": (1352, 140, 175, 84),
     }.items():
-        f.workspace_node(name, *bounds)
+        f.workspace_node(name, *bounds, model_labels=model_labels)
     f.route_name(235, 21, "Hackathon Baseline", "control")
     f.route_name(249, 108, "Dense RAG pilot", "agent")
     f.annotation(249, 274, "Parallelization · Multi-Agent Collaboration", "agent")
     f.annotation(442, 296, "Source texts", "retrieval", anchor="middle")
     f.annotation(647, 209, "Queries", "retrieval")
     f.annotation(820, 244, "Adds context", "retrieval")
+    if model_labels:
+        f.annotation(821, 278, "Knowledge Retrieval", "retrieval")
     f.annotation(999, 244, "Reasoning", "agent")
     f.annotation(1225, 246, "Guardrails", "forest", anchor="middle")
     f.annotation(1439, 246, "Human in the Loop", "forest", anchor="middle")

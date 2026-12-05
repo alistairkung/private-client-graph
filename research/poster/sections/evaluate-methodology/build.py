@@ -19,12 +19,19 @@ def introduction(region):
     return f'<div class="intro"><h2>{escape(region["heading"])}</h2><p>{escape(region["text"])}</p></div>'
 
 
-def build(content):
+def build(content, *, qualification_artwork=None):
     width, height = content["page_mm"]
     proof = content["proof"]
     qualification = content["qualification"]
     population = content["population"]
     method = content["method"]
+    if qualification_artwork is None:
+        qualification_markup = f"""<div class="agent-flow">
+          {image(qualification)}
+          {image(qualification, "key", "key_alt")}
+        </div>"""
+    else:
+        qualification_markup = f'<img src="{escape(qualification_artwork)}" alt="{escape(qualification["alt"])}">'
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -54,10 +61,7 @@ def build(content):
     <section class="qualification" data-region="Independent qualification">
       {introduction(qualification)}
       <figure>
-        <div class="agent-flow">
-          {image(qualification)}
-          {image(qualification, "key", "key_alt")}
-        </div>
+        {qualification_markup}
         <figcaption>{escape(qualification["caption"])}</figcaption>
       </figure>
     </section>

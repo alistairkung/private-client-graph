@@ -18,11 +18,13 @@ text { font-variant-ligatures: none; }</style>
   <rect x="1" y="1" width="425" height="26" rx="6" fill="#f9fbf8" stroke="#c7d3c8" stroke-width="1.25" />
   <text x="213" y="20" fill="#173f31" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="18" font-weight="600">Define success</text>
   <rect x="490" y="1" width="425" height="26" rx="6" fill="#f9fbf8" stroke="#c7d3c8" stroke-width="1.25" />
-  <text x="702" y="20" fill="#173f31" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="18" font-weight="600">Construct benchmark &amp; evaluate baseline</text>
+  <text x="702" y="13" fill="#173f31" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="16" font-weight="600">Construct benchmark &amp; evaluate baseline</text>
+  <text x="702" y="24" fill="#52665f" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="11.5" font-weight="400">Baseline extraction · deepseek-flash</text>
   <rect x="979" y="1" width="425" height="26" rx="6" fill="#eff4ed" stroke="#c7d3c8" stroke-width="1.25" />
   <text x="1191" y="20" fill="#173f31" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="18" font-weight="600">Change architecture</text>
   <rect x="1468" y="1" width="431" height="26" rx="6" fill="#15584d" stroke="#15584d" stroke-width="1.25" />
-  <text x="1680" y="20" fill="#ffffff" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="18" font-weight="600">Compare with control</text>
+  <text x="1680" y="13" fill="#ffffff" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="16" font-weight="600">Compare with control</text>
+  <text x="1680" y="24" fill="#eff4ed" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="11.5" font-weight="400">Semantic Evidence judge · DeepSeek V4 Pro</text>
   <rect x="1048" y="41" width="389" height="25" rx="6" fill="#e7f1ec" stroke="#15584d" stroke-width="1.25" />
   <text x="1242" y="59" fill="#173f31" text-anchor="middle" font-family="Public Sans, Arial, sans-serif" font-size="18" font-weight="600">Reflection · Analyze failure modes</text>
   <rect x="1" y="33" width="1001" height="36" rx="5" fill="#f9fbf8" stroke="#15584d" stroke-width="1.25" stroke-dasharray="3 4" />
