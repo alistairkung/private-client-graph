@@ -2,10 +2,11 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 import re
 from subprocess import CalledProcessError
-from typing import Literal
+from typing import Any, Literal
 from uuid import uuid4
 
 import httpx
@@ -26,6 +27,7 @@ from private_client_graph.rsi.implementation import implement
 from private_client_graph.rsi.opencode import coding_progress
 from private_client_graph.rsi.opencode_delivery import enforce_tools
 from private_client_graph.rsi.live_authority import Phase, runtime_commitments
+from private_client_graph.rsi.sandbox import resolve_image
 from private_client_graph.rsi.scope import scope_problems
 from private_client_graph.rsi.test_authority import AcceptanceScenario, TrustedTestReceipt, check_baseline, run_trusted_tests
 
@@ -135,12 +137,23 @@ def coding_status(root: Path, directory: Path, plan: StudyPlan, key: str) -> dic
                 settled[read_record(finished)['outcome']] += 1
     record = job.path / 'result.json'
     active = implementation_active(directory, key)
-    status = {'operation': key, 'profile': job.grant.request.coding_profile,
+    status: dict[str, Any] = {'operation': key, 'profile': job.grant.request.coding_profile,
               'state': 'settled' if record.exists() else 'running' if active else 'prepared',
               'requests': {'limit': job.grant.attempts, 'reserved': len(attempts), **settled,
                            'unsettled': len(attempts) - sum(settled.values()),
                            'remaining': job.grant.attempts - len(attempts)}}
-    if job.grant.request.coding_profile == 'progress-v2':
+    if job.grant.request.harness == 'deep-agents':
+        status['harness'] = 'deep-agents'
+        seal = job.path / 'seal.json'
+        if seal.exists():
+            coding = job.path / 'implementation' / read_record(seal)['attempt'] / 'coding.json'
+            requests = read_record(coding)['requests']
+            status['progress'] = {
+                'last_workspace_revision': next((row.get('workspace_revision') for row in reversed(requests)
+                                                 if row['permitted']), None),
+                'compactions': sum(row.get('sdk_phase') == 'compact' and row['permitted'] for row in requests),
+            }
+    elif job.grant.request.coding_profile == 'progress-v2':
         status['progress'] = _coding_progress_status(job, attempts)
     return status
 
@@ -180,7 +193,7 @@ def _launch(root: Path, job: ImplementationJob, transport: ImplementationTranspo
     if (job.directory / 'terminal.json').exists():
         raise ValueError('This RSI implementation can no longer be dispatched')
     grant = job.grant
-    _check_inputs(grant, job.plan)
+    check_implementation_inputs(grant, job.plan)
     authority = reserve_capacity(root, job.key, job.commitment, job.budget(grant.attempts),
                                  protected=protected, kind='rsi_implementation', protected_providers=protected_providers)
     if not (job.path / 'authority.json').exists():
@@ -209,11 +222,20 @@ def _settle(root: Path, job: ImplementationJob) -> RsiImplementationOutcome:
     return outcome
 
 
-def _check_inputs(grant: RsiImplementationGrant, plan: StudyPlan) -> None:
+def check_implementation_inputs(grant: RsiImplementationGrant, plan: StudyPlan) -> None:
     if plan.rsi_runtime != runtime_commitments():
         raise ValueError('The approved RSI runtime differs from the active implementation code')
     if grant.test_authority is None:
         raise ValueError('Native RSI implementation requires precommitted trusted test authority')
+    if grant.request.harness == 'deep-agents':
+        try:
+            sdk = version('deepagents')
+        except PackageNotFoundError:
+            sdk = None
+        if sdk != '0.7.20':
+            raise ValueError('Install the locked rsi-sdk extra to use Deep Agents 0.7.20')
+    if plan.spec.coding_only_root and resolve_image(f'sha256:{grant.image}') != f'sha256:{grant.image}':
+        raise ValueError('The coding-only worker image differs from the frozen digest')
     repository = grant.repository
     location = repository.resolve()
     trusted = REPOSITORY.resolve()
@@ -372,7 +394,7 @@ def _verified_seal(grant: RsiImplementationGrant, job: Path, completed: dict[str
         commitment=value_digest([request, outcome.model_dump(mode='json'), trusted_tests]),
         candidate=candidate, parent=outcome.parent, tree=target.tree, disposition=disposition,
         development_disposition=outcome.disposition, trusted_tests=trusted_tests,
-        context_feedback=_context_feedback(grant, exchanges),
+        context_feedback=_context_feedback(grant, exchanges), blocker=outcome.blocker,
     )
 
 
@@ -432,7 +454,7 @@ def _verify_coding_exchanges(outcome: ImplementationResult, requests: list[dict]
                              completed: dict[str, dict], *, require_complete: bool,
                              request: ImplementationRequest, receipt_dir: Path) -> None:
     profile = request.coding_profile
-    progress = coding_progress(request)
+    progress = coding_progress(request) if request.harness == 'opencode' else None
     coding = {}
     for row in requests:
         if isinstance(progress, EnforcedCodingProgress):
@@ -466,6 +488,10 @@ def _verify_coding_exchanges(outcome: ImplementationResult, requests: list[dict]
             body = progress.prepare(row['body']) if progress is not None else row['body']
         if row['permitted']:
             coding[row['attempt']] = constrained_request('coding', body, profile)
+    if request.harness == 'deep-agents' and any(
+            row.get('sdk_phase') != ('coding' if row['body'].get('tools') else 'compact')
+            for row in requests if row['permitted']):
+        raise JournalIntegrityError('Deep Agents exchanges lack their retained coding or compaction phase')
     delivered = sum(row['permitted'] and (profile != 'progress-v2' or
                     row.get('progress', {}).get('phase') != 'local_compact') for row in requests)
     if (delivered != len(coding) or outcome.paid_calls != len(coding)

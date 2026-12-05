@@ -8,7 +8,9 @@ from pydantic import Field, model_validator
 
 from private_client_graph.research.benchmark_v5.contracts import Contract, Key, Text
 from private_client_graph.research.benchmark_v5.protected_rsi import BaselineRecovery
-from private_client_graph.rsi.contracts import CODING_CALLS, CodingProfile, Commit, Digest, Disposition, ImplementationRequest
+from private_client_graph.rsi.contracts import (
+    CODING_CALLS, NATIVE_CODING_CALLS, CodingHarness, CodingProfile, Commit, Digest, Disposition, ImplementationRequest,
+)
 from private_client_graph.rsi.execution import Observation
 from private_client_graph.rsi.live_authority import allowance
 from private_client_graph.rsi.scope import application_path
@@ -51,6 +53,7 @@ class ImplementationAdmission(Contract):
     development_disposition: Disposition | None = Field(default=None, exclude_if=lambda value: value is None)
     trusted_tests: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
     context_feedback: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    blocker: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ProvisioningAdmission(Contract):
@@ -86,7 +89,7 @@ class RsiImplementationGrant(Contract):
     parent_tree: Commit
     image: Digest
     request: ImplementationRequest
-    attempts: int = Field(gt=0, le=CODING_CALLS)
+    attempts: int = Field(gt=0, le=NATIVE_CODING_CALLS)
     test_authority: TestAuthority | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
@@ -298,6 +301,7 @@ class RsiStudyPolicy(Contract):
     stopping_condition: Text | None = None
     implementation_attempts: int = Field(gt=0, le=CODING_CALLS)
     coding_profile: CodingProfile | None = Field(default=None, exclude_if=lambda value: value is None)
+    coding_harness: CodingHarness = Field(default='opencode', exclude_if=lambda value: value == 'opencode')
     implementation_seconds: int = Field(default=120, ge=1, le=600)
     graph_calls_per_case: int = Field(default=4, ge=1, le=12)
     fixed_snapshot: Digest | None = None
@@ -308,6 +312,8 @@ class RsiStudyPolicy(Contract):
     def validate_custody(self):
         if not self.repository.is_absolute():
             raise ValueError('RSI requires an absolute owner-side candidate repository')
+        if self.coding_harness == 'deep-agents' and self.coding_profile != 'native-v1':
+            raise ValueError('Deep Agents requires the native-v1 accounting envelope')
         if self.coding_profile == 'progress-v2' and self.implementation_attempts < 4:
             raise ValueError('Progress v2 needs four protected coding request opportunities')
         if self.implementation_attempts > allowance('coding', self.coding_profile).calls:

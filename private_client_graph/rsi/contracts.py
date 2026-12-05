@@ -13,21 +13,28 @@ class Contract(BaseModel):
     model_config = ConfigDict(frozen=True, extra='forbid')
 
 
+NATIVE_CODING_SECONDS = 45 * 60
+LEGACY_CODING_SECONDS = 600
+
+
 class Resources(Contract):
-    seconds: int = Field(default=120, ge=1, le=600)
+    seconds: int = Field(default=120, ge=1, le=NATIVE_CODING_SECONDS)
     substituted_calls: int = Field(default=12, ge=0, le=64)
     paid_calls: Literal[0] = 0
     max_usd: Literal[0] = 0
 
 
 # The opt-in profile reuses the context and compaction settings verified by the live pilot.
-CodingProfile = Literal['compacting-v1', 'progress-v1', 'progress-v2']
+CodingProfile = Literal['compacting-v1', 'progress-v1', 'progress-v2', 'native-v1']
+CodingHarness = Literal['opencode', 'deep-agents']
 CODING_CONTEXT = 24_576
 CODING_CONTEXT_INPUT = 14_336
 CODING_COMPACTION_RESERVE = 3_072
 CODING_RELAY_INPUT = 96_000
 CODING_OUTPUT = 8_192
 CODING_CALLS = 24
+NATIVE_CODING_CALLS = 150
+OWNER_LIMITED_PROFILES = ('progress-v2', 'native-v1')
 
 
 class ImplementationRequest(Contract):
@@ -36,18 +43,24 @@ class ImplementationRequest(Contract):
     acceptance: tuple[Text, ...] = Field(min_length=1, max_length=12)
     allowed_paths: tuple[str, ...] = Field(default=(), max_length=32, exclude_if=lambda paths: not paths)
     edit_scope: Literal['retry_pilot', 'sourced_prompt_append'] | None = Field(default=None, exclude_if=lambda scope: scope is None)
-    harness: Literal['opencode'] = 'opencode'
+    harness: CodingHarness = 'opencode'
     model: str = Field(default='fixture/deepseek-v4-pro', pattern=r'^(fixture/[a-z0-9.-]{1,60}|rsi/deepseek-v4-pro)$')
     resources: Resources
     continuation: Text | None = None
     recovery_feedback: Text | None = Field(default=None, exclude_if=lambda value: value is None)
     coding_profile: CodingProfile | None = Field(default=None, exclude_if=lambda value: value is None)
-    coding_request_limit: int | None = Field(default=None, ge=4, le=CODING_CALLS, exclude_if=lambda value: value is None)
+    coding_request_limit: int | None = Field(default=None, ge=1, le=NATIVE_CODING_CALLS, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def one_edit_scope(self):
-        if (self.coding_profile == 'progress-v2') != (self.coding_request_limit is not None):
-            raise ValueError('Progress v2 requires the owner-bound coding request limit')
+        if (self.coding_profile in OWNER_LIMITED_PROFILES) != (self.coding_request_limit is not None):
+            raise ValueError('The coding profile and its owner-bound request limit must be supplied together')
+        if self.coding_profile == 'progress-v2' and not 4 <= (self.coding_request_limit or 0) <= CODING_CALLS:
+            raise ValueError('Progress v2 requires between four and 24 requests')
+        if self.coding_profile != 'native-v1' and self.resources.seconds > LEGACY_CODING_SECONDS:
+            raise ValueError('Only native-v1 admits longer coding windows')
+        if self.harness == 'deep-agents' and (self.coding_profile != 'native-v1' or self.continuation):
+            raise ValueError('Deep Agents requires one session with the native-v1 accounting envelope')
         if self.edit_scope and self.allowed_paths:
             raise ValueError('Choose either the intervention edit scope or exact allowed paths')
         return self
@@ -90,6 +103,7 @@ class ImplementationResult(Contract):
     attempt: str
     disposition: Disposition
     summary: str
+    blocker: Text | None = Field(default=None, exclude_if=lambda value: value is None)
     changed_files: tuple[Change, ...]
     tests: ProcessResult | None
     events: tuple[dict[str, Any], ...]

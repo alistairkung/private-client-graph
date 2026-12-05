@@ -8,7 +8,7 @@ import pytest
 
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, read_record
 from private_client_graph.research.coordinator.agent import run_study
-from private_client_graph.research.coordinator.authority import RSI_IMPLEMENTATION, available, implementation_budget
+from private_client_graph.research.coordinator.authority import RSI_IMPLEMENTATION, ProviderLimits, available, implementation_budget
 from private_client_graph.research.coordinator import rsi_implementation
 from private_client_graph.research.coordinator.rsi_contracts import RsiImplementationGrant
 from private_client_graph.research.coordinator.rsi_implementation import ImplementationTransport
@@ -111,6 +111,10 @@ def _stubs(monkeypatch, *, after_delivery=lambda: None, development=0, regressio
             local.append({'body': compact, 'permitted': True, 'progress': observation})
             packet, step = progress.prepare(body, None)
             audit = {'progress': {**step, 'tool_action_blocked': False}}
+        elif request.coding_profile == 'native-v1':
+            from private_client_graph.rsi.opencode import NativeCodingAuthority
+
+            packet = NativeCodingAuthority(request).prepare(body)
         else:
             packet = body
         attempt, value = live(packet, deadline)
@@ -133,7 +137,7 @@ def _stubs(monkeypatch, *, after_delivery=lambda: None, development=0, regressio
     monkeypatch.setattr(rsi_implementation, 'run_trusted_tests', trusted_tests)
 
 
-def _mock_provider(root, dispatched):
+def _mock_provider(root, dispatched, *, budget=implementation_budget(2)):
     def send(request):
         directory = study_directory(root)
         job = directory / RSI_IMPLEMENTATION
@@ -142,7 +146,7 @@ def _mock_provider(root, dispatched):
         record = read_record(reservation)
         assert record['attempt_id'] in reservation.name
         assert read_record(directory / 'capacity' / f'{RSI_IMPLEMENTATION}.json')['bound'] == (
-            implementation_budget(2).model_dump(mode='json'))
+            budget.model_dump(mode='json'))
         packet = json.loads(request.content)
         assert read_record(job / 'receipts' / f"{record['attempt_id']}.request.json") == packet
         assert record['request_sha256'] == value_digest(packet)
@@ -380,3 +384,83 @@ def test_retry_pilot_scope_is_an_explicit_intervention_option(tmp_path, monkeypa
     outcome = verify_study(root)['rsi_implementation']['implementation']
     assert outcome['disposition'] == ('passed' if allowed else 'scope_violation')
     assert ('trusted_tests' in outcome) == allowed
+
+
+def _coding_only_approval(root, grant, harness, monkeypatch):
+    request = ImplementationRequest.model_validate({**grant.request.model_dump(), 'harness': harness,
+        'coding_profile': 'native-v1', 'coding_request_limit': 4})
+    grant = grant.model_copy(update={'request': request, 'attempts': 4})
+    budget = implementation_budget(4, 'native-v1')
+    monkeypatch.setattr(rsi_implementation, 'resolve_image', lambda image: image)
+    return approval(root, rsi_implementation=grant, coding_only_root=root, case_policy=None,
+                    attempts=4, max_usd=budget.usd, provider_limits=ProviderLimits(deepseek=budget.usd))
+
+
+@pytest.mark.parametrize('harness', ['opencode', 'deep-agents'])
+def test_coding_only_runs_admission_and_replays_without_reasoning_or_evaluation(tmp_path, monkeypatch, harness):
+    root = tmp_path / 'study'
+    plan = _coding_only_approval(root, _owner_grant(tmp_path), harness, monkeypatch)
+    assert plan.operations == ('rsi_live_implementation',)
+    assert not plan.interpretation.attempts
+    _stubs(monkeypatch)
+    if harness == 'deep-agents':
+        from private_client_graph.rsi import sdk_coding
+
+        def sdk_run(sandbox, request, fixtures, deadline, live):
+            assert request.harness == 'deep-agents' and not fixtures
+            attempt, _ = live(_BODY, deadline)
+            return CodingRun([], [], ['sdk-fixture'], [
+                {'body': _BODY, 'permitted': True, 'attempt': attempt, 'sdk_phase': 'compact'}])
+
+        monkeypatch.setattr(sdk_coding, 'run_deep_agents', sdk_run)
+    dispatched = []
+    with httpx.Client(transport=_mock_provider(root, dispatched, budget=plan.spec.budget)) as client:
+        transport = ImplementationTransport(client, 'fixture-key')
+        _run(root, _no_provider, transport)
+        _run(root, _no_provider, transport)
+
+    assert len(dispatched) == 1
+    replay = verify_study(root)
+    implementation = replay['rsi_implementation']
+    assert implementation['implementation']['disposition'] == 'passed'
+    assert implementation['implementation']['trusted_tests']
+    assert implementation['maximum_reserved_usd'] == str(implementation_budget(1, 'native-v1').usd)
+    assert available(root, plan).attempts == 3
+    directory = study_directory(root)
+    assert not list((directory / 'turns').glob('*')) and not list((directory / 'rounds').glob('*'))
+
+
+def test_sdk_interruption_after_uncertain_receipt_reconciles_without_dispatch(tmp_path, monkeypatch):
+    from private_client_graph.research.artifacts import BudgetExceeded
+    from private_client_graph.rsi import sdk_coding
+
+    class WorkerInterrupted(BaseException):
+        pass
+
+    root = tmp_path / 'study'
+    plan = _coding_only_approval(root, _owner_grant(tmp_path), 'deep-agents', monkeypatch)
+    _stubs(monkeypatch)
+    dispatched = []
+
+    def sdk_run(sandbox, request, fixtures, deadline, live):
+        with pytest.raises(BudgetExceeded, match='Unable to reconcile'):
+            live(_BODY, deadline)
+        raise WorkerInterrupted
+
+    def uncertain(request):
+        dispatched.append(request)
+        raise httpx.ReadTimeout('Substituted provider lost the response')
+
+    monkeypatch.setattr(sdk_coding, 'run_deep_agents', sdk_run)
+    with httpx.Client(transport=httpx.MockTransport(uncertain)) as client:
+        with pytest.raises(WorkerInterrupted):
+            _run(root, _no_provider, ImplementationTransport(client, 'fixture-key'))
+    with httpx.Client(transport=httpx.MockTransport(_no_provider)) as client:
+        _run(root, _no_provider, ImplementationTransport(client, 'fixture-key'))
+
+    verified = verify_study(root)['rsi_implementation']
+    assert verified['state'] == 'interrupted' and verified['implementation'] is None
+    assert verified['reserved_attempts'] == len(dispatched) == 1
+    assert available(root, plan).attempts == 3
+    status = rsi_implementation.coding_status(root, study_directory(root), plan, RSI_IMPLEMENTATION)
+    assert status['requests']['uncertain'] == 1 and status['requests']['remaining'] == 3

@@ -19,7 +19,7 @@ from .contracts import (
 )
 from .opencode_delivery import enforce_tools
 from .sandbox import OutputLimit, Pipe, Sandbox, write_input
-from .scope import ENTRY, SOURCED_PROMPT, application_path
+from .scope import ENTRY, SOURCED_PROMPT, application_path, native_edit_permissions
 
 
 LiveCompletion = Callable[[dict, float], tuple[str, bytes]]
@@ -52,10 +52,11 @@ class CodingRun:
     events: list[dict[str, Any]]
     sessions: list[str]
     requests: list[dict[str, Any]]
+    blocker: str | None = None
 
     @property
     def succeeded(self) -> bool:
-        return (bool(self.sessions) and all(command.exit_code == 0 for command in self.commands)
+        return (self.blocker is None and bool(self.sessions) and all(command.exit_code == 0 for command in self.commands)
                 and not any(event.get('type') == 'error' for event in self.events))
 
     @property
@@ -76,19 +77,44 @@ def run_opencode(sandbox: Sandbox, request: ImplementationRequest, fixtures: lis
         observe_workspace = lambda: _workspace_revision(sandbox, request, deadline)
     with _substitute(sandbox, model, fixtures, request.resources.substituted_calls,
                      run.requests, deadline, live, stop, progress=progress, observe_workspace=observe_workspace) as port:
-        env = {'OPENCODE_CONFIG_CONTENT': json.dumps(_configuration(port, provider, model, request.coding_profile))}
+        env = {'OPENCODE_CONFIG_CONTENT': json.dumps(_configuration(port, provider, model, request.coding_profile, request))}
         _turn(sandbox, request, prompt, run, env, deadline, stop=stop)
         if request.continuation and run.succeeded:
             _turn(sandbox, request, request.continuation, run, env, deadline, session=run.sessions[-1])
     return run
 
 
-def coding_progress(request: ImplementationRequest) -> CodingProgress | EnforcedCodingProgress | None:
+class NativeCodingAuthority:
+    """Keep the objective and admission limits in view during native compaction."""
+
+    def __init__(self, request: ImplementationRequest):
+        assert request.coding_request_limit is not None
+        self.brief = _prompt(request)
+        self.remaining = request.coding_request_limit
+
+    def prepare(self, body: dict) -> dict:
+        if not self.remaining:
+            raise BudgetExceeded('The approved coding request limit has been reached')
+        self.remaining -= 1
+        messages = body.get('messages', [])
+        note = f'Authorized coding requests after this request: {self.remaining}.'
+        if not any(row.get('role') == 'user' and row.get('content') == self.brief for row in messages):
+            note += '\n\nFrozen implementation brief:\n' + self.brief
+        if messages and messages[0].get('role') == 'system' and isinstance(messages[0].get('content'), str):
+            messages = [dict(messages[0], content=messages[0]['content'] + '\n\n' + note), *messages[1:]]
+        else:
+            messages = [{'role': 'system', 'content': note}, *messages]
+        return {**body, 'messages': messages}
+
+
+def coding_progress(request: ImplementationRequest) -> CodingProgress | EnforcedCodingProgress | NativeCodingAuthority | None:
     if request.coding_profile == 'progress-v2':
         assert request.coding_request_limit is not None
         return EnforcedCodingProgress(_prompt(request), request.coding_request_limit)
     if request.coding_profile == 'progress-v1':
         return CodingProgress(_prompt(request))
+    if request.coding_profile == 'native-v1':
+        return NativeCodingAuthority(request)
     return None
 
 
@@ -117,20 +143,28 @@ def _workspace_revision(sandbox: Sandbox, request: ImplementationRequest, deadli
     return revision or None
 
 
-def _configuration(port: int, provider: str, model: str, profile: CodingProfile | None = None) -> dict:
+def _configuration(port: int, provider: str, model: str, profile: CodingProfile | None = None,
+                   request: ImplementationRequest | None = None) -> dict:
     limits = {'context': 32768, 'output': 4096}
     options: dict[str, Any] = {}
-    if profile:
+    if profile == 'native-v1':
+        limits = {'context': CODING_CONTEXT, 'output': CODING_OUTPUT}
+    elif profile:
         limits = {'context': CODING_CONTEXT, 'input': CODING_CONTEXT_INPUT, 'output': CODING_OUTPUT}
         options['compaction'] = {'auto': True, 'prune': True, 'reserved': CODING_COMPACTION_RESERVE}
     verification = {}
     if profile == 'progress-v2':
         verification = {'bash': {'*': 'deny', _INSPECT_DIFF: 'allow'}}
+    if profile == 'native-v1':
+        assert request is not None
+        verification = {'bash': {'*': 'deny', _INSPECT_DIFF: 'allow', 'git status --short': 'allow'},
+                        'edit': native_edit_permissions(request)}
+    legacy_permissions = provider == 'rsi' and profile != 'native-v1'
     return {'enabled_providers': [provider], 'share': 'disabled', 'autoupdate': False,
             'agent': {'title': {'disable': True}, 'summary': {'disable': True}},
             'permission': {'*': 'allow', 'webfetch': 'deny', 'websearch': 'deny',
-                           'external_directory': 'deny', **({'task': 'deny', 'skill': 'deny',
-                                               'todowrite': 'deny', 'write': 'deny'} if provider == 'rsi' else {}),
+                           'external_directory': 'deny', **({'task': 'deny', 'skill': 'deny'} if provider == 'rsi' else {}),
+                           **({'todowrite': 'deny', 'write': 'deny'} if legacy_permissions else {}),
                            **verification},
             'provider': {provider: {'npm': '@ai-sdk/openai-compatible', 'name': 'Fixture',
                 'options': {'baseURL': f'http://127.0.0.1:{port}/v1', 'apiKey': 'no-credential'},
@@ -165,6 +199,12 @@ def _prompt(request: ImplementationRequest) -> str:
             'regression suite and the fixed-roster benchmark separately. '
             'Report a blocker if the intervention requires modifying a protected file or a missing capability.',
         ])
+    if request.coding_profile == 'native-v1':
+        return '\n'.join([f'Workspace Git parent {request.parent}.', request.intervention, '', *scope,
+                          '', *recovery, 'Frozen acceptance criteria', *request.acceptance,
+                          'Report a concrete blocker if the frozen objective cannot be implemented.',
+                          f'For read-only verification use git status --short or {_INSPECT_DIFF}.',
+                          'Independent testing runs after the attempt.'])
     return '\n'.join([request.intervention, '', *scope, '', *recovery,
                       'Acceptance criteria', *request.acceptance,
                       'Run the offline suite and summarize the result.'])
@@ -194,12 +234,13 @@ def _turn(sandbox: Sandbox, request: ImplementationRequest, prompt: str, run: Co
 @contextmanager
 def _substitute(sandbox: Sandbox, model: str, fixtures: list[dict], limit: int,
                 requests: list[dict], deadline: float, live: LiveCompletion | None, stop: Event | None,
-                *, progress: CodingProgress | EnforcedCodingProgress | None = None,
+                *, progress: CodingProgress | EnforcedCodingProgress | NativeCodingAuthority | None = None,
                 observe_workspace: Callable[[], str | None] | None = None):
     source = Path(__file__).with_name('loopback.py').read_text()
     with sandbox.exec('python', '-u', '-c', source, interactive=True, stderr=subprocess.DEVNULL) as relay:
         assert relay.stdin is not None and relay.stdout is not None
-        messages = Pipe(relay.stdout, deadline, 16 * 1024 * 1024)
+        limit_bytes = 32 * 1024 * 1024 if isinstance(progress, NativeCodingAuthority) else 16 * 1024 * 1024
+        messages = Pipe(relay.stdout, deadline, limit_bytes)
         worker = None
         try:
             port = int(messages.line())
@@ -215,7 +256,7 @@ def _substitute(sandbox: Sandbox, model: str, fixtures: list[dict], limit: int,
 
 def _serve(stdin, messages: Pipe, model: str, fixtures: list[dict], limit: int,
            requests: list[dict], live: LiveCompletion | None, stop: Event | None,
-           progress: CodingProgress | EnforcedCodingProgress | None = None, *,
+           progress: CodingProgress | EnforcedCodingProgress | NativeCodingAuthority | None = None, *,
            observe_workspace: Callable[[], str | None] | None = None) -> None:
     try:
         while line := messages.line():
