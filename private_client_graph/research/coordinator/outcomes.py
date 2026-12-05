@@ -100,6 +100,11 @@ def _removal_diagnostics(comparison: dict) -> list[dict]:
 
 
 def round_summary(result: dict) -> dict:
-    return {key: value for key, value in result.items() if key not in ('comparison', 'cases', 'commissioning')} | {
+    scientific = result.get('scientific_result')
+    summary = {key: value for key, value in result.items()
+               if key not in ('comparison', 'cases', 'commissioning', 'scientific_result')}
+    if scientific is not None:
+        summary['scientific_result'] = {key: value for key, value in scientific.items() if key != 'histories'}
+    return summary | {
         'case_count': len(result['cases']), 'withheld': result['comparison']['withheld'],
     }

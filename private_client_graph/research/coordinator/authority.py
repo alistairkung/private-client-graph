@@ -34,6 +34,7 @@ from private_client_graph.rsi.live_authority import allowance, runtime_commitmen
 from .deepseek_reasoning import DIRECT_PROFILE, DIRECT_PROVIDER, DIRECT_ROUTE, DirectReasoningProfile, direct_reasoning_cost
 from .history import inspect_retained_history
 from .rsi_contracts import RsiImplementationGrant, RsiRecordedGrant, RsiStudyPolicy
+from .standalone_execution import StandaloneExecution, retained_round, verify_independent_review
 
 
 REPOSITORY = Path(__file__).resolve().parents[3]
@@ -85,6 +86,11 @@ class HistoricalRun(Contract):
     custody: Path | None = None
 
 
+class PrecommitmentPolicy(Contract):
+    planning_case: Budget
+    planning_budget: Budget
+
+
 class StudySpec(Contract):
     objective: Text
     desired_cases: int = Field(gt=0, le=100)
@@ -105,6 +111,9 @@ class StudySpec(Contract):
     provider_limits: ProviderLimits | None = Field(default=None, exclude_if=lambda value: value is None)
     staged_case_capacity: bool = Field(default=False, exclude_if=lambda value: not value)
     permitted_designs: tuple[Design, ...] = REGISTERED_DESIGNS
+    standalone_execution: StandaloneExecution | None = Field(default=None, exclude_if=lambda value: value is None)
+    standalone_tools: Literal['state-aware-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
+    precommitment: PrecommitmentPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def check_window(self):
@@ -113,7 +122,29 @@ class StudySpec(Contract):
         if (self.reasoning_profile == DIRECT_PROFILE
                 and (self.rsi_study is None or self.rsi_study.mode != 'fixed')):
             raise ValueError('Direct DeepSeek reasoning requires a fixed-benchmark RSI study')
+        if self.standalone_tools and (self.rsi_study or self.rsi_recorded or self.rsi_implementation
+                                     or self.standalone_execution):
+            raise ValueError('The state-aware interface cannot be combined with RSI or retained execution policies')
+        if self.precommitment:
+            self._check_precommitment()
         return self
+
+    def _check_precommitment(self) -> None:
+        if (not self.standalone_tools or self.case_policy or self.extended_case_limits or self.staged_case_capacity
+                or self.reasoning_profile not in ('deepseek-v4-pro', 'gpt-5.5')
+                or self.desired_cases != 4 or not self.require_preservation
+                or self.permitted_designs != (Design(id='parallel-discovery', version=1),
+                                              Design(id='parallel-discovery-reflector', version=2))):
+            raise ValueError('The checkpoint requires the standalone four-history Reflector contrast and reasoning-only authority')
+        ceiling = 12 * _reasoning_route(self.reasoning_profile).reservation
+        if (self.dispatch_window_seconds is None or self.dispatch_window_seconds > 3600 or not 3 <= self.attempts <= 12
+                or self.interpretation_turns != 2 or self.max_usd > ceiling
+                or self.provider_limits != ProviderLimits(openrouter=self.max_usd)):
+            raise ValueError(f'The checkpoint is bounded to 12 reasoning attempts, USD {ceiling}, one hour and two final turns')
+        assert self.precommitment is not None
+        case = self.precommitment.planning_case
+        if not case.attempts or not case.usd or not case.fits(self.precommitment.planning_budget):
+            raise ValueError('Supply a bounded hypothetical Case path and downstream planning capacity')
 
     def commissioning_policy(self) -> CaseRequest:
         if self.case_policy is None or (self.rsi_study is not None and self.rsi_study.mode == 'fixed'):
@@ -185,7 +216,7 @@ def preview_study(spec: StudySpec) -> StudyPlan:
     if spec.rsi_study:
         spec = _rsi_study_spec(spec)
     fixed = spec.rsi_study is not None and spec.rsi_study.mode == 'fixed'
-    standard, extended = (None, None) if fixed else _commissioning_plans(spec)
+    standard, extended = (None, None) if fixed or spec.precommitment else _commissioning_plans(spec)
     if standard is not None:
         spec = spec.model_copy(update={'case_policy': standard.request})
     for reference in spec.approved_history:
@@ -200,6 +231,10 @@ def preview_study(spec: StudySpec) -> StudyPlan:
                      extended_case_policy_digest=extended.digest if extended else None,
                      extended_case_path=_case_path_capacity(extended, staged=spec.staged_case_capacity) if extended else None,
                      route=_reasoning_route(spec.reasoning_profile))
+    if spec.precommitment:
+        plan = plan.model_copy(update={'operations': ('coordinator_reasoning',)})
+        if plan.route.reservation * spec.attempts > spec.max_usd:
+            raise ValueError('The checkpoint must fund every authorized reasoning attempt at the committed rate')
     if spec.rsi_recorded:
         plan = plan.model_copy(update={'operations': (*plan.operations, 'recorded_rsi_admission')})
     if spec.rsi_implementation:
@@ -224,11 +259,62 @@ def preview_study(spec: StudySpec) -> StudyPlan:
             operations = (*operations, 'rsi_live_implementation')
         plan = plan.model_copy(update={'operations': operations, 'rsi_runtime': runtime_commitments()})
         _verify_rsi_study_budget(plan)
+    if spec.standalone_execution:
+        _verify_standalone_study(plan)
     if spec.provider_limits and not plan.provider_capacity(reasoning=plan.interpretation).fits(spec.provider_limits):
         raise ValueError('The Coordinator provider capacity must cover the protected interpretation')
     if not plan.interpretation.fits(spec.budget) or spec.attempts <= spec.interpretation_turns:
         raise ValueError('The grant must cover interpretation and at least one research action')
     return plan
+
+
+def _verify_standalone_study(plan: StudyPlan) -> None:
+    from .study import _arm_budget
+
+    spec, profile = plan.spec, plan.spec.standalone_execution
+    assert profile is not None
+    verify_independent_review(profile)
+    if profile.decision_context and not profile.state_aware_cases:
+        raise ValueError('Standalone decision context requires state-aware Case actions')
+    if profile.completion is not None:
+        profile.completion.verify()
+        donor, _ = open_grant(profile.completion.source_root)
+        before, after = donor.spec.commissioning_policy(), spec.commissioning_policy()
+        reflection = after.coordination.reflection if after.coordination else None
+        if (after.visibility != 'development' or after.criteria != before.criteria
+                or after.qualification != before.qualification or after.reflection_draft is not None
+                or reflection is None or reflection.version != 'pcg-v5-construction-reflection-v2'):
+            raise ValueError('Roster completion preserves independent qualification and uses the bounded expanded profile')
+    elif profile.retained_case is not None:
+        if not profile.state_aware_cases:
+            raise ValueError('A retained Case requires the state-aware eligibility interface')
+        profile.retained_case.verify()
+    elif profile.maximum_commissions < 4:
+        raise ValueError('A fresh standalone study requires capacity for all four histories')
+    round_plan = retained_round()
+    baseline, treatment = round_plan.baseline, round_plan.treatment
+    assert baseline is not None and treatment is not None
+    if (spec.rsi_study or spec.rsi_implementation or spec.rsi_recorded or spec.extended_case_limits
+            or spec.desired_cases != 4 or not spec.require_preservation
+            or spec.reasoning_profile != 'gpt-5.5' or spec.interpretation_turns < 2
+            or set(spec.permitted_designs) != {baseline, treatment}):
+        raise ValueError('The retained experiment requires its standalone roster, architectures and protected GPT-5.5 allocation')
+    case = spec.commissioning_policy()
+    if (case.coordination is None or case.coordination.version != 'pcg-v5-objective-v2'
+            or case.qualification.designer.family != 'deepseek' or case.qualification.author.family != 'deepseek'):
+        raise ValueError('The retained execution requires native construction completion and its DeepSeek construction roles')
+    construction = Budget(attempts=case.limits.attempts * profile.maximum_commissions,
+                          usd=case.limits.max_usd * profile.maximum_commissions)
+    reasoning = Budget(attempts=profile.reasoning_attempts, usd=profile.reasoning_attempts * plan.route.reservation)
+    evaluation = _arm_budget(baseline, 4, round_plan.judge_calls) + _arm_budget(treatment, 4, round_plan.judge_calls)
+    required = plan.provider_capacity(openrouter=construction, deepseek=evaluation, reasoning=reasoning)
+    if (not (construction + evaluation + reasoning).fits(spec.budget)
+            or spec.provider_limits is None or not required.fits(spec.provider_limits)):
+        raise ValueError('Fund every permitted Case, both Evaluation arms and the full reasoning allowance')
+    work_seconds = (profile.maximum_commissions * case.limits.seconds + 2 * round_plan.run_seconds
+                    + profile.reasoning_attempts * plan.route.timeout_seconds)
+    if spec.dispatch_window_seconds is None or spec.dispatch_window_seconds <= work_seconds:
+        raise ValueError('The standalone dispatch window must protect Cases, both arms and interpretation')
 
 
 def _rsi_study_spec(spec: StudySpec) -> StudySpec:
@@ -578,6 +664,8 @@ def reserve_capacity(root: Path, key: str, digest: str, bound: Budget, *,
 def _check_operation(plan: StudyPlan, kind: OperationKind, key: str, bound: Budget) -> None:
     if kind not in OPERATION_PROVIDER:
         raise CapacityError('This study can reserve only approved development operations')
+    if plan.spec.precommitment and kind != 'reasoning':
+        raise CapacityError('The precommitment checkpoint authorizes reasoning only')
     policy = plan.spec.rsi_study
     if policy and policy.live and policy.live.decision_continuation:
         baseline_key = value_digest([plan.digest, 'fixed-semantic', policy.baseline])[:32]
@@ -850,15 +938,25 @@ def _verified_evaluation_charge(root: Path, key: str, digest: str, rows: list[di
     if plan.digest != digest or not terminal:
         raise JournalIntegrityError('Evaluation settlement requires the committed terminal Run')
     grant = benchmark_stage_grant(plan.run)
+    if grant:
+        graph_cap, judge_cap = grant['graph_attempt_cap'], grant['judge_attempt_cap']
+        graph_ceiling = Decimal(grant['graph_usd_ceiling'])
+        judge_ceiling = Decimal(grant['judge_usd_ceiling'])
+    else:
+        # Registered native v5 snapshot Runs predate the staged authority representation.
+        stage = plan.run.evidence_stage
+        if stage is None or stage.reference_kind != 'snapshot' or plan.run.protected_rsi_graph is not None:
+            raise JournalIntegrityError('Evaluation settlement requires a frozen stage allowance')
+        graph_cap, judge_cap = plan.run.invocation_cap, stage.judge_calls
+        graph_ceiling, judge_ceiling = stage.graph_max_usd(graph_cap, plan.run.graph_output_tokens), stage.judge_max_usd
     graphs = sum(is_graph_attempt(row) for row in rows)
     judges = len(rows) - graphs
     cost = Decimal(0)
-    for count, prefix in ((graphs, 'graph'), (judges, 'judge')):
-        allowed = grant[f'{prefix}_attempt_cap']
+    for count, allowed, ceiling in ((graphs, graph_cap, graph_ceiling), (judges, judge_cap, judge_ceiling)):
         if count > allowed:
             raise JournalIntegrityError('Evaluation settlement exceeds its frozen invocation caps')
         if count:
-            cost += Decimal(grant[f'{prefix}_usd_ceiling']) * count / allowed
+            cost += ceiling * count / allowed
     return Budget(attempts=len(rows), usd=cost)
 
 
@@ -953,6 +1051,8 @@ def _check_reserved_authority(ledger: Path, plan: StudyPlan) -> None:
             raise JournalIntegrityError('Capacity commitment belongs to a different study grant')
         if confirmed:
             _check_operation(plan, kind, path.stem, Budget.model_validate(entry['bound']))
+        if plan.spec.precommitment and kind != 'reasoning':
+            raise JournalIntegrityError('The precommitment checkpoint retained a non-reasoning reservation')
         if plan.spec.provider_limits is not None:
             if 'provider' not in entry or kind not in OPERATION_PROVIDER or entry['provider'] != _operation_provider(plan, kind):
                 raise JournalIntegrityError('Capacity commitment differs from the operation provider')

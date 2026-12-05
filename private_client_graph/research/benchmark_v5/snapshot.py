@@ -7,7 +7,8 @@ from pydantic import Field, TypeAdapter, model_validator
 
 from private_client_graph.research.retained_inputs import value_digest
 
-from .case import _all_admissions, _case_released, _snapshot_release, admitted_cases, case_result, verify_case
+from .case import _all_admissions, _case_released, _snapshot_release, admitted_cases, case_result
+from .retained_case import case_with_custody
 from .contracts import Admission, CaseCriterion, Contract, Key, Text
 from .fixed_development import (FixedDevelopmentCase, bind_v4_custody, load_v4_development_cases,
                                 retained_v4_custody)
@@ -181,7 +182,7 @@ def _resolve(root: Path, selection: SnapshotSelection, *, owner_reference: str |
     if not selected:
         raise ValueError('Snapshot selection must contain at least one eligible case')
     for row in selected:
-        if verify_case(root, row.case_id, owner_reference=owner_reference).admission != row:
+        if case_with_custody(root, row.case_id, replay=True, owner_reference=owner_reference).admission != row:
             raise ValueError('Admission differs from retained case qualification')
     return _snapshot(selection, selected)
 

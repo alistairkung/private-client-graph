@@ -433,6 +433,8 @@ class Journal:
 
     def verified_provider_usage(self, ledger: Path) -> tuple[int, Decimal, Decimal]:
         """Return attempts, worst-case reservations and verified charges for a terminal live Case."""
+        from .evidence_resources import EvidencePacket
+
         shared = self.live_reservations(ledger)
         directory = self.directory / 'attempts'
         starts = {path.name.removesuffix('.start.json'): read_record(path)
@@ -443,7 +445,10 @@ class Journal:
         observations = {}
         identity = f'v5-{self.directory.name}'
         for slot, start in starts.items():
-            route = Packet.model_validate(start['request']).route
+            request = start['request']
+            native_evidence = request['stage'] in {'adjudicate', 'triage'} and 'reasoning_effort' in request
+            packet_type = EvidencePacket if native_evidence else Packet
+            route = packet_type.model_validate(request).route
             if resolve_route(route) != route or route.reservation != Decimal(start['reserved_usd']):
                 raise JournalIntegrityError('Case reservation differs from the approved route envelope')
             ceilings[slot] = route.reservation

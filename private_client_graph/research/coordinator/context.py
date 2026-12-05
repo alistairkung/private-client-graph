@@ -1,20 +1,22 @@
 """Bounded Coordinator views of the repository and approved development artifacts."""
 
+from copy import deepcopy
 from pathlib import PurePosixPath
 import subprocess
 from typing import Any
 
 from pydantic import Field
 
-from private_client_graph.research.benchmark_v5.case import case_result
-from private_client_graph.research.benchmark_v5.contracts import Contract, Key
+from private_client_graph.research.benchmark_v5.providers import Packet, input_fits, packet_wire_input
+from private_client_graph.research.benchmark_v5.retained_case import case_with_custody
+from private_client_graph.research.benchmark_v5.contracts import CaseResult, Contract, Key
 from private_client_graph.research.benchmark_v5.storage import put_record, read_record
 
 from private_client_graph.research.benchmark_v5.snapshot import load_cases
 from private_client_graph.rsi.git_store import git
 
 from .authority import REPOSITORY
-from .contracts import InspectDocument, RoundRef, Slot
+from .contracts import Cohort, InspectDocument, RoundRef, Slot
 from .history import inspect_retained_history
 from .rsi_contracts import FixedCase
 from .rsi_diagnostics import case_failure_evidence
@@ -37,6 +39,9 @@ _RSI_CONTEXT = ('Investigate the sealed starting application and this study’s 
                 'development observations. General package, model and local service requests depend on '
                 'the standing capability policy. Keep independent acceptance and Evaluation outside '
                 'the editable application.')
+
+
+CASE_EXCERPT_CHARACTERS = 4500
 
 
 class InspectCase(Slot):
@@ -119,7 +124,7 @@ def inspect_document(study: Study, action: InspectDocument) -> dict:
 
 def inspect_case(study: Study, action: InspectCase) -> dict:
     case_id = study.case_identifier(action)
-    result = case_result(study.root, case_id)
+    result = case_with_custody(study.root, case_id)
     if result.admission is None:
         return {'case_id': case_id, 'disposition': result.disposition, 'reason': result.reason}
     admission = result.admission
@@ -127,11 +132,56 @@ def inspect_case(study: Study, action: InspectCase) -> dict:
         source = next((source for source in admission.reference.sources if source.id == action.source_id), None)
         if source is None:
             raise ValueError('Choose a Source in the qualified Case')
-        return {'case_id': case_id, 'source_id': source.id, 'offset': action.offset, 'length': len(source.text),
-                'excerpt': source.text[action.offset:action.offset + 4500]}
+        end = action.offset + CASE_EXCERPT_CHARACTERS
+        excerpt = {'case_id': case_id, 'source_id': source.id, 'offset': action.offset, 'length': len(source.text),
+                   'excerpt': source.text[action.offset:end]}
+        profile = study.plan.spec.standalone_execution
+        if profile and profile.decision_context:
+            excerpt['next_offset'] = end if end < len(source.text) else None
+        return excerpt
     return {'case_id': case_id, 'setting': admission.setting, 'contribution': admission.contribution,
             'independence': admission.documentary_independence,
             'sources': [{'id': source.id, 'title': source.title} for source in admission.reference.sources]}
+
+
+def eligibility_context(result: CaseResult, cohort: Cohort) -> dict:
+    admission = result.admission
+    assert admission is not None
+    families = {seat.id: seat.route.family for seat in admission.qualification.seats}
+    panel = result.panels[-1].seats if result.panels else {}
+    return {
+        'case_id': result.case_id,
+        'cohort': cohort.model_dump(mode='json'),
+        'qualification': {
+            'disposition': result.disposition, 'reason': result.reason, 'admitted_revision': admission.revision,
+            'review_threshold': admission.qualification.threshold,
+            'review_seats': {seat: {'family': family, 'status': panel.get(seat)} for seat, family in families.items()},
+            'adjudicator_family': admission.qualification.adjudicator.family,
+            'formal_evidence_targets': len(admission.reference.proofs),
+            'documentary_independence': admission.documentary_independence,
+        },
+        'construction': result.objective_outcome.model_dump(mode='json') if result.objective_outcome else None,
+        'sources': [{'id': source.id, 'title': source.title, 'characters': len(source.text)}
+                    for source in admission.reference.sources],
+    }
+
+
+def include_decision_sources(packet: Packet, study: Study) -> Packet:
+    """Use the existing serialized request limit and include whole Sources in inventory order."""
+    selection = packet.payload['current_study_decision']
+    if not selection['eligibility_packets']:
+        return packet
+    payload = {**packet.payload, 'current_study_decision': deepcopy(selection)}
+    packed = packet.model_copy(update={'payload': payload})
+    for eligibility in payload['current_study_decision']['eligibility_packets']:
+        result = case_with_custody(study.root, eligibility['case_id'])
+        admission = result.admission
+        assert admission is not None
+        for item, source in zip(eligibility['sources'], admission.reference.sources, strict=True):
+            item['text'] = source.text
+            if not input_fits(packed, *packet_wire_input(packed)):
+                del item['text']
+    return packed
 
 
 def inspect_fixed_case(study: Study, action: FixedCase) -> dict:
@@ -163,6 +213,13 @@ def inspect_round(study: Study, action: InspectRound) -> dict:
             diagnostic[label] = case_failure_evidence(row)
     if policy is not None:
         diagnostic.update(case_index=action.index, case_count=len(result['cases']))
+    elif (profile := study.plan.spec.standalone_execution) is not None and profile.decision_context:
+        identity = case['case_id']
+        scientific = result['scientific_result']
+        history = next((row for row in scientific.get('histories', ()) if row['case_id'] == identity), None)
+        diagnostic.update(case_index=action.index, case_count=len(result['cases']),
+                          cohort=next(name for name, cases in result['cohorts'].items() if identity in cases),
+                          mechanism_measurements=bounded(history, 4200))
     return {**diagnostic, 'case': bounded(case, 5200)}
 
 

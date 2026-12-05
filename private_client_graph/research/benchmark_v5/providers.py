@@ -122,6 +122,7 @@ class Packet(Contract):
     route: ModelRoute
     response_mode: Literal['json_object', 'json_schema'] = 'json_object'
     tools: tuple[dict[str, Any], ...] = Field(default=(), exclude_if=lambda value: not value)
+    tool_choice: Literal['auto'] | None = Field(default=None, exclude_if=lambda value: value is None)
     native_history: tuple[dict[str, Any], ...] = Field(default=(), exclude_if=lambda value: not value)
 
 
@@ -227,7 +228,7 @@ def packet_wire_input(packet: Packet) -> tuple[str, dict[str, Any]]:
     if packet.tools:
         frontier = _FRONTIER_BY_ROUTE.get(_identity(packet.route))
         # DeepSeek thinking mode requires automatic tool choice. Native validators still require one typed action.
-        choice = frontier.tool_choice if frontier else 'required'
+        choice = packet.tool_choice or (frontier.tool_choice if frontier else 'required')
         return json.dumps(user_input, ensure_ascii=False), {'tools': list(packet.tools), 'tool_choice': choice}
     response_format: dict[str, Any] = {'type': packet.response_mode}
     native_schema = packet.response_mode == 'json_schema'
