@@ -17,7 +17,7 @@ from private_client_graph.research.live_accounting import (
 from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.retained_inputs import value_digest
 
-from .contracts import CODING_CALLS, CODING_OUTPUT, CODING_RELAY_INPUT, CodingProfile, Commit, Contract, Digest
+from .contracts import CODING_CALLS, CODING_OUTPUT, CODING_RELAY_INPUT, NATIVE_CODING_CALLS, CodingProfile, Commit, Contract, Digest
 from .implementation import private_root
 
 Phase = Literal['coding', 'parent', 'candidate']
@@ -57,7 +57,8 @@ class Allowance(Contract):
 
 def allowance(phase: Phase, coding_profile: CodingProfile | None = None) -> Allowance:
     if phase == 'coding':
-        return Allowance(model='deepseek-v4-pro', calls=CODING_CALLS if coding_profile else 12,
+        calls = NATIVE_CODING_CALLS if coding_profile == 'native-v1' else CODING_CALLS if coding_profile else 12
+        return Allowance(model='deepseek-v4-pro', calls=calls,
                          input_limit=CODING_RELAY_INPUT if coding_profile else INPUT_LIMIT,
                          output_limit=CODING_OUTPUT if coding_profile else 4096, input_rate=Decimal('1.32'),
                          output_rate=Decimal('3.96'), cached_rate=Decimal('0.044'))
