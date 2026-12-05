@@ -32,7 +32,7 @@ def crop_markup(capture, region):
             f'<img src="{escape(capture["path"])}" alt="{escape(crop["alt"])}"></div>')
 
 
-def screenshot_markup(data):
+def showcase_markup(data, insight):
     return f"""<figure class="screenshot" aria-labelledby="capture-title">
   {crop_markup(data, "graph")}
   <div class="capture-detail">
@@ -42,6 +42,10 @@ def screenshot_markup(data):
       {crop_markup(data, "evidence")}
       <figcaption>{escape(data["caption"])}</figcaption>
     </figure>
+    <aside class="practitioner-insight" aria-labelledby="insight-label">
+      <p><strong id="insight-label">{escape(insight["label"])}</strong> {escape(insight["text"])}</p>
+      <p class="insight-attribution">{escape(insight["attribution"])}</p>
+    </aside>
   </div>
 </figure>"""
 
@@ -79,11 +83,8 @@ def build(data):
 <main class="sheet">
   <header class="act" data-region="Act heading"><h1><span>I</span>{escape(data["title"])}</h1><p>{escape(data["subtitle"])}</p></header>
   <div class="hero" data-region="Practitioner story and screenshot">
-    <div class="context">
-      {copy}
-      <p class="context-note">{escape(data["context_note"])}</p>
-    </div>
-    {screenshot_markup(data["screenshot"])}
+    <div class="context">{copy}</div>
+    {showcase_markup(data["screenshot"], data["practitioner_insight"])}
   </div>
   <section class="workflow" data-region="Practitioner workflow">{workflow_markup(data["workflow"])}</section>
   <section class="architecture" data-region="Architectural evolution">

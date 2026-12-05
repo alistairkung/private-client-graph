@@ -48,7 +48,7 @@ h1, h2, h3, p, figure { margin: 0; }
   align-items: center;
 }
 
-.context { display: grid; gap: 2.4mm; }
+.context { display: grid; gap: 2.4mm; align-self: start; padding-block-start: 1mm; }
 .context h2 {
   color: var(--forest);
   font-size: 23pt;
@@ -58,7 +58,6 @@ h1, h2, h3, p, figure { margin: 0; }
   margin-block-end: .8mm;
 }
 .context p { font-size: 20pt; line-height: 1.11; }
-.context .context-note { color: var(--muted); font-size: 15.5pt; line-height: 1.15; }
 
 .screenshot {
   --capture-gap: 10mm;
@@ -103,6 +102,16 @@ h1, h2, h3, p, figure { margin: 0; }
   border-block-start: .4mm solid var(--action);
   content: "";
 }
+
+.practitioner-insight {
+  margin-block-start: 2mm;
+  padding-block-start: 1.2mm;
+  border-block-start: .4mm solid var(--rule);
+  font-size: 15.5pt;
+  line-height: 1.12;
+}
+.practitioner-insight strong { color: var(--forest); font-weight: 600; }
+.insight-attribution { margin-block-start: .6mm; color: var(--muted); }
 
 .capture-pane {
   position: relative;

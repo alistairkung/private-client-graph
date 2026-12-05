@@ -18,7 +18,7 @@ Editorial lanes fills about 97% of the available width. The diagram’s componen
 
 ## Visual and scientific rationale
 
-The introduction follows the covering lawyer’s need to understand an unfamiliar Matter, from client continuity to documentary verification. The motivation follows *Private Client Graph — Project Planning*, revised v2, Q2–Q5. The short practitioner note paraphrases the single qualitative interview reported in Q5 and Q8.
+The introduction follows the covering lawyer’s need to understand an unfamiliar Matter, from client continuity to documentary verification. The motivation follows *Private Client Graph — Project Planning*, revised v2, Q2–Q5. The attributed Practitioner insight beneath the Evidence crop paraphrases the single qualitative interview reported in Q5 and Q8.
 
 The selected graph edge and highlighted Source passage are paired by the editorial relationship label. The workflow strip distinguishes acquiring Sources, creating a Matter Proposal, inspecting exact Evidence and confirming the proposal. The approved Editorial lanes figure retains its original footprint and caption identifying Dense RAG as an opt-in synthetic pilot. [Editable figure](../../diagrams/architecture/pilots/editorial-lanes.svg) · [Dense integration status](../../../../docs/workflows/live-dense-rag-integration.md)
 
@@ -36,7 +36,8 @@ The crop rectangles are recorded in [content.json](content.json), in source pixe
 | --- | ---: |
 | Act heading / numeral / secondary heading | 54 / 46 / 24 pt |
 | Architecture heading | 31 pt |
-| Context headings / context body / interview note | 23 / 20 / 15.5 pt |
+| Context headings / context body | 23 / 20 pt |
+| Practitioner insight and attribution | 15.5 pt |
 | Captured Matter title / relationship label / scope and captions | 26 / 24 / 17 pt |
 | Workflow heading / step / supporting text | 23 / 20 / 16 pt |
 

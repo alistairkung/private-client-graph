@@ -16,7 +16,11 @@
       "text": "Rather than relying on an unsupported AI summary, practitioners can trace proposed relationships to exact documentary passages, verify their accuracy and retain professional judgement over the resulting graph."
     }
   ],
-  "context_note": "In one project planning interview, a lawyer noted that missed context can make completed work look unfinished.",
+  "practitioner_insight": {
+    "label": "Practitioner insight:",
+    "text": "Clients expect continuity when another lawyer steps in. Missing context can undermine confidence in the team, even when the underlying work has been completed.",
+    "attribution": "— Project planning interview with a private-client lawyer"
+  },
   "screenshot": {
     "path": "../../../../docs/artifacts/ui-consolidation/practitioner-evidence-desktop.png",
     "source_px": [1512, 982],
