@@ -1,0 +1,71 @@
+# Proposed development study. This file and preflight output confer no live authority.
+objective: >-
+  Determine under what documentary circumstances Exact-Edge Reflector v2 removes unsupported relationships
+  while preserving supported relationships, Evidence quality and graph delivery compared with its own
+  sealed Parallel Discovery v1 parent. Run one small controlled development round. Discover the hypotheses,
+  documentary mechanisms, controls, and allocation. Precommit four fresh eligible documentary histories,
+  with at least two histories exposing the hypothesized mechanism and two comparable mechanism-absent controls.
+  Preserve separate executed histories and their natural documentary ambiguity. Commission at most five histories,
+  with the fifth available only for attrition against the same frozen eligibility criteria. Admit to the study only
+  histories that passed independent qualification, completed their construction objective and have at least one
+  adjudicated formal Evidence target. Establish cross-history independence using the portfolio record and your
+  documentary eligibility assessment. Give both architectures the same frozen development snapshot and declare
+  bounds for support and refutation before seeing predictions. Protect zero supported-edge removals, zero new
+  unavailable graphs and no Evidence degradation. Allow at most twelve native semantic judging attempts per
+  architecture and a thirty-minute Evaluation window per arm. End with a replayable supported, refuted, or
+  inconclusive disposition that preserves attrition, unequal Evidence assessment, and any missing contrast.
+desired_cases: 4
+attempts: 351
+max_usd: '55.7405184'
+dispatch_window_seconds: 64800
+interpretation_turns: 4
+reasoning_profile: deepseek-v4-pro
+require_preservation: true
+provider_limits: {openrouter: '51.087360', deepseek: '4.6531584'}
+permitted_designs:
+  - {id: parallel-discovery, version: 1}
+  - {id: parallel-discovery-reflector, version: 2}
+case_policy:
+  visibility: development
+  terminal_diagnostics: pcg-v5-terminal-diagnostics-v1
+  criteria:
+    - {unit: sources, minimum: 3, maximum: 3}
+    - {unit: formal_targets, minimum: 1}
+  qualification:
+    citation_selection: pcg-v5-citation-selection-v1
+    vote_comparison: pcg-v5-documentary-casing-v1
+    max_sources: 3
+    threshold: 3
+    search_followup: true
+    designer: {model: deepseek/deepseek-v4-pro, provider: deepinfra/fp8, family: deepseek, output_limit: 24576, timeout_seconds: 240}
+    adjudicator: {model: google/gemini-3.8-flash, provider: google-ai-studio, family: google}
+    seats:
+      - {id: r1}
+      - {id: r2}
+      - {id: r3, route: {model: openai/gpt-5-mini, provider: openai, family: openai, output_limit: 8192}}
+      - {id: r4, route: {model: openai/gpt-5-mini, provider: openai, family: openai, output_limit: 8192}}
+      - {id: r5, route: {model: anthropic/claude-haiku-4.5, provider: anthropic, family: anthropic, output_limit: 8192}}
+  coordination:
+    version: pcg-v5-objective-v2
+    decisions_per_revision: 2
+    reflection:
+      findings: pcg-v5-reflection-findings-v1
+      draft_turns: 5
+      draft_repairs: 1
+      execution: {max_inspections: 3}
+  limits:
+    attempts: 55
+    max_usd: '7.956480'
+    total_input_tokens: 1802240
+    total_output_tokens: 700416
+    seconds: 9000
+    repairs: 0
+    native_construction: true
+    construction_handoff: pcg-v5-construction-handoff-v1
+    tool_execution:
+      stages: [design, author, review]
+      reviewer_reconsideration: true
+      stage_limits:
+        design: {model_turns: 3, tool_actions: 3, input_tokens: 98304, output_tokens: 73728, seconds: 1800}
+        author: {model_turns: 1, tool_actions: 1, input_tokens: 32768, output_tokens: 8192, seconds: 900}
+        review: {model_turns: 4, tool_actions: 4, input_tokens: 131072, output_tokens: 32768, seconds: 1200}

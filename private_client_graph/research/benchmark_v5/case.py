@@ -34,6 +34,15 @@ from .vote_comparison import documentary_vote_reviews
 from .workflow import PROMPTS, case_graph, validate_stage_output
 
 
+# The expanded profile changed two files. The previous bounded path has identical runtime semantics.
+_PRE_EXPANSION_CASE_PROTOCOL = {
+    'private_client_graph/research/benchmark_v5/case.py':
+        '56a927cb5ab140ea6a1a78257e940b97ea780b4f0df100969c2789d45dce79d1',
+    'private_client_graph/research/benchmark_v5/contracts.py':
+        'cadc1602df88b5e97323fc5d851c1a90e73d0922884f607727cf5808b1a61475',
+}
+
+
 class CasePlan(Contract):
     version: Literal['pcg-v5-case-v13'] = 'pcg-v5-case-v13'
     pricing_policy: str = PRICE_POLICY
@@ -89,6 +98,8 @@ def _check_coordination(request: CaseRequest) -> None:
             raise ValueError('Matched draft Source count exceeds the qualification configuration')
     if not request.coordination:
         return
+    if request.coordination.version == 'pcg-v5-objective-v2' and not request.limits.native_construction:
+        raise ValueError('Record-based completion requires native construction tools')
     reflection = request.coordination.reflection
     if reflection and reflection.findings and not reflection.execution:
         raise ValueError('Tracked reflection findings require bounded native reflection execution')
@@ -175,7 +186,7 @@ def continue_case(root: Path, identity: str, provider: CaseProvider, *,
 
 
 def verify_case(root: Path, identity: str, *, owner_reference: str | None = None) -> CaseResult:
-    directory, plan = _load_case(root, identity)
+    directory, plan = _load_case(root, identity, historical=True)
     result = case_result(root, identity, owner_reference=owner_reference)
     journal = Journal(directory, plan.request.limits, None, replay=True, staged_completion=_staged_completion(directory))
     journal.reconcile_live()
@@ -212,7 +223,7 @@ def verified_case_usage(root: Path, identity: str, plan_digest: str, ledger: Pat
 
 
 def case_result(root: Path, identity: str, *, owner_reference: str | None = None) -> CaseResult:
-    directory, plan = _load_case(root, identity)
+    directory, plan = _load_case(root, identity, historical=True)
     _require_case_visibility(directory, plan, owner_reference)
     return CaseResult.model_validate_json((directory / 'result.json').read_bytes())
 
@@ -297,7 +308,7 @@ def _runtime_origin() -> dict:
     return {'git_sha': revision, 'dirty': bool(status)}
 
 
-def _load_case(root: Path, identity: str) -> tuple[Path, CasePlan]:
+def _load_case(root: Path, identity: str, *, historical: bool = False) -> tuple[Path, CasePlan]:
     directory = case_dir(root, identity)
     binding = read_record(directory / 'submission.json')
     if binding['plan'].get('version') != CasePlan.model_fields['version'].default:
@@ -305,9 +316,25 @@ def _load_case(root: Path, identity: str) -> tuple[Path, CasePlan]:
     plan = CasePlan.model_validate(binding['plan'])
     if plan.digest != binding['plan_digest']:
         raise ValueError('Case plan integrity differs')
-    if plan != preflight_case(plan.request):
+    current = preflight_case(plan.request)
+    if plan != current and not (historical and (directory / 'result.json').is_file()
+                                and _matches_previous_case_protocol(plan, current)):
         raise _runtime_mismatch(directory)
     return directory, plan
+
+
+def _expanded_reflection(request: CaseRequest) -> bool:
+    reflection = request.coordination.reflection if request.coordination else None
+    return reflection is not None and reflection.version == 'pcg-v5-construction-reflection-v2'
+
+
+def _matches_previous_case_protocol(retained: CasePlan, current: CasePlan) -> bool:
+    if _expanded_reflection(retained.request):
+        return False
+    previous = current.model_copy(update={
+        'protocol_files': current.protocol_files | _PRE_EXPANSION_CASE_PROTOCOL,
+    })
+    return retained == previous
 
 
 def _runtime_mismatch(directory: Path) -> ValueError:
@@ -318,7 +345,8 @@ def _runtime_mismatch(directory: Path) -> ValueError:
 
 def _execute(root, identity, plan, journal, saver=None) -> CaseResult:
     graph = case_graph(plan.request, journal, saver)
-    config = {'configurable': {'thread_id': identity}, 'recursion_limit': 32}
+    config = {'configurable': {'thread_id': identity},
+              'recursion_limit': 64 if _expanded_reflection(plan.request) else 32}
     saved = graph.get_state(config) if saver else None
     payload = ({'inventory': read_record(journal.directory / 'inventory.json')['matters']}
                if not saved or not saved.values else None)
