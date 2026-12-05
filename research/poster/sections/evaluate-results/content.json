@@ -1,0 +1,14 @@
+{
+  "page_mm": [793, 260],
+  "title": "Experimental results",
+  "subtitle": "Benchmark v4 · More stages did not reliably improve documentary reasoning",
+  "quality_heading": "Quality across agentic design patterns",
+  "tradeoffs_heading": "Quality and resource trade-offs",
+  "findings": [
+    ["Parallelization and Multi-Agent Collaboration", "Discovery lost graph quality. Hybrid Reconciliation recovered most of it and improved documentary proof."],
+    ["Reflection", "Pruning removed supported relationships. Evidence Completeness yielded small potential gains."],
+    ["Knowledge Retrieval and Resource Aware Optimization", "Dense RAG kept similar quality, cut provider cost and ran longer with local embeddings. It remains the leading deployment candidate. All retrieval variants failed Q8."]
+  ],
+  "tradeoff_notes": "Whole architectures, equal-arm means. Horizontal caps show cost bounds, right arrows start at known subtotals, and vertical caps show unresolved Evidence credit.",
+  "live_note": "The initial Dense attempt stopped in Discovery. This revised-prompt comparison measures exact citation matches and observed elapsed time. Practitioner utility remains unmeasured."
+}

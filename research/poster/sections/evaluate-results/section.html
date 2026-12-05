@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>II.B — Experimental results | Private Client Graph</title>
+<link rel="stylesheet" href="../../design-exploration/tokens.css">
+<link rel="stylesheet" href="layout.css">
+<style>
+@page { size: 793mm 260mm; margin: 0; }
+:root { --sheet-width: 793mm; --sheet-height: 260mm; }
+</style>
+</head>
+<body>
+<main class="sheet">
+  <header class="heading" data-region="Results heading">
+    <h1>Experimental results</h1><p>Benchmark v4 · More stages did not reliably improve documentary reasoning</p>
+  </header>
+  <div class="charts">
+    <section class="quality" data-region="Architecture quality and findings">
+      <h2>Quality across agentic design patterns</h2>
+      <figure><img src="figures/architecture-quality.svg" alt="Graph F1, Evidence-Adjusted F1 and graph delivery across all 14 designs, grouped by pattern family. The numbered rows are also the scatter plot key."></figure>
+      <aside class="proof-callout" aria-label="Proof Completion finding">
+      <strong>48.6% → 70.4%</strong>
+      <div><h3>Proof Completion</h3><p>Hackathon Baseline → full-context Hybrid Reconciliation</p></div>
+    </aside>
+      <div class="findings"><p><strong>Parallelization and Multi-Agent Collaboration.</strong> Discovery lost graph quality. Hybrid Reconciliation recovered most of it and improved documentary proof.</p><p><strong>Reflection.</strong> Pruning removed supported relationships. Evidence Completeness yielded small potential gains.</p><p><strong>Knowledge Retrieval and Resource Aware Optimization.</strong> Dense RAG kept similar quality, cut provider cost and ran longer with local embeddings. It remains the leading deployment candidate. All retrieval variants failed Q8.</p></div>
+    </section>
+    <section class="tradeoffs" data-region="Architecture cost and latency">
+      <h2>Quality and resource trade-offs</h2>
+      <figure><img src="figures/evidence-f1-vs-cost.svg" alt="Evidence-Adjusted F1 versus reference provider cost per arm. Numbered labels match the architecture quality chart. Bounded costs and incomplete usage are shown with caps and right arrows."></figure>
+      <figure><img src="figures/evidence-f1-vs-latency.svg" alt="Evidence-Adjusted F1 versus reconstructed operational latency per arm for the designs with both measurements. The same quality axis and identifiers are used as in the cost chart."></figure>
+      <div class="coverage">
+        <p>Whole architectures, equal-arm means. Horizontal caps show cost bounds, right arrows start at known subtotals, and vertical caps show unresolved Evidence credit.</p>
+        <p>Comparable latency unavailable for IDs 08, 09, 10, 11. ID 10 has exact-only Evidence. Graphs count published outputs across both qualified arms.</p>
+      </div>
+    </section>
+  </div>
+  <section class="live" data-region="Live U8 application comparison">
+    <header><h2>Live application validation</h2><p>Synthetic 65-Source U8 Matter · Standard → Dense RAG</p></header>
+    <div class="live-measures">
+      <div><strong>6/6</strong><p>Adjudicated relationships recovered by both</p></div>
+      <div><strong>6/87 → 15/87</strong><p>Exact reference citation matches</p></div>
+      <div><strong>2.25 → 22.56 s</strong><p>Observed time to private result</p></div>
+    </div>
+    <p class="live-note">The initial Dense attempt stopped in Discovery. This revised-prompt comparison measures exact citation matches and observed elapsed time. Practitioner utility remains unmeasured.</p>
+  </section>
+</main>
+</body>
+</html>
