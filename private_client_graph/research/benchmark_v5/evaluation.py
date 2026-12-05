@@ -520,8 +520,13 @@ def require_live_rsi_judge(bundle: Bundle) -> None:
     if expected != bundle.path.name:
         raise ValueError('Live protected Evaluation differs from its retained request key')
     _require_rsi_fixture_task(bundle.task_ledger, root, plan, request_key)
-    from private_client_graph.research.coordinator.authority import require_open_rsi_dispatch
+    from private_client_graph.research.coordinator.authority import open_grant, require_open_rsi_dispatch
 
+    owner, _ = open_grant(root)
+    policy = owner.spec.rsi_study
+    if (policy and policy.live and policy.live.confirmed_execution and publication.baseline_recovery
+            and publication.baseline_recovery.settled):
+        raise ValueError('The confirmed experiment comparator replay has no paid judge authority')
     require_open_rsi_dispatch(root)
 
 

@@ -1,6 +1,8 @@
 """Canonical fixed-benchmark observations from one authorized runtime per architecture."""
 
 from collections.abc import Callable
+from datetime import datetime, timezone
+from math import ceil
 from pathlib import Path
 
 from pydantic import TypeAdapter
@@ -41,6 +43,37 @@ def architecture_budget(owner: StudyPlan) -> Budget:
     assert policy is not None and policy.live is not None
     return graph_budget(owner.spec.desired_cases * policy.graph_calls_per_case) + judge_budget(
         policy.live.judge_calls_per_architecture)
+
+
+def treatment_window(owner: StudyPlan) -> int:
+    from private_client_graph.rsi.test_authority import verification_seconds
+
+    from .rsi_acceptance import live_acceptance
+
+    policy = owner.spec.rsi_study
+    assert policy and policy.live
+    return policy.implementation_seconds + 2 * policy.live.evaluation_seconds + verification_seconds(live_acceptance(policy))
+
+
+def completion_window(source: Path, owner: StudyPlan) -> dict[str, int]:
+    """Conservatively reserve observed custody work plus all serial phase ceilings."""
+    from .rsi_baseline_recovery import settled_source_clock
+
+    directory = study_ledger(source) / 'coordinator'
+    authorized = datetime.fromisoformat(read_record(directory / 'grant.json')['authorized_at'])
+    authorization = read_record(directory / 'reason-authority.json')['authorization']
+    attempts = source / 'external-invocations' / authorization / 'attempts'
+    first = read_record(attempts / 'reason-000000.started.json')
+    preparation = ceil((datetime.fromisoformat(first['created_at']) - authorized).total_seconds())
+    closing, _ = settled_source_clock(source, team_proposal=True)
+    terminal = datetime.fromtimestamp((directory / 'terminal.json').stat().st_mtime, tz=timezone.utc)
+    decision_replay = max(0, ceil((terminal - authorized).total_seconds()) - closing)
+    if preparation <= 0 or preparation >= closing:
+        raise JournalIntegrityError('Confirmed execution needs a retained baseline preparation interval')
+    phases = treatment_window(owner)
+    return {'baseline_preparation_seconds': preparation, 'decision_and_commit_replay_seconds': decision_replay,
+            'treatment_and_independent_tests_seconds': phases,
+            'minimum_seconds': preparation + decision_replay + phases + 2}
 
 
 def architecture_directory(root: Path, runtime: Admission) -> Path:
@@ -91,6 +124,7 @@ def evaluate_architecture(root: Path, owner: StudyPlan, snapshot: Snapshot, runt
     if pair is None and runtime.candidate != policy.baseline:
         raise ValueError('Only the sealed baseline can execute without a committed comparison')
     pair_digest = precommit_rsi_pair(root, pair) if pair else None
+    replay_only = policy.live.confirmed_execution is not None and pair is None
     allowance = judge_budget(policy.live.judge_calls_per_architecture)
     interpretation = owner.interpretation
     publication = publish_live_arm(root, owner, pair, snapshot, runtime, transport,
@@ -127,8 +161,9 @@ def evaluate_architecture(root: Path, owner: StudyPlan, snapshot: Snapshot, runt
               'comparison': comparison}
     put_record(run_path, record)
     check_dispatch()
-    result = continue_evaluation(root, identity, api_key=transport.api_key,
-                                 parent_should_stop=should_stop_dispatch, judge_client=transport.client)
+    result = continue_evaluation(root, identity, api_key='' if replay_only else transport.api_key,
+                                 parent_should_stop=should_stop_dispatch,
+                                 judge_client=None if replay_only else transport.client)
     check_dispatch()
     settle_architecture(root, directory, record, result)
     return record

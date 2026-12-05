@@ -17,6 +17,7 @@ from .live_contract import _completion, check_retry_contract
 from .sandbox import OutputLimit, Pipe, isolated, write_input
 
 _TIMEOUT = 120
+_SCENARIO_TIMEOUT = 20
 _MAX_ANALYSES = 16
 _MAX_COMPLETIONS = 3
 _RETRY_SCENARIOS = {'empty_then_supported', 'empty_twice', 'supported_first', 'invalid_first'}
@@ -91,6 +92,10 @@ class TrustedTestReceipt(Contract):
                 and isinstance(acceptance, IndependentAcceptance) and all(acceptance.scenarios.values()))
 
 
+def verification_seconds(authority: TestAuthority) -> int:
+    return _TIMEOUT + _SCENARIO_TIMEOUT * len(authority.scenarios)
+
+
 def check_baseline(repository: Path, authority: TestAuthority) -> None:
     tree = git(repository, 'rev-parse', f'{authority.baseline}^{{tree}}').decode().strip()
     if tree != authority.baseline_tree:
@@ -133,7 +138,7 @@ def _passed_scenario(repository: Path, target: Admission, scenario: AcceptanceSc
             return _completion(list(next(responses)))
         return _completion(list(next(responses, scenario.responses[-1])))
 
-    result = execute(repository, target, list(scenario.sources), 'deepseek-flash', maximum, monotonic() + 20, complete)
+    result = execute(repository, target, list(scenario.sources), 'deepseek-flash', maximum, monotonic() + _SCENARIO_TIMEOUT, complete)
     used = len(result.exchanges)
     calls_match = used <= maximum if scenario.maximum_calls is not None else used == maximum
     return (result.outcome == scenario.outcome and result.prediction == scenario.prediction

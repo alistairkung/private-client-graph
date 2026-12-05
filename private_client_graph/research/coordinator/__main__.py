@@ -18,7 +18,7 @@ from private_client_graph.research.evidence_stage import AGENT_OUTPUT_LIMIT
 from private_client_graph.research.provider import invoke_deepseek
 
 from .agent import run_study
-from .authority import REPOSITORY, StudySpec, authorize_study, open_grant, preview_study
+from .authority import REPOSITORY, StudySpec, authorize_study, open_grant, preview_study, verify_study_inputs
 from .deepseek_reasoning import DeepSeekReasoning
 from .rsi_implementation import ImplementationTransport
 from .rsi_live_graphs import LiveGraphTransport
@@ -51,6 +51,9 @@ def _dispatch(args: argparse.Namespace) -> dict:
         spec = StudySpec.model_validate(yaml.load(args.spec.read_text(), Loader=RequestLoader))
         if args.action == 'preflight':
             plan = preview_study(spec)
+            policy = plan.spec.rsi_study
+            if policy and policy.live and policy.live.confirmed_execution:
+                verify_study_inputs(args.root, plan)
         else:
             _clean_checkout()
             plan = authorize_study(args.root, spec, approved_digest=args.approve_digest,

@@ -33,6 +33,7 @@ from .authority import (
     study_ledger,
 )
 from .contracts import RoundPlan
+from .rsi_follow_on_checks import checked_extraction
 from .rsi_implementation import verify_implementation
 
 
@@ -308,6 +309,8 @@ def _observe_case(job: _GraphJob, case_id: str, sources: list[Source], transport
                           job.binding.calls_per_case, deadline, complete)
     if integrity_error is not None:
         raise integrity_error
+    if policy.live and policy.live.confirmed_execution and phase == 'candidate':
+        observation = checked_extraction(observation)
     attempts = _case_reservations(job, authorization, case_id)
     observation = observation.model_copy(update={'provider_attempts': attempts,
                                                   'paid_calls': len(attempts), 'expenditure_usd': None})
@@ -363,6 +366,10 @@ def _verified_observations(job: _GraphJob, authorization: str) -> tuple[dict[str
                 raise JournalIntegrityError('An interrupted RSI Case can only retain an uncertain observation')
         else:
             _match_exchanges(job.phase, observation, exchanges)
+            policy = job.owner.spec.rsi_study
+            if (policy and policy.live and policy.live.confirmed_execution and job.phase == 'candidate'
+                    and checked_extraction(observation) != observation):
+                raise JournalIntegrityError('Confirmed extraction outcome contradicts its trusted provider receipt')
         observations[case_id] = observation
         seen.update(attempts)
     reservations = {path.name.removeprefix(f'{authorization}-').removesuffix('.json')

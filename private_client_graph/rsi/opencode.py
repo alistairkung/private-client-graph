@@ -16,7 +16,7 @@ from .contracts import (
     CodingProfile, ImplementationRequest, ProcessResult,
 )
 from .sandbox import OutputLimit, Pipe, Sandbox, write_input
-from .scope import ENTRY
+from .scope import ENTRY, SOURCED_PROMPT
 
 
 LiveCompletion = Callable[[dict, float], tuple[str, bytes]]
@@ -75,6 +75,9 @@ def _prompt(request: ImplementationRequest) -> str:
     if request.edit_scope == 'retry_pilot':
         scope = [f'Change only the body of analyze in {ENTRY} and add or edit test_*.py files'
                  ' directly in tests/ or tests/development/.']
+    elif request.edit_scope == 'sourced_prompt_append':
+        scope = [f'Append only to the final literal section of SOURCED_EXTRACTION_PROMPT in {SOURCED_PROMPT}.',
+                 'Preserve all existing prompt text and every other file and code statement.']
     elif request.allowed_paths:
         scope = ['Permitted files', *request.allowed_paths]
     else:

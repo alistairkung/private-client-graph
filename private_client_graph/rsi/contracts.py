@@ -35,7 +35,7 @@ class ImplementationRequest(Contract):
     intervention: Text
     acceptance: tuple[Text, ...] = Field(min_length=1, max_length=12)
     allowed_paths: tuple[str, ...] = Field(default=(), max_length=32, exclude_if=lambda paths: not paths)
-    edit_scope: Literal['retry_pilot'] | None = Field(default=None, exclude_if=lambda scope: scope is None)
+    edit_scope: Literal['retry_pilot', 'sourced_prompt_append'] | None = Field(default=None, exclude_if=lambda scope: scope is None)
     harness: Literal['opencode'] = 'opencode'
     model: str = Field(default='fixture/deepseek-v4-pro', pattern=r'^(fixture/[a-z0-9.-]{1,60}|rsi/deepseek-v4-pro)$')
     resources: Resources
