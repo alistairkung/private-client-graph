@@ -221,14 +221,15 @@ def _prompt(request: ImplementationRequest) -> str:
             'Report a blocker if the intervention requires modifying a protected file or a missing capability.',
         ])
     if request.coding_profile == 'native-v1':
-        rfi = ['For ambiguity, missing capability or infeasibility, make your final message a JSON object '
+        rfi = (['For ambiguity, missing capability or infeasibility, make your final message a JSON object '
                'with one implementation_rfi field. Its object must contain constraint, why_clarification_is_needed, '
                'can_continue (boolean), evidence (objects with path, line and observation), and optional alternatives '
-               '(list of strings). Cite repository-relative paths. The research team can answer in this session.'] \
-              if request.research_feedback else []
+               '(list of strings). Cite repository-relative paths. The research team can answer in this session.']
+              if request.research_feedback else
+              ['Report a concrete blocker if the frozen objective cannot be implemented.'])
         return '\n'.join([f'Workspace Git parent {request.parent}.', request.intervention, '', *scope,
                           '', *recovery, 'Frozen acceptance criteria', *request.acceptance,
-                          'Report a concrete blocker if the frozen objective cannot be implemented.', *rfi,
+                          *rfi,
                           f'For read-only verification use git status --short or {_INSPECT_DIFF}.',
                           'Independent testing runs after the attempt.'])
     return '\n'.join([request.intervention, '', *scope, '', *recovery,

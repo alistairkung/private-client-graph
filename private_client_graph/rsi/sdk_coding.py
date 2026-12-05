@@ -246,14 +246,16 @@ class _SyncOnlyTransport(httpx.AsyncBaseTransport):
 def _brief(request: ImplementationRequest) -> str:
     criteria = '\n'.join(request.acceptance)
     scope = ', '.join(request.allowed_paths) if request.allowed_paths else request.edit_scope or 'candidate application scope'
-    rfi = ('Use request_information when the frozen specification needs research clarification. '
-           if request.research_feedback else '')
+    feedback = ('Use request_information for ambiguity, architectural constraints, missing capabilities or '
+                'suspected infeasibility that research should investigate. Use report_blocker for a terminal '
+                'operational problem that clarification cannot address. ' if request.research_feedback else
+                'Use report_blocker if the accepted intervention is infeasible or lacks a prerequisite. ')
     recovery = f'\nTrusted feedback from the prior attempt: {request.recovery_feedback}' if request.recovery_feedback else ''
     return (f'Frozen implementation objective for Git parent {request.parent}:\n{request.intervention}\n\n'
             f'Frozen acceptance criteria:\n{criteria}\n\nModification scope: {scope}.{recovery}\n'
             'Use paths under /workspace/ for application files. Implement a '
             'faithful change. Use verify_workspace to inspect the tracked workspace difference. '
-            f'{rfi}Use report_blocker if the accepted intervention is infeasible or lacks a prerequisite. '
+            f'{feedback}'
             'Independent admission and Evaluation happen outside this coding session.')
 
 
