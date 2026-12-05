@@ -1,0 +1,61 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 392" width="1060" height="392" role="img" aria-labelledby="figure-title figure-description">
+  <title id="figure-title">Goal-Driven Autonomous Benchmark Authoring</title>
+  <desc id="figure-description">The owner sets coverage objectives, resource constraints and scientific criteria. Within the Authoring harness, the study Coordinator monitors coverage and plans Case commissions. Multi-agent Case generation includes independent scientific qualification. Only independently admitted Cases enter the benchmark portfolio. Qualification outcomes and remaining coverage gaps feed back into goal monitoring. The companion inset details the authoring and qualification subprocess.</desc>
+  <rect y="0" width="1060" height="392" fill="#ffffff" />
+  <defs>
+    <marker id="flow-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#465b70" />
+    </marker>
+    <marker id="benchmark-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#295b98" />
+    </marker>
+    <marker id="architecture-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#5f4788" />
+    </marker>
+    <marker id="evidence-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#0c5f59" />
+    </marker>
+  </defs>
+  <g id="owner-configured-benchmark-mandate">
+    <rect x="34" y="16" width="990" height="71" rx="10" fill="#f4f6f9" stroke="#c7d3df" stroke-width="1.5" />
+    <text x="186" y="44" font-family="Arial, Liberation Sans, sans-serif" font-size="22" font-weight="700" fill="#182638" text-anchor="middle">Goal Setting</text>
+    <text x="186" y="69" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="400" fill="#465b70" text-anchor="middle">Coverage objectives</text>
+    <text x="529" y="44" font-family="Arial, Liberation Sans, sans-serif" font-size="22" font-weight="700" fill="#182638" text-anchor="middle">Resource constraints</text>
+    <text x="529" y="69" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="400" fill="#465b70" text-anchor="middle">Budget and time</text>
+    <text x="872" y="44" font-family="Arial, Liberation Sans, sans-serif" font-size="22" font-weight="700" fill="#182638" text-anchor="middle">Guardrails</text>
+    <text x="872" y="69" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="400" fill="#465b70" text-anchor="middle">Scientific criteria</text>
+    <path d="M186 87 V112" fill="none" stroke="#465b70" stroke-width="1.5" stroke-dasharray="4 4" />
+  </g>
+  <g id="authoring-harness">
+    <rect x="34" y="112" width="304" height="180" rx="12" fill="#eff5fc" stroke="#295b98" stroke-width="1.8" stroke-dasharray="4 4" />
+    <text x="186" y="142" font-family="Arial, Liberation Sans, sans-serif" font-size="22" font-weight="700" fill="#295b98" text-anchor="middle">Authoring harness</text>
+    <rect x="53" y="158" width="266" height="56" rx="8" fill="#ffffff" />
+    <text x="186.0" y="182" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#295b98" text-anchor="middle">Goal Monitoring</text>
+    <text x="186.0" y="204" font-family="Arial, Liberation Sans, sans-serif" font-size="16.5" font-weight="400" fill="#465b70" text-anchor="middle">Identify coverage gaps</text>
+    <rect x="53" y="222" width="266" height="56" rx="8" fill="#295b98" />
+    <text x="186.0" y="246" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#ffffff" text-anchor="middle">Planning</text>
+    <text x="186.0" y="268" font-family="Arial, Liberation Sans, sans-serif" font-size="16.5" font-weight="400" fill="#ffffff" text-anchor="middle">Commission Cases</text>
+  </g>
+  <g id="case-generation-and-qualification">
+    <rect x="398" y="150" width="304" height="122" rx="12" fill="#f4f0f9" stroke="#5f4788" stroke-width="1.5" />
+    <text x="550" y="183" font-family="Arial, Liberation Sans, sans-serif" font-size="23" font-weight="700" fill="#5f4788" text-anchor="middle">Multi-agent Case</text>
+    <text x="550" y="209" font-family="Arial, Liberation Sans, sans-serif" font-size="23" font-weight="700" fill="#5f4788" text-anchor="middle">generation</text>
+    <text x="550" y="241" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="400" fill="#5f4788" text-anchor="middle">Independent qualification</text>
+  </g>
+  <g id="qualified-cases">
+    <rect x="758" y="150" width="266" height="122" rx="12" fill="#edf7f3" stroke="#0c5f59" stroke-width="1.5" />
+    <text x="891" y="184" font-family="Arial, Liberation Sans, sans-serif" font-size="23" font-weight="700" fill="#0c5f59" text-anchor="middle">Qualified Cases</text>
+    <text x="891" y="216" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="400" fill="#0c5f59" text-anchor="middle">Benchmark portfolio</text>
+    <text x="891" y="241" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#0c5f59" text-anchor="middle">Admitted Cases only</text>
+  </g>
+  <path d="M319 250 H398" fill="none" stroke="#465b70" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#flow-arrow)" />
+  <path d="M702 211 H758" fill="none" stroke="#465b70" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#flow-arrow)" />
+  <g id="qualification-and-goal-feedback">
+    <path d="M891 272 V351 H29 V186 H53" fill="none" stroke="#0c5f59" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#evidence-arrow)" />
+    <path d="M550 272 V351" fill="none" stroke="#0c5f59" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <rect x="274" y="322" width="510" height="55" rx="8" fill="#0c5f59" />
+    <text x="529" y="345" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#ffffff" text-anchor="middle">Evaluation and Monitoring</text>
+    <text x="529" y="365" font-family="Arial, Liberation Sans, sans-serif" font-size="16.5" font-weight="400" fill="#ffffff" text-anchor="middle">Qualification outcomes · Remaining coverage gaps</text>
+  </g>
+</svg>

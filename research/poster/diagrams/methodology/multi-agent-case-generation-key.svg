@@ -1,0 +1,53 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 42 316 401" width="316" height="401" role="img" aria-labelledby="figure-title figure-description">
+  <title id="figure-title">Benchmark v5 agent key</title>
+  <desc id="figure-description">The four square icons used in the Benchmark v5 case-generation diagram and their roles.</desc>
+  <defs>
+    <marker id="flow-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#465b70" />
+    </marker>
+    <marker id="benchmark-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#295b98" />
+    </marker>
+    <marker id="architecture-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#5f4788" />
+    </marker>
+    <marker id="evidence-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#0c5f59" />
+    </marker>
+  </defs>
+  <g id="agent-key">
+    <g aria-label="Matter Designer">
+      <rect x="25.0" y="53" width="36" height="36" rx="8" fill="#eff5fc" />
+      <path d="M9 2 H15 V8 H9 Z M2 16 H8 V22 H2 Z M16 16 H22 V22 H16 Z M12 8 V12 M5 16 V12 H19 V16" transform="translate(31 59.0)" stroke="#295b98" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <text x="71" y="70" font-family="Arial, Liberation Sans, sans-serif" font-size="18.5" font-weight="700" fill="#182638" text-anchor="start">Matter Designer</text>
+    <text x="71" y="92" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Plans the documentary history</text>
+    <text x="71" y="111" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">and Source briefs.</text>
+    <g aria-label="Source Authors">
+      <rect x="25.0" y="127" width="36" height="36" rx="8" fill="#eff5fc" />
+      <path d="M5 2 H15 L20 7 V22 H5 Z M15 2 V7 H20 M8 12 H17 M8 16 H17" transform="translate(31 133.0)" stroke="#295b98" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <text x="71" y="144" font-family="Arial, Liberation Sans, sans-serif" font-size="18.5" font-weight="700" fill="#182638" text-anchor="start">Source Authors</text>
+    <text x="71" y="166" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Write participant-specific</text>
+    <text x="71" y="185" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">documents.</text>
+    <g aria-label="Blind Reviewers">
+      <rect x="25.0" y="201" width="36" height="36" rx="8" fill="#f4f0f9" />
+      <path d="M16 7 A4 4 0 1 1 8 7 A4 4 0 1 1 16 7 M4 22 V20 A8 8 0 0 1 20 20 V22" transform="translate(31 207.0)" stroke="#5f4788" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <text x="71" y="218" font-family="Arial, Liberation Sans, sans-serif" font-size="18.5" font-weight="700" fill="#182638" text-anchor="start">Blind Reviewers</text>
+    <text x="71" y="240" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Read the same Sources with</text>
+    <text x="71" y="259" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">the intended answers withheld.</text>
+    <g aria-label="Evidence Adjudicator">
+      <rect x="25.0" y="275" width="36" height="36" rx="8" fill="#f4f0f9" />
+      <path d="M12 3 V21 M7 21 H17 M4 7 H20 M6 7 L2 15 H10 Z M18 7 L14 15 H22 Z" transform="translate(31 281.0)" stroke="#5f4788" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <text x="71" y="292" font-family="Arial, Liberation Sans, sans-serif" font-size="18.5" font-weight="700" fill="#182638" text-anchor="start">Evidence Adjudicator</text>
+    <text x="71" y="314" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Verifies documentary support</text>
+    <text x="71" y="333" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">and approves proof routes.</text>
+    <line x1="24" y1="355" x2="278" y2="355" stroke="#c7d3df" stroke-width="1.5" />
+    <text x="24" y="379" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Five blind reviewers, split 2–2–1</text>
+    <text x="24" y="401" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">across three model families.</text>
+    <text x="24" y="423" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Votes are counted per relationship.</text>
+  </g>
+</svg>

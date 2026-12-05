@@ -1,0 +1,91 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" aria-labelledby="diagram-title diagram-description" width="1498" height="420" viewBox="0 0 1498 420" role="img">
+  <title id="diagram-title">Private Client Graph architecture</title>
+  <desc id="diagram-description">The Hackathon baseline extracted relationships from a document in one pass. In the Dense RAG architecture, parallel collection agents feed Hybrid reconciliation directly and supply retrieval queries. Dense retrieval draws on the documents and adds context to Hybrid reconciliation. Both paths produce a validated private client graph for practitioner review. Human in the Loop refers to confirming or discarding a proposal in the current workflow. The Hackathon showcase offered read-only review.</desc>
+  <defs>
+    <marker id="arrow-shared" viewBox="0 0 11 11" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" refX="11" refY="5.5" orient="auto">
+      <path d="M0 0 L11 5.5 L0 11 Z" fill="#526674" />
+    </marker>
+    <marker id="arrow-baseline" viewBox="0 0 11 11" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" refX="11" refY="5.5" orient="auto">
+      <path d="M0 0 L11 5.5 L0 11 Z" fill="#355b82" />
+    </marker>
+    <marker id="arrow-agentic" viewBox="0 0 11 11" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" refX="11" refY="5.5" orient="auto">
+      <path d="M0 0 L11 5.5 L0 11 Z" fill="#2e644c" />
+    </marker>
+    <marker id="arrow-dense" viewBox="0 0 11 11" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" refX="11" refY="5.5" orient="auto">
+      <path d="M0 0 L11 5.5 L0 11 Z" fill="#6c458d" />
+    </marker>
+  </defs>
+  <rect id="background" width="1498" height="420" fill="#ffffff" />
+  <g id="data-flows">
+    <path id="documents-to-single-pass" d="M78 185 V100 H260" fill="none" stroke="#355b82" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-baseline)" />
+    <path id="single-pass-to-graph" d="M480 100 H1001 V204 H1035" fill="none" stroke="#355b82" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-baseline)" />
+    <path id="documents-to-dense-retrieval" d="M155 185 V151 H664 V211" fill="none" stroke="#6c458d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-dense)" />
+    <path id="documents-to-relationship-agent" d="M196 224 H224 V259 H260" fill="none" stroke="#2e644c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-agentic)" />
+    <path id="documents-to-evidence-agent" d="M224 259 V350 H260" fill="none" stroke="#2e644c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-agentic)" />
+    <path id="relationship-agent-to-merge" d="M480 259 H512 V304" fill="none" stroke="#2e644c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path id="evidence-agent-to-merge" d="M480 350 H512 V304" fill="none" stroke="#2e644c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path id="collection-to-reconciliation" d="M512 304 H774" fill="none" stroke="#2e644c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-agentic)" />
+    <path id="collection-to-dense-retrieval" d="M544 304 V240 H568" fill="none" stroke="#6c458d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-dense)" />
+    <path id="dense-context-to-reconciliation" d="M760 240 H870 V257" fill="none" stroke="#6c458d" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-dense)" />
+    <path id="reconciliation-to-graph" d="M966 304 H1001 V244 H1035" fill="none" stroke="#2e644c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-agentic)" />
+    <path id="graph-to-review" d="M1235 224 H1280" fill="none" stroke="#526674" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#arrow-shared)" />
+    <circle cx="224" cy="259" r="3.4" fill="#2e644c" />
+    <circle cx="512" cy="304" r="3.4" fill="#2e644c" />
+    <circle cx="544" cy="304" r="3.4" fill="#6c458d" />
+  </g>
+  <g id="components">
+    <g id="document-sources">
+      <rect x="32" y="185" width="164" height="78" rx="8" fill="#f1f4f6" stroke="#526674" stroke-width="1.5" />
+      <text x="114.0" y="219.0" fill="#182b39" text-anchor="middle" font-size="23" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">Document</text>
+      <text x="114.0" y="245.0" fill="#182b39" text-anchor="middle" font-size="23" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">sources</text>
+    </g>
+    <g id="single-pass">
+      <rect x="260" y="65" width="220" height="70" rx="8" fill="#eaf2fb" stroke="#355b82" stroke-width="1.5" />
+      <text x="370.0" y="95.0" fill="#182b39" text-anchor="middle" font-size="23" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">Single-pass</text>
+      <text x="370.0" y="121.0" fill="#182b39" text-anchor="middle" font-size="23" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">extraction</text>
+    </g>
+    <g id="relationship-collection">
+      <rect x="260" y="223" width="220" height="72" rx="8" fill="#eaf5ee" stroke="#2e644c" stroke-width="1.5" />
+      <text x="370.0" y="254.0" fill="#182b39" text-anchor="middle" font-size="23" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">Relationship</text>
+      <text x="370.0" y="280.0" fill="#182b39" text-anchor="middle" font-size="23" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">collection agent</text>
+    </g>
+    <g id="evidence-collection">
+      <rect x="260" y="314" width="220" height="72" rx="8" fill="#eaf5ee" stroke="#2e644c" stroke-width="1.5" />
+      <text x="370.0" y="345.0" fill="#182b39" text-anchor="middle" font-size="23" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">Evidence</text>
+      <text x="370.0" y="371.0" fill="#182b39" text-anchor="middle" font-size="23" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">collection agent</text>
+    </g>
+    <g id="dense-retrieval">
+      <rect x="568" y="211" width="192" height="58" rx="8" fill="#f3ecfa" stroke="#6c458d" stroke-width="1.5" />
+      <text x="664.0" y="248.0" fill="#182b39" text-anchor="middle" font-size="23" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">Dense retrieval</text>
+    </g>
+    <g id="reconciliation">
+      <rect x="774" y="257" width="192" height="94" rx="8" fill="#eaf5ee" stroke="#2e644c" stroke-width="1.5" />
+      <text x="870.0" y="286.0" fill="#182b39" text-anchor="middle" font-size="23" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">Hybrid</text>
+      <text x="870.0" y="312.0" fill="#182b39" text-anchor="middle" font-size="23" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">reconciliation</text>
+      <text x="870.0" y="338.0" fill="#182b39" text-anchor="middle" font-size="23" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">agent</text>
+    </g>
+    <g id="validated-graph">
+      <rect x="1035" y="185" width="200" height="78" rx="8" fill="#182b39" stroke="#182b39" stroke-width="1.5" />
+      <text x="1135.0" y="219.0" fill="#ffffff" text-anchor="middle" font-size="23" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">Validated</text>
+      <text x="1135.0" y="245.0" fill="#ffffff" text-anchor="middle" font-size="23" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">client graph</text>
+    </g>
+    <g id="practitioner-review">
+      <rect x="1280" y="185" width="186" height="78" rx="8" fill="#f1f4f6" stroke="#526674" stroke-width="1.5" />
+      <text x="1373.0" y="219.0" fill="#182b39" text-anchor="middle" font-size="23" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">Practitioner</text>
+      <text x="1373.0" y="245.0" fill="#182b39" text-anchor="middle" font-size="23" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">review</text>
+    </g>
+    <text x="260" y="46" fill="#355b82" text-anchor="start" font-size="25" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">Hackathon baseline</text>
+    <text x="260" y="186" fill="#2e644c" text-anchor="start" font-size="25" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">Dense RAG architecture</text>
+    <text x="260" y="211" fill="#2e644c" text-anchor="start" font-size="17" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">Parallel Discovery</text>
+    <text x="557" y="288" fill="#6c458d" text-anchor="start" font-size="17" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">Queries</text>
+    <text x="815" y="228" fill="#6c458d" text-anchor="middle" font-size="17" font-family="Arial, Liberation Sans, sans-serif" font-weight="700">Adds context</text>
+  </g>
+  <g id="ftec-patterns">
+    <text x="370" y="407" fill="#2e644c" text-anchor="middle" font-size="15" font-family="Arial, Liberation Sans, sans-serif" font-weight="400">Parallelization · Multi-Agent Collaboration</text>
+    <text x="664" y="262" fill="#6c458d" text-anchor="middle" font-size="15" font-family="Arial, Liberation Sans, sans-serif" font-weight="400">Knowledge Retrieval</text>
+    <text x="870" y="373" fill="#2e644c" text-anchor="middle" font-size="15" font-family="Arial, Liberation Sans, sans-serif" font-weight="400">Reasoning</text>
+    <text x="1135" y="286" fill="#526674" text-anchor="middle" font-size="15" font-family="Arial, Liberation Sans, sans-serif" font-weight="400">Guardrails</text>
+    <text x="1373" y="286" fill="#526674" text-anchor="middle" font-size="15" font-family="Arial, Liberation Sans, sans-serif" font-weight="400">Human in the Loop</text>
+  </g>
+</svg>

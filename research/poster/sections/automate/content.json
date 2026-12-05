@@ -1,0 +1,14 @@
+{
+  "page_mm": [793, 173],
+  "act": "III",
+  "title": "Automate",
+  "subtitle": "From human-led research to goal-driven agentic systems",
+  "motivation": "Human-led evaluation-driven development exposed two bottlenecks: establishing trustworthy ground truth and finding effective architectural interventions.",
+  "authoring_heading": "Goal-Driven Autonomous Benchmark Authoring",
+  "authoring_limit": "The two admissions contained 0 and 17 formal proof targets. Live study goal completion remains unverified.",
+  "rsi_heading": "Recursive Self-Improvement",
+  "rsi_limit": "Hackathon Baseline retained. R2 and R4 scored after recovery. R4 failed guardrails. Independent final Evaluation pending.",
+  "future_status": "Proposed integration",
+  "future_heading": ["Two research loops.", "One protected evaluator."],
+  "future_summary": "Qualified Cases expand the benchmark portfolio between rounds. Architecture comparisons keep the snapshot frozen."
+}

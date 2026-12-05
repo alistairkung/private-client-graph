@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<base href="../../sections/evaluate-methodology/">
+<meta charset="utf-8">
+<title>II.A — Evaluation methodology | Private Client Graph</title>
+<link rel="stylesheet" href="../../design-exploration/tokens.css">
+<link rel="stylesheet" href="layout.css">
+<style>
+@page { size: 793mm 217mm; margin: 0; }
+:root { --sheet-width: 793mm; --sheet-height: 217mm; }
+</style>
+<style>
+.sheet { grid-template-rows: 23mm 46mm 113mm 29mm; gap: 2mm; }
+.features { margin-block-start: 0; }
+.features .intro { min-height: 23mm; }
+.method { position: relative; }
+.test-dimensions { position: absolute; inset: .7mm 0 auto auto; color: var(--muted); font-size: 16pt; }
+.proof .intro { display: flex; align-items: baseline; gap: 5mm; min-height: 12mm; }
+.proof .intro h2 { white-space: nowrap; margin-block-end: 0; }
+.qualification .intro h2 { margin-block-end: .3mm; }
+.qualification figcaption { margin-block-start: .5mm; }
+</style>
+</head>
+<body>
+<main class="sheet">
+  <header class="act" data-region="Act heading">
+    <h1><span>II</span>Evaluate &amp; Improve</h1>
+    <p>Adversarial testing-led, evaluation-driven development</p>
+  </header>
+  <section class="method" data-region="Human-led evaluation loop">
+    <h2>Our evaluation-driven research process</h2>
+    <p class="test-dimensions">Adversarial test dimensions · Aliases and identity ambiguity · Distracting relationships · Superseded roles · Multi-Source proof · Large Source collections</p>
+    <figure>
+      <img src="../../assembly/final/adversarial-methodology.svg" alt="Reflection and failure-mode analysis guide the next intervention and targeted adversarial Cases, covering alias ambiguity, distracting relationships, superseded roles, joint documentary proof and large Source collections. Comparisons use frozen inputs.">
+      <figcaption>Matched comparisons use frozen inputs and reuse upstream outputs where required. Failure-led Case design risks benchmark overfitting.</figcaption>
+    </figure>
+  </section>
+  <div class="features">
+    <section class="qualification" data-region="Independent qualification">
+      <div class="intro"><h2>Benchmark v5 qualification</h2><p>Benchmark v4 used two blind readings and documentary reconciliation. Both preliminary v5 admissions used this five-seat profile.</p></div>
+      <figure>
+        <img src="../../assembly/final/qualification.svg" alt="Benchmark v5 qualification profile. DeepSeek V4 Flash for Matter design and Source authoring. The five blind seats use two DeepSeek V4 Flash, two GPT-5 Mini and one Claude Haiku 4.5, with a majority threshold of at least three votes. Gemini 3.8 Flash adjudicates Evidence. Deterministic checks gate admission.">
+        <figcaption>Parallelization and Multi-Agent Collaboration · Deterministic admission follows adjudication</figcaption>
+      </figure>
+    </section>
+    <section class="proof" data-region="Documentary proof">
+      <div class="intro"><h2>Benchmark v4 proof example</h2><p>Graph F1 credits a correct edge regardless of its documentary Evidence.</p></div>
+      <figure>
+        <img src="../../diagrams/methodology/editorial/multi-source-proof.svg" alt="Two B1 Source excerpts joined by DP-7316 prove that Kellan Hugh Sorrel is Leonie Tess Rindle’s parent. Missing and partial evidence both incur one incomplete-proof count; full evidence incurs none. Evidence-Adjusted F1 equals twice TP divided by twice TP plus FP plus FN plus alpha times U, where alpha is 71 divided by 113.">
+        <figcaption>Condition B1. α is the proportion of expected relationship instances with formal proof targets.</figcaption>
+      </figure>
+    </section>
+  </div>
+  <section class="population" data-region="Benchmark v4 population">
+    <h2>Benchmark v4 population</h2>
+    <img src="../../assembly/final/benchmark-population.svg" alt="The qualified development cohort has 19 independent histories, 34 qualified Conditions, 113 expected relationship instances, 71 formal proof targets and 30 Multi-Source targets. Both benchmark runs use the same frozen population. The 65-Source U8 challenge is separate from formal proof scoring.">
+  </section>
+</main>
+</body>
+</html>

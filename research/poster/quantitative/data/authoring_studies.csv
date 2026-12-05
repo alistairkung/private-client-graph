@@ -1,0 +1,10 @@
+commissioned,label,source,study,terminal
+2,Standalone DeepSeek batch,benchmark-v5-deepseek-case-generation-live/post-run-accounting-and-qualification.json,benchmark-v5-deepseek-case-generation-live,limits_reached
+0,Coordinator first study,research-coordinator-first-study-live/accounting-summary.json,research-coordinator-first-study-live,no_useful_action
+4,Coordinator progress study,research-coordinator-progress-study-live/accounting-summary.json,research-coordinator-progress-study-live,owner_cancelled
+2,Standalone feasibility,"[""v5-feasibility-2026-12-03/exploratory-execution.json"",""v5-feasibility-2026-12-03/hypothesis-driven-execution.json""]",v5-feasibility-2026-12-03,
+2,Feasibility retest,"[""v5-feasibility-retest-2026-12-03/dispatch-summary.json""]",v5-feasibility-retest-2026-12-03,
+2,Tool execution,"[""v5-tool-execution-feasibility-2026-12-03/dispatch-summary.json""]",v5-tool-execution-feasibility-2026-12-03,
+2,Designer coverage,"[""v5-designer-coverage-feasibility-2026-12-03/dispatch-summary.json""]",v5-designer-coverage-feasibility-2026-12-03,
+1,Objective-driven Case,"[""v5-objective-driven-proposal/verified-experiment-report.json""]",v5-objective-driven-proposal,
+1,Exploratory completion cost,"[""v5-exploratory-completion-cost-proposal/verified-experiment-report.json""]",v5-exploratory-completion-cost-proposal,

@@ -1,0 +1,72 @@
+* { box-sizing: border-box; }
+html, body, h1, h2, h3, p, figure { margin: 0; }
+body {
+  font: 400 17pt/1.16 var(--font);
+  color: var(--ink);
+  background: var(--paper);
+}
+.sheet {
+  width: var(--sheet-width);
+  height: var(--sheet-height);
+  display: grid;
+  grid-template-rows: 23mm 185mm 44mm;
+  row-gap: var(--space-s);
+}
+.heading {
+  display: flex;
+  align-items: baseline;
+  gap: 12mm;
+  color: var(--forest);
+  border-block-start: .8mm solid var(--action);
+  padding-block-start: 1.7mm;
+}
+.heading h1 { font-size: 45pt; line-height: 1; font-weight: 600; letter-spacing: -.033em; }
+.heading p { font-size: 23pt; color: var(--muted); }
+.charts {
+  display: grid;
+  grid-template-columns: 427mm 350mm;
+  grid-template-rows: minmax(0, 1fr);
+  column-gap: 16mm;
+}
+h2 { color: var(--forest); font-size: 25pt; line-height: 1.08; font-weight: 600; letter-spacing: -.02em; }
+h3 { color: var(--forest); font-size: 21pt; line-height: 1.1; font-weight: 600; }
+img { display: block; width: 100%; height: auto; }
+.charts h2 { margin-block-end: 2mm; }
+.findings, .coverage { display: grid; gap: 1.4mm; }
+.findings { margin-block-start: 2.3mm; }
+.findings strong { color: var(--forest); font-weight: 600; }
+.tradeoffs figure + figure { margin-block-start: 3mm; }
+.coverage { font-size: 16pt; color: var(--muted); margin-block-start: 2mm; }
+.live-note {
+  border-block-start: .4mm solid var(--rule);
+  margin-block-start: 3mm;
+  padding-block-start: 1.4mm;
+  font-size: 15.5pt;
+}
+.live-note h3 { font-size: 18pt; margin-block-end: .8mm; }
+.live-note p + p { margin-block-start: .7mm; color: var(--muted); }
+
+.benchmark {
+  border-block-start: .5mm solid var(--action);
+  background: var(--frame);
+  padding: 2mm 5mm 1.4mm;
+}
+.benchmark header { display: flex; align-items: baseline; gap: 7mm; margin-block-end: 2mm; }
+.benchmark header p { font-size: 17pt; color: var(--muted); }
+.benchmark-measures { display: grid; grid-template-columns: 1fr 1fr 1.2fr; column-gap: 14mm; }
+.benchmark-measures strong {
+  color: var(--forest);
+  font-size: 36pt;
+  font-weight: 600;
+  line-height: .96;
+  letter-spacing: -.025em;
+}
+.benchmark-detail { display: flex; align-items: baseline; gap: 4mm; margin-block-start: 1mm; }
+.benchmark-measures h3 { font-size: 18pt; }
+.benchmark-measures p { font-size: 16.5pt; color: var(--muted); }
+.benchmark-note { color: var(--muted); font-size: 16pt; margin-block-start: 1.5mm; }
+
+@media print {
+  html, body { width: var(--sheet-width); height: var(--sheet-height); }
+  * { print-color-adjust: exact; }
+}

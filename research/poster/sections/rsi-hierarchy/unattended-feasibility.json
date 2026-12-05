@@ -1,0 +1,9 @@
+{
+  "elapsed_seconds": 1962.254166,
+  "human_interventions_after_launch": 0,
+  "intervention_commitments": 2,
+  "completed_treatment_evaluations": 0,
+  "coding_requests": 72,
+  "repeated_file_reads": 155,
+  "code_edits": 0
+}

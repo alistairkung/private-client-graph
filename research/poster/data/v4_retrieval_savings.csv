@@ -1,0 +1,26 @@
+architecture,comparator,metric,arm,lower,upper
+BM25,Full context,cache_aware_reconciliation_usd,equal_arm_mean,-3.3414766949110772,0.43327957846595455
+BM25,Full context,uncached_reconciliation_usd,equal_arm_mean,-2.1777756224588836,0.4737349166513738
+BM25,Full context,matched_input_tokens,equal_arm_mean,,
+BM25,Full context,matched_input_tokens,A,0.1261875939987528,0.1261875939987528
+BM25,Full context,matched_input_tokens,B,,
+Dense,Full context,cache_aware_reconciliation_usd,equal_arm_mean,0.6618918959879985,0.8187514718751763
+Dense,Full context,cache_aware_reconciliation_usd,A,0.6847984941453638,0.6847984941453638
+Dense,Full context,cache_aware_reconciliation_usd,B,0.6389852978306332,0.9527044496049888
+Dense,Full context,uncached_reconciliation_usd,equal_arm_mean,0.10197193782441286,0.47174773657679364
+Dense,Full context,uncached_reconciliation_usd,A,0.10337451016409507,0.10337451016409507
+Dense,Full context,uncached_reconciliation_usd,B,0.10056936548473064,0.8401209629894921
+Dense,BM25,cache_aware_reconciliation_usd,equal_arm_mean,0.67815983422287,0.8169825919898429
+Dense,BM25,cache_aware_reconciliation_usd,A,0.6808792433770647,0.6808792433770647
+Dense,BM25,cache_aware_reconciliation_usd,B,0.6754404250686753,0.9530859406026212
+Dense,BM25,uncached_reconciliation_usd,equal_arm_mean,-0.018020195253022293,0.4186480018566819
+Dense,BM25,uncached_reconciliation_usd,A,0.0021167311197805797,0.0021167311197805797
+Dense,BM25,uncached_reconciliation_usd,B,-0.038157121625825165,0.8351792725935832
+RRF,Full context,cache_aware_reconciliation_usd,equal_arm_mean,0.696822434229943,0.8404188250398835
+RRF,Full context,uncached_reconciliation_usd,equal_arm_mean,0.09538973369495181,0.470091561831594
+RRF,BM25,cache_aware_reconciliation_usd,equal_arm_mean,0.7117937016571467,0.8388783687224072
+RRF,BM25,uncached_reconciliation_usd,equal_arm_mean,-0.025593204068712613,0.4168921405595486
+RRF,Dense,cache_aware_reconciliation_usd,equal_arm_mean,0.10467488693180658,0.10467488693180658
+RRF,Dense,uncached_reconciliation_usd,equal_arm_mean,-0.007320246418107243,-0.007320246418107243
+Dense,Full context,matched_input_tokens,equal_arm_mean,0.1295539178411038,0.1295539178411038
+RRF,Full context,matched_input_tokens,equal_arm_mean,0.12938169662039073,0.12938169662039073

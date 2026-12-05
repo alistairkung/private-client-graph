@@ -1,0 +1,199 @@
+* { box-sizing: border-box; }
+
+html, body { margin: 0; }
+body {
+  font: 400 22pt/1.26 var(--font);
+  color: var(--ink);
+  background: var(--paper);
+}
+
+h1, h2, h3, p, figure { margin: 0; }
+
+.sheet {
+  width: var(--sheet-width);
+  height: var(--sheet-height);
+  display: grid;
+  grid-template-rows: 23mm 122mm 24mm 124mm;
+  gap: var(--space-s);
+}
+
+.act {
+  border-block-start: .8mm solid var(--action);
+  display: flex;
+  align-items: baseline;
+  gap: 12mm;
+  padding-block-start: 1.3mm;
+  color: var(--forest);
+}
+
+.act h1 {
+  font-size: 54pt;
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -.035em;
+}
+
+.act h1 span {
+  margin-inline-end: 6mm;
+  color: var(--action);
+  font-size: 46pt;
+}
+
+.act p { color: var(--muted); font-size: 24pt; }
+
+.hero {
+  display: grid;
+  grid-template-columns: 287mm minmax(0, 1fr);
+  column-gap: 11mm;
+  align-items: center;
+}
+
+.context { display: grid; gap: 2.4mm; align-self: start; padding-block-start: 1mm; }
+.context h2 {
+  color: var(--forest);
+  font-size: 23pt;
+  font-weight: 600;
+  line-height: 1.05;
+  letter-spacing: -.026em;
+  margin-block-end: .8mm;
+}
+.context p { font-size: 20pt; line-height: 1.11; }
+
+.screenshot {
+  --capture-gap: 10mm;
+  display: grid;
+  grid-template-columns: 179mm minmax(0, 1fr);
+  gap: var(--capture-gap);
+  align-items: start;
+}
+
+.screenshot h2 {
+  color: var(--forest);
+  font-size: 26pt;
+  line-height: 1.04;
+  font-weight: 600;
+  letter-spacing: -.02em;
+}
+
+.capture-title {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-s);
+}
+.capture-title p { font-size: 17pt; color: var(--muted); }
+
+.capture-detail { padding-block-start: 6mm; }
+
+.evidence-pair { margin-block-start: 13mm; }
+.evidence-pair h3 {
+  position: relative;
+  margin-block-end: 3mm;
+  color: var(--forest);
+  font-size: 24pt;
+  font-weight: 600;
+  line-height: 1.1;
+}
+.evidence-pair h3::before {
+  position: absolute;
+  inset-inline-start: calc(-1 * var(--capture-gap));
+  inset-block-start: 50%;
+  width: calc(var(--capture-gap) - 2mm);
+  border-block-start: .4mm solid var(--action);
+  content: "";
+}
+
+.practitioner-insight {
+  margin-block-start: 2mm;
+  padding-block-start: 1.2mm;
+  border-block-start: .4mm solid var(--rule);
+  font-size: 15.5pt;
+  line-height: 1.12;
+}
+.practitioner-insight strong { color: var(--forest); font-weight: 600; }
+.insight-attribution { margin-block-start: .6mm; color: var(--muted); }
+
+.capture-pane {
+  position: relative;
+  overflow: hidden;
+  aspect-ratio: var(--crop-ratio);
+  background: var(--paper);
+}
+.capture-graph { outline: .4mm solid var(--rule); outline-offset: -.4mm; }
+.capture-pane img {
+  position: absolute;
+  display: block;
+  max-width: none;
+  width: var(--crop-scale);
+  left: var(--crop-left);
+  top: var(--crop-top);
+  height: auto;
+}
+
+figcaption {
+  margin-block-start: 1.6mm;
+  color: var(--muted);
+  font-size: 17pt;
+  line-height: 1.2;
+}
+
+.workflow {
+  display: grid;
+  grid-template-columns: 142mm 1fr;
+  align-items: center;
+  border-block: .4mm solid var(--rule);
+}
+.workflow h2 { color: var(--forest); font-size: 23pt; font-weight: 600; }
+.workflow ol {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 11mm;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.workflow li {
+  display: grid;
+  grid-template-columns: 9mm 1fr;
+  gap: 3mm;
+  align-items: center;
+  position: relative;
+}
+.workflow li:not(:last-child)::after {
+  content: "";
+  width: 6mm;
+  height: 2.8mm;
+  position: absolute;
+  top: 50%;
+  right: -8mm;
+  transform: translateY(-50%);
+  background: url("./workflow-arrow.svg") center / contain no-repeat;
+}
+.workflow svg {
+  display: block;
+  width: 8mm;
+  height: 8mm;
+  fill: none;
+  stroke: var(--action);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.workflow strong { color: var(--forest); font-size: 20pt; line-height: 1.12; font-weight: 600; }
+.workflow li p { color: var(--muted); font-size: 16pt; line-height: 1.18; }
+
+.architecture h2 {
+  color: var(--forest);
+  font-size: 31pt;
+  line-height: 1.04;
+  font-weight: 600;
+  letter-spacing: -.026em;
+}
+.architecture figure { margin-block-start: 1.5mm; }
+.architecture img { display: block; width: 100%; height: 102mm; object-fit: contain; }
+.architecture figcaption { text-align: center; }
+
+@media print {
+  html, body { width: var(--sheet-width); height: var(--sheet-height); }
+  * { print-color-adjust: exact; }
+}

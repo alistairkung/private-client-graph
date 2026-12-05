@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Flow-led research narrative | Private Client Graph</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="poster.css">
+<style>
+@page { size: 841mm 1189mm; margin: 0; }
+:root { --page-width: 841mm; --page-height: 1189mm; }
+</style>
+</head>
+<body>
+<main class="poster flow-led">
+<header class="region masthead" data-region="masthead" style="--x: 24mm; --y: 18mm; --w: 793mm; --h: 90mm">
+<div class="title-block"><p class="course">FTEC5660 · Research poster</p><h1>Private Client Graph</h1><p class="subtitle">From agentic FinTech to evaluation-driven research</p><p class="byline">[Author names] · [Institution]</p></div><p class="abstract">Private-client advisers need to trace family and trust relationships to documentary Evidence. We built an agentic FinTech application, then used controlled evaluation to test how architecture changes affected the graph and its proof.</p>
+</header>
+<section class="region findings" data-region="findings" style="--x: 24mm; --y: 115mm; --w: 793mm; --h: 62mm">
+<h2>Better documentary proof changed the research target</h2><dl><div><dt><span class="value">70.4%</span><span class="finding-label">Proof Completion</span></dt><dd>Full-context Hybrid versus 48.6% for the Hackathon Baseline.</dd></div><div><dt><span class="value">≈13%</span><span class="finding-label">Fewer reconciliation input tokens</span></dt><dd>Dense RAG and lexical–dense RRF versus full-context Hybrid.</dd></div><div><dt><span class="value">6 → 15</span><span class="finding-label">Exact U8 citation matches</span></dt><dd>Standard to revised Dense, out of 87 references on one synthetic Matter.</dd></div></dl>
+</section>
+<header class="region act build" data-region="act build" style="--x: 24mm; --y: 187mm; --w: 793mm; --h: 23mm">
+<h2><span>I</span>Build</h2><p>An agentic FinTech application</p>
+</header>
+<section class="region story-region architecture" data-region="story-region architecture" style="--x: 24mm; --y: 213mm; --w: 793mm; --h: 156mm">
+<h3>From Hackathon Baseline to Dense RAG</h3>
+<p class="intro">The Hackathon Baseline proposed a relationship graph in one pass. The later architecture separates Discovery and Evidence collection through Parallelization and Multi-Agent Collaboration. Knowledge Retrieval supplies Source context for reconciliation. In the synthetic practitioner workflow, advisers inspect the passages behind a proposal before accepting it.</p>
+<div class="figures"><figure><img src="../diagrams/architecture/pcg-architecture.svg" alt="Single-pass Hackathon Baseline and Dense RAG with parallel Discovery and Hybrid Reconciliation, followed by practitioner review." style="--image-height: 143mm"></figure></div>
+</section>
+<header class="region act evaluate" data-region="act evaluate" style="--x: 24mm; --y: 375mm; --w: 793mm; --h: 23mm">
+<h2><span>II</span>Evaluate &amp; Improve</h2><p>Human-led development</p>
+</header>
+<section class="region story-region method" data-region="story-region method" style="--x: 24mm; --y: 403mm; --w: 321mm; --h: 107mm">
+<h3>A frozen benchmark for each comparison</h3>
+<div class="figures"><figure><img src="../diagrams/methodology/methodology-loop.svg" alt="Human-directed evaluation-driven development from objectives through controlled comparison, Reflection and adversarial testing." style="--image-height: 64mm"></figure></div>
+<p class="closing">Benchmark v4 · 19 histories, 34 qualified Conditions per arm and 71 formal proof targets. Both arms reuse the same development cohort.</p>
+</section>
+<section class="region story-region proof" data-region="story-region proof" style="--x: 363mm; --y: 403mm; --w: 245mm; --h: 107mm">
+<h3>A correct edge still needs proof</h3>
+<p class="intro">Evidence-Adjusted F1 reduces credit when a correct relationship lacks a complete approved proof route.</p>
+<div class="figures"><figure><img src="../diagrams/methodology/multi-source-proof.svg" alt="Benchmark v4 Condition B1 compares no Evidence, partial proof and complete multi-Source proof, and gives the Evidence-Adjusted F1 formula." style="--image-height: 70mm"></figure></div>
+</section>
+<section class="region story-region cases" data-region="story-region cases" style="--x: 626mm; --y: 403mm; --w: 191mm; --h: 107mm">
+<h3>Independent Case qualification</h3>
+<p class="intro">Benchmark v5</p>
+<div class="figures"><figure><img src="../diagrams/methodology/multi-agent-case-generation.svg" alt="Benchmark v5 Case generation with blind reviewers, majority vote and Evidence Adjudication." style="--image-height: 76mm"></figure><figure><img src="../diagrams/methodology/multi-agent-case-generation-key.svg" alt="Compact key for the Case generation and qualification diagram." style="--image-height: 76mm"></figure></div>
+</section>
+<section class="region story-region results" data-region="story-region results" style="--x: 24mm; --y: 520mm; --w: 793mm; --h: 21mm">
+<h3>Experimental results</h3>
+<p class="intro">Benchmark v4 · Quality on the qualified cohort. Cost and duration per 35-slot operational arm.</p>
+</section>
+<section class="region story-region quality" data-region="story-region quality" style="--x: 24mm; --y: 547mm; --w: 430mm; --h: 229mm">
+<h3>Architecture-family quality</h3>
+<div class="figures"><figure><img src="../quantitative/architecture/quality_wide.svg" alt="Delivered Graph F1 and Evidence-Adjusted F1 by Agent Design, grouped by family. Caps show unresolved semantic credit." style="--image-height: 189mm"><figcaption>The single-pass baseline led Graph F1. Dense led Evidence-Adjusted F1 among the common designs and failed Q8. Pruning reduced graph delivery. Hybrid Evidence Completeness had a zero lower bound on proof gain.</figcaption></figure></div>
+</section>
+<section class="region story-region cost" data-region="story-region cost" style="--x: 474mm; --y: 547mm; --w: 343mm; --h: 158mm">
+<h3>Evidence-Adjusted F1 vs cost</h3>
+<div class="figures"><figure><img src="../quantitative/architecture/evidence_adjusted_f1_vs_cost.svg" alt="Evidence-Adjusted F1 versus cache-aware provider cost at frozen reference tariffs. Arrows mark known subtotals." style="--image-height: 143mm"></figure></div>
+</section>
+<section class="region story-region latency" data-region="story-region latency" style="--x: 474mm; --y: 711mm; --w: 343mm; --h: 154mm">
+<h3>Evidence-Adjusted F1 vs latency</h3>
+<div class="figures"><figure><img src="../quantitative/architecture/evidence_adjusted_f1_vs_latency.svg" alt="Evidence-Adjusted F1 versus reconstructed operational duration. Incomplete clocks are marked unavailable." style="--image-height: 140mm"></figure></div>
+</section>
+<section class="region story-region u8" data-region="story-region u8" style="--x: 24mm; --y: 783mm; --w: 430mm; --h: 82mm">
+<h3>Live 65-Source U8 comparison</h3>
+<table class="comparison-table"><thead><tr><th scope="col">Revised live packet</th><th scope="col">Standard</th><th scope="col">Dense RAG</th></tr></thead><tbody><tr><th scope="row">Reference relationships recovered</th><td>6 / 6</td><td>6 / 6</td></tr><tr><th scope="row">Exact reference citations matched</th><td>6 / 87</td><td>15 / 87</td></tr><tr><th scope="row">Time to private result</th><td>2.25 s</td><td>22.56 s</td></tr></tbody></table>
+<p class="closing">Original Dense failed before graph delivery. Practitioner utility remains unmeasured.</p>
+</section>
+<header class="region act automate" data-region="act automate" style="--x: 24mm; --y: 875mm; --w: 793mm; --h: 23mm">
+<h2><span>III</span>Automate</h2><p>Two bottlenecks in the human-led research cycle</p>
+</header>
+<section class="region story-region bottlenecks" data-region="story-region bottlenecks" style="--x: 24mm; --y: 903mm; --w: 793mm; --h: 37mm">
+<h3>Where the human-led loop slowed</h3>
+<dl class="observations"><div><dt>Construct trustworthy ground truth</dt><dd>Qualify realistic Cases and defensible Source Evidence.</dd></div><div><dt>Find effective interventions</dt><dd>Choose what to change, how to test it and when to retain the incumbent.</dd></div></dl>
+<p class="closing">Both systems use Goal Setting and Monitoring, Planning, Tool Use (Function Calling) and Multi-Agent Collaboration with independent evaluation.</p>
+</section>
+<section class="region story-region authoring" data-region="story-region authoring" style="--x: 24mm; --y: 943mm; --w: 350mm; --h: 142mm">
+<h3>Autonomous Benchmark Authoring</h3>
+<div class="figures"><figure><img src="../diagrams/methodology/autonomous-benchmark-authoring.svg" alt="Goal-driven authoring with independent qualification and coverage feedback." style="--image-height: 93mm"><figcaption>Benchmark v5 admitted two of 16 commissioned Cases across nine development cohorts. One admitted Case met its numerical criteria, while realism and utility concerns left its objective incomplete.</figcaption></figure></div>
+</section>
+<section class="region story-region rsi" data-region="story-region rsi" style="--x: 394mm; --y: 943mm; --w: 423mm; --h: 142mm">
+<h3>Recursive Self-Improvement</h3>
+<div class="figures"><figure><img src="../diagrams/methodology/autonomous-architecture-research.svg" alt="Recursive Self-Improvement research team, development sandbox, independent execution harness and protected Canonical Evaluation." style="--image-height: 102mm"><figcaption>On the protected fixed development roster, the only paired candidate lost 4.96 points on Graph F1 and 5.09 on Evidence-Adjusted F1. The incumbent was retained.</figcaption></figure></div>
+</section>
+<section class="region story-region future" data-region="story-region future" style="--x: 24mm; --y: 1094mm; --w: 793mm; --h: 75mm">
+<h3>Two research loops. One protected evaluator.</h3>
+<p class="intro">Proposed integration. Authoring expands qualified benchmarks. RSI proposes changes for comparison on frozen snapshots. Independent humans approve improvements.</p>
+<div class="figures"><figure><img src="../diagrams/methodology/integrated-future-state.svg" alt="Proposed integrated future state with protected Canonical Evaluation and independently human-approved PCG improvements." style="--image-height: 64mm"></figure></div>
+</section>
+<footer class="region footer" data-region="footer" style="--x: 24mm; --y: 1174mm; --w: 793mm; --h: 9mm">
+<span>Design exploration · Provisional copy and byline</span><span>Flow-led research narrative · A0 portrait</span>
+</footer>
+</main>
+</body>
+</html>
