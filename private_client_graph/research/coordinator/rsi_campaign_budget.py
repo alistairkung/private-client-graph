@@ -31,10 +31,17 @@ def experiment_seconds(owner: StudyPlan) -> int:
     return treatment_window(owner) + (campaign.review_requests + campaign.interpretation_requests) * owner.route.timeout_seconds
 
 
+def research_calls(owner: StudyPlan) -> int:
+    policy = owner.spec.rsi_study
+    assert policy and policy.live and policy.live.campaign
+    campaign = policy.live.campaign
+    return campaign.continuation.decision_requests if campaign.continuation else campaign.team.total
+
+
 def cycle_seconds(owner: StudyPlan) -> int:
     policy = owner.spec.rsi_study
     assert policy and policy.live and policy.live.campaign
-    return experiment_seconds(owner) + policy.live.campaign.team.total * owner.route.timeout_seconds
+    return experiment_seconds(owner) + research_calls(owner) * owner.route.timeout_seconds
 
 
 def verify_campaign_terms(owner: StudyPlan) -> None:
@@ -43,11 +50,13 @@ def verify_campaign_terms(owner: StudyPlan) -> None:
     assert policy and policy.live and policy.live.campaign and spec.provider_limits
     if policy.live.campaign.root.resolve() != policy.live.campaign.root:
         raise ValueError('The campaign execution root must be canonical')
-    if (spec.reasoning_profile != DIRECT_PROFILE or policy.coding_profile != 'compacting-v1'
+    if (spec.reasoning_profile != DIRECT_PROFILE or policy.coding_profile not in ('compacting-v1', 'progress-v1')
             or spec.provider_limits.openrouter != 0):
         raise ValueError('A campaign requires direct DeepSeek and the sealed compacting runtime')
-    if (spec.dispatch_window_seconds is None
-            or spec.dispatch_window_seconds <= cycle_seconds(owner) + 2 * policy.live.evaluation_seconds):
+    if policy.live.campaign.continuation and (policy.coding_profile != 'progress-v1' or policy.implementation_attempts < 12):
+        raise ValueError('Campaign coding continuation needs the progress profile and a protected implementation window')
+    baseline_window = policy.live.evaluation_seconds * (1 if policy.live.campaign.continuation else 2)
+    if spec.dispatch_window_seconds is None or spec.dispatch_window_seconds <= cycle_seconds(owner) + baseline_window:
         raise ValueError('The campaign window must protect cold baseline and one complete research cycle')
 
 

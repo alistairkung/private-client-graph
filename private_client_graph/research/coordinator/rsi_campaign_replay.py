@@ -45,7 +45,12 @@ def verify_campaign(root: Path, owner: StudyPlan, rounds: dict, promotions: list
         if not path.exists() and not turn_path(base, cycle, 0).exists():
             break
         history = campaign_history(base, owner, completed)
-        selection = _selection(root, owner, base, cycle, history, used_turns)
+        if policy.live.campaign.continuation:
+            from .rsi_campaign_continuation import replay_retained
+
+            selection = replay_retained(root, owner, used_turns)
+        else:
+            selection = _selection(root, owner, base, cycle, history, used_turns)
         if (path / 'selection.json').exists():
             if selection != read_record(path / 'selection.json'):
                 raise JournalIntegrityError('Campaign selection differs from its replayed role decisions')

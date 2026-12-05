@@ -21,7 +21,7 @@ class Resources(Contract):
 
 
 # The opt-in profile reuses the context and compaction settings verified by the live pilot.
-CodingProfile = Literal['compacting-v1']
+CodingProfile = Literal['compacting-v1', 'progress-v1']
 CODING_CONTEXT = 24_576
 CODING_CONTEXT_INPUT = 14_336
 CODING_COMPACTION_RESERVE = 3_072

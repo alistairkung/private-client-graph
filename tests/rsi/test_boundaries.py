@@ -215,3 +215,46 @@ def test_compacting_coding_profile_handles_real_opencode_read_and_edit(tmp_path)
         observed = sandbox.run('head', '-n', '1', 'tracked', deadline=deadline)
     assert outcome.succeeded and len(delivered) == len(outcome.requests) == 3
     assert len(outcome.sessions) == 1 and observed.output.strip() == 'value_0 = "edited fixture"'
+
+
+@pytest.mark.skipif('PCG_RSI_TEST_IMAGE' not in os.environ, reason='Requires the pinned RSI Docker image')
+def test_coding_progress_reserves_an_edit_then_restores_offline_tools(tmp_path):
+    from private_client_graph.rsi.deepseek_relay import constrained_request
+    from private_client_graph.rsi.opencode import _stream, run_opencode
+
+    _repository(tmp_path)
+    (tmp_path / 'tracked').write_text('initial implementation\n' + 'fixture context\n' * 20)
+    git(tmp_path, 'add', 'tracked')
+    git(tmp_path, 'commit', '--quiet', '--amend', '--no-edit')
+    parent = git(tmp_path, 'rev-parse', 'HEAD').decode().strip()
+    request = ImplementationRequest(parent=parent, model='rsi/deepseek-v4-pro', coding_profile='progress-v1',
+        intervention='Implement the fixture change in tracked.', acceptance=('Retain remaining lines.',),
+        allowed_paths=('tracked',), resources=Resources(seconds=50, substituted_calls=0))
+    read = {'tool_calls': [{'name': 'read', 'arguments': {'filePath': '/work/repo/tracked'}}]}
+    edit = {'tool_calls': [{'name': 'edit', 'arguments': {'filePath': '/work/repo/tracked',
+            'oldString': 'initial implementation', 'newString': 'implemented fixture'}}]}
+    check = {'tool_calls': [{'name': 'bash', 'arguments': {
+        'command': "head -n 1 tracked", 'description': 'Check the implemented fixture'}}]}
+    substitutes = iter((read, read, read, edit, check, {'content': 'Finished and checked the edit.'}))
+    delivered = []
+
+    def substitute(body, _):
+        outgoing = constrained_request('coding', body, request.coding_profile)
+        names = {item['function']['name'] for item in outgoing['tools']}
+        index = len(delivered)
+        if index == 3:
+            assert 'edit' in names and {'read', 'bash'}.isdisjoint(names)
+            assert 'opportunity is reserved for workspace edits' in outgoing['messages'][0]['content']
+        if index == 4:
+            assert 'bash' in names and 'Verify the actual diff' in outgoing['messages'][0]['content']
+        reply = next(substitutes)
+        delivered.append(names)
+        return f'progress-{index}', _stream(reply, body['model'], index).encode()
+
+    image = resolve_image(os.environ['PCG_RSI_TEST_IMAGE'])
+    deadline = monotonic() + request.resources.seconds
+    with isolated(tmp_path, parent, image) as sandbox:
+        outcome = run_opencode(sandbox, request, [], deadline, live=substitute)
+        observed = sandbox.run('head', '-n', '1', 'tracked', deadline=deadline)
+    assert outcome.succeeded and observed.output.strip() == 'implemented fixture'
+    assert len(delivered) == 6 and all(row['permitted'] for row in outcome.requests)
