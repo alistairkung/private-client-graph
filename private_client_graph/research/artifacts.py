@@ -320,7 +320,7 @@ class Bundle:
         return cls(path, manifest)
 
     @contextmanager
-    def execution_lock(self, *, read_only: bool = False) -> Iterator[None]:
+    def execution_lock(self, *, read_only: bool = False, wait: bool = False) -> Iterator[None]:
         path = self.path / '.execution.lock'
         busy = 'Another process is executing this experiment'
         try:
@@ -338,7 +338,7 @@ class Bundle:
         mode = fcntl.LOCK_SH if read_only else fcntl.LOCK_EX
         with stream:
             try:
-                fcntl.flock(stream, mode | fcntl.LOCK_NB)
+                fcntl.flock(stream, mode if wait else mode | fcntl.LOCK_NB)
             except BlockingIOError as error:
                 raise ValueError(busy) from error
             try:
@@ -445,8 +445,12 @@ class Bundle:
         started = self.path / 'attempts' / f'{_safe_id(attempt_id)}.started.json'
         if not started.exists():
             raise ValueError('Cannot finish an unreserved attempt')
-        write_json_once(self.path / 'attempts' / f'{attempt_id}.finished.json',
+        finished = self.path / 'attempts' / f'{attempt_id}.finished.json'
+        write_json_once(finished,
                         {**observation, 'attempt_id': attempt_id, 'finished_at': utc_now()})
+        from .rolling_funding import settle_funding
+
+        settle_funding(self, json.loads(started.read_bytes()), finished)
         if isinstance(self.plan, (RunPlan, RetainedGraphPlan)) and not attempt_id.startswith('evidence-'):
             from .live_accounting import require_graph_usage_within_approval
             require_graph_usage_within_approval(self.plan, observation)

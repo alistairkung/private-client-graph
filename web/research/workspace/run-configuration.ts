@@ -1,5 +1,7 @@
 import type { AgentDesignLabel, BenchmarkRoster, Capabilities, RunConfiguration, RunDetail } from "../shared/contracts";
 
+export const DEFAULT_JUDGE_ATTEMPTS = 192;
+
 export function usesRecoveryOrigin(design?: AgentDesignLabel | null) {
   return design?.id === "parallel-discovery-reflector-evidence-recovery";
 }
@@ -14,6 +16,10 @@ export function usesReflectorOrigin(design?: AgentDesignLabel | null) {
 
 export function usesLocalEmbeddingRetrieval(design?: AgentDesignLabel | null) {
   return design?.id === "dense-hybrid-reconciliation" || design?.id === "lexical-dense-hybrid-reconciliation";
+}
+
+export function usesRetrieval(design?: AgentDesignLabel | null) {
+  return design?.id === "bm25-hybrid-reconciliation" || usesLocalEmbeddingRetrieval(design);
 }
 
 export function usesRetainedWorkers(design?: AgentDesignLabel | null) {

@@ -344,11 +344,12 @@ export function ConditionInspection({
             <span className="layout-note">Independent layouts</span>
           )}
         </div>
-        <div className="condition-graphs" data-side={side}>
+        {!predictionAvailable && observation && <UnavailablePrediction key={inspectionId} observation={observation}
+          inspectExpectedRelationships={rows.length ? () => inspectRelationships("all") : undefined} />}
+        {!predictionAvailable && archive && <p role="status">Prediction unavailable for this observation.</p>}
+        <div className="condition-graphs" data-side={side} data-single={!predictionAvailable || !visibleExpected || undefined}>
           {visibleExpected && graph(visibleExpected, "expected")}
           {predictionAvailable && visiblePrediction && graph(visiblePrediction, "predicted")}
-          {!predictionAvailable && observation && <UnavailablePrediction observation={observation} />}
-          {!predictionAvailable && archive && <p role="status">Prediction unavailable for this observation.</p>}
         </div>
       </div>
 

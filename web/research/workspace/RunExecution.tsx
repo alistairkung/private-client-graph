@@ -5,6 +5,7 @@ import { ReviewDialog } from "./ReviewDialog";
 import { usesLocalEmbeddingRetrieval } from "./run-configuration";
 import { ReviewSummary } from "./ReviewSummary";
 import { ArchiveRun } from "./ArchiveRun";
+import { AdditionalJudging } from "./AdditionalJudging";
 import { RunProgress } from "./RunProgress";
 import { WorkbenchRunActivity } from "./WorkbenchRunActivity";
 import { hasPublishedEvaluationWarnings, runStatusLabel } from "./benchmark-metrics";
@@ -50,8 +51,10 @@ export function RunExecution({
   if (!plan || (run.benchmark && !run.benchmark_v4)) return null;
   const live = plan.preview.proposal.execution_mode === "live";
   const reportState = assessment?.summary?.state;
-  const continuing = !assessment?.summary?.evaluation_hold && !hasPublishedEvaluationWarnings(run, reportState)
-    && ["stopped", "interrupted", "failed"].includes(run.lifecycle);
+  const resumable = ["stopped", "interrupted", "failed"].includes(run.lifecycle);
+  const judgingRecovery = !!(assessment?.summary?.evaluation_hold || assessment?.summary?.supplements_assessment_sha256);
+  const extraJudging = live && resumable && judgingRecovery && reportState === "pending" && !assessment?.summary?.campaign_stop;
+  const continuing = !judgingRecovery && !hasPublishedEvaluationWarnings(run, reportState) && resumable;
   const unified = plan.preview.evidence_call_maximum != null;
   const requiresApproval = live && !authorized && !(continuing && unified);
   const active = availability?.active_run_id;
@@ -173,6 +176,8 @@ export function RunExecution({
           Run {number} · Execution · <span className="run-progress-state">{runStatusLabel(run, reportState)}</span>
         </h2>
         <div className="run-actions">
+          {extraJudging && <AdditionalJudging experiment={run.experiment_id} run={run.id} disabled={busy || !!active}
+            onStart={() => { started?.(); refresh(); }} />}
           {ready && (
             <button disabled={busy} onClick={() => setReview(true)}>
               {continuing ? "Review continuation" : error

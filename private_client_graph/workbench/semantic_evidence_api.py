@@ -190,6 +190,8 @@ class EvaluationHold(BaseModel):
 
 
 class SemanticRunSummary(BaseModel):
+    supplements_assessment_sha256: str | None = Field(
+        default=None, exclude_if=lambda value: value is None, json_schema_extra={'x-typescript-optional': True})
     run_id: str
     plan_sha256: str | None
     state: EvaluationState

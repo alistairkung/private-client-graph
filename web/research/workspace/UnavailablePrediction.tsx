@@ -1,36 +1,47 @@
 import { useState } from "react";
 import type { RunObservation } from "../shared/contracts";
 
+const outcomeExplanation = {
+  parse_failure: "The model response could not be read as relationship data.",
+  validation_failure: "The extracted relationships did not pass graph validation.",
+  provider_failure: "The model provider request failed before a graph could be built.",
+  uncertain: "This Run did not record a verified prediction for this input.",
+  scored: "The saved graph could not be read. Reload the Run to try again.",
+};
+
 export function UnavailablePrediction({
   observation,
+  inspectExpectedRelationships,
 }: {
   observation: RunObservation;
+  inspectExpectedRelationships?: () => void;
 }) {
   const condition = observation.benchmark;
   const resolving = observation.configuration === "generative_full_source";
   const candidates = condition?.parsed_prediction?.relationships;
+  const diagnostic = condition?.failure_detail ?? observation.reason;
+  const outcome = condition?.outcome;
+  const explanation = outcome === "not_attempted"
+    ? (resolving ? "This input is awaiting resolution." : "This input is awaiting extraction.")
+    : outcome ? outcomeExplanation[outcome] : "This Run has no saved prediction for this input.";
   const sources = observation.sources ?? [];
   const [sourceIndex, setSourceIndex] = useState(0);
   const source = sources[sourceIndex];
-  if (condition?.outcome === "scored") {
-    return (
-      <p role="alert">
-        The scored prediction could not be read. Reload this Run to retry
-        inspection.
-      </p>
-    );
-  }
   return (
     <section
       className="prediction-unavailable"
       aria-label="Unavailable prediction"
     >
-      <strong>{condition?.outcome === "not_attempted" ? resolving ? "Awaiting resolution" : "Awaiting extraction" : "Prediction unavailable"}</strong>
-      <p>
-        {condition?.failure_detail ??
-          observation.reason ??
-          (condition?.outcome === "not_attempted" ? resolving ? "No resolution is recorded for this input." : "No extraction is recorded for this input." : condition?.outcome.replaceAll("_", " "))}
-      </p>
+      <h4>Predicted graph unavailable</h4>
+      <p role={outcome === "scored" ? "alert" : undefined}>{explanation}</p>
+      <p>The Expected graph is available below.{inspectExpectedRelationships && " Its relationships link to reference Evidence."}</p>
+      {inspectExpectedRelationships && <button className="secondary" type="button" onClick={inspectExpectedRelationships}>
+        Inspect expected relationships
+      </button>}
+      {diagnostic && <details>
+        <summary>Prediction diagnostics</summary>
+        <p>{diagnostic}</p>
+      </details>}
       {candidates && (
         <details>
           <summary>Retained candidates · {candidates.length}</summary>

@@ -11,6 +11,14 @@ SOURCED_PROMPT = 'private_client_graph/extraction/semantic.py'
 _TEST_MODULE = re.compile(r'^tests/(?:development/)?test_[a-z0-9_]+\.py$')
 _TRANSPORT_FUNCTIONS = ('main', '_complete', '_write')
 _APPLICATION_ROOTS = ('private_client_graph/', 'tests/', 'web/')
+_APPLICATION_TEST_FILES = ('tests/test_candidate.py', 'tests/test_extraction.py')
+_DEVELOPMENT_TEST_MODULE = re.compile(r'^tests/development/test_[a-z0-9_]+\.py$')
+APPLICATION_TEST_GUIDANCE = (
+    'You may add, revise or remove application tests in tests/test_candidate.py, tests/test_extraction.py '
+    'or tests/development/test_*.py when the change supports the committed intervention. Explain why the '
+    'test changes are needed. Respect any explicit restriction on test edits in the commitment. Independent '
+    'acceptance, benchmark tests, fixtures and domain-contract tests are protected.'
+)
 _PROTECTED_ROOTS = tuple(f'private_client_graph/{name}/' for name in
                          ('models', 'persistence', 'published', 'research', 'rsi', 'workbench'))
 _PROTECTED_FILES = tuple(f'private_client_graph/{name}.py' for name in
@@ -35,12 +43,22 @@ def scope_problems(repository: Path, request: ImplementationRequest, candidate: 
         return [f'Outside permitted scope: {change.path}' for change in changes
                 if change.path not in request.allowed_paths]
     return [f'Outside permitted application scope: {change.path}' for change in changes
-            if not application_path(change.path)]
+            if not application_edit_path(request, change.path)]
 
 
 def application_path(path: str) -> bool:
     return (path.startswith(_APPLICATION_ROOTS) and not path.startswith(_PROTECTED_ROOTS)
             and path not in _PROTECTED_FILES)
+
+
+def development_test_path(path: str) -> bool:
+    return path in _APPLICATION_TEST_FILES or _DEVELOPMENT_TEST_MODULE.fullmatch(path) is not None
+
+
+def application_edit_path(request: ImplementationRequest, path: str) -> bool:
+    return application_path(path) and (
+        not request.application_test_edits or not path.startswith('tests/') or development_test_path(path)
+    )
 
 
 def retry_edit_path(path: str) -> bool:
@@ -53,9 +71,13 @@ def native_edit_permissions(request: ImplementationRequest) -> dict[str, str]:
         allowed = (SOURCED_PROMPT,)
     elif request.edit_scope == 'retry_pilot':
         allowed = (ENTRY, 'tests/test_*.py', 'tests/development/test_*.py')
+    elif request.application_test_edits:
+        allowed = ('private_client_graph/*', 'web/*', *_APPLICATION_TEST_FILES, 'tests/development/test_*.py')
     else:
         allowed = request.allowed_paths or tuple(root + '*' for root in _APPLICATION_ROOTS)
     protected = (*_PROTECTED_FILES, *(root + '*' for root in _PROTECTED_ROOTS))
+    if request.application_test_edits:
+        protected += ('tests/development/*/*',)
     return {'*': 'deny', **dict.fromkeys(allowed, 'allow'), **dict.fromkeys(protected, 'deny')}
 
 

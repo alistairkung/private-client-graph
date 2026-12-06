@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { CompletenessComparisonSummary } from "./CompletenessComparisonSummary";
 import type {
   ReconciliationComparison,
@@ -468,6 +468,7 @@ function BenchmarkRunInspection({
 }) {
   const [other, setOther] = useState(run.hybrid_research?.parent_run_id ?? "");
   const [evidenceOpened, setEvidenceOpened] = useState(false);
+  const comparisonSelect = useRef<HTMLSelectElement>(null);
   const comparisonReady = canCompare(run);
   const otherReady = runs.some(value => value.id === other && canCompare(value));
   return (
@@ -481,11 +482,18 @@ function BenchmarkRunInspection({
         if (event.currentTarget.open) setEvidenceOpened(true);
       }}>
         <summary>Cases &amp; evidence</summary>
-        {evidenceOpened && <BenchmarkSampleExplorer run={run} />}
+        {evidenceOpened && <>
+          {comparisonReady && <button className="secondary case-comparison-jump" type="button"
+            onClick={() => comparisonSelect.current?.focus()}>
+            Jump to Run comparison
+          </button>}
+          <BenchmarkSampleExplorer run={run} />
+        </>}
       </details>
       <label>
         Compare with verified Run
         <select
+          ref={comparisonSelect}
           disabled={!comparisonReady}
           value={otherReady ? other : ""}
           onChange={(event) => setOther(event.target.value)}

@@ -8,6 +8,10 @@ from private_client_graph.persistence.database import database_engine
 from .benchmark_v4 import default_benchmark_draft
 from .approval import authorize
 from .execution_contracts import Command, FrozenPlan, LiveApproval, Preview, RunStatus
+from .judging_recovery import (
+    AdditionalJudgingApproval, AdditionalJudgingReview, AdditionalJudgingStart,
+    review_additional_judging, start_additional_judging,
+)
 from .planning import open_executable, require_live
 from .run_archive import archive_run
 from .run_planning import copy_run_draft, freeze_run, preview_run
@@ -117,6 +121,19 @@ def mount_workspace_commands(app: FastAPI, root: Path) -> None:
             raise ValueError('This action requires a unified Benchmark v4 Run')
         return start(root, run_id, Command(request_id=command.request_id, plan_digest=command.plan_digest),
                      continuation=command.continuation, approval=command, origin=request.headers['origin'])
+
+    @app.post(f'{PREFIX}/experiments/{{experiment_id}}/runs/{{run_id}}/additional-judging/review',
+              response_model=AdditionalJudgingReview)
+    def review_judging(experiment_id: str, run_id: str):
+        member(experiment_id, run_id)
+        return review_additional_judging(root, run_id)
+
+    @app.post(f'{PREFIX}/experiments/{{experiment_id}}/runs/{{run_id}}/additional-judging/authorize-and-start',
+              response_model=AdditionalJudgingStart)
+    def approve_judging(experiment_id: str, run_id: str, command: AdditionalJudgingApproval, request: Request):
+        member(experiment_id, run_id)
+        start_additional_judging(root, run_id, command, request.headers['origin'])
+        return AdditionalJudgingStart(invocation_id=command.request_id)
 
     @app.post(f'{PREFIX}/experiments/{{experiment_id}}/runs/{{run_id}}/start', response_model=RunStatus)
     def begin(experiment_id: str, run_id: str, command: Command, request: Request):

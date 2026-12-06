@@ -29,6 +29,7 @@ export const researchVisualCatalogue: Record<string, string> = {
   "Run history & performance": "运行历史与性能",
   "{count} Run retained": "已保留 {count} 次运行",
   "{count} Runs retained": "已保留 {count} 次运行",
+  "Runs {range}": "第 {range} 次运行",
   "These Runs use different benchmark scopes. Inspect scope differences before comparing outcomes.": "这些运行使用不同的基准范围。比较结果之前，请先检查范围差异。",
   "Performance chart": "性能图表",
   "F1 by Run": "各次运行的 F1",
