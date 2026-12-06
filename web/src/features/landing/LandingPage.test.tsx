@@ -152,7 +152,7 @@ describe("document-to-review landing", () => {
   it("starts with four illustrative formats, the exact source excerpts, and no playback controls", () => {
     const { container } = render(<DocumentStory state={example.state} />);
     expect(
-      screen.getByRole("heading", { name: "It begins with your documents" }),
+      screen.getByRole("heading", { name: "An unfamiliar Matter. A clearer picture." }),
     ).toBeVisible();
     expect(
       [...container.querySelectorAll("[data-document-kind]")].map((item) =>
@@ -301,7 +301,7 @@ describe("document-to-review landing", () => {
       </StrictMode>,
     );
     await screen.findByRole("heading", {
-      name: "It begins with your documents",
+      name: "An unfamiliar Matter. A clearer picture.",
     });
     unmount();
     expect(
@@ -371,7 +371,7 @@ describe("document-to-review landing", () => {
     );
     expect(container.querySelector("[data-inviting]")).toBeNull();
     expect(
-      screen.getByRole("heading", { name: "从您的文件开始" }),
+      screen.getByRole("heading", { name: "陌生的事务，也能看清脉络。" }),
     ).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Bob — 受益人 — Trust" }),
@@ -385,11 +385,11 @@ describe("document-to-review landing", () => {
     render(<LocaleProvider><LandingPage /></LocaleProvider>);
     const retry = await screen.findByRole("button", { name: "Try again" });
     expect(
-      screen.queryByRole("heading", { name: "It begins with your documents" }),
+      screen.queryByRole("heading", { name: "An unfamiliar Matter. A clearer picture." }),
     ).toBeNull();
     await userEvent.click(retry);
     await screen.findByRole("heading", {
-      name: "It begins with your documents",
+      name: "An unfamiliar Matter. A clearer picture.",
     });
     expect(getPublicExample).toHaveBeenCalledTimes(2);
   });

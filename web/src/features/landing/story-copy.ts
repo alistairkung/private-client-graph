@@ -1,7 +1,7 @@
 import { useLocale } from "../../shared/locale";
 const en = {
-  title: "It begins with your documents",
-  vision: "Product vision · Illustrative document formats.",
+  title: "An unfamiliar Matter. A clearer picture.",
+  vision: "Illustrative document formats for meeting preparation.",
   attendance: "Attendance notes",
   email: "Emails",
   timesheet: "Time sheets",
@@ -45,7 +45,7 @@ const en = {
   staticHint: "Review the working synthetic graph and its full source below.",
   skip: "Skip to relationship review",
   graphTitle: "Follow the relationships.",
-  working: "Working synthetic example · Select a relationship",
+  working: "Select a relationship to inspect its supporting Evidence.",
   sourcePane: "Full source document and exact Evidence",
   scrollSource: "Scroll full source document",
   noSourceEvidence: "None for this source",
@@ -57,8 +57,8 @@ const en = {
   choose: "Select a relationship to inspect its Evidence.",
 };
 const zh: typeof en = {
-  title: "从您的文件开始",
-  vision: "产品愿景 · 文件格式示意。",
+  title: "陌生的事务，也能看清脉络。",
+  vision: "会前准备所涉文件的格式示意。",
   attendance: "会谈记录",
   email: "电子邮件",
   timesheet: "工时表",
@@ -99,7 +99,7 @@ const zh: typeof en = {
   staticHint: "在下方审阅合成关系图及完整来源。",
   skip: "跳至关系核查",
   graphTitle: "追溯关系。",
-  working: "合成工作示例 · 选择一项关系",
+  working: "选择一项关系，核查支持该关系的证据。",
   sourcePane: "完整来源文件与确切证据",
   scrollSource: "滚动阅读完整来源文件",
   noSourceEvidence: "此来源无对应证据",

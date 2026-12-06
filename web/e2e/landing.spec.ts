@@ -94,6 +94,57 @@ async function openReview(page: Page) {
   await selectedQuoteVisible(page);
 }
 
+test("the practitioner narrative links to the synthetic example, public research and prototype in both languages", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const main = page.getByRole("main");
+  await expect(page).toHaveTitle(
+    "Client relationships. Understood and evidenced. | Private Client Graph",
+  );
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+    "content",
+    "Prepare for private-client meetings with a clearer understanding of family and trust relationships, grounded in the documents that support them.",
+  );
+  const explore = main.getByRole("link", { name: "Explore a client Matter" });
+  await expect(explore).toHaveAccessibleDescription(
+    /Synthetic or fictional material only/,
+  );
+  await explore.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#explore-example$/);
+  await expect(
+    main.getByRole("region", { name: "Curated synthetic example" }),
+  ).toBeFocused();
+  await expect(main.getByText(/Synthetic or fictional material only/)).toBeVisible();
+  await expect(
+    main.getByRole("link", { name: "Explore the Research Workbench" }),
+  ).toHaveAttribute("href", "/research-results");
+  await expect(
+    main.getByRole("link", { name: "Open practitioner prototype" }),
+  ).toHaveAttribute("href", "/app");
+
+  await page.getByRole("combobox", { name: "Language" }).selectOption("zh-CN");
+  await expect(page).toHaveTitle("客户关系。看得清，有据可查。 | Private Client Graph");
+  await expect(page.locator('meta[name="description"]')).toHaveAttribute(
+    "content",
+    "以相关文件为依据，更清晰地了解家庭与信托关系，为私人客户会谈做好准备。",
+  );
+  await expect(
+    main.getByRole("link", { name: "探索客户事务示例" }),
+  ).toHaveAttribute("href", "#explore-example");
+  await expect(
+    main.getByRole("heading", { name: "同事熟悉这项事务，客户也期待您一样熟悉。" }),
+  ).toBeVisible();
+  await expect(
+    main.getByRole("link", { name: "打开实务原型" }),
+  ).toHaveAttribute("href", "/app");
+  await main.getByRole("link", { name: "探索研究工作台" }).click();
+  await expect(page).toHaveURL(/\/research-results$/);
+  await expect(page.getByRole("main").getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByRole("combobox", { name: "语言" })).toHaveValue("zh-CN");
+});
+
 test("documents become one real graph, every relationship highlights its exact full-source Evidence", async ({
   page,
 }, info) => {
@@ -103,9 +154,11 @@ test("documents become one real graph, every relationship highlights its exact f
     if (path.startsWith("/api/")) requests.push(request.method() + " " + path);
   });
   await page.goto("/");
-  await expect(page.locator("h1")).toContainText("Build the structure.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(
+    "Client relationships. Understood and evidenced.",
+  );
   await expect(
-    page.getByRole("heading", { name: "It begins with your documents" }),
+    page.getByRole("heading", { name: "An unfamiliar Matter. A clearer picture." }),
   ).toBeVisible();
   const response = await page.request.get(publicCase);
   expect(response.ok()).toBe(true);
@@ -272,7 +325,10 @@ test("scroll scrubs document fronts, measured name movement and masked drawing; 
       .evaluate((element) => element.scrollHeight <= element.clientHeight);
     expect(contentsFit, `${kind} content stays inside its paper`).toBe(true);
   }
+  const attendanceText = page.locator(".landing-story-attendance-text");
+  await expect(attendanceText).toHaveCSS("opacity", "1");
   await storyProgress(page, 0.44);
+  await expect(attendanceText).toHaveCSS("opacity", "0");
   const travelling = await page
     .locator(".landing-story-entity-content")
     .evaluateAll((nodes) =>

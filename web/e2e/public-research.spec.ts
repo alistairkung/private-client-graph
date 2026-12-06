@@ -11,9 +11,11 @@ for (const locale of ["en", "zh-CN"] as const) {
     const bytes = await publication.body();
     const snapshot = JSON.parse(bytes.toString());
     await page.goto("/");
-    const researchLink = page.locator(".landing-research").getByRole("link");
+    const researchLink = page.locator(".landing-research").getByRole("link", {
+      name: locale === "en" ? "Explore the Research Workbench" : "探索研究工作台",
+      exact: true,
+    });
     await expect(researchLink).toHaveAttribute("href", "/research-results");
-    await expect(page.locator(".landing-research")).toContainText(locale === "en" ? "research" : "研究");
     const requests: string[] = [];
     page.on("request", request => {
       if (request.url().includes("/api/")) requests.push(`${request.method()} ${new URL(request.url()).pathname}`);

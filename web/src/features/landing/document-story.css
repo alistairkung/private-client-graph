@@ -50,6 +50,7 @@
   line-height: 1.12;
   font-weight: 400;
   letter-spacing: -0.03em;
+  text-wrap: balance;
   margin: 0 0 14px;
 }
 .landing-story .landing-story-montage-disclosure {
