@@ -49,6 +49,11 @@ def build_snapshot(root: Path) -> dict:
             continue
         verified[identity], assessments[identity] = run, assessment
         statuses[design] = 'completed'
+    catalogue = agent_design_catalogue()
+    for design in catalogue:
+        upstream = design.reuse_extraction_from
+        if design.id not in statuses and upstream and statuses.get(upstream) == 'unavailable':
+            statuses[design.id] = 'unavailable'
     graph_comparisons, evidence_comparisons = {}, {}
     for left, right in permutations(verified, 2):
         key = f'{left}:{right}'
@@ -64,7 +69,7 @@ def build_snapshot(root: Path) -> dict:
         'workspace': {'id': workspace.id, 'name': workspace.name, 'read_only_import': True,
                       'run_ids': list(verified), 'run_numbers': {key: i for i, key in enumerate(verified, 1)}},
         'programme': [{'name': design.name, 'state': statuses.get(design.id, 'pending')}
-                      for design in agent_design_catalogue()],
+                      for design in catalogue],
         'runs': [public_run(run) for run in verified.values()],
         'evaluations': {identity: public_evaluation(report) for identity, report in assessments.items()},
         'graph_comparisons': graph_comparisons,
@@ -102,7 +107,7 @@ def public_evaluation(report: dict) -> dict:
         }},
         'warnings': {'__all__': {'message', 'recovery'}},
     })
-    for warning in public['warnings']:
+    for warning in public.get('warnings', ()):
         warning['message'] = warning['status'].replace('_', ' ').capitalize()
     return public
 

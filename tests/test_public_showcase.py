@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from private_client_graph.api.public_research import router
 from private_client_graph.application import public_showcase
 from private_client_graph.published import publication_digest
+from tools.export_architecture_showcase import public_evaluation
 
 
 def test_showcase_serves_only_sealed_read_projections(tmp_path, monkeypatch):
@@ -33,3 +34,13 @@ def test_showcase_serves_only_sealed_read_projections(tmp_path, monkeypatch):
     snapshot['workspace']['id'] = 'another-experiment'
     path.write_text(json.dumps({**snapshot, 'integrity': publication_digest(snapshot)}))
     assert client.get(base).status_code == 503
+
+
+def test_projection_accepts_a_settled_assessment_without_warnings():
+    snapshot = public_showcase.read_showcase()
+    run_id = snapshot['workspace']['run_ids'][0]
+    report = {**snapshot['evaluations'][run_id], 'warnings': None, 'plan_sha256': None}
+    projection = public_evaluation(report)
+    assert projection['run_id'] == run_id
+    assert projection['score_bounds'] == report['score_bounds']
+    assert 'warnings' not in projection
