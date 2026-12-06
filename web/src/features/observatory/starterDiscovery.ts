@@ -4,7 +4,7 @@ export const starterDiscoveryCampaign: Campaign = {
   id: "starter-discovery-opencode",
   title: "Starter architecture discovery with OpenCode",
   era: "Completed RSI campaign · December 2026",
-  problem: "Can a minimal starter architecture recover documented relationships, and can broader evidence cues improve on the first working extraction approach?",
+  problem: "Can a minimal starter architecture recover documented relationships, and can broader relationship cues improve on the first working extraction approach?",
   conclusion: "Four commitments produced two paired Evaluations across 34 development Cases, with zero operator interrupts. The first evaluated intervention supported its hypothesis but fell below promotion criteria. The second used that candidate as its comparator and refuted the broader cue hypothesis.",
   incumbent: "Sealed starter retained",
   baseline: "Starter baseline · Graph F1 0.0000 and Evidence-adjusted F1 0.0000",
