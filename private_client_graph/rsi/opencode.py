@@ -15,9 +15,10 @@ from private_client_graph.research.artifacts import BudgetExceeded
 from .coding_progress import CodingProgress, EnforcedCodingProgress
 from .contracts import (
     CODING_COMPACTION_RESERVE, CODING_CONTEXT, CODING_CONTEXT_INPUT, CODING_OUTPUT,
-    CodingProfile, ImplementationRequest, ProcessResult,
+    CodingProfile, ImplementationRequest, ImplementationRfi, ProcessResult,
 )
 from .opencode_delivery import enforce_tools
+from .rfi import AskResearch, parse_rfi
 from .sandbox import OutputLimit, Pipe, Sandbox, write_input
 from .scope import ENTRY, SOURCED_PROMPT, application_path, native_edit_permissions
 
@@ -53,10 +54,11 @@ class CodingRun:
     sessions: list[str]
     requests: list[dict[str, Any]]
     blocker: str | None = None
+    rfi: ImplementationRfi | None = None
 
     @property
     def succeeded(self) -> bool:
-        return (self.blocker is None and bool(self.sessions) and all(command.exit_code == 0 for command in self.commands)
+        return (self.blocker is None and self.rfi is None and bool(self.sessions) and all(command.exit_code == 0 for command in self.commands)
                 and not any(event.get('type') == 'error' for event in self.events))
 
     @property
@@ -66,7 +68,7 @@ class CodingRun:
 
 
 def run_opencode(sandbox: Sandbox, request: ImplementationRequest, fixtures: list[dict],
-                 deadline: float, live: LiveCompletion | None = None) -> CodingRun:
+                 deadline: float, live: LiveCompletion | None = None, *, ask_research: AskResearch | None = None) -> CodingRun:
     run = CodingRun([], [], [], [])
     provider, model = request.model.split('/', 1)
     stop = Event() if live else None
@@ -78,7 +80,26 @@ def run_opencode(sandbox: Sandbox, request: ImplementationRequest, fixtures: lis
     with _substitute(sandbox, model, fixtures, request.resources.substituted_calls,
                      run.requests, deadline, live, stop, progress=progress, observe_workspace=observe_workspace) as port:
         env = {'OPENCODE_CONFIG_CONTENT': json.dumps(_configuration(port, provider, model, request.coding_profile, request))}
-        _turn(sandbox, request, prompt, run, env, deadline, stop=stop)
+        before = 0
+        session = None
+        unanswered = None
+        while True:
+            _turn(sandbox, request, prompt, run, env, deadline, session=session, stop=stop)
+            if not request.research_feedback or not run.succeeded:
+                break
+            messages = [row['part']['text'] for row in run.events[before:] if row.get('type') == 'text']
+            run.rfi = parse_rfi(messages[-1]) if messages else None
+            if run.rfi is None:
+                run.rfi = unanswered
+                break
+            if ask_research is None or monotonic() >= deadline:
+                break
+            decision = ask_research(run.rfi)
+            if decision is None or not decision.resumes_implementation or monotonic() >= deadline:
+                break
+            unanswered = run.rfi if decision.disposition == 'investigate' else None
+            run.rfi = None
+            prompt, session, before = decision.coding_message(), run.sessions[-1], len(run.events)
         if request.continuation and run.succeeded:
             _turn(sandbox, request, request.continuation, run, env, deadline, session=run.sessions[-1])
     return run
@@ -200,9 +221,15 @@ def _prompt(request: ImplementationRequest) -> str:
             'Report a blocker if the intervention requires modifying a protected file or a missing capability.',
         ])
     if request.coding_profile == 'native-v1':
+        rfi = (['For ambiguity, missing capability or infeasibility, make your final message a JSON object '
+               'with one implementation_rfi field. Its object must contain constraint, why_clarification_is_needed, '
+               'can_continue (boolean), evidence (objects with path, line and observation), and optional alternatives '
+               '(list of strings). Cite repository-relative paths. The research team can answer in this session.']
+              if request.research_feedback else
+              ['Report a concrete blocker if the frozen objective cannot be implemented.'])
         return '\n'.join([f'Workspace Git parent {request.parent}.', request.intervention, '', *scope,
                           '', *recovery, 'Frozen acceptance criteria', *request.acceptance,
-                          'Report a concrete blocker if the frozen objective cannot be implemented.',
+                          *rfi,
                           f'For read-only verification use git status --short or {_INSPECT_DIFF}.',
                           'Independent testing runs after the attempt.'])
     return '\n'.join([request.intervention, '', *scope, '', *recovery,

@@ -21,6 +21,7 @@ from .rsi_campaign_evidence import campaign_history
 from .rsi_campaign_replay import replay_interpretation, replay_team_progress
 from .rsi_implementation import verify_implementation
 from .rsi_rounds import job_key
+from .rsi_rfi import handler as rfi_handler, protected_rfi_budget, resolve_pending, unresolved_for_round
 from .rsi_workflow_state import WorkflowBuilder, WorkflowState
 from .study import Study
 from .workflow_recovery import add_nodes, normal_edge
@@ -183,12 +184,24 @@ class _Campaign:
         plan, _ = self._round(state)
         key = job_key(plan.round_id, recovery=recovery)
         if not (self.base / key / 'result.json').exists():
-            implementation_attempt(self.study, plan, recovery=recovery)
+            campaign = self.live.campaign
+            assert campaign
+            if campaign.research_feedback:
+                cycle = state['cycle']
+                implementation_attempt(self.study, plan, recovery=recovery,
+                    research_feedback=rfi_handler(self.study, self.reason, cycle, plan, recovery=recovery),
+                    feedback_budget=protected_rfi_budget(self.study.plan, self.base, cycle))
+            else:
+                implementation_attempt(self.study, plan, recovery=recovery)
         return {'mode': 'verify'}
 
     def review(self, state: WorkflowState, *, recovery: bool) -> WorkflowState:
         self.study.check_dispatch()
         plan, _ = self._round(state)
+        campaign = self.live.campaign
+        assert campaign
+        if campaign.research_feedback:
+            resolve_pending(self.study, self.reason, state['cycle'], plan)
         result = self._implementation(plan, recovery)
         admitted, _ = review_attempt(self.study, self.reason, state['cycle'], plan, result, recovery=recovery)
         failure = 'close_untested' if recovery else 'coding_recovery'
@@ -230,9 +243,11 @@ class _Campaign:
         self.study.check_dispatch()
         plan, directory = self._round(state)
         if not (directory / 'closed.json').exists():
-            self.study.close_round(CloseRound(round_id=plan.round_id,
-                rationale='Implementation or independent review did not pass within the authorized recovery allowance.'))
-        put_record(self._cycle(state) / 'result.json', failed_cycle(plan.round_id, self._prior_incumbent(state)))
+            rationale = ('The intervention remains untested after a retained implementation RFI.'
+                         if unresolved_for_round(self.base, plan.round_id) else
+                         'Implementation or independent review did not pass within the authorized recovery allowance.')
+            self.study.close_round(CloseRound(round_id=plan.round_id, rationale=rationale))
+        put_record(self._cycle(state) / 'result.json', failed_cycle(plan.round_id, self._prior_incumbent(state), self.base))
         return {'mode': 'close'}
 
     def close(self, state: WorkflowState) -> WorkflowState:

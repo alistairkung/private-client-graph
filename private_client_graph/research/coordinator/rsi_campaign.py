@@ -16,11 +16,13 @@ from .deepseek_reasoning import with_previous_tool
 from .rsi_campaign_budget import cycle_seconds, experiment_budget, experiment_seconds, reasoning_budget, research_calls
 from .rsi_campaign_evidence import campaign_history, measurements
 from .rsi_campaign_review import review_candidate
-from .rsi_campaign_turn import role_turn, turn_path, typed_response, typed_tool
+from .rsi_campaign_turn import research_turn_path, role_turn, turn_path, typed_response, typed_tool
 from .rsi_contracts import ImplementationAdmission, PromoteCandidate, RsiImplementationDispatch
 from .rsi_feasibility import require_feasible_thresholds
 from .rsi_live_fixed import verified_comparator
 from .rsi_rounds import admitted_runtime, job_key
+from .rsi_implementation import RfiHandler
+from .rsi_rfi import latest_exchange, unresolved_for_round
 from .rsi_team import TeamState, _decode_team, _selected, _team_packet, _team_result
 from .rsi_team_contracts import Statement
 from .tool_feedback import ToolValidationError
@@ -115,7 +117,7 @@ def _select(study: 'Study', reason: CaseProvider, path: Path, cycle: int, histor
 
 def dispatch_team_turn(study: 'Study', reason: CaseProvider, cycle: int, slot: int, team: TeamState,
                        history: dict, application: dict, previous: dict) -> dict:
-    turn = turn_path(study.directory, cycle, slot)
+    turn = research_turn_path(study.directory, cycle, slot)
     packet = team_packet(study.plan, team, history, application, previous, turn, study.root)
     hold = experiment_budget(study.plan) + reasoning_budget(study.plan, team.protected_calls())
     outcome = role_turn(study, turn, reason, packet, hold, team_decoder(study.root, study.plan, team, history, application))
@@ -145,6 +147,9 @@ def team_decoder(root: Path, owner: StudyPlan, team: TeamState, history: dict, a
                 assert policy and policy.fixed_snapshot
                 for row in result['proposals']:
                     plan = RoundPlan.model_validate(row['plan'])
+                    if plan.round_id in history['rounds']:
+                        raise ToolValidationError(name, field='round.round_id', code='already_committed',
+                            message='Choose a new round ID. Previously committed rounds are immutable.')
                     if plan.round_id.startswith('repair-') or len(job_key(plan.round_id, recovery=True)) > 80:
                         raise ToolValidationError(name, field='round.round_id', code='campaign_round_id',
                             message='Choose a short, unique round ID of at most 54 characters outside the repair- prefix.')
@@ -232,12 +237,13 @@ def _implementation(study: 'Study', reason: CaseProvider, cycle: int, plan: Roun
     return seal
 
 
-def implementation_attempt(study: 'Study', plan: RoundPlan, *, recovery: bool) -> dict:
+def implementation_attempt(study: 'Study', plan: RoundPlan, *, recovery: bool,
+                           research_feedback: RfiHandler | None = None, feedback_budget: Budget = Budget()) -> dict:
     policy = study.plan.spec.rsi_study
     assert policy and policy.live and policy.live.campaign
     operation = RsiImplementationDispatch(stage='implementation', round_id=plan.round_id)
-    extra = reasoning_budget(study.plan, policy.live.campaign.review_requests)
-    return study.implement_rsi(operation, recovery=recovery, extra_protection=extra)
+    extra = reasoning_budget(study.plan, policy.live.campaign.review_requests) + feedback_budget
+    return study.implement_rsi(operation, recovery=recovery, extra_protection=extra, research_feedback=research_feedback)
 
 
 def prepare_coding_recovery(study: 'Study', plan: RoundPlan, initial: dict, review: dict | None) -> bool:
@@ -280,6 +286,18 @@ def recovery_feedback(root: Path, base: Path, round_id: str, initial: dict, revi
     if review:
         return ' '.join([review['rationale'], *review['discrepancies']])[:3500] if review['discrepancies'] else None
     implementation = initial['implementation']
+    exchange = latest_exchange(base, round_id)
+    if exchange and (implementation is None or implementation.get('rfi') is not None):
+        request, resolution = exchange
+        if (request['implementation'] == job_key(round_id)
+                and resolution.get('disposition') in ('clarify', 'investigate')):
+            from private_client_graph.rsi.contracts import RfiDecision
+
+            finding = request['finding']
+            supporting = '; '.join(f"{row['path']}:{row['line']}" for row in finding['evidence'])
+            return (f"Retained RFI: {finding['constraint']} (code: {supporting}).\n"
+                    + RfiDecision.model_validate(resolution).coding_message())[:3500]
+        return None
     if not implementation or implementation['disposition'] in ('passed', 'infrastructure_failed'):
         return None
     return (implementation.get('context_feedback') or
@@ -345,9 +363,10 @@ def _can_complete(study: 'Study', budget: Budget, seconds: int) -> bool:
             and study.plan.provider_capacity(deepseek=budget).fits(providers))
 
 
-def failed_cycle(round_id: str, incumbent: str) -> dict:
-    return {'round': round_id, 'state': 'operational_failure', 'incumbent': incumbent,
-            'hypothesis_disposition': 'untested'}
+def failed_cycle(round_id: str, incumbent: str, base: Path | None = None) -> dict:
+    unresolved = base is not None and unresolved_for_round(base, round_id)
+    status = 'specification_unresolved' if unresolved else 'operational_failure'
+    return {'round': round_id, 'state': status, 'incumbent': incumbent, 'hypothesis_disposition': 'untested'}
 
 
 def require_selection(base: Path, plan: RoundPlan) -> None:
