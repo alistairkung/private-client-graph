@@ -372,6 +372,7 @@ export function PCGEvaluationComparison({ left, right, scope, benchmark }: {
   benchmark: BenchmarkV4Comparison;
 }) {
   const [all, setAll] = useState(false);
+  const caveatId = useId();
   const load = useCallback((signal: AbortSignal) => compareEvaluations(left, right, signal), [left, right]);
   const { data, error, retry } = useRead(load);
   if (!data) return <ReadState error={error} retry={retry} />;
@@ -379,18 +380,20 @@ export function PCGEvaluationComparison({ left, right, scope, benchmark }: {
   const sealed = data.sealed_projection;
   const comparisonLeft = sealed ? { ...data.left, state: sealed.left_state } : data.left;
   const comparisonRight = sealed ? { ...data.right, state: sealed.right_state } : data.right;
+  const hasEvidenceCaveat = !data.comparable && !sealed;
   return (
     <>
       {sealed && <p role="status">This comparison uses the verified sealed canonical scores. Individual quotation diagnostics retain their original assessment contracts.</p>}
+      {hasEvidenceCaveat && <p id={caveatId}>{data.evaluator === null
+        ? "These Runs have different evidence-judge commitments. Their evidence scores are descriptive and evidence metric changes are unavailable."
+        : "Published evidence scores are descriptive while either assessment has warnings. Evidence metric changes require compatible, complete assessments."}</p>}
       <EvaluationComparisonTable left={comparisonLeft} right={comparisonRight} comparable={data.comparable || !!sealed}
-        pairedBounds={sealed?.paired_bounds ?? data.paired_bounds} sealed={sealed} scope={scope} benchmark={benchmark} />
+        pairedBounds={sealed?.paired_bounds ?? data.paired_bounds} sealed={sealed} scope={scope} benchmark={benchmark}
+        caveatId={hasEvidenceCaveat ? caveatId : undefined} />
       {[comparisonLeft, comparisonRight].map((side, index) => (
         <p key={side.run_id}>{index ? "Selected Run" : "Comparison Run"} · {stateLabels[side.state]}
           {side.evaluation_hold && ` · ${side.evaluation_hold.reason}`}</p>
       ))}
-      {!data.comparable && !sealed && <p>{data.evaluator === null
-        ? "These Runs have different evidence-judge commitments. Their evidence scores are descriptive and evidence metric changes are unavailable."
-        : "Published evidence scores are descriptive while either assessment has warnings. Evidence metric changes require compatible, complete assessments."}</p>}
       <button className="secondary" onClick={retry}>Refresh comparison</button>
       <Disclosure label="Evidence comparison diagnostics">
         {(data.left.reliability_policy || data.right.reliability_policy) && <p>
@@ -433,18 +436,19 @@ export function PCGEvaluationComparison({ left, right, scope, benchmark }: {
   );
 }
 
-function EvaluationComparisonTable({ left, right, comparable, pairedBounds, sealed, scope, benchmark }: {
+function EvaluationComparisonTable({ left, right, comparable, pairedBounds, sealed, scope, benchmark, caveatId }: {
   left: SemanticRunSummary; right: SemanticRunSummary; comparable: boolean;
   pairedBounds?: SemanticScoreBounds | null;
   sealed?: SealedSemanticProjection | null;
   scope: GraphScope; benchmark: BenchmarkV4Comparison;
+  caveatId?: string;
 }) {
   const leftGraph = scopedGraph(scope, benchmark.left, benchmark.left_quality, left.graph_f1);
   const rightGraph = scopedGraph(scope, benchmark.right, benchmark.right_quality, right.graph_f1);
   const comparisonMetrics = evaluationMetrics(scope, leftGraph, left);
   return (
     <div className="table-scroll semantic-metric-comparison">
-      <table>
+      <table aria-describedby={caveatId}>
         <caption>PCG Evaluation comparison</caption>
         <thead><tr>
           <th scope="col">Metric</th>

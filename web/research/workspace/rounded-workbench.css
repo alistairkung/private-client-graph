@@ -304,6 +304,7 @@ body:has(.rounded-workbench) .new-experiment { border-radius: 999px; }
   box-shadow: var(--workbench-shadow);
 }
 .rounded-workbench .case-evidence-disclosure > summary { font-size: 1.06rem; }
+.case-comparison-jump { margin-block-end: 0.5rem; }
 .benchmark-sample-explorer { padding-block: 0.5rem 1rem; }
 .sample-context {
   display: flex;

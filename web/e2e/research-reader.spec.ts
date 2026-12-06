@@ -24,3 +24,27 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
     await expect(highlight).toContainText(/Wrenhollow Settlement/i);
   });
 }
+
+test("an unavailable prediction still leads to Evidence and a verified comparison", async ({ page }) => {
+  await page.goto("/research-results");
+  await expect(page.getByText(/Evidence Completeness/, { exact: false }).first()).toBeVisible();
+  const cases = page.getByText("Cases & evidence", { exact: true });
+  await cases.press("Enter");
+  const unavailable = page.getByRole("region", { name: "Unavailable prediction" });
+  await expect(unavailable.getByRole("heading", { name: "Predicted graph unavailable" })).toBeVisible();
+  await expect(unavailable.getByText("The model response could not be read as relationship data.")).toBeVisible();
+  const expected = page.getByRole("region", { name: "Expected graph", exact: true });
+  await expect(expected).toBeVisible();
+  expect((await unavailable.boundingBox())!.y).toBeLessThan((await expected.boundingBox())!.y);
+  await unavailable.getByRole("button", { name: "Inspect expected relationships" }).press("Enter");
+  await expect(page.getByRole("region", { name: "Relationship list" })).toBeFocused();
+
+  const comparison = page.getByRole("combobox", { name: "Compare with verified Run" });
+  await expect(comparison).toBeEnabled();
+  await page.getByRole("button", { name: "Jump to Run comparison" }).press("Enter");
+  await expect(comparison).toBeFocused();
+  await comparison.selectOption({ label: "Run 6 · Hackathon Baseline" });
+  await expect(page.getByText(/Comparable benchmark scope/)).toBeVisible();
+  await expect(page.getByRole("table", { name: "PCG Evaluation comparison" })).toBeVisible();
+  await expect(cases.locator("..")).toHaveAttribute("open", "");
+});

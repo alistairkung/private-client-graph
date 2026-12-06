@@ -123,7 +123,7 @@ it("keeps an empty constructed prediction distinct from a missing relationship",
     .getByText("Graph constructed · 0 relationships")).toBeTruthy();
   expect(within(screen.getByRole("group", { name: "Relationship outcomes" }))
     .getByText(/Missing/)).toBeTruthy();
-  expect(screen.queryByText("Prediction unavailable")).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Predicted graph unavailable" })).toBeNull();
   fireEvent.click(screen.getByText("Graph options"));
   fireEvent.click(screen.getByRole("checkbox", { name: /Show isolated entities/ }));
   expect(within(screen.getByRole("region", { name: "Predicted graph" }))
@@ -146,11 +146,16 @@ it("shows only expected relationships and preserves their inspection on construc
   );
 
   const unavailable = screen.getByRole("region", { name: "Unavailable prediction" });
-  expect(unavailable).toHaveTextContent("Prediction unavailable");
-  expect(unavailable).toHaveTextContent("Candidate source quote failed validation.");
+  expect(within(unavailable).getByRole("heading", { name: "Predicted graph unavailable" })).toBeVisible();
+  expect(unavailable).toHaveTextContent("The extracted relationships did not pass graph validation.");
+  fireEvent.click(within(unavailable).getByText("Prediction diagnostics"));
+  expect(within(unavailable).getByText("Candidate source quote failed validation.")).toBeVisible();
   expect(screen.getByRole("button", { name: /Expected relationships/ })).toBeVisible();
   expect(screen.getAllByText("Expected").length).toBeGreaterThan(0);
   expect(screen.queryByRole("region", { name: "Predicted graph" })).toBeNull();
+  fireEvent.click(within(unavailable).getByRole("button", { name: "Inspect expected relationships" }));
+  expect(screen.getByRole("region", { name: "Relationship list" })).toBeVisible();
+  fireEvent.click(within(screen.getByRole("group", { name: "Comparison view" })).getByRole("button", { name: "Graphs" }));
   fireEvent.click(within(screen.getByRole("region", { name: "Expected graph" }))
     .getByRole("button", { name: /parent_of · expected/ }));
   expect(screen.getByText("Evidence for Ada · parent_of · Bela")).toBeTruthy();
