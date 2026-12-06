@@ -308,7 +308,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
             prediction=SourcedExtractionResult.model_validate({'relationships': rows}), outcome='scored',
             exchanges=(Exchange(request=body, response=reply, disposition='substituted'),))
 
-    def dispatch(request):
+    def send_provider(request):
         if request.url.host != 'openrouter.ai':
             return deepseek(request)
         assert frontier and request.headers['Authorization'] == 'Bearer substituted-openrouter'
@@ -327,7 +327,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
             frames.append('data: ' + json.dumps(frame))
         return httpx.Response(200, content='\n\n'.join([*frames, 'data: [DONE]']) + '\n\n')
 
-    monkeypatch.setattr(cli.httpx, 'HTTPTransport', lambda **_: httpx.MockTransport(dispatch))
+    monkeypatch.setattr(cli.httpx, 'HTTPTransport', lambda **_: httpx.MockTransport(send_provider))
     monkeypatch.setattr(rsi_live_graphs, 'execute', graph)
     command = Namespace(action='run', root=root, env_file=env_file)
     if runner == 'langgraph' and scenario == 'adapt':
