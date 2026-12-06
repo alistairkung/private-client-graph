@@ -188,30 +188,44 @@ def test_late_registration_recovers_only_the_requested_closure(tmp_path):
     assert next_publication(tmp_path, watch, now)[0] == other
 
 
-def test_watcher_retries_a_closure_until_the_destination_accepts_it(tmp_path, monkeypatch):
+def test_watcher_retries_delivery_and_retains_the_accepted_terminal_snapshot(tmp_path, monkeypatch):
     now = datetime.now(timezone.utc)
     root, _ = _study(tmp_path, "rsi-starter-architecture-discovery-20261206", now - timedelta(minutes=2),
                      terminal=now - timedelta(minutes=1))
+    archive = root.parent.parent / "operator" / "opencode-observatory-terminal.json"
+    archive.parent.mkdir(mode=0o700)
+    before = set(root.rglob("*"))
     monkeypatch.setenv("PCG_OBSERVATORY_PUBLISH_TOKEN", "test-token" * 4)
     app = FastAPI()
     app.include_router(observatory_router())
     receiving_app = TestClient(app)
     route = "/api/observatory/live"
     monkeypatch.setattr("sys.argv", ["publisher", "--watch", str(tmp_path), "--register-root", str(root),
-                                   "https://observatory.example"])
+                                   "--terminal-archive", str(archive), "https://observatory.example"])
     client = Mock()
     client.post.side_effect = AssertionError("The publisher must not dispatch provider requests")
     attempts = []
+    writes = []
+    write_json_once = publisher.write_json_once
+
+    def save(path, payload):
+        assert path == archive
+        assert receiving_app.get(route).json() == payload
+        writes.append(payload)
+        if len(writes) == 1:
+            raise OSError("Substituted operator storage failure")
+        write_json_once(path, payload)
 
     def put(url, *, headers, content):
         assert url == f"https://observatory.example{route}"
+        assert not archive.exists()
         attempts.append(json.loads(content))
         if len(attempts) == 1:
             return httpx.Response(503, request=httpx.Request("PUT", url))
         return receiving_app.put(route, headers=headers, content=content)
 
     def sleep(_):
-        if len(attempts) == 2:
+        if archive.exists():
             raise InterruptedError
 
     client.put.side_effect = put
@@ -219,11 +233,38 @@ def test_watcher_retries_a_closure_until_the_destination_accepts_it(tmp_path, mo
     client_context.__enter__.return_value = client
     monkeypatch.setattr(publisher.httpx, "Client", Mock(return_value=client_context))
     monkeypatch.setattr(publisher.time, "sleep", sleep)
+    with monkeypatch.context() as retry:
+        retry.setattr(publisher, "write_json_once", save)
+        with pytest.raises(InterruptedError):
+            publisher.main()
 
-    with pytest.raises(InterruptedError):
-        publisher.main()
     assert [snapshot["state"] for snapshot in attempts] == ["closed", "closed"]
     assert all(snapshot["resources"]["requests"] == 0 for snapshot in attempts)
     received = receiving_app.get(route).json()
     assert received["state"] == "closed"
     assert received["events"][-1]["code"] == "closed"
+    assert writes == [received, received]
+    assert json.loads(archive.read_bytes()) == received
+    assert archive.stat().st_mode & 0o077 == 0
+    assert set(root.rglob("*")) == before
+
+    # A retry after a restart has a later publish timestamp, but the same closure.
+    later = publisher.PublicTelemetry.model_validate(received).model_copy(
+        update={"observed_at": now + timedelta(seconds=1)},
+    )
+    publisher._retain_terminal(archive, later)
+    assert json.loads(archive.read_bytes()) == received
+
+
+def test_terminal_archive_destination_cannot_be_in_the_study(tmp_path, monkeypatch, capsys):
+    root, _ = _study(tmp_path, "rsi-starter-architecture-discovery-20261206", datetime.now(timezone.utc))
+    archive = root / "observatory-terminal.json"
+    monkeypatch.setattr("sys.argv", ["publisher", "--watch", str(tmp_path), "--register-root", str(root),
+                                   "--terminal-archive", str(archive), "https://observatory.example"])
+
+    with pytest.raises(SystemExit) as exit_error:
+        publisher.main()
+
+    assert exit_error.value.code == 2
+    assert "campaign operator directory" in capsys.readouterr().err
+    assert not archive.exists()
