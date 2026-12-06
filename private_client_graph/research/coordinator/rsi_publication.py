@@ -18,9 +18,11 @@ from private_client_graph.rsi.git_store import git
 from .rsi_campaign_turn import research_turn_path
 
 _STARTER = '7268b5597bca2fb100d570588683e17edb18b69b'
+_ENRICHED_STARTER = '180715d39eaeb54dc436aac6ede8b6bebaa096d4'
 _HACKATHON = '718b66243a584b9af931bc4846e289cab2a708ae'
 _DESTINATIONS = {
     _STARTER: 'alistairkung/private-client-graph-starter',
+    _ENRICHED_STARTER: 'alistairkung/private-client-graph-starter',
     _HACKATHON: 'alistairkung/private-client-graph-rsi',
 }
 _PROTECTED_ID = re.compile(r'(?<![0-9a-f])[0-9a-f]{32,64}(?![0-9a-f])', re.IGNORECASE)
@@ -73,7 +75,7 @@ class Campaign:
         if Path(policy['live']['campaign']['root']) != root or policy.get('fixture'):
             raise ValueError('Publish only an owner-authorized, real RSI campaign root')
         destination = _DESTINATIONS.get(policy['baseline'])
-        if destination is None or (policy['baseline'] == _STARTER
+        if destination is None or (policy['baseline'] in (_STARTER, _ENRICHED_STARTER)
                                     and policy.get('starting_architecture') != 'owner-sealed-v1'):
             raise ValueError('No private publication repository is authorized for this starting architecture')
         admissions = {file.parent.name: read_record(file)

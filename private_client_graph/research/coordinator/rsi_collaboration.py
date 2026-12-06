@@ -35,6 +35,7 @@ def _grant(owner: StudyPlan, inquiry: dict) -> RsiImplementationGrant:
     request = ImplementationRequest(
         parent=inquiry['parent'], intervention=inquiry['specification'], acceptance=tuple(inquiry['acceptance']),
         investigation=True, investigation_question=inquiry['question'], expanded_context=True, research_feedback=True,
+        research_mode=policy.research_mode,
         model='rsi/deepseek-v4-pro', harness=policy.coding_harness, coding_profile='native-v1',
         coding_request_limit=terms.investigation_requests,
         resources=CodingResources(seconds=terms.investigation_seconds, substituted_calls=0),

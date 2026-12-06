@@ -137,7 +137,9 @@ def replay_team_progress(root: Path, owner: StudyPlan, base: Path, cycle: int, h
                          used_turns: set[Path]) -> tuple[TeamState, dict, int]:
     policy = owner.spec.rsi_study
     assert policy and policy.live and policy.live.campaign
-    application = read_record(base / 'brief.json')
+    from .context import retained_brief
+
+    application = retained_brief(base / 'brief.json', policy)
     team = TeamState(policy.live.campaign.team, transport_recovery=True,
                      investigation_limit=policy.collaboration.investigations_per_round if policy.collaboration else 0)
     previous: dict = {}

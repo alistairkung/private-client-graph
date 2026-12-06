@@ -89,6 +89,12 @@ class Resources(CodingResources):
 # The opt-in profile reuses the context and compaction settings verified by the live pilot.
 CodingProfile = Literal['compacting-v1', 'progress-v1', 'progress-v2', 'native-v1']
 CodingHarness = Literal['opencode', 'deep-agents']
+ResearchMode = Literal['architecture-optimization-v1', 'architecture-discovery-v1']
+DISCOVERY_CODING_GUIDANCE = (
+    'Use README.md and the sealed product, domain and Evaluation briefing in docs/research-brief.md, '
+    'docs/domain.md and docs/evaluation.md. Work from the committed intervention and the public application contract. '
+    'Develop and verify a plan proportionate to the work. Use an RFI when an architectural finding requires a decision.'
+)
 FRONTIER_CODING_MODEL = 'anthropic/claude-opus-5.5'
 CODING_CONTEXT = 24_576
 CODING_CONTEXT_INPUT = 14_336
@@ -114,6 +120,7 @@ class ImplementationRequest(Contract):
     recovery_feedback: Text | None = Field(default=None, exclude_if=lambda value: value is None)
     coding_profile: CodingProfile | None = Field(default=None, exclude_if=lambda value: value is None)
     research_feedback: bool = Field(default=False, exclude_if=lambda value: not value)
+    research_mode: ResearchMode | None = Field(default=None, exclude_if=lambda value: value is None)
     expanded_context: bool = Field(default=False, exclude_if=lambda value: not value)
     investigation: bool = Field(default=False, exclude_if=lambda value: not value)
     investigation_question: RfiText | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -129,6 +136,8 @@ class ImplementationRequest(Contract):
             raise ValueError('Only native-v1 admits longer coding windows')
         if self.harness == 'deep-agents' and (self.coding_profile != 'native-v1' or self.continuation):
             raise ValueError('Deep Agents requires one session with the native-v1 accounting envelope')
+        if self.research_mode == 'architecture-discovery-v1' and not self.expanded_context:
+            raise ValueError('Discovery coding requires the native collaborative context')
         if self.research_feedback and self.coding_profile != 'native-v1':
             raise ValueError('Research feedback requires native-v1 coding')
         if self.expanded_context and not self.research_feedback:

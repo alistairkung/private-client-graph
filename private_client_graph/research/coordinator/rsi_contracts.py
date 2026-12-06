@@ -11,7 +11,7 @@ from private_client_graph.research.benchmark_v5.protected_rsi import BaselineRec
 from private_client_graph.rsi.contracts import (
     CODING_CALLS, EXPANDED_CODING_CALLS, EXPANDED_CODING_SECONDS, FRONTIER_CODING_MODEL, LEGACY_CODING_SECONDS,
     NATIVE_CODING_CALLS, NATIVE_CODING_SECONDS, CodingHarness, CodingProfile, Commit, Digest, Disposition,
-    ArchitectureFinding, ImplementationRequest, ImplementationRfi,
+    ArchitectureFinding, ImplementationRequest, ImplementationRfi, ResearchMode,
 )
 from private_client_graph.rsi.execution import Observation
 from private_client_graph.rsi.live_authority import allowance
@@ -342,6 +342,7 @@ class RsiStudyPolicy(Contract):
     baseline: Commit = HACKATHON_BASELINE
     baseline_tree: Commit
     starting_architecture: Literal['owner-sealed-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
+    research_mode: ResearchMode | None = Field(default=None, exclude_if=lambda value: value is None)
     image: Digest
     regression_tests: int = Field(ge=1)
     standing: StandingRequirements
@@ -382,6 +383,9 @@ class RsiStudyPolicy(Contract):
         if self.implementation_attempts > allowance('coding', self.coding_profile,
                                                     expanded_context=self.collaboration is not None).calls:
             raise ValueError('The implementation attempt ceiling exceeds its coding profile')
+        if self.is_architecture_discovery and (not self.starting_architecture or not self.collaboration
+                or self.collaboration.architecture_readiness != 'advisory-v1'):
+            raise ValueError('Architecture discovery requires a fresh owner-sealed collaborative campaign with advisory inquiry')
         if self.baseline != HACKATHON_BASELINE and not (self.fixture or self.starting_architecture):
             raise ValueError('A genuine RSI study must start at the sealed Hackathon Baseline or an owner-authorized seal')
         if self.starting_architecture and (self.fixture or not self.live or not self.live.campaign
@@ -392,6 +396,10 @@ class RsiStudyPolicy(Contract):
         if self.live is not None and (self.fixture or self.mode != 'fixed'):
             raise ValueError('Live fixed authority requires the genuine sealed fixed-benchmark study')
         return self
+
+    @property
+    def is_architecture_discovery(self) -> bool:
+        return self.research_mode == 'architecture-discovery-v1'
 
     @property
     def uses_frontier_coding(self) -> bool:

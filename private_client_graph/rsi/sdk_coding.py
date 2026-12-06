@@ -28,7 +28,7 @@ from typing import Annotated
 from private_client_graph.research.artifacts import BudgetExceeded
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError
 
-from .contracts import ArchitectureFinding, ImplementationRequest, ImplementationRfi
+from .contracts import ArchitectureFinding, DISCOVERY_CODING_GUIDANCE, ImplementationRequest, ImplementationRfi
 from .deepseek_relay import URL, CodingContextOverflow, constrained_request
 from .opencode import CodingRun, LiveCompletion, _stream, _workspace_revision
 from .rfi import AskResearch
@@ -319,6 +319,7 @@ class _SyncOnlyTransport(httpx.AsyncBaseTransport):
 
 
 def _brief(request: ImplementationRequest) -> str:
+    discovery = f'\n{DISCOVERY_CODING_GUIDANCE}' if request.research_mode == 'architecture-discovery-v1' else ''
     if request.investigation:
         return ('Read-only architecture investigation. Examine code and tests for contradictions, unsupported causal '
                 'assumptions, and interfaces that would have to change. Use request_information to report evidence, '
@@ -326,7 +327,7 @@ def _brief(request: ImplementationRequest) -> str:
                 'specific enough to implement. No workspace changes are authorized.\n'
                 f'Draft: {request.intervention}\n'
                 f'Acceptance: {chr(10).join(request.acceptance)}\n'
-                f'Architectural question: {request.investigation_question}')
+                f'Architectural question: {request.investigation_question}{discovery}')
     criteria = '\n'.join(request.acceptance)
     scope = ', '.join(request.allowed_paths) if request.allowed_paths else request.edit_scope or 'candidate application scope'
     feedback = ('Use request_information for ambiguity, architectural constraints, missing capabilities or '
@@ -344,7 +345,7 @@ def _brief(request: ImplementationRequest) -> str:
             'faithful change. Use verify_workspace to inspect the tracked workspace difference. '
             f'{test_guidance}'
             f'{feedback}'
-            'Independent admission and Evaluation happen outside this coding session.')
+            f'Independent admission and Evaluation happen outside this coding session.{discovery}')
 
 
 def _text_packet(content: bytes) -> dict:

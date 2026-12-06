@@ -1,7 +1,7 @@
 """Bounded Coordinator views of the repository and approved development artifacts."""
 
 from copy import deepcopy
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 import subprocess
 from typing import Any
 
@@ -10,7 +10,7 @@ from pydantic import Field
 from private_client_graph.research.benchmark_v5.providers import Packet, input_fits, packet_wire_input
 from private_client_graph.research.benchmark_v5.retained_case import case_with_custody
 from private_client_graph.research.benchmark_v5.contracts import CaseResult, Contract, Key
-from private_client_graph.research.benchmark_v5.storage import put_record, read_record
+from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, put_record, read_record
 
 from private_client_graph.research.benchmark_v5.snapshot import load_cases
 from private_client_graph.rsi.git_store import git
@@ -18,8 +18,9 @@ from private_client_graph.rsi.git_store import git
 from .authority import REPOSITORY
 from .contracts import Cohort, InspectDocument, RoundRef, Slot
 from .history import inspect_retained_history
-from .rsi_contracts import FixedCase
+from .rsi_contracts import FixedCase, RsiStudyPolicy
 from .rsi_diagnostics import case_failure_evidence
+from .rsi_discovery import DOCUMENTS, sealed_brief
 from .rsi_rounds import admitted_runtime
 from .study import Study
 from .tool_feedback import ToolValidationError
@@ -55,8 +56,12 @@ class InspectRound(RoundRef):
 
 def brief(study: Study) -> dict:
     path = study.directory / 'brief.json'
+    policy = study.plan.spec.rsi_study
+    if policy and policy.is_architecture_discovery:
+        if not path.exists():
+            put_record(path, _discovery_application(policy))
+        return retained_brief(path, policy)
     if not path.exists():
-        policy = study.plan.spec.rsi_study
         references = {}
         for name in (_RSI_BRIEF if policy is not None else BRIEF):
             try:
@@ -67,17 +72,30 @@ def brief(study: Study) -> dict:
                 continue
             references[name] = text[:1100]
         if policy is not None:
-            put_record(path, {'revision': policy.baseline, 'references': references, 'guidance': _RSI_CONTEXT,
-                              'application_paths': _application_paths(study, policy.baseline)})
+            application = {'revision': policy.baseline, 'references': references, 'guidance': _RSI_CONTEXT,
+                           'application_paths': _application_paths(policy, policy.baseline)}
+            put_record(path, application)
         else:
             history = [run.model_dump(mode='json', exclude={'root', 'custody'}) for run in study.plan.spec.approved_history]
             put_record(path, {'revision': study.plan.revision, 'references': references, 'approved_history': history})
     return read_record(path)
 
 
-def _application_paths(study: Study, revision: str) -> list[str]:
-    policy = study.plan.spec.rsi_study
-    assert policy is not None
+def retained_brief(path: Path, policy: RsiStudyPolicy) -> dict:
+    application = read_record(path)
+    if policy.is_architecture_discovery and application != _discovery_application(policy):
+        raise JournalIntegrityError('The retained discovery briefing differs from the owner-sealed starter')
+    return application
+
+
+def _discovery_application(policy: RsiStudyPolicy) -> dict:
+    reference = {name: git(policy.repository, 'show', f'{policy.baseline}:{name}').decode()[:1100] for name in _RSI_BRIEF}
+    return {'revision': policy.baseline, 'references': reference, 'guidance': _RSI_CONTEXT,
+            'application_paths': _application_paths(policy, policy.baseline),
+            'domain_briefing': sealed_brief(policy), 'domain_documents': DOCUMENTS}
+
+
+def _application_paths(policy: RsiStudyPolicy, revision: str) -> list[str]:
     paths = git(policy.repository, 'ls-tree', '-r', '--name-only', '-z', revision, '--',
                 'README.md', 'private_client_graph', 'docs').decode().split('\0')
     return [path for path in paths if path.endswith(('.md', '.py'))][:80]

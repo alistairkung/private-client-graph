@@ -45,13 +45,17 @@ def _write(packet):
 '''
 
 
-def _owner_grant(tmp_path):
+def _owner_grant(tmp_path, *, documents=None):
     repository = tmp_path / 'candidate'
     repository.mkdir()
     git(repository, 'init', '--quiet')
     entry = repository / ENTRY
     entry.parent.mkdir()
     entry.write_bytes(_BASELINE_ENTRY)
+    for name, content in (documents or {}).items():
+        path = repository / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
     git(repository, 'add', '.')
     git(repository, 'commit', '--quiet', '-m', 'baseline')
     parent = git(repository, 'rev-parse', 'HEAD').decode().strip()
@@ -71,14 +75,15 @@ def _no_provider(_):
 
 
 def _stubs(monkeypatch, *, after_delivery=lambda: None, development=0, regression=3, acceptance=True,
-           edits=None, model='deepseek-v4-pro'):
+           edits=None, model='deepseek-v4-pro', documents=None):
     changes = {_APPLICATION: b'VALUE = "synthetic"\n', 'tests/test_new_stage.py': b'def test_new(): pass\n'}
     if edits is not None:
         changes = edits
 
     class Sandbox:
         def archive(self, destination):
-            snapshot = {ENTRY: _BASELINE_ENTRY, **changes}
+            briefing = {name: content.encode() for name, content in (documents or {}).items()}
+            snapshot = {ENTRY: _BASELINE_ENTRY, **briefing, **changes}
             with tarfile.open(destination, 'w') as archive:
                 for path, content in snapshot.items():
                     info = tarfile.TarInfo(path)
