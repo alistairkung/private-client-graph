@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 from typing import Literal
@@ -138,6 +139,8 @@ class StudySpec(Contract):
                                     or self.standalone_execution or self.standalone_tools or self.precommitment
                                     or self.provider_limits != ProviderLimits(deepseek=self.max_usd)):
             raise ValueError('Coding-only authority requires a single implementation and DeepSeek-only limits')
+        if self.rsi_implementation and self.rsi_implementation.request.expanded_context:
+            raise ValueError('Expanded coding is authorized only inside a collaborative campaign')
         if self.rsi_implementation and not self.coding_only_root and (
                 self.rsi_implementation.attempts > CODING_CALLS
                 or self.rsi_implementation.request.resources.seconds > LEGACY_CODING_SECONDS):
@@ -385,7 +388,7 @@ def _verify_rsi_study_budget(plan: StudyPlan) -> None:
     policy = plan.spec.rsi_study
     provider_limits = plan.spec.provider_limits
     assert policy is not None and provider_limits is not None
-    implementation = implementation_budget(policy.implementation_attempts, policy.coding_profile)
+    implementation = study_implementation_budget(policy)
     selection = Budget(attempts=1, usd=plan.route.reservation)
     reasoning = selection + plan.interpretation
     required = implementation
@@ -409,9 +412,11 @@ def _verify_rsi_study_budget(plan: StudyPlan) -> None:
         else:
             required += (semantic if policy.live.baseline_recovery else arm) + arm
         if policy.live.campaign:
-            from .rsi_campaign_budget import research_calls, verify_campaign_terms
+            from .rsi_campaign_budget import investigation_budget, research_calls, verify_campaign_terms
 
             verify_campaign_terms(plan)
+            if policy.collaboration:
+                required += investigation_budget(plan, policy.collaboration.investigations_per_round)
             count = research_calls(plan) + policy.live.campaign.review_requests
             reasoning = plan.interpretation + Budget(attempts=count, usd=count * plan.route.reservation)
         if policy.live.decision_continuation is not None:
@@ -618,17 +623,17 @@ def available(root: Path, plan: StudyPlan) -> Budget:
     ledger = study_ledger(root)
     with task_lock(ledger):
         if plan.spec.provider_limits is not None:
-            _check_reserved_authority(ledger, plan)
+            _check_reserved_authority(root, ledger, plan)
             _verify_settlements(root, ledger)
         committed = _committed(ledger)
         return Budget(attempts=max(0, plan.spec.attempts - committed.attempts),
                       usd=max(Decimal(0), plan.spec.max_usd - committed.usd))
 
 
-OperationKind = Literal['case', 'evaluation', 'reasoning', 'recorded_rsi', 'rsi_implementation', 'rsi_graph']
+OperationKind = Literal['case', 'evaluation', 'reasoning', 'recorded_rsi', 'rsi_implementation', 'rsi_investigation', 'rsi_graph']
 OPERATION_PROVIDER: dict[OperationKind, ProviderName | None] = {
     'case': 'openrouter', 'reasoning': None,
-    'evaluation': 'deepseek', 'rsi_implementation': 'deepseek', 'rsi_graph': 'deepseek', 'recorded_rsi': None,
+    'evaluation': 'deepseek', 'rsi_implementation': 'deepseek', 'rsi_investigation': 'deepseek', 'rsi_graph': 'deepseek', 'recorded_rsi': None,
 }
 RSI_IMPLEMENTATION = 'rsi-live-implementation'
 
@@ -642,7 +647,7 @@ def provider_available(root: Path, plan: StudyPlan) -> ProviderLimits | None:
         return None
     ledger = study_ledger(root)
     with task_lock(ledger):
-        _check_reserved_authority(ledger, plan)
+        _check_reserved_authority(root, ledger, plan)
         _verify_settlements(root, ledger)
         return _provider_remaining(plan.spec.provider_limits, ledger)
 
@@ -657,6 +662,12 @@ def _provider_remaining(limits: ProviderLimits, ledger: Path) -> ProviderLimits:
 
 def implementation_budget(attempts: int, profile: CodingProfile | None = None) -> Budget:
     return Budget(attempts=attempts, usd=attempts * allowance('coding', profile).reserve_usd)
+
+
+def study_implementation_budget(policy: RsiStudyPolicy) -> Budget:
+    if policy.collaboration is not None:
+        return Budget(attempts=policy.implementation_attempts, usd=policy.collaboration.coding_usd)
+    return implementation_budget(policy.implementation_attempts, policy.coding_profile)
 
 
 def graph_budget(attempts: int) -> Budget:
@@ -675,6 +686,10 @@ def reserve_capacity(root: Path, key: str, digest: str, bound: Budget, *,
         base = ledger / 'coordinator'
         if kind == 'rsi_implementation' and plan.spec.rsi_study:
             _verify_rsi_round_authority(base, plan, key, digest)
+        if kind == 'rsi_investigation':
+            from .rsi_collaboration import verify_investigation_authority
+
+            verify_investigation_authority(root, base, plan, key, digest)
         path = base / 'capacity' / f'{key}.json'
         policy = plan.spec.rsi_study
         decision = policy.live.decision_continuation if policy is not None and policy.live else None
@@ -691,7 +706,7 @@ def reserve_capacity(root: Path, key: str, digest: str, bound: Budget, *,
         if (protected_providers is not None
                 and protected_providers.deepseek + protected_providers.openrouter > protected.usd):
             raise CapacityError('Protected provider amounts must fit the protected study amount')
-        _check_reserved_authority(ledger, plan)
+        _check_reserved_authority(root, ledger, plan)
         if path.exists():
             retained = read_record(path)
             if any(retained.get(field) != value for field, value in hold.items()):
@@ -739,11 +754,16 @@ def _check_operation(plan: StudyPlan, kind: OperationKind, key: str, bound: Budg
             from .rsi_rounds import job_round
 
             job_round(key, study)
-            exact = implementation_budget(study.implementation_attempts, study.coding_profile)
+            exact = study_implementation_budget(study)
         else:
             raise CapacityError('RSI implementation requires an owner-approved study or individual grant')
         if bound != exact:
             raise CapacityError('RSI implementation requires the exact owner-approved capacity')
+    if kind == 'rsi_investigation':
+        collaboration = policy.collaboration if policy else None
+        if (collaboration is None or not re.fullmatch(r'rsi-investigation-[0-9]{6}', key)
+                or bound != Budget(attempts=collaboration.investigation_requests, usd=collaboration.investigation_usd)):
+            raise CapacityError('Architecture investigation requires explicit read-only campaign authority')
     if kind == 'rsi_graph':
         policy = plan.spec.rsi_study
         if (policy is None or policy.live is None or not key.startswith('rsi-graph-')
@@ -933,7 +953,7 @@ def _native_charge(ledger: Path, key: str, kind: Literal['case', 'evaluation']) 
 
 def _verify_provider_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Budget) -> None:
     kind = hold['kind']
-    if kind in {'case', 'evaluation', 'rsi_implementation', 'rsi_graph'}:
+    if kind in {'case', 'evaluation', 'rsi_implementation', 'rsi_investigation', 'rsi_graph'}:
         rows = _operation_reservations(ledger, key, kind)
         if used.attempts != len(rows):
             raise JournalIntegrityError('Provider settlement differs from the shared attempt inventory')
@@ -957,7 +977,16 @@ def _verify_provider_settlement(root: Path, ledger: Path, key: str, hold: dict, 
             standalone, study = plan.spec.rsi_implementation, plan.spec.rsi_study
             profile = (standalone.request.coding_profile if standalone is not None
                        else study.coding_profile if study is not None else None)
-            expected = implementation_budget(len(rows), profile)
+            if study is not None and study.collaboration is not None:
+                base = ledger / 'coordinator'
+                if not rows and not (base / key / 'request.json').exists():
+                    expected = Budget()
+                else:
+                    from .rsi_implementation import verified_coding_charge
+
+                    expected = verified_coding_charge(root, base, plan, key)
+            else:
+                expected = implementation_budget(len(rows), profile)
         if used != expected:
             raise JournalIntegrityError('Provider settlement differs from the verified charge')
     elif kind == 'reasoning':
@@ -1020,7 +1049,7 @@ def _operation_authorization(ledger: Path, key: str, kind: str) -> str | None:
         return f'v5-{native_operation_identity(kind, key)}'
     if kind == 'evaluation':
         return f'{native_operation_identity(kind, key)}-v5-authorized'
-    if kind in {'reasoning', 'rsi_implementation', 'rsi_graph'}:
+    if kind in {'reasoning', 'rsi_implementation', 'rsi_investigation', 'rsi_graph'}:
         path = base / 'reason-authority.json' if kind == 'reasoning' else base / key / 'authority.json'
         return read_record(path)['authorization'] if path.exists() else None
     return None
@@ -1106,7 +1135,7 @@ def _verify_settlements(root: Path, ledger: Path) -> None:
 def verify_capacity(root: Path, plan: StudyPlan, *, terminal: bool) -> None:
     ledger = study_ledger(root)
     with task_lock(ledger):
-        _check_reserved_authority(ledger, plan)
+        _check_reserved_authority(root, ledger, plan)
         _verify_settlements(root, ledger)
         limits = plan.spec.provider_limits
         if limits is not None:
@@ -1119,7 +1148,7 @@ def verify_capacity(root: Path, plan: StudyPlan, *, terminal: bool) -> None:
             raise JournalIntegrityError('Terminal study has unreconciled capacity commitments')
 
 
-def _check_reserved_authority(ledger: Path, plan: StudyPlan) -> None:
+def _check_reserved_authority(root: Path, ledger: Path, plan: StudyPlan) -> None:
     base = ledger / 'coordinator'
     parent_reason = base / 'reason-authority.json'
     reason = read_record(parent_reason)['authorization'] if parent_reason.exists() else None
@@ -1149,6 +1178,11 @@ def _check_reserved_authority(ledger: Path, plan: StudyPlan) -> None:
             reason_keys.add(path.stem)
         if kind == 'rsi_implementation' and plan.spec.rsi_study:
             _verify_rsi_round_authority(base, plan, path.stem, entry['digest'])
+        if kind == 'rsi_investigation':
+            from .rsi_collaboration import verify_investigation_authority
+
+            _check_operation(plan, kind, path.stem, Budget.model_validate(entry['bound']))
+            verify_investigation_authority(root, base, plan, path.stem, entry['digest'])
         authority = _operation_authorization(ledger, path.stem, kind)
         if authority is not None:
             allowed.add(authority)
@@ -1179,7 +1213,7 @@ def release_unused_capacity(root: Path) -> None:
             if kind == 'reasoning' and rows:
                 put_record(target, entry['bound'])
                 continue
-            if kind == 'rsi_implementation' and ((base / path.stem / 'request.json').exists() or rows):
+            if kind in ('rsi_implementation', 'rsi_investigation') and ((base / path.stem / 'request.json').exists() or rows):
                 raise JournalIntegrityError('Terminal study has an unreconciled RSI implementation')
             if rows:
                 raise JournalIntegrityError('Terminal study has an unreconciled native reservation')

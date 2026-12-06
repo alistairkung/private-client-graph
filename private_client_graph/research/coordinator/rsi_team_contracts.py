@@ -6,6 +6,8 @@ from pydantic import AfterValidator, Field, model_validator
 
 from private_client_graph.research.benchmark_v5.contracts import Contract, Key
 
+from private_client_graph.rsi.contracts import RfiText
+
 from .contracts import RsiRoundArguments
 
 
@@ -70,11 +72,19 @@ class RetainedProposal(_Proposal):
     round_id: Key
 
 
+class ImplementationMilestone(Contract):
+    objective: Statement
+    components_and_dependencies: Statement
+    completion_and_verification: Statement
+
+
 class NewProposal(_Proposal):
     kind: Literal['new']
     round: RsiRoundArguments
     inconclusive_if: Statement
     operational_guardrails: Statement
+    architectural_decisions: tuple[Statement, ...] = Field(default=(), max_length=5, exclude_if=lambda value: not value)
+    milestones: tuple[ImplementationMilestone, ...] = Field(default=(), max_length=5, exclude_if=lambda value: not value)
 
 
 Proposal = RetainedProposal | NewProposal
@@ -97,6 +107,11 @@ class TeamRevision(Contract):
     role: Literal['analyst', 'designer']
     question: Statement
     evidence: Evidence
+
+
+class ArchitectureInquiry(Contract):
+    proposal_id: Key
+    question: RfiText
 
 
 class CoordinatorDecision(Contract):

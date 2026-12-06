@@ -102,11 +102,11 @@ class Sandbox:
                                 stdout=subprocess.PIPE, stderr=stderr)
 
     def run(self, *command: str, deadline: float, env: dict[str, str] | None = None,
-            stop: Event | None = None) -> ProcessResult:
+            stop: Event | None = None, output_limit: int = _OUTPUT_LIMIT) -> ProcessResult:
         output = bytearray()
         with self.exec(*command, env=env) as process:
             assert process.stdout is not None
-            pipe = Pipe(process.stdout, deadline, stop=stop)
+            pipe = Pipe(process.stdout, deadline, limit=output_limit, stop=stop)
             try:
                 while chunk := pipe.read():
                     output.extend(chunk)
@@ -145,11 +145,16 @@ def resolve_image(image: str) -> str:
 
 
 @contextmanager
-def isolated(repository: Path, commit: str, image: str, *, model_assets: StagedModelAssets | None = None):
+def isolated(repository: Path, commit: str, image: str, *, model_assets: StagedModelAssets | None = None,
+             read_only: bool = False):
     name = 'pcg-rsi-' + uuid4().hex
     with TemporaryDirectory(prefix='rsi-sandbox-') as folder:
         checkout = Path(folder) / 'checkout'
         stage(repository, commit, checkout)
+        work_mount = (['--mount', f'type=bind,src={checkout},dst=/work/repo,readonly'] if read_only
+                      else ['--tmpfs=/work:rw,exec,nosuid,nodev,size=32m,mode=1777'])
+        initialize = ('mkdir /tmp/rsi-home' if read_only
+                      else 'mkdir /tmp/rsi-home /work/repo; cp -R /seed/. /work/repo')
         assets_mount = []
         if model_assets is not None:
             assets_mount = ['--mount', f'type=bind,src={model_assets.directory},dst=/rsi-model-assets,readonly']
@@ -159,12 +164,11 @@ def isolated(repository: Path, commit: str, image: str, *, model_assets: StagedM
                 '--network=none', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges',
                 '--user=10001:10001', '--log-driver=none', '--memory=1024m', '--cpus=2', '--pids-limit=128',
                 '--env=PYTHONPATH=/work/repo',
-                '--tmpfs=/work:rw,exec,nosuid,nodev,size=32m,mode=1777',
+                *work_mount,
                 '--tmpfs=/tmp:rw,exec,nosuid,nodev,size=96m,mode=1777',
                 '--mount', f'type=bind,src={checkout},dst=/seed,readonly', *assets_mount,
                 image, 'sh', '-ec',
-                'mkdir /tmp/rsi-home /work/repo; cp -R /seed/. /work/repo; '
-                'touch /tmp/rsi-ready; exec sleep infinity',
+                initialize + '; touch /tmp/rsi-ready; exec sleep infinity',
             ], check=True, capture_output=True, timeout=25)
             deadline = monotonic() + 5
             while monotonic() < deadline:

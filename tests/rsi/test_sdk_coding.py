@@ -46,10 +46,13 @@ def _call(name, **arguments):
     return {'tool_calls': [{'name': name, 'arguments': arguments}]}
 
 
-def test_sdk_compacts_then_verifies_a_scoped_edit_without_synthetic_tools(tmp_path, monkeypatch):
+@pytest.mark.parametrize('expanded', [False, True])
+def test_sdk_compacts_then_verifies_a_scoped_edit_without_synthetic_tools(tmp_path, monkeypatch, expanded):
     request = _request(tmp_path)
-    monkeypatch.setattr(sdk_coding, '_SUMMARY_TRIGGER', 900)
-    monkeypatch.setattr(sdk_coding, '_SUMMARY_KEEP', 600)
+    if expanded:
+        request = request.model_copy(update={'expanded_context': True, 'research_feedback': True})
+    monkeypatch.setattr(sdk_coding, '_EXPANDED_SUMMARY_TRIGGER' if expanded else '_SUMMARY_TRIGGER', 900)
+    monkeypatch.setattr(sdk_coding, '_EXPANDED_SUMMARY_KEEP' if expanded else '_SUMMARY_KEEP', 600)
 
     def no_socket(*args, **kwargs):
         pytest.fail('The SDK attempted an actual provider connection')
@@ -68,7 +71,7 @@ def test_sdk_compacts_then_verifies_a_scoped_edit_without_synthetic_tools(tmp_pa
     summaries = []
 
     def substitute(body, _):
-        packet = constrained_request('coding', body, request.coding_profile)
+        packet = constrained_request('coding', body, request.coding_profile, expanded_context=expanded)
         index = len(wire)
         wire.append(packet)
         if not packet.get('tools'):
@@ -215,3 +218,45 @@ def test_native_rfi_resumes_the_same_session_and_workspace(tmp_path, harness):
     assert len(packets) == 4 and questions == [finding]
     assert 'Use the existing numeric convention.' in str(packets[2]['messages'])
     assert 'VALUE = 2' in str(packets[2]['messages'])
+
+
+@pytest.mark.parametrize('harness', ['opencode', 'deep-agents'])
+def test_collaborative_inquiry_reads_sealed_parent_without_workspace_write_authority(tmp_path, harness):
+    from private_client_graph.rsi.contracts import ImplementationRfi
+    from private_client_graph.rsi.opencode import run_opencode
+
+    initial = _request(tmp_path)
+    request = ImplementationRequest(parent=initial.parent, model=initial.model, harness=harness,
+        coding_profile='native-v1', coding_request_limit=6, intervention=_OBJECTIVE,
+        acceptance=initial.acceptance, resources=initial.resources, expanded_context=True,
+        research_feedback=True, investigation=True, investigation_question='Which callers depend on the marker?')
+    finding = ImplementationRfi(constraint='The parent uses a numeric fixture marker.',
+        evidence=[{'path': _FILE, 'line': 1, 'observation': 'VALUE is initialized to 1.'}],
+        why_clarification_is_needed='The marker can change under the frozen criteria.',
+        can_continue=True)
+    read, report = ((_call('read', filePath=f'/work/repo/{_FILE}', limit=2),
+                      {'content': json.dumps({'implementation_rfi': finding.model_dump(mode='json')})})
+                    if harness == 'opencode' else
+                    (_call('read_file', file_path=f'/workspace/{_FILE}', limit=2),
+                     _call('request_information', rfi=finding.model_dump(mode='json'))))
+    delivered = []
+
+    def substitute(body, _deadline):
+        index = len(delivered)
+        packet = constrained_request('coding', body, request.coding_profile, expanded_context=True)
+        assert 'Which callers depend on the marker?' in str(packet['messages'])
+        offered = {row['function']['name'] for row in packet.get('tools', [])}
+        if harness == 'deep-agents':
+            assert not offered & {'edit_file', 'write_file', 'execute', 'verify_workspace'}
+        delivered.append(packet)
+        return f'fixture-{index}', _stream([read, report][index], 'deepseek-v4-pro', index).encode()
+
+    image = resolve_image(os.environ['PCG_RSI_TEST_IMAGE'])
+    deadline = monotonic() + 40
+    with isolated(tmp_path, request.parent, image, read_only=True) as sandbox:
+        assert sandbox.run('touch', 'must-not-exist', deadline=deadline).exit_code != 0
+        runner = run_opencode if harness == 'opencode' else sdk_coding.run_deep_agents
+        result = runner(sandbox, request, [], deadline, substitute)
+        assert sandbox.run('head', '-n', '1', _FILE, deadline=deadline).output.strip() == 'VALUE = 1'
+    assert result.rfi == finding and len(delivered) == 2
+    assert 'VALUE = 1' in str(delivered[-1]['messages'])

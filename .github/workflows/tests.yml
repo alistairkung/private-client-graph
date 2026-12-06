@@ -79,13 +79,21 @@ jobs:
           sudo apt-get "${apt_sources[@]}" update
           sudo apt-get "${apt_sources[@]}" install -y postgresql-client-16
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+      - run: mkdir ci-shards
       - name: Run general tests
         if: matrix.suite == 'general'
-        run: uv run --extra rsi-sdk python -m pytest -p tools.ci.pytest_shard --ci-shard="${{ matrix.suite }}:${{ matrix.shard }}:${{ matrix.total }}" --durations=25 --ignore=tests/rsi --ignore-glob='tests/research/test_rsi_*.py'
+        run: uv run --extra rsi-sdk python -m pytest -p tools.ci.pytest_shard --ci-shard="${{ matrix.suite }}:${{ matrix.shard }}:${{ matrix.total }}" --ci-collection="ci-shards/${{ matrix.suite }}-${{ matrix.shard }}.json" --durations=25 --ignore=tests/rsi --ignore-glob='tests/research/test_rsi_*.py'
       - name: Run RSI tests
         if: matrix.suite == 'rsi'
-        run: uv run --extra rsi-sdk python -m pytest -p tools.ci.pytest_shard --ci-shard="${{ matrix.suite }}:${{ matrix.shard }}:${{ matrix.total }}" --durations=25 tests/rsi tests/research/test_rsi_*.py
+        run: uv run --extra rsi-sdk python -m pytest -p tools.ci.pytest_shard --ci-shard="${{ matrix.suite }}:${{ matrix.shard }}:${{ matrix.total }}" --ci-collection="ci-shards/${{ matrix.suite }}-${{ matrix.shard }}.json" --durations=25 tests/rsi tests/research/test_rsi_*.py
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-shard-${{ matrix.suite }}-${{ matrix.shard }}
+          path: ci-shards/*.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
 
   python_types:
     name: python-types
@@ -298,7 +306,7 @@ jobs:
     if: always()
     needs: [python, python_types, web_build, browser_e2e, docker_smoke]
     runs-on: ubuntu-latest
-    timeout-minutes: 1
+    timeout-minutes: 3
     steps:
       - name: Verify all required test jobs passed
         env:
@@ -313,3 +321,11 @@ jobs:
           test "$PYTHON_RESULT" = success
           test "$BROWSER_E2E_RESULT" = success
           test "$DOCKER_SMOKE_RESULT" = success
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: ci-shard-*
+          merge-multiple: true
+          path: ci-shards
+      - name: Verify Python shard coverage
+        run: python3 tools/ci/verify_shards.py ci-shards general:6 rsi:7
