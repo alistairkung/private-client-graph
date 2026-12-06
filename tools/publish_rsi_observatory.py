@@ -2,7 +2,7 @@
 
 import argparse
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import json
@@ -120,28 +120,68 @@ def observe(root: Path, receipt_summary: Path | None = None) -> PublicTelemetry:
     return _snapshot(_read_study(root), datetime.now(timezone.utc), receipt_summary)
 
 
-def next_publication(runs: Path, current: Path | None, now: datetime) -> tuple[Path, PublicTelemetry] | None:
-    """Choose one live campaign and deliver its closure before following another."""
-    if current is not None:
-        study = _possible_study(current)
-        if study and ((study.journal / "terminal.json").is_file() or _has_activity(study, now)):
+@dataclass
+class WatchState:
+    started_at: datetime
+    registered_root: Path | None = None
+    current: Path | None = None
+    published_closures: set[Path] = field(default_factory=set)
+
+    def acknowledge(self, root: Path, snapshot: PublicTelemetry) -> None:
+        self.current = root if snapshot.state == "open" else None
+        if snapshot.state == "closed":
+            self.published_closures.add(root)
+
+
+def next_publication(runs: Path, watch: WatchState, now: datetime) -> tuple[Path, PublicTelemetry] | None:
+    """Follow a live campaign and relay sealed closures independently of activity."""
+    if watch.current is not None:
+        study = _possible_study(watch.current)
+        if study and (_terminal_at(study, now) is not None or _has_activity(study, now)):
             return study.root, _snapshot(study, now)
 
-    studies = []
+    registered = watch.registered_root
+    roots = _watch_roots(runs)
+    if registered is not None and registered not in watch.published_closures:
+        roots = iter((registered,))
+    open_studies = []
+    closures = []
+    for root in roots:
+        study = _possible_study(root)
+        if study is None or study.root in watch.published_closures:
+            continue
+        terminal = _terminal_at(study, now)
+        if terminal is not None:
+            if terminal >= watch.started_at or study.root == watch.registered_root:
+                closures.append((terminal, str(study.root), study))
+        elif _has_activity(study, now):
+            open_studies.append(study)
+
+    if closures:
+        _, _, study = min(closures, key=lambda entry: (entry[0], entry[1]))
+        snapshot = _snapshot(study, now)
+        return (study.root, snapshot) if snapshot.state == "closed" else None
+    if open_studies:
+        study = max(open_studies, key=lambda item: (item.started, str(item.root)))
+        snapshot = _snapshot(study, now)
+        return (study.root, snapshot) if snapshot.state == "open" else None
+    return None
+
+
+def _watch_roots(runs: Path) -> Iterator[Path]:
     for pattern in CAMPAIGN_LOCATIONS:
         for registry in runs.glob(pattern):
             root = registry.parent
-            if root.resolve() != root:
-                continue
-            study = _possible_study(root)
-            if study and _has_activity(study, now):
-                studies.append(study)
-    if not studies:
-        return None
+            if root.resolve() == root:
+                yield root
 
-    study = max(studies, key=lambda item: (item.started, str(item.root)))
-    snapshot = _snapshot(study, now)
-    return (study.root, snapshot) if snapshot.state == "open" else None
+
+def _terminal_at(study: _Study, now: datetime) -> datetime | None:
+    terminal = study.journal / "terminal.json"
+    if not terminal.is_file() or terminal.is_symlink():
+        return None
+    closed_at = datetime.fromtimestamp(terminal.stat().st_mtime, timezone.utc)
+    return closed_at if study.started <= closed_at <= now else None
 
 
 def _read_study(root: Path) -> _Study:
@@ -229,13 +269,20 @@ def main() -> None:
     parser.add_argument("root", type=Path, help="Study root, or the project runs directory with --watch")
     parser.add_argument("url", help="HTTPS application origin")
     parser.add_argument("--receipt-summary", type=Path, help="Optional campaign-local aggregated receipt report")
+    parser.add_argument("--register-root", type=Path, help="Explicitly include a planned campaign in --watch")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--once", action="store_true")
     mode.add_argument("--watch", action="store_true", help="Follow successive live RSI campaigns")
     args = parser.parse_args()
     if args.watch and args.receipt_summary:
         parser.error("A receipt summary belongs to one specific study")
+    if args.register_root and not args.watch:
+        parser.error("--register-root requires --watch")
     root = args.root.resolve(strict=True)
+    registered = args.register_root.resolve() if args.register_root else None
+    if registered is not None and (registered == root or not registered.is_relative_to(root)):
+        parser.error("The registered study must be inside the watched directory")
+    watch = WatchState(datetime.now(timezone.utc), registered)
     origin = urlsplit(args.url)
     if (origin.scheme != "https" or not origin.hostname or origin.username or origin.password
             or origin.path not in ("", "/") or origin.query or origin.fragment):
@@ -246,17 +293,17 @@ def main() -> None:
     with httpx.Client(timeout=8, follow_redirects=False, trust_env=False) as client:
         endpoint = f"{args.url.rstrip('/')}/api/observatory/live"
         headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
-        current = None
         while True:
             try:
                 if args.watch:
-                    update = next_publication(root, current, datetime.now(timezone.utc))
+                    update = next_publication(root, watch, datetime.now(timezone.utc))
                 else:
                     update = root, observe(root, args.receipt_summary)
                 if update is not None:
                     study_root, snapshot = update
                     client.put(endpoint, headers=headers, content=snapshot.model_dump_json()).raise_for_status()
-                    current = study_root if snapshot.state == "open" else None
+                    if args.watch:
+                        watch.acknowledge(study_root, snapshot)
                     if args.once or (not args.watch and snapshot.state == "closed"):
                         return
             except (OSError, ValueError, KeyError, TypeError, httpx.HTTPError):
