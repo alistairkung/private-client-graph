@@ -17,6 +17,7 @@ from pydantic import Field, TypeAdapter
 from private_client_graph.research.artifacts import BudgetExceeded, checksum, write_json_once
 from private_client_graph.research.live_accounting import read_task, task_lock, task_state
 from private_client_graph.research.retained_inputs import value_digest
+from private_client_graph.research.provider_funding import funds_for
 
 from .contracts import Contract, Key, Limits, ModelRoute
 from .provider_errors import MAX_RATE_LIMIT_DELAY, http_error_diagnostics, rate_limit_retry_delay
@@ -274,27 +275,30 @@ class Journal:
                 raise BudgetExceeded(reason['reason'])
             if self.replay:
                 raise JournalIntegrityError('Required provider attempt is missing')
-            try:
+            def check() -> None:
                 if (self.directory / 'cancel.json').exists():
                     raise Cancelled('Case execution was cancelled')
                 if self.started is not None and time.time() - self.started >= self.limits.seconds:
                     raise BudgetExceeded('Case execution time limit reached')
-                self._require_attempt_capacity(packet, preserve)
-            except (Cancelled, BudgetExceeded) as error:
-                put_record(stopped, {'kind': 'cancelled' if isinstance(error, Cancelled) else 'limits',
-                                     'reason': str(error), 'request_digest': value_digest(request)})
-                raise
-            start = {'request': request, 'request_digest': value_digest(request),
-                     'reserved_usd': str(packet.route.reservation)}
+
+            funds = funds_for(self.directory.parent.parent)
+            wallet_hold = None
             try:
+                check()
+                self._require_attempt_capacity(packet, preserve)
+                digest = value_digest(request)
+                if funds:
+                    wallet_hold = funds.reserve('openrouter', value_digest([self.directory.name, slot, digest]),
+                                                packet.route.reservation, check=check)
+                start = {'request': request, 'request_digest': digest, 'reserved_usd': str(packet.route.reservation)}
                 self._reserve_live(slot, start)
             except SharedIntegrityStop as error:
                 put_record(stopped, {'kind': 'integrity', 'reason': str(error),
                                      'request_digest': value_digest(request), 'halt_digest': error.commitment})
                 raise
-            except BudgetExceeded as error:
-                put_record(stopped, {'kind': 'limits', 'reason': str(error),
-                                     'request_digest': value_digest(request)})
+            except (Cancelled, BudgetExceeded) as error:
+                put_record(stopped, {'kind': 'cancelled' if isinstance(error, Cancelled) else 'limits',
+                                     'reason': str(error), 'request_digest': value_digest(request)})
                 raise
             write_json_once(start_path, start)
         started = time.perf_counter()
@@ -324,7 +328,11 @@ class Journal:
         record['latency_seconds'] = time.perf_counter() - started
         write_json_once(outcome, record)
         self._retain_live_completion(slot, start, outcome)
-        return self._retained_response(outcome)
+        observed = self._retained_response(outcome)
+        if funds and wallet_hold is not None and (priced := _priced_response(outcome, packet.route)) is not None:
+            assert priced.usd is not None
+            funds.settle(wallet_hold, priced.usd, evidence_sha256=checksum(outcome.read_bytes()))
+        return observed
 
     def _require_attempt_capacity(self, packet: Packet, preserve: tuple[ModelRoute, ...]) -> None:
         # Drafting and extension may only use the capacity left after independent qualification.

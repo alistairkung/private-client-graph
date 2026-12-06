@@ -24,6 +24,7 @@ from private_client_graph.research.live_accounting import (
 )
 from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.retained_inputs import value_digest
+from private_client_graph.research.provider_funding import funds_for
 from private_client_graph.rsi.deepseek_relay import DeepSeekRelay, constrained_request, response_usage
 from private_client_graph.rsi.execution import Admission, Observation, execute
 from private_client_graph.rsi.live_authority import INPUT_LIMIT, Phase, allowance, runtime_commitments
@@ -300,7 +301,7 @@ def _observe_case(job: _GraphJob, case_id: str, sources: list[Source], transport
     check_dispatch()
     put_record(started, {'sources_sha256': source_digest, 'binding': job.binding.digest})
     ledger = _GraphLedger(job, authorization, iter(job.attempt_ids(case_id)), check_dispatch)
-    relay = DeepSeekRelay(transport.client, transport.api_key, ledger)
+    relay = DeepSeekRelay(transport.client, transport.api_key, ledger, funds=funds_for(job.root))
     phase = job.phase
     integrity_error: JournalIntegrityError | None = None
 

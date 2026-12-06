@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import yaml
 
+from ..provider_funding import WalletPolicy, funds_for, rolling_funding
 from .batch import (BatchRequest, batch_result, batch_status, cancel_batch, continue_batch,
                     preflight_batch, submit_batch, verify_batch)
 from .case import (cancel_case, case_result, case_status, continue_case, preflight_case,
@@ -41,6 +42,7 @@ class RequestLoader(yaml.SafeLoader):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--root', type=Path, default=Path(os.environ.get('PCG_RESEARCH_ARTIFACTS', 'runs/research')))
+    parser.add_argument('--rolling-funding', type=Path)
     subs = parser.add_subparsers(dest='action', required=True)
     subs.add_parser('discover')
     subs.add_parser('designs')
@@ -104,7 +106,13 @@ def main(argv=None):
     command.add_argument('--owner-reference', required=True)
     args = parser.parse_args(argv)
     try:
-        answer = _dispatch(args)
+        path = args.rolling_funding
+        policy = WalletPolicy.model_validate(_yaml(path)) if path else None
+        with rolling_funding(args.root, policy, openrouter=os.environ.get('OPENROUTER_API_KEY', ''),
+                             deepseek=os.environ.get('DEEPSEEK_API_KEY', '')):
+            if policy and args.action in ('submit', 'interactive', 'evaluation-submit'):
+                funds_for(args.root)
+            answer = _dispatch(args)
     except (OSError, ValueError) as error:
         parser.exit(2, f'Benchmark v5: {error}\n')
     if answer is not None:
@@ -233,8 +241,10 @@ def _launch(args, identity, *, in_worker=False):
         return run(root, identity, _provider(args.recorded), owner_reference=args.owner_reference)
     directory = root / 'v5-worker-logs'
     directory.mkdir(mode=0o700, exist_ok=True)
-    command = [sys.executable, '-m', __package__, '--root', str(root),
-               '_worker', '--kind', args.kind, identity]
+    command = [sys.executable, '-m', __package__, '--root', str(root)]
+    if args.rolling_funding:
+        command += ['--rolling-funding', str(args.rolling_funding.resolve())]
+    command += ['_worker', '--kind', args.kind, identity]
     if args.recorded:
         command += ['--recorded', str(args.recorded.resolve())]
     if args.owner_reference:

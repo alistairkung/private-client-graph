@@ -26,12 +26,14 @@ from private_client_graph.research.evidence_stage import (
 from private_client_graph.research.live_accounting import (
     authorize_external_invocation, finish_external_attempt, read_task,
     reserve_external_attempt, task_lock, task_state, plan_digest, read_run_authorization,
-    retained_run_attempts, validate_authorization, verify_fresh_evidence,
+    retained_run_attempts, settle_wallet_run_attempt, validate_authorization, verify_fresh_evidence,
 )
 from private_client_graph.research.plan import Pricing
+from ..provider_funding import deepseek_tariff_charge, funds_for
 from private_client_graph.research.provider import ModelResponse, ModelSettings, invoke_deepseek_json
 from private_client_graph.research.run_plan import RunPlan
 from private_client_graph.research.retained_graph_plan import RetainedGraphPlan
+from private_client_graph.research.retained_inputs import value_digest
 
 from .campaign import dispatch_session
 from .execution_policy import FaultState, ProviderOutcome, provider_outcome
@@ -640,6 +642,8 @@ def _dispatch_for_run(run: Bundle, directory: Path, plan: Plan, item: Assessment
             completion['assessment_sha256'] = _run_request(plan, item.id)['assessment_sha256']
             completion['request_sha256'] = receipt.request_sha256
         run.complete(attempt_id, completion)
+        if receipt.response is not None:
+            settle_wallet_run_attempt(run, attempt_id, receipt.response)
         if plan.reliability_policy is None:
             _check_dispatch_result(plan, receipt)
         return receipt
@@ -682,11 +686,20 @@ def _dispatch(directory: Path, plan: Plan, authority: str, item: AssessmentReque
     lock.parent.mkdir(mode=0o700, exist_ok=True)
     with lock.open('a') as stream:
         fcntl.flock(stream, fcntl.LOCK_EX)
+        funds = funds_for(plan.ledger_root)
+        inputs = JUDGE_CONTEXT_LIMIT if plan.derivation_version else plan.max_input_tokens
+        hold = (funds.reserve('deepseek', plan.request_sha256[item.id],
+                              plan.pricing.maximum_context_usd(inputs, plan.max_output_tokens, 1)) if funds else None)
         if not reserve_external_attempt(plan.ledger_root, authorization=authority, attempt_id=item.id,
                                         unique_evidence=plan.reliability_policy is not None):
             return None
         receipt = _invoke(plan, item, api_key, http_client)
         _save_receipt(directory, plan, authority, item, receipt)
+        if hold is not None and funds and receipt.response is not None:
+            charge = deepseek_tariff_charge(receipt.response, plan.pricing, input_limit=inputs,
+                                             output_limit=plan.max_output_tokens)
+            if charge is not None:
+                funds.settle(hold, charge, evidence_sha256=value_digest(receipt.response.model_dump(mode='json')))
         if plan.reliability_policy is None:
             _check_dispatch_result(plan, receipt)
         return receipt

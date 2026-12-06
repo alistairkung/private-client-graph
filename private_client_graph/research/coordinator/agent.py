@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,7 @@ from private_client_graph.research.live_accounting import (
 from private_client_graph.research.progress import ProgressLimits, ProgressMode, actions_for
 from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.retained_inputs import value_digest
+from private_client_graph.research.provider_funding import FinancialCapacityExceeded, ProviderName, funds_for
 from private_client_graph.research.semantic_evidence.assessment import Judge
 from private_client_graph.rsi.live_authority import IMAGE
 
@@ -220,6 +222,9 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
               candidate_diff_review: CandidateDiffReview | None = None, resume: bool = False) -> dict:
     """Resume an owner-approved study through its native dispatch gates."""
     plan, _ = open_grant(root)
+    funding = funds_for(root)
+    if plan.spec.rolling_funding and (funding is None or funding.policy != plan.spec.rolling_funding):
+        raise ValueError('Live Coordinator requires its approved rolling funding scope')
     if preview_study(plan.spec) != plan:
         raise ValueError('Use the study’s approved code and repository revision for live continuation')
     policy = plan.spec.rsi_study
@@ -914,6 +919,17 @@ def _reason(study: Study, directory: Path, packet: Packet, reason: CaseProvider,
     reserve_capacity(study.root, key, value_digest(packet.model_dump(mode='json')), bound,
                      kind='reasoning', protected=protected, protected_providers=protected_providers)
     authorization = _reason_authorization(study)
+    funds = funds_for(study.root)
+    provider: ProviderName = 'deepseek' if packet.route.provider == DIRECT_PROVIDER else 'openrouter'
+    native = study.directory.parent / 'reservations' / f'{authorization}-{key}.json'
+    wallet_hold = None
+    if funds and not native.exists():
+        try:
+            wallet_hold = funds.reserve(provider, value_digest([authorization, key]), bound.usd,
+                                        check=study.check_dispatch)
+        except (CapacityError, FinancialCapacityExceeded):
+            settle_capacity(study.root, key, Budget())
+            raise
     reserved = reserve_external_attempt(study.root, authorization=authorization, attempt_id=key)
     if not reserved:
         if reply.exists():
@@ -945,7 +961,16 @@ def _reason(study: Study, directory: Path, packet: Packet, reason: CaseProvider,
         return packet, None
     put_record(reply, response.model_dump(mode='json'))
     _settle_reason_response(study, authorization, key, packet, response)
+    if funds and wallet_hold is not None and (charge := _verified_reasoning_charge(packet, response)) is not None:
+        funds.settle(wallet_hold, charge, evidence_sha256=value_digest(response.model_dump(mode='json')))
     return packet, response
+
+
+def _verified_reasoning_charge(packet: Packet, response: ProviderResponse) -> Decimal | None:
+    if (not response.generation_id or response.prompt_tokens is None or response.completion_tokens is None
+            or (packet.route.provider != DIRECT_PROVIDER and response.usd is None)):
+        return None
+    return reasoning_charge(packet.route, response).usd
 
 
 def _reconcile_arh_reasoning(study: Study) -> None:

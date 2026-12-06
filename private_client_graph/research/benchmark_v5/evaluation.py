@@ -369,6 +369,11 @@ def continue_evaluation(root: Path, identity: str, provider: Provider | None = N
             return (time() >= deadline or (bundle.path / 'v5-cancel.json').exists()
                     or (parent_should_stop is not None and parent_should_stop()))
 
+        def check_funding_dispatch() -> None:
+            if stop():
+                raise BudgetExceeded('Evaluation stopped before the provider dispatch')
+
+        bundle.check_funding_dispatch = check_funding_dispatch
         graph = StateGraph(EvaluationState)
         graph.add_node('native', lambda _: {'native': _execute_graphs(
             bundle, provider, live=live, should_stop=stop, owner_reference=owner_reference,

@@ -108,6 +108,12 @@ Do not weaken or delete tests merely to make a change pass.
 - Larger evaluation experiments are separately scoped tasks with explicitly
   approved call budgets. An explicit task budget replaces the default allowance;
   it does not receive an extra five calls.
+- Budget live research with rolling provider reservations. Review the owner ceiling,
+  next-request exposure, verified charges, uncertain holds and protected funds
+  separately. The full-path theoretical maximum is a planning figure. Keep the
+  approved scientific scope and stage allowances when wallet credit is below it.
+  Read [Research provider funding](docs/workflows/research-provider-funding.md)
+  before preparing or dispatching paid Benchmark v5, ARH, or RSI research.
 - The user controls the build → evaluate → interpret → rebuild loop. Completing
   one task does not authorize starting the next experimental iteration or changing
   architecture in response to results. Respect separate execution gates on tasks.

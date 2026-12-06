@@ -189,7 +189,7 @@ def _substitute_continuation(monkeypatch, outcome):
     events = []
     generations = count(1)
     controls = {COHORTS[2]: 'Oak', COHORTS[3]: 'Yew'}
-    permit = outcome not in ('zero', 'excess_control')
+    permit = outcome not in ('zero', 'excess_control', 'insufficient_parent')
     excess_control = outcome == 'excess_control'
 
     def reason(packet):
@@ -257,13 +257,19 @@ def _substitute_continuation(monkeypatch, outcome):
 
 
 @pytest.mark.parametrize('outcome', ['allow', 'zero', 'excess_control', 'altered_parent', 'unavailable_child',
-                                    'fresh_mechanism', 'owner_cancelled'])
+                                    'fresh_mechanism', 'owner_cancelled', 'insufficient_parent'])
 def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, execute, monkeypatch, outcome):
-    permit = outcome not in ('zero', 'excess_control')
+    permit = outcome not in ('zero', 'excess_control', 'insufficient_parent')
     excess_control = outcome == 'excess_control'
     checkpoint, checkpoint_replay, spec = _checkpoint(tmp_path, execute, monkeypatch)
     identity, eligibility = _fixture_archive(tmp_path, execute, monkeypatch, checkpoint, checkpoint_replay, spec)
     request, root = tmp_path / 'continuation.json', tmp_path / 'continuation'
+    if outcome in ('allow', 'insufficient_parent'):
+        spec['rolling_funding'] = {'directory': str(tmp_path / 'wallet'),
+                                   'openrouter_protected_usd': '1', 'deepseek_protected_usd': '1'}
+        monkeypatch.setattr('private_client_graph.research.provider_funding.read_provider_headroom',
+                            lambda provider, *_, **__: Decimal('1.4') if provider == 'deepseek'
+                            and outcome == 'insufficient_parent' else Decimal('6'))
     put_record(request, spec)
     wrong_root = tmp_path / 'unapproved-root'
     with pytest.raises(SystemExit, match='2'):
@@ -277,6 +283,8 @@ def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, exe
     assert not archive_path.exists()
     frozen = _authorize(execute, root, request)
     assert frozen['admitted_round'] == checkpoint_replay['precommitment']['plan']
+    if outcome == 'allow':
+        assert Decimal(frozen['spec']['max_usd']) > Decimal('6')
     events = _substitute_continuation(monkeypatch, outcome)
     interruptions = []
     run_arm = study.Study._run_arm
@@ -314,6 +322,9 @@ def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, exe
             return
         status = execute(root, 'resume')
     assert status['terminal']['reason'] == ('objective_achieved' if permit else 'no_useful_action'), status
+    if outcome == 'allow':
+        assert Decimal(status['funding']['openrouter']['verified_usd']) > 0
+        assert status['funding']['openrouter']['outstanding_usd'] == '0'
     assert read_record(directory / 'eligibility' / 'commission_03.json') == eligibility
     assert not (root / 'v5-cases' / identity).exists()
     assert events[:3] == [*COHORTS[2:], COHORTS[1]]
@@ -322,9 +333,18 @@ def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, exe
     gate = read_record(directory / 'parent-gate.json')
     assert gate['allowed'] is permit
     expected_children = 1 if outcome == 'unavailable_child' else 4 if permit else 0
-    assert events.count('parent') == 8 and events.count('child') == expected_children
-    assert gate['histories'][COHORTS[0]]['opportunity_state'] == ('positive' if permit or excess_control else 'zero')
-    assert gate['histories'][COHORTS[2]]['opportunity_state'] == ('positive' if excess_control else 'zero')
+    assert events.count('parent') == (0 if outcome == 'insufficient_parent' else 8)
+    assert events.count('child') == expected_children
+    if outcome == 'insufficient_parent':
+        assert status['funding']['deepseek']['outstanding_usd'] == '0'
+        parent = read_record(directory / 'baseline-result.json')
+        assert parent['operations']['attempts'] == 0
+        assert 'cannot fund' in parent['execution_stop']
+    if outcome == 'insufficient_parent':
+        assert all(row['opportunity_state'] == 'unknown' for row in gate['histories'].values())
+    else:
+        assert gate['histories'][COHORTS[0]]['opportunity_state'] == ('positive' if permit or excess_control else 'zero')
+        assert gate['histories'][COHORTS[2]]['opportunity_state'] == ('positive' if excess_control else 'zero')
     assert (directory / 'treatment-run.json').exists() is permit
     previous = list(events)
     replay = execute(root, 'verify')

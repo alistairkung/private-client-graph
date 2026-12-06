@@ -237,8 +237,10 @@ The versioned Case policies support 40 reflection turns, including eight
 protected closing turns, six targeted repairs and twelve correction turns per
 review seat. The continuation profile supports up to twelve additional
 commissions and ten protected Coordinator interpretation turns. Calculate the
-grant from the full native reservations and dispatch windows before approval.
-Early completion releases unused capacity.
+owner ceiling and dispatch windows from the full native allowances before approval.
+Check the provider wallet for the next request and protected allocations through the
+[rolling funding policy](research-provider-funding.md). Early completion releases
+unused capacity.
 
 The native scheduler freezes the four eligible histories before the sealed
 Parallel Discovery parent. The separate `parent-gate.json` checks the parent
