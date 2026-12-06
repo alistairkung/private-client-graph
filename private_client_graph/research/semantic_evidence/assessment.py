@@ -551,7 +551,7 @@ def execute(directory: Path, *, approved_digest: str, approval_reference: str,
 
 def execute_for_run(run: Bundle, directory: Path, *, api_key: str, should_stop: Callable[[], bool],
                     snapshot_inputs: AssessmentInputs | None = None, judge: Judge | None = None,
-                    http_client: httpx.Client | None = None) -> bool:
+                    http_client: httpx.Client | None = None, wait_for_inspection: bool = False) -> bool:
     """Execute the frozen assessment against the Workbench invocation's original ledger."""
     plan, digest, task = open_plan(directory)
     if not plan.run_plan_sha256 or _bound_run(plan).path != run.path:
@@ -574,7 +574,9 @@ def execute_for_run(run: Bundle, directory: Path, *, api_key: str, should_stop: 
             raise ValueError('Protected RSI Evidence requires an authorized judge transport')
     if dependency_versions() != plan.dependencies or (plan.payable and judge is None and not api_key.strip()):
         raise ValueError('Judge credentials or transport environment are unavailable')
-    with (run.execution_lock() if plan.derivation_version else nullcontext()), task_lock(directory):
+    with (run.execution_lock(wait=wait_for_inspection) if plan.derivation_version else nullcontext()), task_lock(directory):
+        if should_stop():
+            return False
         verified_inputs: AssessmentInputs | None
         if plan.inputs.population is None:
             custody = configured_custody()

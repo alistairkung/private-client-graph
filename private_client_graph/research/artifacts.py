@@ -320,7 +320,7 @@ class Bundle:
         return cls(path, manifest)
 
     @contextmanager
-    def execution_lock(self, *, read_only: bool = False) -> Iterator[None]:
+    def execution_lock(self, *, read_only: bool = False, wait: bool = False) -> Iterator[None]:
         path = self.path / '.execution.lock'
         busy = 'Another process is executing this experiment'
         try:
@@ -338,7 +338,7 @@ class Bundle:
         mode = fcntl.LOCK_SH if read_only else fcntl.LOCK_EX
         with stream:
             try:
-                fcntl.flock(stream, mode | fcntl.LOCK_NB)
+                fcntl.flock(stream, mode if wait else mode | fcntl.LOCK_NB)
             except BlockingIOError as error:
                 raise ValueError(busy) from error
             try:

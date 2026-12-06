@@ -1,15 +1,18 @@
-import type { RunDetail } from "../shared/contracts";
+import type { RunDetail, RunStatus } from "../shared/contracts";
+import { progress } from "../configuration/api";
+import { getRun } from "./api";
+import { usesRetrieval } from "./run-configuration";
 
 export function reconcileRuns(
   previous: RunDetail[],
   runIds: string[],
-  reads: ReadonlyMap<string, PromiseSettledResult<RunDetail>>,
+  reads: ReadonlyMap<string, PromiseSettledResult<RunDetail | undefined>>,
 ) {
   const retained = new Map(previous.map(run => [run.id, run]));
   const next = runIds.flatMap(id => {
     const old = retained.get(id);
     const read = reads.get(id);
-    if (read?.status === "fulfilled") return [old ? retainUnchanged(old, read.value) : read.value];
+    if (read?.status === "fulfilled" && read.value) return [old ? retainUnchanged(old, read.value) : read.value];
     return old ? [old] : [];
   });
   return next.length === previous.length && next.every((run, index) => run === previous[index])
@@ -26,6 +29,35 @@ export function runsToRead(
 ) {
   const known = new Map(previous.map(run => [run.id, run.lifecycle]));
   return runIds.filter(id => refreshAll || id === active || failed.has(id) || known.get(id) !== "complete");
+}
+
+export async function readActiveRun(
+  workspace: string, id: string, retained: RunDetail | undefined, signal: AbortSignal,
+  showProgress: (status?: RunStatus) => void,
+): Promise<RunDetail | undefined> {
+  async function readProgress() {
+    const status = await progress(id, signal).catch(() => undefined);
+    const active = status?.plan.id === id && status.active_plan_id === id ? status : undefined;
+    if (!signal.aborted) showProgress(active);
+    return active;
+  }
+
+  // Full retrieval verification takes a shared lock that can interrupt the
+  // handoff to judging. Observe the worker directly until it releases the slot.
+  const retrieval = usesRetrieval(retained?.agent_design);
+  if (!retained || retrieval) {
+    const status = await readProgress();
+    if (!status || retrieval || usesRetrieval(status.plan.preview.agent_design)) return;
+  }
+
+  try {
+    const detail = await getRun(workspace, id, signal);
+    if (!signal.aborted) showProgress(undefined);
+    return detail;
+  } catch (error) {
+    if (!signal.aborted && await readProgress()) return;
+    throw error;
+  }
 }
 
 function retainUnchanged(previous: RunDetail, next: RunDetail): RunDetail {

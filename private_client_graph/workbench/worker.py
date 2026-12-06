@@ -138,7 +138,10 @@ def _evaluate_evidence(root: Path, bundle: Bundle, invocation: str, should_stop:
         freeze(directory, extract_inputs(bundle.path, load_private_workload(), version=stage.scorer), task_root=root,
                task_call_ceiling=task_cap, pricing=stage.pricing,
                max_usd=stage.judge_max_usd, run=bundle, donors=donors)
-    if not execute_for_run(bundle, directory, api_key=os.getenv('DEEPSEEK_API_KEY', ''), should_stop=should_stop):
+    # The active worker already owns the Workbench slot. Let a concurrent
+    # retrieval inspection finish before taking the assessment's exclusive lock.
+    if not execute_for_run(bundle, directory, api_key=os.getenv('DEEPSEEK_API_KEY', ''), should_stop=should_stop,
+                           wait_for_inspection=True):
         return 'stopped', 'Evidence assessment paused before the next attempt.'
     return _evaluation_outcome(report(directory))
 

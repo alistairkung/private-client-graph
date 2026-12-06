@@ -6,6 +6,7 @@ import type {
   ExecutionAvailability,
   RunDetail,
   RunDraft,
+  RunStatus,
   WorkspaceDetail,
 } from "../shared/contracts";
 import {
@@ -19,7 +20,7 @@ import { DraftEditor } from "./DraftEditor";
 import { RunChart } from "./RunChart";
 import { RunInspection } from "./RunInspection";
 import { RunExecution } from "./RunExecution";
-import { reconcileRuns, runsToRead } from "./workspace-snapshots";
+import { readActiveRun, reconcileRuns, runsToRead } from "./workspace-snapshots";
 import { WorkbenchRunActivity } from "./WorkbenchRunActivity";
 import { WorkbenchRunBar } from "./WorkbenchRunBar";
 import { hasPublishedEvaluationWarnings, hasUnifiedEvaluation, runStatusLabel, scorePublication, type GraphScope } from "./benchmark-metrics";
@@ -55,6 +56,7 @@ export function Workspace({
   const [cases, setCases] = useState<CaseMetadata[]>([]);
   const [availability, setAvailability] =
     useState<ExecutionAvailability | null>(null);
+  const [executionProgress, setExecutionProgress] = useState<RunStatus>();
   const [failures, setFailures] = useState(new Map<string, string>());
   const [readError, setReadError] = useState("");
   const [copyError, setCopyError] = useState("");
@@ -86,10 +88,20 @@ export function Workspace({
           getAvailability(controller.signal),
           refreshAll ? getCases(controller.signal) : undefined,
         ]);
-        const requested = runsToRead(detail.run_ids, retainedRuns.current, failed, status.active_run_id, refreshAll);
-        const results = await Promise.allSettled(
-          requested.map(run => getRun(id, run, controller.signal)),
-        );
+        if (controller.signal.aborted) return;
+        const active = status.active_run_id && detail.run_ids.includes(status.active_run_id) ? status.active_run_id : null;
+        setWorkspace(previous => previous ? { ...detail, draft: previous.draft } : detail);
+        if (catalog) setCases(catalog);
+        setAvailability(status);
+        if (active) setTrackedRunId(active);
+        setExecutionProgress(previous => previous?.plan.id === active ? previous : undefined);
+        const requested = runsToRead(detail.run_ids, retainedRuns.current, failed, active, refreshAll);
+        const activeRead = active && !detail.read_only_import
+          ? readActiveRun(id, active, retainedRuns.current.find(item => item.id === active), controller.signal, setExecutionProgress)
+          : undefined;
+        const results = await Promise.allSettled(requested.map(run => run === active && activeRead
+          ? activeRead
+          : getRun(id, run, controller.signal)));
         if (controller.signal.aborted) return;
         const reads = new Map(requested.map((run, index) => [run, results[index]]));
         failed = new Set(requested.filter(run => reads.get(run)?.status === "rejected"));
@@ -98,12 +110,6 @@ export function Workspace({
         setDefaultRunId(previous => previous && detail.run_ids.includes(previous)
           ? previous
           : (verifiedRuns.filter(run => run.lifecycle === "complete" || hasPublishedEvaluationWarnings(run)).at(-1) ?? verifiedRuns.at(-1))?.id);
-        setWorkspace((previous) =>
-          previous ? { ...detail, draft: previous.draft } : detail,
-        );
-        if (catalog) setCases(catalog);
-        setAvailability(status);
-        if (status.active_run_id && detail.run_ids.includes(status.active_run_id)) setTrackedRunId(status.active_run_id);
         setReadError("");
         setRuns(verifiedRuns);
         setFailures(new Map([...failed].map(run => {
@@ -133,7 +139,6 @@ export function Workspace({
   const activeId = availability?.active_run_id;
   const activeRun = runs.find(item => item.id === activeId)
     ?? runs.find(item => ["running", "stopping"].includes(item.lifecycle));
-  const awaitingActive = !activeRun && activeId && workspace?.run_ids.includes(activeId);
   const progressRun = activeRun ?? runs.find(item => item.id === trackedRunId);
   const progressId = progressRun?.id;
   const reviewedRun = runs.find(item => item.id === executionId);
@@ -267,18 +272,25 @@ export function Workspace({
     />
   );
   const activeProgressRun = activeRun && ["running", "stopping"].includes(activeRun.lifecycle) ? activeRun : undefined;
-  const activeProgressId = activeProgressRun?.id ?? (awaitingActive ? activeId : undefined);
-  const runActivity = activeProgressId && (editCapabilities && activeProgressRun
+  const activeProgressId = activeId && workspace?.run_ids.includes(activeId) ? activeId : activeProgressRun?.id;
+  const liveStatus = executionProgress?.plan.id === activeProgressId ? executionProgress : undefined;
+  const candidate = progressRun ?? run;
+  const completedAssessment = candidate && assessments.reads.get(candidate.id);
+  const verifying = editCapabilities && candidate?.lifecycle === "complete" && hasUnifiedEvaluation(candidate) &&
+    !completedAssessment?.summary && !completedAssessment?.error ? candidate : undefined;
+  const runActivity = activeProgressId ? (editCapabilities && activeProgressRun && !liveStatus
     ? renderExecution(activeProgressRun, true)
     : <WorkbenchRunActivity key={activeProgressId} number={runNumber(activeProgressId)}
-        lifecycle={activeProgressRun?.lifecycle ?? "running"}
+        lifecycle={activeProgressRun?.lifecycle ?? liveStatus?.state ?? "running"}
         coverage={activeProgressRun?.execution_progress ?? activeProgressRun?.evaluation.aggregate.coverage}
-        starting={!activeProgressRun}
-        assessing={!!activeProgressRun && hasUnifiedEvaluation(activeProgressRun) && activeProgressRun.benchmark_v4?.state === "complete"}
+        starting={!activeProgressRun && !liveStatus}
+        assessing={!liveStatus && !!activeProgressRun && hasUnifiedEvaluation(activeProgressRun) && activeProgressRun.benchmark_v4?.state === "complete"}
         assessment={assessments.reads.get(activeProgressId)}
-        delayed={delayed} />);
+        executionStatus={liveStatus}
+        delayed={delayed && !liveStatus} />) : verifying && <WorkbenchRunActivity key={verifying.id}
+        number={runNumber(verifying.id)} lifecycle={verifying.lifecycle} assessing verifying delayed={delayed} />;
   const needsExecutionControls = (item: RunDetail) =>
-    item !== activeProgressRun && (["frozen", "stopped", "interrupted", "failed"].includes(item.lifecycle) || item.can_archive);
+    item.id !== activeProgressId && (["frozen", "stopped", "interrupted", "failed"].includes(item.lifecycle) || item.can_archive);
   const executionControls = [...new Set([...topExecutionRuns, run].filter((item): item is RunDetail => !!item && !!needsExecutionControls(item)))];
   return (
     <>

@@ -1,6 +1,11 @@
-import { expect, it } from "vitest";
-import type { RunDetail, RunObservation } from "../shared/contracts";
-import { reconcileRuns, runsToRead } from "./workspace-snapshots";
+import { expect, it, vi } from "vitest";
+import type { RunDetail, RunObservation, RunStatus } from "../shared/contracts";
+import { progress } from "../configuration/api";
+import { getRun } from "./api";
+import { readActiveRun, reconcileRuns, runsToRead } from "./workspace-snapshots";
+
+vi.mock("../configuration/api", () => ({ progress: vi.fn() }));
+vi.mock("./api", () => ({ getRun: vi.fn() }));
 
 const observation = (id: string, status: string) => ({ id, status } as RunObservation);
 const snapshot = (id: string, lifecycle: string, digest: string, observations: RunObservation[] = []) =>
@@ -33,4 +38,16 @@ it("polls active, unresolved and failed reads while reusing completed Runs", () 
   expect(runsToRead(ids, retained, new Set(), "active", false)).toEqual(["active", "pending", "new"]);
   expect(runsToRead(ids, retained, new Set(["complete"]), "active", false)).toEqual(ids);
   expect(runsToRead(ids, retained, new Set(), null, true)).toEqual(ids);
+});
+
+it("observes retrieval progress without taking the full inspection lock", async () => {
+  const status = { active_plan_id: "active", completed_observations: 29,
+    plan: { id: "active", preview: { agent_design: { id: "bm25-hybrid-reconciliation" } } } } as RunStatus;
+  vi.mocked(progress).mockResolvedValueOnce(status);
+  const showProgress = vi.fn();
+  const signal = new AbortController().signal;
+  await expect(readActiveRun("workspace", "active", undefined, signal, showProgress)).resolves.toBeUndefined();
+  expect(progress).toHaveBeenCalledWith("active", signal);
+  expect(showProgress).toHaveBeenCalledWith(status);
+  expect(getRun).not.toHaveBeenCalled();
 });

@@ -18,6 +18,10 @@ export function usesLocalEmbeddingRetrieval(design?: AgentDesignLabel | null) {
   return design?.id === "dense-hybrid-reconciliation" || design?.id === "lexical-dense-hybrid-reconciliation";
 }
 
+export function usesRetrieval(design?: AgentDesignLabel | null) {
+  return design?.id === "bm25-hybrid-reconciliation" || usesLocalEmbeddingRetrieval(design);
+}
+
 export function usesRetainedWorkers(design?: AgentDesignLabel | null) {
   return design?.reuse_extraction_from === "parallel-discovery";
 }

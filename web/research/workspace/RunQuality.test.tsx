@@ -536,6 +536,7 @@ it("keeps active unified Runs out of the plot and marks their score cells as loa
   rerender(<RunChart {...view} runs={[historical, { ...run, lifecycle: "complete" }]} />);
   expect(await graphPlot.findByRole("button", { name: /Run 2, Combined Graph F1.*80\.00%/ })).toBeVisible();
   expect(table.getByRole("row", { name: /Run 2/ })).toHaveTextContent("77.00%");
+  expect(readSummary.mock.calls.filter(([id]) => id === historical.id)).toHaveLength(1);
 });
 
 it("reports partial cost coverage separately from complete cost points", async () => {

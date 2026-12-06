@@ -644,3 +644,27 @@ def test_replay_uses_the_execution_lock_for_a_coherent_view(tmp_path, parent):
         with pytest.raises(ValueError, match='Another process is executing'):
             execute_graph(bundle, parent, capability)
     assert execute_graph(bundle, parent, capability).results == ()
+
+
+def test_execution_can_wait_for_an_existing_inspection(tmp_path, parent):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    bundle = _bundle(tmp_path, parent, HybridPruning())
+    with bundle.execution_lock():
+        pass
+    attempting = Event()
+    acquired = Event()
+
+    def start_execution():
+        attempting.set()
+        with bundle.execution_lock(wait=True):
+            acquired.set()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with bundle.execution_lock(read_only=True):
+            execution = pool.submit(start_execution)
+            assert attempting.wait(timeout=5)
+            assert not acquired.is_set()
+        execution.result(timeout=5)
+    assert acquired.is_set()
