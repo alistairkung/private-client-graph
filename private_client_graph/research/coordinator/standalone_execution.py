@@ -1,4 +1,4 @@
-"""Bind the retained decoy-cohort decision table to the native paired records."""
+"""Bind independently reviewed standalone plans and native scientific measurements."""
 
 import json
 from fractions import Fraction
@@ -9,12 +9,14 @@ from pydantic import Field, model_validator
 
 from private_client_graph.extraction.final_supported_relationships import relationship_key
 from private_client_graph.research.artifacts import Bundle, checksum
-from private_client_graph.research.benchmark_v5.contracts import CaseResult, Contract, Key
+from private_client_graph.research.benchmark_v5.contracts import CaseResult, Contract, Key, Text
 from private_client_graph.research.benchmark_v5.retained_case import RetainedAdmission
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, read_record
 from private_client_graph.research.retained_inputs import value_digest
 
 from .standalone_completion import StandaloneCompletion
+from .prospective_continuation import CONTINUATION_PROFILE, ProspectiveContinuation
+from .prospective_parent_gate import ProspectiveMatching
 
 if TYPE_CHECKING:
     from .contracts import RoundPlan
@@ -43,7 +45,8 @@ class PriorStandaloneCase(Contract):
             raise JournalIntegrityError('Continuation requires the original standalone custody root')
         grant, _ = open_grant(source)
         profile = grant.spec.standalone_execution
-        if grant.digest != self.original_grant or profile is None or profile.retained_case is not None:
+        if (grant.digest != self.original_grant or profile is None
+                or profile.prospective is not None or profile.retained_case is not None):
             raise JournalIntegrityError('The continuation does not identify the original standalone grant')
         replay = verify_study(source)
         round_id = retained_round().round_id
@@ -63,21 +66,58 @@ class PriorStandaloneCase(Contract):
         return self.admission.result(replay=True), cohort
 
 
+class ProspectiveAdmission(Contract):
+    checkpoint_root: Path
+    checkpoint_grant: str = Field(pattern=r'^[a-f0-9]{64}$')
+    review: Path
+
+
+class ScientificReview(Contract):
+    checkpoint_grant: str = Field(pattern=r'^[a-f0-9]{64}$')
+    precommitment: str = Field(pattern=r'^[a-f0-9]{64}$')
+    decision: Literal['approved']
+    reviewer: Text
+    rationale: Text
+
+
 class StandaloneExecution(Contract):
-    profile: Literal['pcg-standalone-decoy-execution-v1'] = _PROFILE
+    profile: Literal['pcg-standalone-decoy-execution-v1', 'pcg-standalone-prospective-execution-v1',
+                     'pcg-standalone-prospective-continuation-v1'] = _PROFILE
     admission_policy: Literal['pcg-development-scientific-admission-v1'] = _PROTOCOL
-    precommitment: Literal['d5b914a6e25ca3ed29f6183667fbae01c0003775a9a3b7696f0113294e25a53b'] = _RETAINED
+    precommitment: str = Field(default=_RETAINED, pattern=r'^[a-f0-9]{64}$')
     independent_review: str = Field(pattern=r'^[a-f0-9]{64}$')
-    maximum_commissions: int = Field(ge=1, le=5)
+    maximum_commissions: int = Field(ge=1, le=12)
+    prospective: ProspectiveAdmission | None = Field(default=None, exclude_if=lambda value: value is None)
     state_aware_cases: bool = Field(default=False, exclude_if=lambda value: not value)
     decision_context: Literal['pcg-standalone-decision-context-v1'] | None = Field(
         default=None, exclude_if=lambda value: value is None)
     retained_case: PriorStandaloneCase | None = Field(default=None, exclude_if=lambda value: value is None)
     completion: StandaloneCompletion | None = Field(default=None, exclude_if=lambda value: value is None)
-    reasoning_attempts: int = Field(ge=7, le=50)
+    continuation: ProspectiveContinuation | None = Field(default=None, exclude_if=lambda value: value is None)
+    matching: ProspectiveMatching | None = Field(default=None, exclude_if=lambda value: value is None)
+    reasoning_attempts: int = Field(ge=7, le=120)
+
+    @property
+    def schedules_evaluation(self) -> bool:
+        return self.completion is not None or self.prospective is not None
 
     @model_validator(mode='after')
     def continuation_limits(self):
+        if self.profile == CONTINUATION_PROFILE:
+            if (self.continuation is None or self.matching is None or self.prospective is None or self.retained_case or self.completion
+                    or not self.state_aware_cases or not self.decision_context
+                    or self.maximum_commissions < 3 or self.reasoning_attempts < 16):
+                raise ValueError('Prospective continuation requires a reviewed plan, retained enrollment and remaining Case authority')
+            return self
+        if self.continuation is not None or self.matching is not None or self.maximum_commissions > 7 or self.reasoning_attempts > 50:
+            raise ValueError('Expanded continuation allowances require the versioned retained-study profile')
+        if self.profile != _PROFILE:
+            if (self.prospective is None or self.retained_case or self.completion or not self.state_aware_cases
+                    or not self.decision_context or self.maximum_commissions < 4 or self.reasoning_attempts < 16):
+                raise ValueError('Prospective execution requires fresh Cases, an independently reviewed checkpoint and state-aware decisions')
+            return self
+        if self.prospective is not None or self.precommitment != _RETAINED or self.maximum_commissions > 5:
+            raise ValueError('The historical profile requires its original commitment and at most five commissions')
         if self.completion:
             if (self.retained_case is not None or not self.state_aware_cases or not self.decision_context
                     or self.maximum_commissions > 3):
@@ -87,9 +127,42 @@ class StandaloneExecution(Contract):
         return self
 
 
-def verify_independent_review(profile: StandaloneExecution) -> None:
-    if profile.independent_review != checksum(_REVIEW_PATH.read_bytes()):
-        raise ValueError('Standalone execution requires the reviewed measurement and Evidence interpretation')
+def reviewed_round(profile: StandaloneExecution) -> 'RoundPlan':
+    if profile.prospective is None:
+        if profile.independent_review != checksum(_REVIEW_PATH.read_bytes()):
+            raise ValueError('Standalone execution requires the reviewed measurement and Evidence interpretation')
+        return retained_round()
+
+    from .authority import open_grant
+    from .contracts import RoundPlan
+    from .study import verify_study
+
+    admission = profile.prospective
+    source, review_path = admission.checkpoint_root, admission.review
+    if any(not path.is_absolute() or path.resolve() != path for path in (source, review_path)):
+        raise ValueError('Prospective admission requires canonical checkpoint and review paths')
+    review_bytes = review_path.read_bytes()
+    if checksum(review_bytes) != profile.independent_review:
+        raise JournalIntegrityError('The independent scientific review differs from the approved artifact')
+    review = ScientificReview.model_validate_json(review_bytes)
+    if (review.checkpoint_grant, review.precommitment) != (admission.checkpoint_grant, profile.precommitment):
+        raise JournalIntegrityError('The scientific review approves a different checkpoint or commitment')
+    checkpoint, _ = open_grant(source)
+    if checkpoint.digest != admission.checkpoint_grant or checkpoint.spec.precommitment is None:
+        raise JournalIntegrityError('Prospective execution requires the original reasoning-only checkpoint grant')
+    runtime = profile.continuation.enrollment.admission.runtime if profile.continuation else None
+    if runtime and runtime.revision != checkpoint.revision:
+        raise JournalIntegrityError('The checkpoint and retained execution must bind the original reviewed revision')
+    replay = runtime.verify('private_client_graph.research.coordinator', source) if runtime else verify_study(source)
+    commitment = replay['precommitment']
+    if commitment is None or commitment['digest'] != profile.precommitment:
+        raise JournalIntegrityError('Prospective execution differs from the replayed scientific commitment')
+    if checkpoint.spec.overnight:
+        from .overnight import approved_review
+
+        if review.model_dump(mode='json') != approved_review(source, checkpoint, commitment):
+            raise JournalIntegrityError('Overnight execution differs from its independently replayed approval')
+    return RoundPlan.model_validate(commitment['plan'])
 
 
 def retained_round() -> 'RoundPlan':
@@ -102,7 +175,19 @@ def retained_round() -> 'RoundPlan':
     return plan
 
 
-def research_result(root: Path, result: dict, plan: 'RoundPlan') -> dict:
+def research_result(root: Path, result: dict, plan: 'RoundPlan', profile: StandaloneExecution) -> dict:
+    if profile.prospective is not None:
+        # A prospective stopping rule may differ from the decoy study's rule table.
+        parent_cases = {row['case_id']: row for row in result['comparison']['left']['cases']}
+        return {
+            'profile': profile.profile,
+            'status': 'requires_scientific_interpretation',
+            'histories': _measure(root, result, parent_cases),
+        }
+    return _historical_research_result(root, result, plan)
+
+
+def _historical_research_result(root: Path, result: dict, plan: 'RoundPlan') -> dict:
     """Project the audited native result without changing the architecture verdict."""
     comparison = result['comparison']
     left, right = comparison['left'], comparison['right']

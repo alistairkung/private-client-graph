@@ -1,0 +1,37 @@
+objective: Investigate how the distribution and qualification of support across synthetic
+  trust records affects Exact-Edge Reflector v2 when it removes unsupported relationships
+  while preserving supported relationships and formal Evidence against its own sealed
+  Parallel Discovery v1 parent. Choose the documentary mechanism, a falsifiable hypothesis,
+  plausible rival explanations, the controlled contrast, comparable independent controls,
+  prediction-independent eligibility and matching criteria, predictions, thresholds,
+  disconfirmation and an inconclusive rule. Precommit two independent mechanism histories
+  and two independent controls, or explain why a defensible contrast cannot be formed.
+  Use independently qualified histories with completed construction objectives and
+  formal Evidence, a single immutable development snapshot and exact parent lineage.
+  Use the native canonical measures and explain how the mechanism would be assessed
+  separately.
+desired_cases: 4
+attempts: 30
+max_usd: '38.338560'
+dispatch_window_seconds: 9000
+interpretation_turns: 5
+reasoning_profile: gpt-5.5
+require_preservation: true
+standalone_tools: state-aware-v1
+provider_limits:
+  openrouter: '38.338560'
+  deepseek: '0'
+permitted_designs:
+- id: parallel-discovery
+  version: 1
+- id: parallel-discovery-reflector
+  version: 2
+precommitment:
+  planning_case:
+    attempts: 115
+    usd: '23.132160'
+  planning_budget:
+    attempts: 891
+    usd: '230.4758784'
+  profile: pcg-arh-expanded-precommitment-v1
+arh_runner: langgraph

@@ -18,7 +18,6 @@ from .authority import CapacityError, StudyPlan
 from .contracts import RoundRef, Slot
 from .outcomes import round_summary
 from .standalone_actions import next_actions
-from .standalone_execution import retained_round
 from .study import Study, study_status
 from .workflow_checkpoint import checkpoint_history, checkpoint_input, checkpoint_status, private_checkpoint
 from .workflow_recovery import add_nodes, normal_edge
@@ -37,7 +36,7 @@ _ROUTES = [_EVALUATE, _SETTLE, _TURN, _DECIDE, _CLOSE, _HEADROOM]
 class WorkflowInput(TypedDict):
     grant: str
     revision: str
-    profile: Literal['precommitment', 'retained_execution']
+    profile: Literal['precommitment', 'retained_execution', 'prospective_execution']
     schema_version: int
 
 
@@ -61,9 +60,14 @@ def run_workflow(study: Study, reason: CaseProvider, *, resume: bool) -> None:
     if _terminal(study):
         return
     plan = study.plan
+    profile = plan.spec.standalone_execution
+    workflow_profile: Literal['precommitment', 'retained_execution', 'prospective_execution'] = 'retained_execution'
+    if plan.spec.precommitment:
+        workflow_profile = 'precommitment'
+    elif profile and profile.prospective:
+        workflow_profile = 'prospective_execution'
     initial: WorkflowInput = {
-        'grant': plan.digest, 'revision': plan.revision,
-        'profile': 'precommitment' if plan.spec.precommitment else 'retained_execution', 'schema_version': 1,
+        'grant': plan.digest, 'revision': plan.revision, 'schema_version': 1, 'profile': workflow_profile,
     }
     config = _config(plan)
     with private_checkpoint(study.directory / _CHECKPOINT, create=True) as saver, tracing_context(enabled=False):
@@ -115,7 +119,7 @@ def _workflow(study: Study, reason: CaseProvider) -> StateGraph[WorkflowState, N
         directory = _turn_directory(study, state['turn'])
         retained = _intent(study.plan, directory)
         action = (Slot.model_validate(retained['arguments']) if retained else
-                  study.terminal_case_to_settle(retained_round().round_id))
+                  study.terminal_case_to_settle(study.standalone_round.round_id))
         if action is None:
             raise JournalIntegrityError('No terminal Case matches the scheduled settlement')
         intent = _record_intent(study, directory, 'await_case', action)
@@ -128,7 +132,7 @@ def _workflow(study: Study, reason: CaseProvider) -> StateGraph[WorkflowState, N
 
     def evaluate(state: WorkflowState) -> dict:
         directory = _turn_directory(study, state['turn'])
-        action = RoundRef(round_id=retained_round().round_id)
+        action = RoundRef(round_id=study.standalone_round.round_id)
         if _intent(study.plan, directory) is None:
             status = study_status(study.root)
             if (not coordinator_window(study, status, state['turn']).execution_fits
@@ -189,14 +193,14 @@ def _next_action(study: Study, state: WorkflowState) -> dict:
     mode = window.mode
     profile = study.plan.spec.standalone_execution
     if profile and profile.state_aware_cases:
-        if study.terminal_case_to_settle(retained_round().round_id) is not None:
+        if study.terminal_case_to_settle(study.standalone_round.round_id) is not None:
             return {'route': _SETTLE, 'mode': mode}
     study.check_dispatch()
     # Each entry needs an advance and a decision step. Reserve one reconciliation
     # cycle and the final closure in addition to the protected reasoning turns.
     if state['remaining_steps'] <= 2 * study.plan.spec.interpretation_turns + 5:
         mode = 'close'
-    elif (profile and profile.completion and window.execution_fits
+    elif (profile and profile.schedules_evaluation and window.execution_fits
           and next_actions(study, status, closing=False)[1] == ('evaluate',)):
         return {'route': _EVALUATE, 'mode': mode}
     return {'route': _TURN if mode == 'explore' else _DECIDE, 'mode': mode}
@@ -215,11 +219,12 @@ def _intent(plan: StudyPlan, directory: Path) -> ScheduledAction | None:
     arguments = record.get('arguments')
     if (profile is None or record.get('grant') != plan.digest or record.get('commitment') != profile.precommitment
             or record.get('tool') not in ('await_case', 'evaluate')
-            or not isinstance(arguments, dict) or arguments.get('round_id') != retained_round().round_id
+            or not isinstance(arguments, dict) or arguments.get('round_id') != plan.standalone_round().round_id
             or set(record) != {'grant', 'commitment', 'tool', 'arguments'}
             or (directory / 'request.json').exists()):
         raise JournalIntegrityError('ARH scheduled action differs from the retained grant and turn')
-    if record['tool'] == 'await_case' and not profile.state_aware_cases or record['tool'] == 'evaluate' and not profile.completion:
+    if (record['tool'] == 'await_case' and not profile.state_aware_cases
+            or record['tool'] == 'evaluate' and not profile.schedules_evaluation):
         raise JournalIntegrityError('This retained profile cannot schedule the recorded action')
     return ScheduledAction(grant=record['grant'], commitment=record['commitment'],
                            tool=record['tool'], arguments=arguments)
@@ -255,7 +260,7 @@ def _scheduled_outcome_exists(study_directory: Path, directory: Path, intent: Sc
     outcome = read_record(path)
     if not isinstance(outcome, dict):
         raise JournalIntegrityError('ARH scheduled outcome is not a native outcome record')
-    round_id = retained_round().round_id
+    round_id = intent['arguments']['round_id']
     native = study_directory / 'rounds' / round_id
     if intent['tool'] == 'await_case':
         action = Slot.model_validate(intent['arguments'])
@@ -265,7 +270,13 @@ def _scheduled_outcome_exists(study_directory: Path, directory: Path, intent: Sc
         result_path = native / 'result.json'
         if not result_path.is_file() and outcome == _blocked_parent_outcome(native, intent):
             return True
-        result = round_summary(read_record(result_path)) if result_path.is_file() else None
+        if result_path.is_file():
+            result = round_summary(read_record(result_path))
+        elif (native / 'parent-gate.json').is_file() and not read_record(native / 'parent-gate.json')['allowed']:
+            closure = native / 'closed.json'
+            result = read_record(closure) if closure.is_file() else None
+        else:
+            result = None
     if result is None or outcome != {'status': 'accepted', 'tool': intent['tool'],
                                      'arguments': intent['arguments'], 'result': result}:
         raise JournalIntegrityError('ARH scheduled outcome differs from its native result')

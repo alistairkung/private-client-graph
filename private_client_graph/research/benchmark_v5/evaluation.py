@@ -74,6 +74,7 @@ class EvaluationRequest(Contract):
     upstream_run_id: Key | None = None
     protected_rsi_graph: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$', exclude_if=lambda value: value is None)
     rsi_pair: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$', exclude_if=lambda value: value is None)
+    stop_on_unavailable: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class EvaluationPlan(Contract):
@@ -146,6 +147,8 @@ def _resolve_plan(root: Path, request: EvaluationRequest,
                   owner_reference: str | None) -> tuple[EvaluationPlan, DiscoveryOrigin | ReflectionOrigin | None]:
     snapshot = inspect_snapshot(root, request.snapshot, owner_reference=owner_reference)
     if request.protected_rsi_graph is not None:
+        if request.stop_on_unavailable:
+            raise ValueError('A protected RSI Evidence run does not dispatch Reflector Conditions')
         return _resolve_protected_rsi_plan(root, request, snapshot, owner_reference), None
     if request.rsi_pair is not None:
         raise ValueError('An RSI pair requires a protected graph publication')
@@ -188,6 +191,7 @@ def _resolve_plan(root: Path, request: EvaluationRequest,
                   task_id=task_id, task_call_cap=request.task_cap,
                   pricing=AGENT_PEAK_PRICING if live else None,
                   retained_discovery_lineage=origin.lineage if origin else None,
+                  stop_on_unavailable=request.stop_on_unavailable,
                   max_calls=graph_calls + judge_calls, invocation_cap=graph_calls, evidence_stage=stage)
     return EvaluationPlan(request=request, run=run, maximum_usd=maximum,
         judge_prompt_digest=prompt_digest, donor_commitments=donor_commitments,
