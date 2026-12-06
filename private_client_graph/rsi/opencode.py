@@ -14,13 +14,13 @@ from private_client_graph.research.artifacts import BudgetExceeded
 
 from .coding_progress import CodingProgress, EnforcedCodingProgress
 from .contracts import (
-    CODING_COMPACTION_RESERVE, CODING_CONTEXT, CODING_CONTEXT_INPUT, CODING_OUTPUT,
+    ArchitectureFinding, CODING_COMPACTION_RESERVE, CODING_CONTEXT, CODING_CONTEXT_INPUT, CODING_OUTPUT,
     EXPANDED_CODING_OUTPUT, EXPANDED_OPENCODE_INPUT, EXPANDED_OPENCODE_RESERVE,
     CodingProfile, ImplementationRequest, ImplementationRfi, ProcessResult,
 )
 from .opencode_delivery import enforce_tools
 from .deepseek_relay import CodingContextOverflow, constrained_request
-from .rfi import AskResearch, parse_rfi
+from .rfi import AskResearch, parse_architecture_finding, parse_rfi
 from .sandbox import OutputLimit, Pipe, Sandbox, write_input
 from .scope import ENTRY, SOURCED_PROMPT, application_path, native_edit_permissions
 
@@ -57,6 +57,7 @@ class CodingRun:
     requests: list[dict[str, Any]]
     blocker: str | None = None
     rfi: ImplementationRfi | None = None
+    architecture_finding: ArchitectureFinding | None = None
 
     @property
     def succeeded(self) -> bool:
@@ -85,11 +86,22 @@ def run_opencode(sandbox: Sandbox, request: ImplementationRequest, fixtures: lis
         before = 0
         session = None
         unanswered = None
+        corrected_inquiry = False
         while True:
             _turn(sandbox, request, prompt, run, env, deadline, session=session, stop=stop)
             if not request.research_feedback or not run.succeeded:
                 break
             messages = [row['part']['text'] for row in run.events[before:] if row.get('type') == 'text']
+            if request.investigation:
+                run.architecture_finding = parse_architecture_finding(messages[-1]) if messages else None
+                if (run.architecture_finding or corrected_inquiry or monotonic() >= deadline
+                        or not isinstance(progress, NativeCodingAuthority) or progress.remaining <= 0):
+                    break
+                corrected_inquiry = True
+                prompt = ('Your terminal reply did not contain one unambiguous architecture finding. Reformat the '
+                          'existing observations and code references as one implementation_rfi JSON object.')
+                session, before = run.sessions[-1], len(run.events)
+                continue
             run.rfi = parse_rfi(messages[-1]) if messages else None
             if run.rfi is None:
                 run.rfi = unanswered

@@ -26,7 +26,7 @@ from private_client_graph.rsi.execution import Admission
 from private_client_graph.rsi.git_store import _changes, git
 from private_client_graph.rsi.implementation import implement
 from private_client_graph.rsi.live_authority import Allowance, allowance
-from private_client_graph.rsi.rfi import reported_rfis
+from private_client_graph.rsi.rfi import reported_architecture_findings, reported_rfis
 from private_client_graph.rsi.opencode import NativeCodingAuthority, coding_progress
 from private_client_graph.rsi.opencode_delivery import enforce_tools
 from private_client_graph.rsi.live_authority import Phase, runtime_commitments
@@ -37,7 +37,7 @@ from private_client_graph.rsi.test_authority import AcceptanceScenario, TrustedT
 from .authority import (
     REPOSITORY, RSI_IMPLEMENTATION, Budget, ProviderLimits, StudyPlan, implementation_budget, open_grant, reserve_capacity, settle_capacity,
 )
-from .rsi_contracts import ImplementationAdmission, Intervention, RsiImplementationGrant, RsiImplementationOutcome
+from .rsi_contracts import ArchitectureReport, ImplementationAdmission, Intervention, RsiImplementationGrant, RsiImplementationOutcome
 
 
 RfiHandler = Callable[[ImplementationRfi, str], RfiDecision | None]
@@ -440,6 +440,8 @@ def _verified_seal(grant: RsiImplementationGrant, job: Path, completed: dict[str
     repository = grant.repository
     if grant.request.investigation:
         return _verified_investigation_report(grant, job, completed, commitment, seal, receipts, outcome, request)
+    if outcome.architecture_finding is not None or outcome.disposition == 'findings_reported':
+        raise JournalIntegrityError('Architecture findings cannot serve as candidate admission')
     candidate = git(repository, 'rev-parse', f'refs/rsi/attempts/{attempt}').decode().strip()
     parents = git(repository, 'rev-list', '--parents', '-n', '1', candidate).decode().split()
     changes = _changes(repository, grant.request.parent, candidate)
@@ -480,15 +482,34 @@ def _verified_investigation_report(grant: RsiImplementationGrant, job: Path, com
             or request != grant.request.model_dump(mode='json')):
         raise JournalIntegrityError('Read-only architecture report differs from its sealed scope')
     receipt_dir = job / 'receipts'
+    reportable = result.disposition == 'findings_reported'
     _verify_coding_exchanges(result, read_record(receipts / 'coding.json')['requests'], completed,
-                             require_complete=result.rfi is not None, request=grant.request, receipt_dir=receipt_dir)
+                             require_complete=reportable or result.rfi is not None,
+                             request=grant.request, receipt_dir=receipt_dir)
+    report = _architecture_report(grant, result, completed, receipt_dir) if reportable else None
     if result.rfi is not None and not any(
             result.rfi in reported_rfis(read_record(receipt_dir / f'{attempt}.response.json')['body'], grant.request.harness)
             for attempt in completed):
         raise JournalIntegrityError('Architecture observations must be bound to the verified worker response')
     return ImplementationAdmission(commitment=value_digest([request, result.model_dump(mode='json'), commitment]),
                                    candidate=parent, parent=parent, tree=grant.parent_tree,
-                                   disposition=result.disposition, rfi=result.rfi)
+                                   disposition=result.disposition, rfi=result.rfi, architecture_report=report)
+
+
+def _architecture_report(grant: RsiImplementationGrant, result: ImplementationResult,
+                         completed: dict[str, dict], receipt_dir: Path) -> ArchitectureReport:
+    finding = result.architecture_finding
+    if finding is None or result.rfi is not None:
+        raise JournalIntegrityError('Architecture result is missing its distinct advisory finding')
+    harness = grant.request.harness
+    candidates = tuple(reversed(completed))
+    if harness == 'opencode':
+        candidates = candidates[:1]
+    for attempt in candidates:
+        body = read_record(receipt_dir / f'{attempt}.response.json')['body']
+        if finding in reported_architecture_findings(body, harness):
+            return ArchitectureReport(finding=finding, provider_attempt=attempt, response_sha256=checksum(body.encode()))
+    raise JournalIntegrityError('Architecture finding does not match a verified worker response')
 
 
 def _context_feedback(grant: RsiImplementationGrant, exchanges: list[dict]) -> str | None:

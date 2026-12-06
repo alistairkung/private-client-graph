@@ -102,7 +102,9 @@ def retained_investigation(root: Path, base: Path, owner: StudyPlan, turn: Path,
     if not (base / key / 'result.json').exists():
         return None
     result = verify_implementation(root, base, owner, key=key)
-    report = result.implementation.rfi if result.implementation else None
+    admission = result.implementation
+    receipt = admission.architecture_report if admission else None
+    report = receipt.finding if receipt else admission.rfi if admission else None
     state = 'unavailable'
     if report is not None:
         policy = owner.spec.rsi_study
@@ -110,8 +112,15 @@ def retained_investigation(root: Path, base: Path, owner: StudyPlan, turn: Path,
         state = 'ready' if report.can_continue else 'objection'
         if not all(_observable(policy.repository, inquiry['parent'], row.path, row.line) for row in report.evidence):
             state = 'unverifiable_references'
-    return {'question': inquiry['question'], 'state': state,
-            'finding': report.model_dump(mode='json') if report and state != 'unverifiable_references' else None}
+    exchange = {'question': inquiry['question'], 'state': state,
+                'finding': report.model_dump(mode='json') if report and state != 'unverifiable_references' else None}
+    if receipt:
+        exchange['receipt'] = receipt.model_dump(mode='json', exclude={'finding'})
+    if state == 'unverifiable_references':
+        exchange['correction'] = 'Request supporting file paths and line numbers in the sealed parent.'
+    elif state == 'unavailable':
+        exchange['correction'] = 'No verified structured finding was delivered. Request a focused follow-up if useful.'
+    return exchange
 
 
 def _observable(repository: Path, parent: str, path: str, line: int) -> bool:
