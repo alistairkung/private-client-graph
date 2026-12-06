@@ -7,17 +7,34 @@ on:
   merge_group:
   workflow_dispatch:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 
 jobs:
   python:
-    name: python (${{ matrix.suite }})
+    name: python (${{ matrix.suite }} ${{ matrix.shard }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        suite: [general, rsi]
+        include:
+          - {suite: general, shard: 0, total: 6}
+          - {suite: general, shard: 1, total: 6}
+          - {suite: general, shard: 2, total: 6}
+          - {suite: general, shard: 3, total: 6}
+          - {suite: general, shard: 4, total: 6}
+          - {suite: general, shard: 5, total: 6}
+          - {suite: rsi, shard: 0, total: 7}
+          - {suite: rsi, shard: 1, total: 7}
+          - {suite: rsi, shard: 2, total: 7}
+          - {suite: rsi, shard: 3, total: 7}
+          - {suite: rsi, shard: 4, total: 7}
+          - {suite: rsi, shard: 5, total: 7}
+          - {suite: rsi, shard: 6, total: 7}
     timeout-minutes: 35
     services:
       postgres:
@@ -64,12 +81,27 @@ jobs:
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - name: Run general tests
         if: matrix.suite == 'general'
-        run: uv run --extra rsi-sdk pytest --durations=25 --ignore=tests/rsi --ignore-glob='tests/research/test_rsi_*.py'
+        run: uv run --extra rsi-sdk python -m pytest -p tools.ci.pytest_shard --ci-shard="${{ matrix.suite }}:${{ matrix.shard }}:${{ matrix.total }}" --durations=25 --ignore=tests/rsi --ignore-glob='tests/research/test_rsi_*.py'
       - name: Run RSI tests
         if: matrix.suite == 'rsi'
-        run: uv run --extra rsi-sdk pytest --durations=25 tests/rsi tests/research/test_rsi_*.py
+        run: uv run --extra rsi-sdk python -m pytest -p tools.ci.pytest_shard --ci-shard="${{ matrix.suite }}:${{ matrix.shard }}:${{ matrix.total }}" --durations=25 tests/rsi tests/research/test_rsi_*.py
+
+
+  python_types:
+    name: python-types
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v10.2.0
+        with:
+          version: "0.12.17"
+          enable-cache: true
+      - name: Set up Python
+        run: uv python install
+      - name: Install locked environment
+        run: uv sync --locked --extra rsi-sdk
       - name: Check application types
-        if: matrix.suite == 'general'
         run: uv run --extra rsi-sdk mypy benchmark_v3 private_client_graph/application private_client_graph/api private_client_graph/persistence private_client_graph/research private_client_graph/pipeline private_client_graph/extraction private_client_graph/resolution.py private_client_graph/extract.py private_client_graph/workbench private_client_graph/rsi/sdk_coding.py private_client_graph/rsi/sdk_workspace.py --follow-imports=silent
 
   browser_e2e:
@@ -221,16 +253,18 @@ jobs:
   tests:
     name: tests
     if: always()
-    needs: [python, browser_e2e, docker_smoke]
+    needs: [python, python_types, browser_e2e, docker_smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
       - name: Verify all required test jobs passed
         env:
+          TYPES_RESULT: ${{ needs.python_types.result }}
           PYTHON_RESULT: ${{ needs.python.result }}
           BROWSER_E2E_RESULT: ${{ needs.browser_e2e.result }}
           DOCKER_SMOKE_RESULT: ${{ needs.docker_smoke.result }}
         run: |
+          test "$TYPES_RESULT" = success
           test "$PYTHON_RESULT" = success
           test "$BROWSER_E2E_RESULT" = success
           test "$DOCKER_SMOKE_RESULT" = success
