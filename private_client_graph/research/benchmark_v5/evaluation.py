@@ -57,6 +57,7 @@ from .fixed_development import FixedDevelopmentCase
 from .protected_rsi import BaselineRecovery, load_rsi_graph_observations, protected_pair, read_rsi_publication
 from .snapshot import Snapshot, inspect_snapshot, load_cases, require_unexposed_snapshot, verify_snapshot
 from .storage import JournalIntegrityError, LiveAuthority, locked, private_root, put_record, read_record
+from ..provider_funding import funds_for
 from .upstream import load_upstream, seal_parallel_parent, verify_parallel_publication
 
 
@@ -74,6 +75,7 @@ class EvaluationRequest(Contract):
     upstream_run_id: Key | None = None
     protected_rsi_graph: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$', exclude_if=lambda value: value is None)
     rsi_pair: str | None = Field(default=None, pattern=r'^[0-9a-f]{64}$', exclude_if=lambda value: value is None)
+    stop_on_unavailable: bool = Field(default=False, exclude_if=lambda value: not value)
 
 
 class EvaluationPlan(Contract):
@@ -146,6 +148,8 @@ def _resolve_plan(root: Path, request: EvaluationRequest,
                   owner_reference: str | None) -> tuple[EvaluationPlan, DiscoveryOrigin | ReflectionOrigin | None]:
     snapshot = inspect_snapshot(root, request.snapshot, owner_reference=owner_reference)
     if request.protected_rsi_graph is not None:
+        if request.stop_on_unavailable:
+            raise ValueError('A protected RSI Evidence run does not dispatch Reflector Conditions')
         return _resolve_protected_rsi_plan(root, request, snapshot, owner_reference), None
     if request.rsi_pair is not None:
         raise ValueError('An RSI pair requires a protected graph publication')
@@ -188,6 +192,7 @@ def _resolve_plan(root: Path, request: EvaluationRequest,
                   task_id=task_id, task_call_cap=request.task_cap,
                   pricing=AGENT_PEAK_PRICING if live else None,
                   retained_discovery_lineage=origin.lineage if origin else None,
+                  stop_on_unavailable=request.stop_on_unavailable,
                   max_calls=graph_calls + judge_calls, invocation_cap=graph_calls, evidence_stage=stage)
     return EvaluationPlan(request=request, run=run, maximum_usd=maximum,
         judge_prompt_digest=prompt_digest, donor_commitments=donor_commitments,
@@ -309,6 +314,8 @@ def submit_evaluation(root: Path, plan: EvaluationPlan, *, request_key: str,
                 raise ValueError('The request key already binds another Run plan')
         else:
             require_unexposed_snapshot(root, inspect_snapshot(root, plan.request.snapshot, owner_reference=owner_reference))
+            if authority:
+                funds_for(root)
             Bundle.create(directory, plan.run, task_ledger=ledger)
         put_record(directory / 'v5-binding.json', plan.model_dump(mode='json'))
         put_record(directory / 'v5-owner.json', {'reference': owner_reference})
@@ -354,6 +361,7 @@ def continue_evaluation(root: Path, identity: str, provider: Provider | None = N
         require_unexposed_snapshot(root, snapshot)
         live = plan.request.execution_mode == 'live'
         if live:
+            funds_for(root)
             bundle.authorization_id = 'v5-authorized'
             recover_reservations(bundle)
         start_path = bundle.path / 'v5-start.json'
@@ -365,6 +373,11 @@ def continue_evaluation(root: Path, identity: str, provider: Provider | None = N
             return (time() >= deadline or (bundle.path / 'v5-cancel.json').exists()
                     or (parent_should_stop is not None and parent_should_stop()))
 
+        def check_funding_dispatch() -> None:
+            if stop():
+                raise BudgetExceeded('Evaluation stopped before the provider dispatch')
+
+        bundle.check_funding_dispatch = check_funding_dispatch
         graph = StateGraph(EvaluationState)
         graph.add_node('native', lambda _: {'native': _execute_graphs(
             bundle, provider, live=live, should_stop=stop, owner_reference=owner_reference,

@@ -25,7 +25,7 @@ class ConfigurationChange(Contract):
     after: str | float | None
 
 
-OperationalPath = Literal['judge_calls', 'reuse_from', 'seconds', 'max_usd', 'task_cap']
+OperationalPath = Literal['judge_calls', 'reuse_from', 'seconds', 'max_usd', 'task_cap', 'stop_on_unavailable']
 
 
 class OperationalChange(Contract):
@@ -275,13 +275,19 @@ def _control_values(plan: EvaluationPlan) -> dict[OperationalPath, int | str | t
 
 def operational_changes(incumbent: EvaluationPlan, candidate: EvaluationPlan) -> list[OperationalChange]:
     before, after = _control_values(incumbent), _control_values(candidate)
-    return [OperationalChange(path=key, before=before[key], after=after[key])
-            for key in sorted(before) if before[key] != after[key]]
+    changes = [OperationalChange(path=key, before=before[key], after=after[key])
+               for key in before if before[key] != after[key]]
+    if incumbent.request.stop_on_unavailable != candidate.request.stop_on_unavailable:
+        changes.append(OperationalChange(path='stop_on_unavailable', before=int(incumbent.request.stop_on_unavailable),
+                                         after=int(candidate.request.stop_on_unavailable)))
+    return sorted(changes, key=lambda change: change.path)
 
 
 def _allowances(plan: EvaluationPlan) -> dict[str, Any]:
     stage = plan.run.evidence_stage
     controls: dict[str, Any] = {key: value for key, value in _control_values(plan).items()}
+    if plan.request.stop_on_unavailable:
+        controls['stop_on_unavailable'] = 1
     return {**controls, 'graph_calls': plan.run.maximum_attempts,
             'maximum_usd': str(plan.maximum_usd),
             'graph_input_tokens': stage.agent_input_tokens if stage else None,

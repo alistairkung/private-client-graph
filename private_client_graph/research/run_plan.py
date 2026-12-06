@@ -61,6 +61,7 @@ class RunPlan(FiniteExperimentPlan):
     benchmark_v4_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
     benchmark_v5_sha256: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
     protected_rsi_graph: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$', exclude_if=lambda value: value is None)
+    stop_on_unavailable: bool = Field(default=False, exclude_if=lambda value: not value)
     v5_evidence_calls: int = Field(default=0, ge=0, exclude_if=lambda value: value == 0)
     extractor_version: ExtractorVersion = 'v1'
     agent_design: AgentDesignCommitment | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -120,6 +121,8 @@ class RunPlan(FiniteExperimentPlan):
             raise ValueError('Offline plans cannot authorize paid calls')
         if bool(self.retained_discovery_lineage) != (self.is_reconciliation or self.is_reflection):
             raise ValueError('Retained review requires its own verified Parallel Discovery parent')
+        if self.stop_on_unavailable and not (live and self.benchmark_v5_sha256 and self.is_reflection):
+            raise ValueError('Unavailable-Condition stopping requires a live Benchmark v5 Reflector')
         if bool(self.retrieval) != self.is_retrieved_reconciliation:
             raise ValueError('A retrieved reconciliation Run requires its frozen retrieval plan')
         if self.is_dense_reconciliation != isinstance(self.retrieval, FrozenDenseRetrievalPlan):

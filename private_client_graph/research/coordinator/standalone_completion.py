@@ -23,10 +23,14 @@ class EnrolledCase:
     binding: RetainedEnrollment
     result: CaseResult
     eligibility: dict
+    objective: str | None = None
 
     @property
     def case_record(self) -> dict:
-        return {'case_id': self.result.case_id, 'request': {'cohort': self.eligibility['cohort']}, 'retained': True}
+        request = {'cohort': self.eligibility['cohort']}
+        if self.objective is not None:
+            request['objective'] = self.objective
+        return {'case_id': self.result.case_id, 'request': request, 'retained': True}
 
 
 @dataclass(frozen=True)
@@ -57,7 +61,8 @@ class StandaloneCompletion(Contract):
             raise JournalIntegrityError('Completion requires the original standalone continuation custody')
         grant, _ = open_grant(root)
         profile = grant.spec.standalone_execution
-        if grant.digest != self.source_grant or profile is None or profile.completion is not None:
+        if (grant.digest != self.source_grant or profile is None
+                or profile.prospective is not None or profile.completion is not None):
             raise JournalIntegrityError('Completion must bind the prior standalone grant')
         round_plan = retained_round()
         directory = study_directory(root) / 'rounds' / round_plan.round_id

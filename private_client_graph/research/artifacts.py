@@ -11,7 +11,7 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Iterator
+from typing import Callable, TYPE_CHECKING, Any, Iterator
 from uuid import uuid4
 
 from .fixtures import ROOT
@@ -237,6 +237,7 @@ class Bundle:
     def __init__(self, path: Path, manifest: dict[str, Any]):
         self.path = path
         self.manifest = manifest
+        self.check_funding_dispatch: Callable[[], None] = lambda: None
         plan_types: dict[int, type[ExperimentPlan]] = {1: ExperimentPlan, 2: FiniteExperimentPlan,
             3: FiniteExperimentPlan, 4: RunPlan, 5: RetainedGraphPlan}
         self.plan = plan_types[manifest['schema_version']].model_validate(manifest['plan'])
@@ -453,6 +454,11 @@ class Bundle:
         if isinstance(self.plan, (RunPlan, RetainedGraphPlan)) and not attempt_id.startswith('evidence-'):
             from .live_accounting import require_graph_usage_within_approval
             require_graph_usage_within_approval(self.plan, observation)
+            if observation.get('response') is not None and 'wallet_hold' in json.loads(started.read_text()):
+                from .provider import ModelResponse
+                from .live_accounting import settle_wallet_run_attempt
+
+                settle_wallet_run_attempt(self, attempt_id, ModelResponse.model_validate(observation['response']))
 
     def attempts(self) -> list[dict[str, Any]]:
         attempts = []

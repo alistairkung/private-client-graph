@@ -17,6 +17,7 @@ from private_client_graph.research.artifacts import BudgetExceeded, checksum
 from private_client_graph.research.fixtures import ROOT
 from private_client_graph.research.retained_inputs import value_digest
 
+from ..provider_funding import funds_for
 from .contracts import (Admission, CaseRequest, CaseResult, Contract, Disposition, DisputeReview, Key, MatterPlan,
                         ObjectiveOutcome, PanelDiagnostics, Qualification, QualificationDiagnostic, Reference)
 from .evidence_resources import CaseOpenRouter, native_evidence_route
@@ -145,9 +146,13 @@ def submit_case(root: Path, plan: CasePlan, *, request_key: str,
     record = {'plan': plan.model_dump(mode='json'), 'plan_digest': plan.digest,
               'authority': authority.model_dump(mode='json') if authority else None}
     with locked(directory / '.case.lock'):
-        if (directory / 'submission.json').exists() and read_record(directory / 'submission.json') != record:
-            raise ValueError('The request key already binds another case plan or authority')
-        put_record(directory / 'submission.json', record)
+        submission = directory / 'submission.json'
+        if submission.exists():
+            if read_record(submission) != record:
+                raise ValueError('The request key already binds another case plan or authority')
+        elif authority:
+            funds_for(root)
+        put_record(submission, record)
         if authority:
             bind_live_authority(root, identity, authority, kind='v5-case')
         if not (directory / 'runtime.json').exists():
@@ -173,8 +178,11 @@ def continue_case(root: Path, identity: str, provider: CaseProvider, *,
     with locked(directory / '.case.lock'):
         if (directory / 'result.json').exists():
             return case_result(root, identity, owner_reference=owner_reference)
-        if isinstance(provider, OpenRouter) and not read_record(directory / 'submission.json')['authority']:
+        authority = read_record(directory / 'submission.json')['authority']
+        if isinstance(provider, OpenRouter) and not authority:
             raise ValueError('Authorized live execution is required before dispatch')
+        if authority:
+            funds_for(root)
         if type(provider) is OpenRouter and native_evidence_route(plan.request.qualification.adjudicator):
             provider = CaseOpenRouter(provider._api_key)
         journal = Journal(directory, plan.request.limits, provider, staged_completion=_staged_completion(directory))
@@ -325,7 +333,7 @@ def _load_case(root: Path, identity: str, *, historical: bool = False) -> tuple[
 
 def _expanded_reflection(request: CaseRequest) -> bool:
     reflection = request.coordination.reflection if request.coordination else None
-    return reflection is not None and reflection.version == 'pcg-v5-construction-reflection-v2'
+    return reflection is not None and reflection.version != 'pcg-v5-construction-reflection-v1'
 
 
 def _matches_previous_case_protocol(retained: CasePlan, current: CasePlan) -> bool:
@@ -345,8 +353,11 @@ def _runtime_mismatch(directory: Path) -> ValueError:
 
 def _execute(root, identity, plan, journal, saver=None) -> CaseResult:
     graph = case_graph(plan.request, journal, saver)
+    reflection = plan.request.coordination.reflection if plan.request.coordination else None
+    steps = 100 if reflection and reflection.version == 'pcg-v5-construction-reflection-v3' else (
+        64 if _expanded_reflection(plan.request) else 32)
     config = {'configurable': {'thread_id': identity},
-              'recursion_limit': 64 if _expanded_reflection(plan.request) else 32}
+              'recursion_limit': steps}
     saved = graph.get_state(config) if saver else None
     payload = ({'inventory': read_record(journal.directory / 'inventory.json')['matters']}
                if not saved or not saved.values else None)

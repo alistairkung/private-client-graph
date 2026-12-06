@@ -5,6 +5,7 @@ index is rebuilt. Authorization records are the task's append-only cap history.
 """
 from contextlib import contextmanager
 from collections.abc import Mapping
+from decimal import Decimal
 import fcntl
 import json
 import re
@@ -16,9 +17,11 @@ from .artifacts import BudgetExceeded, checksum, utc_now, write_json_once
 from .evidence_stage import AGENT_INPUT_LIMIT, AGENT_OUTPUT_LIMIT, exceeds_provider_limits, flash_peak_pricing
 from .provider import ModelRequest, TokenUsage, json_request_envelope, model_request_digest
 from .retained_graph_plan import GraphModelAllowance, RetainedGraphPlan
+from .retained_inputs import value_digest
 from .run_plan import RunPlan
 
 if TYPE_CHECKING:
+    from .provider import ModelResponse
     from .artifacts import Bundle
 
 
@@ -301,6 +304,9 @@ def reserve_pair(bundle: 'Bundle', entries: list[tuple[Path, dict]]) -> bool:
 
 def _reserve(bundle: 'Bundle', entries: list[tuple[Path, dict]]) -> bool:
     """Enforce task and invocation bounds for the entire batch under one lock."""
+    from .provider_funding import funds_for
+
+    funds = funds_for(bundle.path.parent)
     with task_lock(bundle.task_ledger):
         authority = validate_authorization(bundle)
         reservations = bundle.task_ledger / 'reservations'
@@ -356,11 +362,50 @@ def _reserve(bundle: 'Bundle', entries: list[tuple[Path, dict]]) -> bool:
         # Shared records spend the slots, even if publication or dispatch is interrupted.
         authorized = [(path, shared, {**record, 'authorization': authority['authorization']})
                       for path, shared, record in pending]
+        if funds:
+            if not isinstance(bundle.plan, RunPlan) or bundle.plan.evidence_stage is None:
+                raise BudgetExceeded('Rolling funding requires an exact native graph and Evidence price envelope')
+            requests = [(value_digest([record['authorization'], record['attempt_id'], record['request']]),
+                         _wallet_run_amount(bundle.plan, record)) for _, _, record in authorized]
+            holds = funds.reserve_batch('deepseek', requests, check=bundle.check_funding_dispatch)
+            for (_, _, record), hold in zip(authorized, holds, strict=True):
+                record['wallet_hold'] = hold.name
         for _, shared, record in authorized:
             write_json_once(shared, record)
         for path, _, record in authorized:
             write_json_once(path, record)
         return True
+
+
+def _wallet_run_amount(plan: RunPlan, record: dict) -> Decimal:
+    stage = plan.evidence_stage
+    assert stage is not None
+    if is_graph_attempt(record):
+        return stage.graph_max_usd(1, plan.graph_output_tokens)
+    if not stage.judge_calls:
+        raise BudgetExceeded('The frozen Run has no allowance for this Evidence request')
+    return stage.judge_max_usd / stage.judge_calls
+
+
+def settle_wallet_run_attempt(bundle: 'Bundle', identity: str, response: 'ModelResponse') -> None:
+    from .provider_funding import deepseek_tariff_charge, funds_for
+
+    record = bundle.attempt(identity)
+    if not record or 'wallet_hold' not in record:
+        return
+    funds = funds_for(bundle.path.parent)
+    if funds is None or not isinstance(bundle.plan, RunPlan) or bundle.plan.evidence_stage is None:
+        raise ValueError('A funded attempt requires its native wallet and stage commitment')
+    stage = bundle.plan.evidence_stage
+    inputs: int
+    if is_graph_attempt(record):
+        pricing, inputs, outputs = stage.agent_peak_pricing, stage.agent_input_tokens, bundle.plan.graph_output_tokens
+    else:
+        pricing, inputs, outputs = stage.pricing, stage.judge_input_tokens, stage.judge_output_tokens
+    charge = deepseek_tariff_charge(response, pricing, input_limit=inputs, output_limit=outputs)
+    if charge is not None:
+        hold = funds.policy.directory / 'deepseek' / record['wallet_hold']
+        funds.settle(hold, charge, evidence_sha256=value_digest(response.model_dump(mode='json')))
 
 
 def _enforce_evaluation_grant(bundle: 'Bundle', grant: dict, records: list[dict],

@@ -19,8 +19,10 @@ from private_client_graph.research.evidence_stage import AGENT_OUTPUT_LIMIT
 from private_client_graph.research.provider import invoke_deepseek
 
 from .agent import run_study
+from ..provider_funding import FinancialCapacityExceeded, funding_status, rolling_funding
 from .authority import (
-    REPOSITORY, RSI_IMPLEMENTATION, StudySpec, arh_operation_status, authorize_study, dispatch_deadline, open_grant,
+    REPOSITORY, RSI_IMPLEMENTATION, CapacityError, StudyPlan, StudySpec, _require_dispatch, arh_operation_status,
+    authorize_study, dispatch_deadline, open_grant, study_ledger,
     preview_study, verify_study_inputs,
 )
 from .deepseek_reasoning import DeepSeekReasoning
@@ -56,7 +58,9 @@ def _dispatch(args: argparse.Namespace) -> dict:
         if args.action == 'preflight':
             plan = preview_study(spec)
             policy = plan.spec.rsi_study
-            if spec.coding_only_root or (policy and policy.live and (policy.live.confirmed_execution or policy.live.campaign)):
+            standalone = spec.standalone_execution
+            if (spec.coding_only_root or spec.rolling_funding or (standalone and standalone.continuation)
+                    or (policy and policy.live and (policy.live.confirmed_execution or policy.live.campaign))):
                 verify_study_inputs(args.root, plan)
         else:
             _clean_checkout()
@@ -82,12 +86,27 @@ def _dispatch(args: argparse.Namespace) -> dict:
         if any(path.is_relative_to(candidate) for path in (env_file, env_file.resolve())):
             raise ValueError('Provider credentials must stay outside the candidate checkout')
     router_key, deepseek_key = _provider_keys(env_file)
+
+    def check_dispatch() -> None:
+        try:
+            _require_dispatch(args.root, study_ledger(args.root), plan)
+        except CapacityError as error:
+            raise FinancialCapacityExceeded(str(error)) from error
+
+    metadata_key = (dotenv_values(env_file, interpolate=False).get('OPENROUTER_MANAGEMENT_API_KEY') or ''
+                    if plan.spec.rolling_funding else '')
+    with rolling_funding(args.root, plan.spec.rolling_funding, openrouter=router_key, deepseek=deepseek_key,
+                         management_key=metadata_key, check_dispatch=check_dispatch):
+        return _run_authorized(args.root, plan, router_key, deepseek_key, resume)
+
+
+def _run_authorized(root: Path, plan: StudyPlan, router_key: str, deepseek_key: str, resume: bool) -> dict:
     if plan.spec.precommitment:
         if not router_key:
             raise ValueError('The precommitment checkpoint requires its authorized OpenRouter credential')
-        status = run_study(args.root, reason=OpenRouter(router_key), case_provider=_disabled_checkpoint_dispatch,
+        status = run_study(root, reason=OpenRouter(router_key), case_provider=_disabled_checkpoint_dispatch,
                            candidate=_disabled_checkpoint_dispatch, resume=resume)
-        return _operator_status(args.root, status) if plan.spec.uses_langgraph else status
+        return _operator_status(root, status) if plan.spec.uses_langgraph else status
     fixed = plan.spec.rsi_study is not None and plan.spec.rsi_study.live is not None
     direct_reasoning = plan.reasoning_provider == 'deepseek' or plan.spec.coding_only_root
     if not deepseek_key or (not router_key and not (plan.spec.coding_only_root or direct_reasoning and fixed)):
@@ -96,17 +115,19 @@ def _dispatch(args: argparse.Namespace) -> dict:
         transport = ImplementationTransport(client, deepseek_key) if fixed or plan.spec.rsi_implementation else None
         live_graphs = LiveGraphTransport(client, deepseek_key) if fixed else None
         reason = DeepSeekReasoning(client, deepseek_key) if direct_reasoning else OpenRouter(router_key)
-        status = run_study(args.root, reason=reason,
+        status = run_study(root, reason=reason,
                          case_provider=_disabled_case_generation if fixed or plan.spec.coding_only_root else CaseOpenRouter(router_key),
                          candidate=partial(invoke_deepseek, api_key=deepseek_key, max_output_tokens=AGENT_OUTPUT_LIMIT),
                          api_key=deepseek_key, rsi_transport=transport, rsi_graphs=live_graphs,
                          candidate_diff_review=_review_admitted_diff if sys.stdin.isatty() else None,
                          resume=resume)
-    return _operator_status(args.root, status)
+    return _operator_status(root, status)
 
 
 def _operator_status(root: Path, status: dict) -> dict:
     plan, _ = open_grant(root)
+    if plan.spec.rolling_funding:
+        status['funding'] = funding_status(plan.spec.rolling_funding, root)
     if plan.spec.coding_only_root:
         status['coding'] = coding_status(root, study_directory(root), plan, RSI_IMPLEMENTATION)
         status['dispatch_deadline'] = dispatch_deadline(root, plan).isoformat()

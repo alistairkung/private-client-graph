@@ -21,6 +21,8 @@ from .deepseek_stream import read_completion
 
 DirectReasoningProfile = Literal['deepseek-v4-pro-direct']
 DIRECT_PROFILE: DirectReasoningProfile = 'deepseek-v4-pro-direct'
+from .overnight_review import review_key
+
 DIRECT_PROVIDER = 'deepseek-direct'
 DIRECT_ROUTE = ModelRoute(
     model='deepseek-v4-pro', provider=DIRECT_PROVIDER, family='deepseek',
@@ -91,7 +93,7 @@ def direct_input_fits(packet: Packet, body: dict | None = None) -> bool:
 def verify_reason_request(turn: Path, packet: Packet) -> None:
     """Verify the original wire input and earlier history against the paid reservation."""
     try:
-        path = turn.parents[1] / 'capacity' / f'reason-{turn.name}.json'
+        path = turn.parents[1] / 'capacity' / f'{review_key(turn)}.json'
         if not turn.name.isdecimal() or path.resolve() != path:
             raise ValueError('Invalid reasoning reservation custody')
         hold = read_record(path)
@@ -107,7 +109,7 @@ def sealed_reason_completion(root: Path, turn: Path, response: ProviderResponse)
         authorization = read_record(turn.parents[1] / 'reason-authority.json')['authorization']
         if re.fullmatch(r'external-[0-9a-f]{32}', authorization) is None or not turn.name.isdecimal():
             raise ValueError('Invalid reasoning operation identity')
-        attempt = f'reason-{turn.name}'
+        attempt = review_key(turn)
         path = root / 'external-invocations' / authorization / 'attempts' / f'{attempt}.finished.json'
         if path.resolve() != path:
             raise ValueError('Relocated reasoning completion')

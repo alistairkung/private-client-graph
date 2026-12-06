@@ -109,7 +109,7 @@ is labelled separately from precommitted tests.
 
 Standalone studies use the native Coordinator by default. Set
 `arh_runner: langgraph` before preflight to opt a fresh reasoning-only
-precommitment or retained standalone execution grant into the ARH StateGraph.
+precommitment, retained execution, or prospective execution grant into the ARH StateGraph.
 The approved grant binds the runner and reviewed revision for its lifetime.
 Use the same private study root and approved checkout for `run`, `status`,
 `resume`, `cancel`, and `verify`.
@@ -126,6 +126,132 @@ and account for uncertain attempts.
 The opt-in runner has provider-free parity and recovery evidence. Live
 validation requires a separately reviewed and authorized prospective grant.
 [Architecture, implementation and status examples](../design/arh-langgraph-migration.md)
+
+## Execute a newly reviewed checkpoint
+
+The [prospective execution template](../../research/protocols/benchmark-v5-arh-prospective-execution.example.yml)
+covers four independently qualified histories, up to seven commissions, 50
+Coordinator turns including ten protected interpretation turns, and a 48-hour
+dispatch window. Each Case has 115 reserved attempts. The native policy allows
+16 design turns, 20 reflection turns including five protected disposition
+turns, three verified documentary repairs, and eight turns per blind reviewer.
+The reviewer seats retain the two DeepSeek, two OpenAI and one Anthropic
+distribution, with Google adjudication. The OpenAI seats use GPT-6.1 Terra.
+[OpenAI model deprecations](https://developers.openai.com/api/docs/deprecations)
+
+1. Verify the reasoning-only checkpoint through the production Coordinator
+   CLI. Record the checkpoint root, checkpoint grant digest and replayed
+   `precommitment.digest`. A reasoned decline ends the process.
+2. Obtain independent scientific review under the existing proportionate
+   policy. Resolve blocking findings and record the disposition of reviewable
+   findings. The approval artifact is JSON with fields `checkpoint_grant`,
+   `precommitment`, `decision` (`approved`), `reviewer`, and `rationale`.
+   Keep the artifact and the original checkpoint in private custody.
+3. Copy the template and replace its checkpoint root, checkpoint grant digest,
+   precommitment digest, canonical review path and SHA-256 of the review file.
+   Run `preflight` with a fresh private execution root and the complete YAML.
+   Preflight replays the checkpoint and freezes its exact authored RoundPlan
+   in the execution grant. A changed approval or commitment fails preflight.
+4. Review the frozen routes, provider capacity, independent final Evaluation
+   reserves and execution revision. Obtain separate owner authorization
+   for the exact resulting digest. Use the same grant for run, cancellation,
+   resume and replay.
+
+The admitted plan determines all cohort criteria, hypotheses, guardrails
+and stopping rules. The Coordinator applies the authored mechanism rule in
+its terminal interpretation using retained per-history measurements. Native
+Evaluation calculates the canonical verdict, and completed protected work
+is bound to the same immutable snapshot and exact parent. The separate
+retained decoy profile keeps its original rule table and five-commission cap.
+
+## Unattended prospective research
+
+The opt-in overnight grant binds one canonical private root, the exact
+execution revision, and both sequential phases. It reuses the prospective
+profiles above. GPT-5.5 has 30 checkpoint reasoning attempts with five
+protected final decision turns. Gemini 3.8 Flash on the pinned Google AI
+Studio route has four separate independent scientific review attempts. The
+reviewer sees the exact proposal and mandate. Blocking findings prevent
+admission. Reviewable issues require independent judgment. Advisory issues
+remain in the record and do not require revision by themselves.
+
+The Coordinator receives the signed-off review feedback for each revision.
+An approved proposal is replayed against the exact review request and
+provider receipt before delegation. The execution grant keeps the immutable
+plan, review and original checkpoint grant. It can open once in its bound
+private root. A decline or exhaustion retains every proposal and review and
+leaves the execution phase unissued.
+
+| Ceiling | Checkpoint and review | Execution | Both phases |
+| --- | ---: | ---: | ---: |
+| Attempts | 34 | 891 | 925 |
+| Input tokens | 2,228,224 | 68,904,192 | 71,132,416 |
+| Output tokens | 753,664 | 12,461,824 | 13,215,488 |
+| OpenRouter | $38.854656 | $225.822720 | $264.677376 |
+| Direct DeepSeek | $0 | $4.6531584 | $4.6531584 |
+| Maximum dispatch interval | 2 hours 30 minutes | 48 hours | 50 hours 30 minutes |
+
+The native ledgers account for each phase and release unused reservations.
+The owner grants the cumulative worst-case ceilings, including conservatively
+settled attempts. Unused author or reviewer capacity does not increase the
+execution ceiling. Verify provider wallets and key limits while preserving
+RSI and independent final Evaluation reserves.
+
+Use a clean, reviewed checkout with the required hosted checks complete and
+a fresh canonical private root. The production entry point is
+`uv run --locked python -m private_client_graph.research.coordinator.overnight`.
+Pass `--root` followed by that absolute path before the command. `preflight`
+returns an approval digest without creating the root. `authorize` requires
+`--approve-digest` and `--approval-reference`. Both provider credentials
+must be present before the authorized `run` begins. `status` shows both native
+phases. `cancel` marks the parent and reconciles the submitted child.
+`verify` replays the original plan, reviews and native execution without
+provider calls.
+
+Run on a persistent host. The launcher automatically resumes transient local
+publication interruptions while native work advances. Five consecutive
+automatic retries without native progress return a recoverable pause.
+Other graph interrupts, such as exhausted scheduler headroom, remain visible
+for diagnosis. A worker process or host restart requires re-entering the same
+`run` command under the original owner mandate. It cannot renew deadlines
+or repeat settled or uncertain native dispatches.
+
+## Prospective study continuation
+
+The `pcg-standalone-prospective-continuation-v1` profile carries the original
+approved RoundPlan and Mechanism A enrollment into one bound private root.
+Preflight verifies both with the archived runtime at its original Git revision.
+The earlier inconclusive closure and its accounting remain in the original
+root. The continuation requires a separate owner-approved digest and starts
+with the existing fourteen formal Evidence targets in Mechanism A.
+
+Commission both controls before spending Case authority on Mechanism B. The
+Coordinator can recover Commission 04 once using the advertised brief and
+objective. Its final retained Sources and unresolved findings enter native
+reflection. Dispositions need documentary support before the draft can be
+accepted. Independent blind qualification and eligibility then follow the same
+path as fresh commissions. The Coordinator may decline the retained draft and
+commission an independent replacement before the roster is frozen.
+
+The versioned Case policies support 40 reflection turns, including eight
+protected closing turns, six targeted repairs and twelve correction turns per
+review seat. The continuation profile supports up to twelve additional
+commissions and ten protected Coordinator interpretation turns. Calculate the
+owner ceiling and dispatch windows from the full native allowances before approval.
+Check the provider wallet for the next request and protected allocations through the
+[rolling funding policy](research-provider-funding.md). Early completion releases
+unused capacity.
+
+The native scheduler freezes the four eligible histories before the sealed
+Parallel Discovery parent. The separate `parent-gate.json` checks the parent
+and snapshot bindings, matched construction objectives and frozen count bands,
+pruning opportunity and qualified trust Evidence before dispatching the exact
+Reflector child. Numeric band boundaries are explicit in the continuation
+grant. Measured zero, an unavailable observation and unknown opportunity remain
+separate in replay. A failed prerequisite closes the round inconclusive. The
+frozen roster remains in place. When the gate passes, the frozen Reflector
+matrix stops at its first unavailable Condition. `verify` recomputes the gate
+from the canonical parent report and returns it in `parent_gates`.
 
 ## Authority, cancellation and replay
 
