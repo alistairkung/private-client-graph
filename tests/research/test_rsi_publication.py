@@ -1,0 +1,148 @@
+from pathlib import Path
+
+import pytest
+
+from private_client_graph.research.coordinator.rsi_publication import Publication, PublicationPrivacy
+from tools.publish_rsi_research import GitHubPublication, PublicationError, _owner_environment
+
+
+def record(body='pending'):
+    return Publication('owner/private', Path('/sealed/application'), '1'*40, 'research/head', 'research/parent',
+                       '3'*40, '2'*40, 'Reviewed treatment', f'<!-- bound -->\n{body}', '<!-- bound -->')
+
+
+class _Remote(GitHubPublication):
+    def __init__(self):
+        super().__init__({})
+        self.created = 0
+        self.updated = 0
+        self.pr = None
+        self.fail_create_after_write = False
+
+    def _api(self, path, method='GET', payload=None):
+        if method == 'GET':
+            return [self.pr] if self.pr else []
+        if method == 'POST':
+            self.created += 1
+            self.pr = dict(number=1, html_url='archived draft', draft=payload['draft'], body=payload['body'],
+                           head={'ref': payload['head'], 'sha': '3'*40, 'repo': {'full_name':'owner/private'}},
+                           base={'ref': payload['base'], 'sha': '2'*40, 'repo': {'full_name':'owner/private'}})
+            if self.fail_create_after_write:
+                raise PublicationError('Unavailable after accepting the draft')
+            return self.pr
+        self.updated += 1
+        self.pr['body'] = payload['body']
+        return self.pr
+
+
+def test_retry_recovers_existing_draft_and_updates_evaluation():
+    remote = _Remote()
+    remote.fail_create_after_write = True
+    with pytest.raises(PublicationError, match='Unavailable'):
+        remote._pull_request('repos/owner/private', 'owner', record())
+    assert remote._pull_request('repos/owner/private', 'owner', record()) == 'archived draft'
+    assert remote._pull_request('repos/owner/private', 'owner', record('refuted')) == 'archived draft'
+    remote._pull_request('repos/owner/private', 'owner', record('refuted'))
+    assert remote.created == remote.updated == 1
+
+
+def test_rejects_a_different_comparator_and_an_owner_modified_draft():
+    remote = _Remote()
+    remote._pull_request('repos/owner/private', 'owner', record())
+    remote.pr['base']['sha'] = '4'*40
+    with pytest.raises(PublicationError, match='sealed draft'):
+        remote._pull_request('repos/owner/private', 'owner', record('supported'))
+    assert remote.updated == 0
+
+
+def test_privacy_filter_excludes_case_references_and_secrets():
+    privacy = PublicationPrivacy(())
+    assert privacy.text('Proof observed for case-v4_a0') == 'Proof observed for [development Case]'
+    with pytest.raises(ValueError, match='private owner review'):
+        privacy.text('Look at https://example.invalid/private')
+    with pytest.raises(ValueError, match='private owner review'):
+        privacy.check('test fixture v4_a0', code=True)
+
+
+def test_provider_credentials_do_not_enter_owner_git_transport(monkeypatch):
+    monkeypatch.setenv('DEEPSEEK_API_KEY', 'secret')
+    monkeypatch.setenv('OPENROUTER_API_KEY', 'secret')
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'secret')
+    monkeypatch.setenv('GIT_CONFIG_COUNT', '1')
+    monkeypatch.setenv('GH_TOKEN', 'authorized-owner')
+    env = _owner_environment()
+    assert not {'DEEPSEEK_API_KEY', 'OPENROUTER_API_KEY', 'ANTHROPIC_API_KEY', 'GIT_CONFIG_COUNT'} & env.keys()
+    assert env['GH_TOKEN'] == 'authorized-owner'
+
+
+def test_commit_scan_checks_changed_files_and_exact_parent(tmp_path):
+    from private_client_graph.rsi.git_store import git
+
+    git(tmp_path, 'init')
+    app = tmp_path / 'candidate.py'
+    app.write_text('def analyze(): pass\n')
+    git(tmp_path, 'add', 'candidate.py')
+    git(tmp_path, 'commit', '-qm', 'Baseline')
+    parent = git(tmp_path, 'rev-parse', 'HEAD').decode().strip()
+    app.write_text('def analyze(): return []\n')
+    git(tmp_path, 'commit', '-qam', 'Admitted treatment')
+    candidate = git(tmp_path, 'rev-parse', 'HEAD').decode().strip()
+    PublicationPrivacy(()).commit(tmp_path, parent, candidate)
+    with pytest.raises(ValueError, match='different sealed parent'):
+        PublicationPrivacy(()).commit(tmp_path, candidate, parent)
+    app.write_text("data = 'v4_a0'\n")
+    git(tmp_path, 'commit', '-qam', 'Protected fixture')
+    protected = git(tmp_path, 'rev-parse', 'HEAD').decode().strip()
+    with pytest.raises(ValueError, match='private owner review'):
+        PublicationPrivacy(()).commit(tmp_path, candidate, protected)
+
+
+def test_unavailable_metrics_have_no_invented_delta():
+    from datetime import datetime, timezone
+    import json
+    from private_client_graph.research.coordinator.rsi_publication import _outcome_text
+
+    # Only the journal paths read by the projection are needed here.
+    from types import SimpleNamespace
+    from tempfile import TemporaryDirectory
+    with TemporaryDirectory() as temp:
+        directory = Path(temp)
+        (directory / 'grant.json').write_text(json.dumps({'authorized_at': datetime.now(timezone.utc).isoformat()}))
+        (directory / 'terminal.json').touch()
+        implementation = {'candidate': '3'*40}
+        campaign = SimpleNamespace(journal=directory, wallet=None)
+        replay = {'campaign': {'cycles': [], 'incumbent': '1'*40}, 'status': {'terminal': True},
+                  'rsi_implementations': {'sealed': {'implementation': implementation, 'settled_usd': '0.10'}}}
+        entry = {'lineage': {'parent': '1'*40, 'comparator': '2'*40}, 'implementation': implementation,
+                 'result': {'hypothesis_disposition': 'refuted', 'comparison': {
+                     'left': {'graph_f1': 0.5}, 'right': {'graph_f1': 0.4},
+                     'deltas': {'graph_f1': -0.1}}}}
+        body = _outcome_text(campaign, replay, 'experiment', entry, PublicationPrivacy(()))
+        assert '| evidence_adjusted_f1 | Unavailable | Unavailable | Withheld |' in body
+        assert 'merge-base diff' in body
+        assert '**refuted**' in body
+
+
+def test_terminal_replay_recaptures_a_new_admission(tmp_path, monkeypatch):
+    import sys
+    from types import SimpleNamespace
+    from tools import publish_rsi_research as tool
+
+    study = tmp_path / 'study'
+    study.mkdir()
+    a = SimpleNamespace(admissions={'first': {}}, journal=study)
+    b = SimpleNamespace(admissions={'first': {}, 'second': {}}, journal=study)
+    captures = iter((a, b, b, b))
+    monkeypatch.setattr(tool.Campaign, 'capture', lambda root: next(captures))
+    monkeypatch.setattr(tool, 'replay_campaign', lambda campaign, execution: {'status': {'terminal': True}})
+    seen = []
+
+    def publications(campaign, replay, observatory):
+        seen.append(tuple(campaign.admissions))
+        return []
+
+    monkeypatch.setattr(tool, 'verified_publications', publications)
+    monkeypatch.setattr(sys, 'argv', ['publish', str(study), '--execution', str(tmp_path),
+                                     '--observatory', 'owner link', '--preview'])
+    tool.main()
+    assert seen == [('first',), ('first', 'second')]
