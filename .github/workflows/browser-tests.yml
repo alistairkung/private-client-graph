@@ -1,0 +1,126 @@
+name: Browser tests
+
+on:
+  workflow_call:
+    inputs:
+      suite:
+        required: true
+        type: string
+      build_sha256:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  playwright:
+    name: Playwright
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Each matrix job owns its runner, PostgreSQL service and temporary test state.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: pcg
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: pcg_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pcg -d pcg_e2e"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://pcg:test-only@127.0.0.1:5432/pcg_e2e
+      PCG_GOOGLE_CLIENT_ID: test-client.apps.googleusercontent.com
+      PCG_GOOGLE_CLIENT_SECRET: test-google-secret
+      PCG_SESSION_SECRET: test-session-secret-with-at-least-32-characters
+      PCG_GOOGLE_SUB_ALLOWLIST: test-subject
+      PCG_TRUSTED_ORIGIN: https://127.0.0.1:8000
+      PCG_PROPOSAL_ANALYSIS_LIMIT: 100
+      PCG_PROPOSAL_ANALYSIS_WINDOW_SECONDS: 86400
+      DEEPSEEK_API_KEY: test-only
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install uv
+        uses: astral-sh/setup-uv@v10.2.0
+        with:
+          version: "0.12.17"
+          enable-cache: true
+      - name: Set up Python
+        run: uv python install
+      - name: Install locked environment
+        run: uv sync --locked
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install web dependencies
+        run: npm ci --prefix web
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-build-${{ github.sha }}
+          path: ${{ runner.temp }}/web-build
+      - name: Verify and extract same-run web build
+        env:
+          BUILD_SHA256: ${{ inputs.build_sha256 }}
+        run: |
+          archive="$RUNNER_TEMP/web-build/web-build.tar"
+          printf '%s  %s\n' "$BUILD_SHA256" "$archive" | sha256sum --check --strict
+          tar -xf "$archive"
+          test -f web/dist/index.html
+          test -f web/research-dist/index.html
+      - name: Install browser
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: Initialize browser-test PostgreSQL database
+        run: |
+          uv run alembic upgrade head
+          uv run python -m private_client_graph.persistence.seeds.evergreen
+      - name: Test ${{ inputs.suite }} journey
+        working-directory: web
+        env:
+          PLAYWRIGHT_SUITE: ${{ inputs.suite }}
+          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-results.json
+        run: |
+          files=()
+          case "$PLAYWRIGHT_SUITE" in
+            application) config=playwright.config.ts ;;
+            application-security)
+              config=playwright.config.ts
+              files=(api-contract.spec.ts practitioner.spec.ts public-access.spec.ts)
+              ;;
+            application-other)
+              config=playwright.config.ts
+              for spec in e2e/*.spec.ts; do
+                case "$spec" in
+                  e2e/api-contract.spec.ts|e2e/practitioner.spec.ts|e2e/public-access.spec.ts) ;;
+                  *) files+=("$spec") ;;
+                esac
+              done
+              test "${#files[@]}" -gt 0
+              ;;
+            research-history) config=playwright.research.config.ts ;;
+            research-execution) config=playwright.execution.config.ts ;;
+            research-substituted-live) config=playwright.live.config.ts ;;
+            research-benchmark-lifecycle) config=playwright.benchmark-live.config.ts ;;
+            *) exit 2 ;;
+          esac
+          npx playwright test --config "$config" --reporter=line,json "${files[@]}"
+      - uses: actions/upload-artifact@v4
+        if: inputs.suite == 'research-benchmark-lifecycle'
+        with:
+          name: benchmark-v4-score-cost
+          path: web/test-results/**/benchmark-cost-results/*.json
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-test-results-${{ inputs.suite }}
+          path: |
+            web/test-results/
+            web/playwright-results.json
