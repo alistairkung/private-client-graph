@@ -3,14 +3,17 @@ import os
 
 from datetime import datetime, timedelta, timezone
 import json
+from unittest.mock import MagicMock, Mock
 
+import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from private_client_graph.api.observatory import observatory_router
 from private_client_graph.research.retained_inputs import value_digest
-from tools.publish_rsi_observatory import next_publication, sealed_events
+from tools import publish_rsi_observatory as publisher
+from tools.publish_rsi_observatory import WatchState, next_publication, sealed_events
 
 
 def test_public_snapshot_transport_rejects_private_content_and_stale_writes(monkeypatch):
@@ -110,25 +113,28 @@ def test_watcher_hands_off_between_campaigns_without_writing_or_locking(tmp_path
     def forbidden(*args, **kwargs):
         pytest.fail("The Observatory tried to create a directory or take a file lock")
 
+    watch = WatchState(now)
     with monkeypatch.context() as read_only:
         read_only.setattr(os, "mkdir", forbidden)
         read_only.setattr(fcntl, "flock", forbidden)
-        current, snapshot = next_publication(tmp_path, None, now)
+        current, snapshot = next_publication(tmp_path, watch, now)
     assert current == first
     assert snapshot.state == "open"
     assert snapshot.resources.requests == 1
+    watch.acknowledge(current, snapshot)
 
     reservation = second_journal.parent / "reservations"
     reservation.mkdir()
     _record_at(reservation / "first.json", now)
-    assert next_publication(tmp_path, first, now)[0] == first
+    assert next_publication(tmp_path, watch, now)[0] == first
     _record_at(first_journal / "terminal.json", now)
 
-    current, snapshot = next_publication(tmp_path, first, now)
+    current, snapshot = next_publication(tmp_path, watch, now)
     assert current == first
     assert snapshot.state == "closed"
     assert snapshot.events[-1].code == "closed"
-    assert next_publication(tmp_path, None, now)[0] == second
+    watch.acknowledge(current, snapshot)
+    assert next_publication(tmp_path, watch, now)[0] == second
 
 
 def test_watcher_waits_when_only_closed_cancelled_or_relocated_campaigns_exist(tmp_path):
@@ -140,4 +146,84 @@ def test_watcher_waits_when_only_closed_cancelled_or_relocated_campaigns_exist(t
     root, _ = _study(tmp_path, "hidden", started, activity=started)
     (tmp_path / "rsi-linked").symlink_to(root.parent.parent, target_is_directory=True)
 
-    assert next_publication(tmp_path, None, now) is None
+    assert next_publication(tmp_path, WatchState(now + timedelta(seconds=1)), now) is None
+
+
+@pytest.mark.parametrize("quiet", [False, True])
+def test_starter_closure_publishes_without_a_recent_reservation(tmp_path, quiet):
+    now = datetime.now(timezone.utc)
+    started = now - timedelta(minutes=30)
+    root, journal = _study(
+        tmp_path, "rsi-starter-architecture-discovery-20261206", started,
+        activity=started if quiet else None,
+    )
+    watch = WatchState(started - timedelta(seconds=1))
+    if quiet:
+        observed_root, snapshot = next_publication(tmp_path, watch, started + timedelta(seconds=1))
+        watch.acknowledge(observed_root, snapshot)
+    assert next_publication(tmp_path, watch, now) is None
+    _record_at(journal / "terminal.json", now + timedelta(seconds=1))
+
+    observed_root, snapshot = next_publication(tmp_path, watch, now + timedelta(seconds=2))
+    assert observed_root == root
+    assert snapshot.state == "closed"
+    assert snapshot.events[-1].code == "closed"
+    assert snapshot.resources.requests == int(quiet)
+    watch.acknowledge(observed_root, snapshot)
+    assert next_publication(tmp_path, watch, now + timedelta(seconds=3)) is None
+
+
+def test_late_registration_recovers_only_the_requested_closure(tmp_path):
+    now = datetime.now(timezone.utc)
+    started, closed = now - timedelta(hours=1), now - timedelta(minutes=5)
+    root, _ = _study(tmp_path, "rsi-starter-architecture-discovery-20261206", started, terminal=closed)
+    _study(tmp_path, "rsi-old-unregistered", started, terminal=closed)
+    other, _ = _study(tmp_path, "rsi-other-active", now - timedelta(minutes=1), activity=now)
+    watch = WatchState(now, registered_root=root)
+
+    observed_root, snapshot = next_publication(tmp_path, watch, now)
+    assert observed_root == root
+    assert snapshot.state == "closed"
+    watch.acknowledge(observed_root, snapshot)
+    assert next_publication(tmp_path, watch, now)[0] == other
+
+
+def test_watcher_retries_a_closure_until_the_destination_accepts_it(tmp_path, monkeypatch):
+    now = datetime.now(timezone.utc)
+    root, _ = _study(tmp_path, "rsi-starter-architecture-discovery-20261206", now - timedelta(minutes=2),
+                     terminal=now - timedelta(minutes=1))
+    monkeypatch.setenv("PCG_OBSERVATORY_PUBLISH_TOKEN", "test-token" * 4)
+    app = FastAPI()
+    app.include_router(observatory_router())
+    receiving_app = TestClient(app)
+    route = "/api/observatory/live"
+    monkeypatch.setattr("sys.argv", ["publisher", "--watch", str(tmp_path), "--register-root", str(root),
+                                   "https://observatory.example"])
+    client = Mock()
+    client.post.side_effect = AssertionError("The publisher must not dispatch provider requests")
+    attempts = []
+
+    def put(url, *, headers, content):
+        assert url == f"https://observatory.example{route}"
+        attempts.append(json.loads(content))
+        if len(attempts) == 1:
+            return httpx.Response(503, request=httpx.Request("PUT", url))
+        return receiving_app.put(route, headers=headers, content=content)
+
+    def sleep(_):
+        if len(attempts) == 2:
+            raise InterruptedError
+
+    client.put.side_effect = put
+    client_context = MagicMock()
+    client_context.__enter__.return_value = client
+    monkeypatch.setattr(publisher.httpx, "Client", Mock(return_value=client_context))
+    monkeypatch.setattr(publisher.time, "sleep", sleep)
+
+    with pytest.raises(InterruptedError):
+        publisher.main()
+    assert [snapshot["state"] for snapshot in attempts] == ["closed", "closed"]
+    assert all(snapshot["resources"]["requests"] == 0 for snapshot in attempts)
+    received = receiving_app.get(route).json()
+    assert received["state"] == "closed"
+    assert received["events"][-1]["code"] == "closed"

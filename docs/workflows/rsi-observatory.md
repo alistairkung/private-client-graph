@@ -48,10 +48,19 @@ uv run python -m tools.publish_rsi_observatory --watch /absolute/path/to/runs ht
 The watcher looks for authorized RSI campaign grants under `runs/rsi-*/`.
 It follows a campaign with a provider reservation written within the past
 15 minutes and a current dispatch window. Once connected, it keeps that
-campaign while it records recent work. It publishes the terminal snapshot
-before moving on, and waits when there is no eligible campaign. Old or
-cancelled grants are skipped. The watcher reads the native records only.
-Historical replay continues to open by default.
+campaign while it records recent work. The watcher can publish a terminal
+snapshot even if closure was the first activity it observed, or if the
+campaign had gone quiet. It sends only closures written since it started
+unless a study was explicitly registered. It acknowledges each closure
+after Railway accepts it.
+
+To register a planned study before its grant exists, add
+`--register-root /absolute/path/to/runs/rsi-campaign/opencode/study` to the
+watch command. The watcher follows that registration until Railway accepts
+its terminal snapshot, then resumes discovery. Explicit registration also
+lets a restarted observer publish an already sealed closure for that study.
+A study with a grant but no reservation is eligible for terminal publication
+only. Historical replay opens by default.
 
 Railway stores the latest validated public snapshot in the serving process.
 Use one replica and one worker for the Live view. A restart clears the snapshot
@@ -59,6 +68,22 @@ until the next publication. Replay is available across restarts. The service
 rejects arbitrary event text, extra fields and uploads without its dedicated
 token. Only event codes, timestamps and bounded aggregate measurements cross
 the network.
+
+## Archive a completed campaign
+
+After the campaign is terminal, obtain its provider-free native verification
+and the operator's reconciled report. Hand the Observatory maintainer the
+canonical study root and the local paths to the verified replay and report.
+Include the harness, hypothesis, comparison scope and paired metrics, admission
+and scientific verdict, incumbent decision, terminal reason, and reconciled
+aggregate costs. For a campaign without a valid pair, supply the reason it
+ended and leave treatment scores unavailable.
+
+The maintainer publishes a sanitized historical entry through the existing
+Observatory catalogue and checks its permanent replay link after deployment.
+Keep case materials, provider replies, receipts, and raw replay files in
+local custody. The Live endpoint carries the terminal status while the
+historical entry is prepared.
 
 ## Railway demonstration
 
