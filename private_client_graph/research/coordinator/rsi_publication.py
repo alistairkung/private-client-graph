@@ -45,6 +45,7 @@ class Publication:
     marker: str
     round_id: str = ''
     disclosure_digest: str | None = None
+    parent: str = ''
 
 
 @dataclass(frozen=True)
@@ -100,7 +101,7 @@ class PublicationPrivacy:
                     self.exact.update(_normalize(member.quote) for member in alternative.members)
         self.exact = {passage for passage in self.exact if len(passage) >= 12}
         self._endpoints = re.compile(r'(?<!\w)(?:' +
-                                    '|'.join(re.escape(name) for name in sorted(self.names, key=len, reverse=True)) +
+                                    '|'.join(re.escape(name) for name in sorted(self.names, key=lambda name: (-len(name), name))) +
                                     r')(?!\w)', re.IGNORECASE) if self.names else None
 
     def text(self, value: str) -> str:
@@ -163,7 +164,7 @@ def verified_publications(campaign: Campaign, replay: dict, observatory: str) ->
     verified = _verified_admissions(campaign, replay)
     _check_ancestry(campaign, verified, privacy)
     return [_publication(campaign, replay, round_id, entry, privacy, observatory)
-            for round_id, entry in verified.items()]
+            for round_id, entry in sorted(verified.items(), key=lambda item: item[1]['cycle'])]
 
 
 def _verified_admissions(campaign: Campaign, replay: dict) -> dict[str, dict]:
@@ -223,14 +224,15 @@ def _publication(campaign: Campaign, replay: dict, round_id: str, entry: dict, p
     identity = value_digest([campaign.digest, round_id])[:24]
     head = f'rsi/{campaign.digest}/round-{identity}'
     marker = f'<!-- pcg-rsi:{campaign.digest}:{identity} -->'
-    title = 'RSI experiment · ' + privacy.text(round_id.replace('-', ' '))
-    commitment = _commitment_text(campaign, round_id, entry, privacy)
+    title = f'RSI experiment · Round {entry["cycle"] + 1}'
+    commitment = _commitment_text(campaign, entry, privacy)
     treatment = entry['plan']['intervention']
     original = '\n'.join((treatment['specification'], *treatment['acceptance']))
     candidate = entry['implementation']['candidate']
     try:
         privacy.check(original)
-        disclosure = None
+        disclosure = (value_digest([candidate, commitment])
+                      if _used_private_observations(campaign, round_id) else None)
     except ValueError:
         # Protected inputs were in the causal path to the patch. Require exact
         # owner review of the sealed code and the redacted commitment together.
@@ -238,14 +240,27 @@ def _publication(campaign: Campaign, replay: dict, round_id: str, entry: dict, p
     body = '\n\n'.join((marker, commitment, _outcome_text(campaign, replay, round_id, entry, privacy),
                         f'[Observatory campaign replay]({observatory})')) + '\n'
     return Publication(campaign.repository, campaign.application, campaign.policy['baseline'], head, base,
-                       candidate, entry['lineage']['comparator'], title, body, marker, round_id, disclosure)
+                       candidate, entry['lineage']['comparator'], title, body, marker, round_id, disclosure, lineage['parent'])
 
 
-def _commitment_text(campaign: Campaign, round_id: str, entry: dict, privacy: PublicationPrivacy) -> str:
+
+def _used_private_observations(campaign: Campaign, round_id: str) -> bool:
+    cutoff = (campaign.journal / 'rounds' / round_id / 'plan.json').stat().st_mtime_ns
+    for path in (campaign.journal / 'turns').glob('*/outcome.json'):
+        if path.stat().st_mtime_ns > cutoff:
+            continue
+        row = read_record(path)
+        if row.get('status') == 'accepted' and row.get('tool') == 'read_team_evidence':
+            reference = row['result']['evidence']
+            if _CASE_REFERENCE.search(reference):
+                return True
+    return False
+
+def _commitment_text(campaign: Campaign, entry: dict, privacy: PublicationPrivacy) -> str:
     plan, lineage, implementation = entry['plan'], entry['lineage'], entry['implementation']
     hypothesis, treatment = plan['hypothesis'], plan['intervention']
     acceptance = '\n'.join(f'- {privacy.text(term)}' for term in treatment['acceptance'])
-    return (f'## Scientific commitment\n\nCampaign `{campaign.digest}` · Round {privacy.text(round_id)}\n\n'
+    return (f'## Scientific commitment\n\nCampaign `{campaign.digest}` · Round {entry["cycle"] + 1}\n\n'
             f'Starting architecture `{campaign.policy["baseline"]}` · Parent `{lineage["parent"]}`\n\n'
             f'Comparator `{lineage["comparator"]}` · Candidate `{implementation["candidate"]}`\n\n'
             f'Harness: {privacy.text(campaign.policy.get("coding_harness", "opencode"))} '

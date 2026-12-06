@@ -158,18 +158,22 @@ def main() -> None:
                 if campaign.admissions or (campaign.journal / 'terminal.json').is_file():
                     replay = replay_campaign(campaign, execution)
                     records = verified_publications(campaign, replay, args.observatory)
-                    if not args.preview and any(record.disclosure_digest is not None
-                            and approvals.get(record.candidate) != record.disclosure_digest for record in records):
-                        raise PublicationError('Protected implementation inputs require exact owner disclosure review')
+                    blocked: set[str] = set()
                     for record in records:
                         if args.preview:
                             print(json.dumps({'repository': record.repository, 'candidate': record.candidate,
                                               'comparator': record.comparator, 'round': record.round_id,
                                               'disclosure_review': record.disclosure_digest}), flush=True)
+                        elif (record.parent in blocked or record.comparator in blocked
+                              or record.disclosure_digest is not None
+                              and approvals.get(record.candidate) != record.disclosure_digest):
+                            blocked.add(record.candidate)
                         elif emitted.get(record.head) != record.body:
                             print(json.dumps({'round': record.round_id, 'candidate': record.candidate,
                                               'url': publisher.publish(record)}), flush=True)
                             emitted[record.head] = record.body
+                    if blocked:
+                        raise PublicationError('A sealed candidate or its ancestry requires exact owner disclosure review')
                     if replay['status'].get('terminal'):
                         if Campaign.capture(root).admissions == campaign.admissions:
                             return
