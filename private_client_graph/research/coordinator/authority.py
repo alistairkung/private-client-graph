@@ -287,10 +287,14 @@ class StudyPlan(Contract):
         return ProviderLimits(**amounts)
 
 
-def _reasoning_route(profile: FrontierProfile | DirectReasoningProfile | None) -> ModelRoute:
+def _reasoning_route(profile: FrontierProfile | DirectReasoningProfile | None, *,
+                     standalone: StandaloneExecution | None = None) -> ModelRoute:
     if profile == DIRECT_PROFILE:
         return DIRECT_ROUTE
-    return construction_route(profile or 'gpt-5.5').model_copy(update={'input_limit': 65536})
+    route = construction_route(profile or 'gpt-5.5')
+    if standalone and standalone.decision_context == 'pcg-standalone-decision-context-v2':
+        return route.model_copy(update={'wire_byte_limit': 131072, 'input_limit': 131072})
+    return route.model_copy(update={'input_limit': 65536})
 
 
 def preview_study(spec: StudySpec) -> StudyPlan:
@@ -316,7 +320,7 @@ def preview_study(spec: StudySpec) -> StudyPlan:
                      case_policy_digest=standard.digest if standard else None, case_path=case_path,
                      extended_case_policy_digest=extended.digest if extended else None,
                      extended_case_path=_case_path_capacity(extended, staged=spec.staged_case_capacity) if extended else None,
-                     route=_reasoning_route(spec.reasoning_profile))
+                     route=_reasoning_route(spec.reasoning_profile, standalone=spec.standalone_execution))
     if spec.precommitment:
         plan = plan.model_copy(update={'operations': ('coordinator_reasoning',)})
         needed = plan.route.reservation * spec.attempts if spec.overnight is None else (
