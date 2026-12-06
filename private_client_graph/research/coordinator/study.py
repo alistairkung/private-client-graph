@@ -38,7 +38,7 @@ from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.research.semantic_evidence.assessment import Judge
 
 from .authority import (
-    RSI_IMPLEMENTATION, Budget, CapacityError, Design, ProviderLimits, StudyPlan, available, dispatch_deadline, implementation_budget,
+    RSI_IMPLEMENTATION, Budget, CapacityError, Design, ProviderLimits, StudyPlan, available, dispatch_deadline, study_implementation_budget,
     native_operation_identity, open_grant, provider_available, reserve_capacity, settle_capacity, settle_case_capacity,
     study_ledger, verify_capacity,
 )
@@ -345,7 +345,7 @@ class Study:
                 if (len(round_plan.cohorts) != 1 or _allocation(round_plan) != len(snapshot.roster)
                         or round_plan.cohorts[0].minimum != len(snapshot.roster)):
                     raise ValueError('Fixed mode uses every Case in the owner-pinned development roster')
-            coding = implementation_budget(policy.implementation_attempts, policy.coding_profile)
+            coding = study_implementation_budget(policy)
             needed += coding
             balances = provider_available(self.root, self.plan)
             required = self.plan.provider_capacity(deepseek=execution + coding, openrouter=case_budget,
@@ -811,7 +811,7 @@ class Study:
         rounds = _open_rounds(self.directory)
         case, evaluation, coding = self._planned_case_budget(), Budget(), Budget()
         if not rounds and policy.live is not None:
-            coding = implementation_budget(policy.implementation_attempts, policy.coding_profile)
+            coding = study_implementation_budget(policy)
             evaluation = architecture_budget(self.plan)
         if rounds:
             directory = rounds[0]
@@ -862,7 +862,7 @@ class Study:
         policy = self.plan.spec.rsi_study
         if policy is None or (self.directory / 'capacity' / f'{job_key(plan.round_id)}.json').exists():
             return Budget()
-        return implementation_budget(policy.implementation_attempts, policy.coding_profile)
+        return study_implementation_budget(policy)
 
     def _next_round_case_capacity(self, directory: Path, plan: RoundPlan) -> Budget:
         decisions = _records(directory / 'eligibility')
@@ -893,7 +893,7 @@ class Study:
         policy = self.plan.spec.rsi_study
         if policy is not None:
             if policy.live is not None:
-                return architecture_budget(self.plan) + implementation_budget(policy.implementation_attempts, policy.coding_profile)
+                return architecture_budget(self.plan) + study_implementation_budget(policy)
             return self._planned_case_budget()
         available_designs = {(row['design']['id'], row['design']['version'])
                              for row in discover_designs() if row['supported_on_v5']}
@@ -1162,6 +1162,10 @@ def implementation_jobs(directory: Path) -> tuple[str, ...]:
     return tuple(sorted(path.name for path in directory.glob(f'{RSI_IMPLEMENTATION}*') if path.is_dir()))
 
 
+def investigation_jobs(directory: Path) -> tuple[str, ...]:
+    return tuple(sorted(path.name for path in directory.glob('rsi-investigation-*') if path.is_dir()))
+
+
 def _fixed_evaluation_pending(directory: Path) -> list[dict]:
     semantic = [{'kind': 'evaluation', 'id': read_record(path)['run_id']}
                 for path in sorted((directory / 'fixed-evaluations').glob('*/run.json'))
@@ -1177,6 +1181,8 @@ def _active_children(directory: Path) -> list[dict]:
     native.extend(_fixed_evaluation_pending(directory))
     native.extend({'kind': 'rsi_implementation', 'id': key}
                   for key in implementation_jobs(directory) if implementation_active(directory, key))
+    native.extend({'kind': 'rsi_investigation', 'id': key}
+                  for key in investigation_jobs(directory) if implementation_active(directory, key))
     return native + active_rsi_jobs(directory)
 
 
@@ -1309,7 +1315,7 @@ def cancel_study(root: Path, *, owner: bool = True, settle_implementation: bool 
         cancel_rsi_jobs(root, directory)
     if settle_implementation:
         plan, _ = open_grant(root)
-        for key in implementation_jobs(directory):
+        for key in (*implementation_jobs(directory), *investigation_jobs(directory)):
             reconcile_implementation(root, directory, plan, key=key)
     if owner:
         plan, _ = open_grant(root)
@@ -1324,7 +1330,7 @@ def cancel_study(root: Path, *, owner: bool = True, settle_implementation: bool 
 
 def _cancel_native_children(root: Path, directory: Path) -> None:
     for child in _active_children(directory):
-        if child['kind'] in {'rsi_implementation', 'rsi_graph'}:
+        if child['kind'] in {'rsi_implementation', 'rsi_investigation', 'rsi_graph'}:
             continue
         cancel = cancel_case if child['kind'] == 'case' else cancel_evaluation
         cancel(root, child['id'])

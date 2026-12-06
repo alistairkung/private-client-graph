@@ -1,6 +1,7 @@
 """Embed the Deep Agents SDK in one owner-bound coding attempt."""
 
 from contextlib import nullcontext
+from dataclasses import replace
 from importlib.metadata import version
 import json
 from pathlib import Path
@@ -11,6 +12,7 @@ from uuid import uuid4
 import httpx
 from deepagents import create_deep_agent
 from deepagents.backends import CompositeBackend, FilesystemBackend
+from deepagents.backends.protocol import ReadResult
 from deepagents.middleware.summarization import SummarizationMiddleware
 from langchain.agents.middleware import TodoListMiddleware, wrap_model_call, wrap_tool_call
 from langchain_core.runnables import RunnableConfig
@@ -27,7 +29,7 @@ from private_client_graph.research.artifacts import BudgetExceeded
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError
 
 from .contracts import ImplementationRequest, ImplementationRfi
-from .deepseek_relay import URL
+from .deepseek_relay import URL, CodingContextOverflow, constrained_request
 from .opencode import CodingRun, LiveCompletion, _stream, _workspace_revision
 from .rfi import AskResearch
 from .sandbox import Sandbox
@@ -35,6 +37,9 @@ from .sdk_workspace import SdkWorkspace
 
 _SUMMARY_TRIGGER = 9_000
 _SUMMARY_KEEP = 3_000
+_EXPANDED_SUMMARY_TRIGGER = 27_000
+_EXPANDED_SUMMARY_KEEP = 6_000
+_HISTORY_PAGE_BYTES = 10_000
 _READS = {'ls', 'glob', 'grep', 'read_file'}
 _WRITES = {'edit_file', 'write_file'}
 SDK_TOOLS = _READS | _WRITES | {'write_todos', 'verify_workspace', 'report_blocker', 'request_information'}
@@ -61,6 +66,29 @@ def run_deep_agents(sandbox: Sandbox, request: ImplementationRequest, fixtures: 
     return run
 
 
+class _HistoryBackend(FilesystemBackend):
+    def read(self, file_path: str, offset: int = 0, limit: int = 2000) -> ReadResult:
+        page = super().read(file_path, offset, min(160, limit))
+        if page.file_data is None or page.file_data.get('encoding') != 'utf-8':
+            return page
+        lines = page.file_data['content'].splitlines(keepends=True)
+        size = 0
+        for index, line in enumerate(lines):
+            size += len(line.encode())
+            if size <= _HISTORY_PAGE_BYTES:
+                continue
+            if not index:
+                content = line.encode()[:_HISTORY_PAGE_BYTES].decode(errors='ignore') + '\n[Long line abbreviated]'
+                index = 1
+            else:
+                content = ''.join(lines[:index])
+            start = page.start_line or offset + 1
+            end = start + index - 1
+            return replace(page, file_data={**page.file_data, 'content': content}, end_line=end,
+                           next_offset=end if page.total_lines is None or end < page.total_lines else None)
+        return page
+
+
 class _Session:
     def __init__(self, sandbox: Sandbox, request: ImplementationRequest, fixtures: list[dict],
                  deadline: float, live: LiveCompletion | None, run: CodingRun):
@@ -79,9 +107,12 @@ class _Session:
         self.exhausted = False
         self.revision: str | None = None
         self.verified_revision: str | None = None
+        self.research_note = ''
+        self.recovering_context = False
 
     def run_agent(self, scratch: Path, ask_research: AskResearch | None) -> None:
-        backend = CompositeBackend(default=FilesystemBackend(scratch, virtual_mode=True),
+        backend_type = _HistoryBackend if self.request.expanded_context else FilesystemBackend
+        backend = CompositeBackend(default=backend_type(scratch, virtual_mode=True),
                                    routes={'/workspace/': self.workspace})
         transport = httpx.MockTransport(self._complete)
         with httpx.Client(transport=transport, trust_env=False) as client:
@@ -89,9 +120,12 @@ class _Session:
                                  base_url='https://api.deepseek.com', streaming=True,
                                  stream_usage=True, max_retries=0, http_client=client,
                                  http_async_client=httpx.AsyncClient(transport=_SyncOnlyTransport(), trust_env=False))
+            expanded = self.request.expanded_context
+            trigger = _EXPANDED_SUMMARY_TRIGGER if expanded else _SUMMARY_TRIGGER
+            keep = _EXPANDED_SUMMARY_KEEP if expanded else _SUMMARY_KEEP
             summarization = SummarizationMiddleware(
-                model=model, backend=backend, trigger=('tokens', _SUMMARY_TRIGGER),
-                keep=('tokens', _SUMMARY_KEEP), trim_tokens_to_summarize=6_000)
+                model=model, backend=backend, trigger=('tokens', trigger),
+                keep=('tokens', keep), trim_tokens_to_summarize=10_000 if expanded else 6_000)
             checkpointer = InMemorySaver() if self.request.research_feedback else False
             agent = create_deep_agent(model=model, backend=backend, tools=self._tools(),
                                       system_prompt=_brief(self.request), checkpointer=checkpointer,
@@ -99,7 +133,8 @@ class _Session:
                                                   self._model_policy(), self._execution_policy()])
             config: RunnableConfig = {'recursion_limit': self.limit * 4 + 16,
                       'configurable': {'thread_id': self.run.sessions[0]}}
-            prompt = 'Implement the frozen objective above.'
+            prompt = ('Investigate the draft and report architectural findings.' if self.request.investigation
+                      else 'Implement the frozen objective above.')
             unanswered = None
             while True:
                 result = agent.invoke({'messages': [HumanMessage(content=prompt)]}, config)
@@ -112,6 +147,8 @@ class _Session:
                 if decision is None or not decision.resumes_implementation or monotonic() >= self.deadline:
                     break
                 prompt = decision.coding_message()
+                if expanded:
+                    self.research_note = prompt
                 unanswered = self.run.rfi if decision.disposition == 'investigate' else None
                 self.run.rfi = None
             answer = result['messages'][-1].text
@@ -121,7 +158,8 @@ class _Session:
     def _model_policy(self):
         @wrap_model_call
         def offer_tools(request, handler):
-            tools = [item for item in request.tools if getattr(item, 'name', None) in SDK_TOOLS]
+            permitted = _READS | {'request_information', 'report_blocker'} if self.request.investigation else SDK_TOOLS
+            tools = [item for item in request.tools if getattr(item, 'name', None) in permitted]
             return handler(request.override(tools=tools))
         return offer_tools
 
@@ -156,6 +194,8 @@ class _Session:
             return 'Coding authority is closed.'
         if self.run.blocker is not None:
             return 'The blocker has been recorded. Finish the attempt.'
+        if self.request.investigation and name not in _READS | {'request_information', 'report_blocker'}:
+            return 'Architecture investigation has read-only workspace authority.'
         if name not in SDK_TOOLS:
             return 'Use the listed file, planning or verification tools, or report a concrete blocker.'
         if name in _WRITES and not call['args'].get('file_path', '').startswith('/workspace/'):
@@ -196,7 +236,7 @@ class _Session:
     def _complete(self, http_request: httpx.Request) -> httpx.Response:
         if http_request.method != 'POST' or str(http_request.url) != URL:
             raise ValueError('Expected only the approved DeepSeek coding endpoint')
-        used = len(self.run.requests)
+        used = sum(row['permitted'] for row in self.run.requests)
         if self.stopped or monotonic() >= self.deadline or used >= self.limit:
             self.exhausted = not self.stopped and monotonic() < self.deadline
             raise BudgetExceeded('Coding request or deadline authority is exhausted')
@@ -209,10 +249,20 @@ class _Session:
             self._add_progress(body, self.limit - used - 1)
         row = {'body': body, 'permitted': True, 'sdk_phase': phase, 'workspace_revision': self.revision}
         try:
+            if self.request.expanded_context:
+                constrained_request('coding', body, 'native-v1', expanded_context=True)
             if self.live is None:
                 payload = _stream(self.fixtures[used], body['model'], used).encode()
             else:
                 row['attempt'], payload = self.live(body, self.deadline)
+        except CodingContextOverflow as error:
+            row.update(permitted=False, denial=str(error), context_overflow=True)
+            self.run.requests.append(row)
+            if self.recovering_context:
+                self.stopped = True
+            self.recovering_context = True
+            return httpx.Response(413, json={'error': {'message': 'maximum context length exceeded before dispatch',
+                                                      'code': 'context_length_exceeded'}})
         except JournalIntegrityError as error:
             self.stopped = True
             self.integrity_error = error
@@ -222,12 +272,15 @@ class _Session:
             row.update(permitted=False, denial=str(error))
             self.run.requests.append(row)
             raise
+        self.recovering_context = False
         self.run.requests.append(row)
         return httpx.Response(200, headers={'content-type': 'text/event-stream'}, content=payload)
 
     def _add_progress(self, body: dict, remaining: int) -> None:
         self.revision = _workspace_revision(self.sandbox, self.request, self.deadline)
         status = f'Authorized coding requests after this request: {remaining}. '
+        if self.research_note:
+            status += self.research_note + '\n'
         if self.revision and self.revision == self.verified_revision:
             status += 'The current workspace change was verified.'
         elif self.revision:
@@ -244,12 +297,23 @@ class _SyncOnlyTransport(httpx.AsyncBaseTransport):
 
 
 def _brief(request: ImplementationRequest) -> str:
+    if request.investigation:
+        return ('Read-only architecture investigation. Examine code and tests for contradictions, unsupported causal '
+                'assumptions, and interfaces that would have to change. Use request_information to report evidence, '
+                'alternatives, or clarification needed. Set can_continue only when the draft is feasible and '
+                'specific enough to implement. No workspace changes are authorized.\n'
+                f'Draft: {request.intervention}\n'
+                f'Acceptance: {chr(10).join(request.acceptance)}\n'
+                f'Architectural question: {request.investigation_question}')
     criteria = '\n'.join(request.acceptance)
     scope = ', '.join(request.allowed_paths) if request.allowed_paths else request.edit_scope or 'candidate application scope'
     feedback = ('Use request_information for ambiguity, architectural constraints, missing capabilities or '
                 'suspected infeasibility that research should investigate. Use report_blocker for a terminal '
                 'operational problem that clarification cannot address. ' if request.research_feedback else
                 'Use report_blocker if the accepted intervention is infeasible or lacks a prerequisite. ')
+    if request.expanded_context:
+        feedback += ('Raise an RFI promptly when code contradicts an acceptance condition or invalidates an '
+                     'architectural assumption. Retain the selected milestone plan in your native todos. ')
     recovery = f'\nTrusted feedback from the prior attempt: {request.recovery_feedback}' if request.recovery_feedback else ''
     return (f'Frozen implementation objective for Git parent {request.parent}:\n{request.intervention}\n\n'
             f'Frozen acceptance criteria:\n{criteria}\n\nModification scope: {scope}.{recovery}\n'
