@@ -267,7 +267,9 @@ bands, paired Evaluation and earlier terminal dispositions remain authoritative.
 continuation. It retains the operative hypothesis, cohort criteria, outcome,
 arms, guardrails, stopping rule and current Case evidence. It omits generic
 repository documents, duplicate design descriptions and alternatives rejected
-at precommitment. This version allows 131,072 serialized request bytes and
+at precommitment. Settled Case rows retain their disposition, a short reason,
+and objective status. Current eligibility evidence and the complete native Case
+records remain available. This version allows 131,072 serialized request bytes and
 reserves up to 131,072 input tokens per Coordinator turn. The byte check,
 the token reservation and the provider's context window are separate bounds.
 The owner grant must cover the larger reservation across its allowed turns.

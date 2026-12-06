@@ -53,6 +53,8 @@ def next_actions(study: 'Study', state: dict, *, closing: bool) -> tuple[dict, t
 
     if profile.decision_context:
         context.update(_decision_context(study, directory, plan, context))
+        if profile.decision_context == 'pcg-standalone-decision-context-v2':
+            context['cases'] = [_compact_case_row(row) for row in rows]
         if profile.continuation:
             if isinstance(profile.continuation, ProspectiveRosterContinuation):
                 context['commission_objective'] = 'relationship_coverage'
@@ -191,6 +193,18 @@ def _case_rows(root: Path, directory: Path) -> list[dict]:
                      'retained': record.get('retained', False), 'state': state, 'matching_context': matching,
                      **{name: terminal[name] for name in ('disposition', 'reason', 'objective_outcome') if name in terminal}})
     return rows
+
+
+def _compact_case_row(row: dict) -> dict:
+    if row['state'] == 'awaiting_eligibility':
+        return row
+    result = {key: value for key, value in row.items() if key != 'objective_outcome'}
+    reason = row.get('reason')
+    if isinstance(reason, str) and len(reason) > 512:
+        result['reason'] = f'{reason[:512]}…'
+    if outcome := row.get('objective_outcome'):
+        result['objective_outcome'] = {key: outcome[key] for key in ('status', 'scientific_admission', 'criteria_met')}
+    return result
 
 
 def case_input(name: str, native: type[Contract], selected: dict) -> type[Contract]:

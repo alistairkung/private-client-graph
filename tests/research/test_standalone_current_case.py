@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from private_client_graph.research.benchmark_v5.contracts import ConstructionReflection, ModelRoute
+from private_client_graph.research.benchmark_v5.contracts import ConstructionReflection, ModelRoute, ObjectiveOutcome
 from private_client_graph.research.benchmark_v5.providers import Packet, ProviderResponse, input_fits, packet_wire_input
 from private_client_graph.research.benchmark_v5.storage import put_record, read_record
 from private_client_graph.research.coordinator.agent import _TOOLS, _decode
@@ -181,3 +181,37 @@ def test_expanded_reflection_requires_protected_disposition_and_keeps_legacy_cei
         'progress': {'discretionary_turns': 17, 'stagnation_turns': 5, 'completion_turns': 3},
     })
     assert profile.progress.completion_turns == 3 and profile.draft_repairs == 3
+
+
+def test_compact_interpretation_keeps_outcomes_without_repeating_settled_case_rationales(tmp_path):
+    plan = retained_round()
+    directory = tmp_path / 'rounds' / plan.round_id
+    reason = 'An unresolved material documentary contradiction. ' * 170
+    outcome = ObjectiveOutcome(status='incomplete', reason=reason, scientific_admission=False, criteria_met=False,
+                               qualification_rounds=0, reserved_input_tokens=0, reserved_output_tokens=0)
+    for index in range(8):
+        slot = f'commission_{index + 1:02}'
+        put_record(directory / 'cases' / f'{slot}.json', {'case_id': slot, 'request': {'cohort': plan.cohorts[0].name}})
+        put_record(directory / 'completed-cases' / f'{slot}.json', {
+            'case_id': slot, 'disposition': 'failed', 'reason': reason, 'objective_outcome': outcome.model_dump(mode='json'),
+        })
+    put_record(directory / 'closed.json', {'verdict': 'inconclusive', 'reason': 'No Case met the cohort requirements.'})
+    state = {'open_rounds': []}
+    for version in ('v1', 'v2'):
+        study = _standalone_study(tmp_path, plan, maximum_commissions=8,
+                                  decision_context=f'pcg-standalone-decision-context-{version}')
+        decision, names, _ = next_actions(study, state, closing=True)
+        packet = Packet(stage='coordinate', prompt='Interpret the retained outcome.', payload=decision,
+                        route=ModelRoute(input_limit=131072, wire_byte_limit=131072), output_schema={})
+        assert names == ('finish',)
+        assert input_fits(packet, *packet_wire_input(packet)) == (version == 'v2')
+        assert len(decision['cases']) == 8 and not decision['remaining_commissions']
+        outcome_keys = {'status', 'scientific_admission', 'criteria_met'}
+        for row in decision['cases']:
+            assert row['disposition'] == 'failed'
+            if version == 'v2':
+                assert row['reason'] == f'{reason[:512]}…'
+                assert row['objective_outcome'] == outcome.model_dump(include=outcome_keys)
+            else:
+                assert row['reason'] == reason
+    assert read_record(directory / 'completed-cases' / 'commission_01.json')['reason'] == reason
