@@ -42,10 +42,16 @@ _FINDING = ImplementationRfi(constraint=_RETAINED_CONSTRAINT,
     can_continue=False)
 
 
-@pytest.mark.parametrize('scenario', ['clarify', 'investigate', 'revise', 'abandon', 'checkpoint', 'collaborate', 'collaborate_abandon', 'collaborate_checkpoint', 'collaborate_unused_hold', 'collaborate_two_rounds', 'collaborate_premature_selection'])
+@pytest.mark.parametrize('scenario', [
+    'clarify', 'investigate', 'revise', 'abandon', 'checkpoint', 'collaborate', 'collaborate_abandon',
+    'collaborate_checkpoint', 'collaborate_unused_hold', 'collaborate_two_rounds', 'collaborate_premature_selection',
+    'collaborate_advisory_direct', 'collaborate_advisory_revision',
+])
 def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path, monkeypatch, v4_archive, scenario):
     collaboration = scenario.startswith('collaborate')
     premature_selection = scenario == 'collaborate_premature_selection'
+    advisory = scenario.startswith('collaborate_advisory_')
+    advisory_revision = scenario == 'collaborate_advisory_revision'
     root = tmp_path / 'study'
     tmp_path.chmod(0o700)
     custody, _, _ = v4_archive
@@ -60,8 +66,9 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
     campaign = CampaignPolicy(root=root, research_feedback=True, implementation_recoveries=1,
         team=TeamAllowance(direction=2, analysis=3, design=6 if collaboration else 3,
                            selection=8 if collaboration and not premature_selection else 3, recovery=2),
-        collaboration=CollaborationAllowance(coding_usd=3, investigations_per_round=2,
-            investigation_requests=2, investigation_seconds=60) if collaboration else None,
+        collaboration=CollaborationAllowance(coding_usd=3, investigations_per_round=1 if advisory else 2,
+            investigation_requests=2, investigation_seconds=60,
+            architecture_readiness='advisory-v1' if advisory else None) if collaboration else None,
         review_requests=2, interpretation_requests=2)
     live = LiveFixedPolicy(acceptance_file=manifest, acceptance_sha256=checksum(manifest.read_bytes()),
         judge_calls_per_architecture=8, evaluation_seconds=60,
@@ -93,6 +100,7 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
         role_mode = 'investigate'
     replies, inquiries = [], []
     tried_early_selection = False
+    tried_unreachable_delta = False
 
     def worker(sandbox, request, fixtures, deadline, live_completion, *, ask_research=None):
         nonlocal role_mode
@@ -150,7 +158,7 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
     monkeypatch.setattr(implementation, 'run_opencode', worker)
 
     def outcome(data):
-        nonlocal round_number, tried_early_selection
+        nonlocal round_number, tried_early_selection, tried_unreachable_delta
         name = data['tools'][0]['function']['name']
         names = {tool['function']['name'] for tool in data['tools']}
         payload = json.loads(data['messages'][-1]['content'])['documentary_input']
@@ -203,7 +211,14 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
                 'Test a new bounded delivery mechanism.' if round_number or (collaboration and plans)
                 else initial_specification
             )
-            plans.append(plan)
+            if scenario == 'collaborate_advisory_direct' and not plans and not tried_unreachable_delta:
+                plan['outcome']['disconfirm_at_most'] = -1
+                tried_unreachable_delta = True
+            else:
+                if scenario == 'collaborate_advisory_direct' and not plans:
+                    feedback = payload['last_tool_result']['validation_feedback']
+                    assert any(issue['code'] == 'unreachable_delta' for issue in feedback['issues'])
+                plans.append(plan)
             planning = {'architectural_decisions': ['Keep the worker boundary and define its response first.'],
                         'milestones': [{'objective': 'Pin observable boundary behaviour.',
                                        'components_and_dependencies': 'Candidate extraction worker.',
@@ -211,8 +226,23 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
             return call('submit_proposals', proposals=[{**planning, 'kind': 'new', 'proposal_id': 'p', 'round': plan,
                 'evidence': ['comparison'], 'scientific_value': 'Test the contrast.', 'uncertainty': 'Small fixture.',
                 'implementation_and_evaluation_requirements': 'Use independent tests.', 'inconclusive_if': 'Bounds overlap.',
-                'operational_guardrails': 'Keep protection.'}], interpretation='Preserve the comparator.', unresolved_questions=[])
+                'operational_guardrails': 'Keep protection.'}], interpretation='Preserve the comparator.',
+                unresolved_questions=['Which existing interface can implement the fixed treatment?'] if advisory else [])
         if 'decide_research' in names:
+            if advisory_revision and not inquiries:
+                return call('investigate_intervention', proposal_id='p',
+                            question='Architectural question about the proposed worker boundary.')
+            if advisory_revision:
+                assert 'investigate_intervention' not in names
+                assert payload['architecture_findings'][0]['exchanges'][0]['state'] == 'objection'
+                if len(plans) == 1:
+                    return call('revise_team_handoff', role='designer', question='Refine the implementation scope.',
+                                evidence=['comparison'])
+            if advisory:
+                return call('decide_research', decision='select', proposal_id='p',
+                            interpretation='Test the defined contrast despite implementation uncertainty.',
+                            rationale='The frozen treatment is testable; use implementation RFI if needed.',
+                            alternatives_considered='Retain the baseline.', evidence=['comparison'])
             if premature_selection and not inquiries:
                 if tried_early_selection:
                     assert 'investigate_intervention' in names
@@ -349,7 +379,15 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
         with pytest.raises(JournalIntegrityError, match='provider completion'):
             verify_study(root)
         return
-    if collaboration:
+    if advisory:
+        assert len(inquiries) == int(advisory_revision)
+        assert len(plans) == 1 + int(advisory_revision)
+        assert result['campaign']['cycles'][0]['state'] == 'evaluated'
+        if advisory_revision:
+            selection = result['campaign']['selections'][0]
+            assert selection['decision']['handoff_digest'] not in selection['architecture_findings']
+            assert selection['plan']['intervention']['specification'] != inquiries[0].intervention
+    elif collaboration:
         assert len(inquiries) == 2 and inquiries[0].parent == inquiries[1].parent
         assert inquiries[0].intervention != inquiries[1].intervention
         assert len(evaluations) == 2 and result['rounds']['original']['hypothesis_disposition'] != 'untested'
@@ -360,7 +398,7 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
     assert paid_roles.count('implementation_rfi_analyst') == expected_exchanges
     assert paid_roles.count('implementation_rfi_coordinator') == expected_exchanges
     assert len(coding) == len(inquiries) + (1 if scenario == 'abandon' else 3 if scenario == 'investigate' else 2)
-    if scenario in ('clarify', 'investigate', 'checkpoint', 'collaborate', 'collaborate_checkpoint'):
+    if advisory or scenario in ('clarify', 'investigate', 'checkpoint', 'collaborate', 'collaborate_checkpoint'):
         assert result['rounds']['original']['candidate'] != owner.request.parent
         assert len(evaluations) == 2
         assert (directory/job_key('original', recovery=True)/'result.json').exists() == (scenario=='checkpoint')
