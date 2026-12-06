@@ -255,6 +255,7 @@ class CollaborationAllowance(Contract):
     investigation_requests: int = Field(default=30, ge=1, le=100)
     investigation_seconds: int = Field(default=900, ge=60, le=3600)
     investigation_usd: Decimal = Field(default=Decimal('2'), gt=0, max_digits=12, decimal_places=8)
+    architecture_readiness: Literal['advisory-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def fund_one_request(self):
