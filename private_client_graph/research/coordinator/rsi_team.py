@@ -87,6 +87,7 @@ class TeamState:
     design: dict | None = None
     revision: dict | None = None
     evidence: dict[str, dict] = field(default_factory=dict)
+    document_reads: set[tuple[TeamPhase, str]] = field(default_factory=set)
     progress: dict[str, Progress] = field(default_factory=dict)
     completed: bool = False
     correcting: bool = False
@@ -134,6 +135,8 @@ class TeamState:
         if tool in _READ_TOOLS:
             handle = result['evidence']
             self.evidence.setdefault(handle, result)
+            if result.get('document'):
+                self.document_reads.add((self.phase, handle))
             self.progress[self.phase] = progress.apply(ProgressEvent(observation_ids=(handle,)))
         elif tool == 'delegate_research':
             self.direction, self.phase = result, 'analysis'
@@ -180,7 +183,7 @@ class TeamState:
         return limits.mode(progress, used=self.spent[phase], needs_decision=progress.drift >= 2,
                            correcting=self.correcting)
 
-    def menu(self) -> tuple[str, ...]:
+    def menu(self, *, discovery: bool = False) -> tuple[str, ...]:
         phase = self.phase
         completion = _COMPLETION[phase]
         if self.proposal_recovery:
@@ -197,10 +200,16 @@ class TeamState:
             if (self.investigations < self.investigation_limit and selection_calls >= 2
                     and self.design and self.design['proposals']):
                 offers.append('investigate_intervention')
-            if self.investigation_limit:
-                # A rejected selection often needs a different action to become ready.
-                return tuple(offers)
-        return actions_for(self.mode, offers, {'decide': {completion}, 'close': {completion}, 'recover': {completion}})
+        if phase == 'selection' and self.investigation_limit:
+            # A rejected selection often needs a different action to become ready.
+            menu = tuple(offers)
+        else:
+            menu = actions_for(self.mode, offers, {'decide': {completion}, 'close': {completion}, 'recover': {completion}})
+        # Reading the sealed briefing is optional and leaves a role completion call
+        # plus the existing shared correction envelope available.
+        if discovery and not self.correcting and self.remaining(phase) > 1 and 'read_team_evidence' not in menu:
+            return (*menu, 'read_team_evidence')
+        return menu
 
     def downstream_calls(self) -> int:
         if self.phase == 'direction':
@@ -279,6 +288,8 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
     advisory_readiness = _uses_advisory_readiness(plan)
     phase = team.phase
     inventory = catalogue(history, application)
+    latest = previous if previous.get('team_phase') == phase else {}
+    document_result = policy.is_architecture_discovery and latest.get('result', {}).get('document') is True
     progress = team.progress.get(phase, Progress())
     payload = {
         'team_phase': phase, 'team_role': _ROLE[phase], 'objective': plan.spec.objective,
@@ -293,7 +304,7 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
         'protected_downstream_calls': team.downstream_calls(),
         'investigation_progress': {'new_observations': progress.observations, 'drift': progress.drift,
                                    'correction_streak': progress.corrections},
-        'last_tool_result': bounded(previous, 5000) if previous.get('team_phase') == phase else {},
+        'last_tool_result': latest if document_result else bounded(latest, 5000),
     }
     if team.investigation_limit:
         payload['architecture_inquiries_remaining'] = team.investigation_limit - team.investigations
@@ -338,8 +349,13 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
               'Case Generation or promotion authority. Use the completion tool when further reading cannot change the outcome.')
     if 'campaign' in history:
         from .rsi_campaign_evidence import role_instructions
+        from .rsi_discovery import MANDATE, ROLE_MANDATES
 
         prompt = role_instructions(phase, advisory_readiness=advisory_readiness)
+        if policy.is_architecture_discovery:
+            prompt = f'{MANDATE} {ROLE_MANDATES[phase]} {prompt}'
+            payload.update(research_mode=policy.research_mode, domain_briefing=application['domain_briefing'],
+                           sealed_domain_documents=application['domain_documents'])
         if phase in ('design', 'selection') and policy.allows_application_test_edits:
             prompt += (' Describe the production treatment scope. Related application development test changes are '
                        'available by default. State any explicit requirement to keep tests fixed. Independent '
@@ -370,7 +386,9 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
                    'guardrails count events. The Coordinator must confirm the revised proposal unchanged or decline.')
     if team.investigation_limit and advisory_readiness:
         prompt += (
-            ' Prefer small, tractable, falsifiable interventions. Select straightforward, well-defined comparisons '
+            (' Prefer tractable, falsifiable interventions appropriate to application maturity.'
+             if policy.is_architecture_discovery else ' Prefer small, tractable, falsifiable interventions.')
+            + ' Select straightforward, well-defined comparisons '
             'without requiring an inquiry. Use read-only inquiries and specialist handoffs when they can change '
             'the specification or research decision. Weigh findings and objections as evidence and resolve '
             'contradictions in the hypothesis, treatment or acceptance before selecting. A scientifically valid intervention '
@@ -388,10 +406,13 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
         )
     terms = FixedRoundTerms(plan.spec.desired_cases, policy.live.judge_calls_per_architecture,
                             policy.live.evaluation_seconds) if team.allowance.recovery else None
+    names = team.menu(discovery=policy.is_architecture_discovery)
+    if policy.is_architecture_discovery and 'read_team_evidence' in names:
+        prompt += ' Use read_team_evidence for a listed sealed domain document when further detail is useful.'
     tools = tuple(_definition(name, terms=terms, proposal_recovery=team.proposal_recovery is not None,
                               campaign_refs=tuple(history['references']) if 'campaign' in history else (),
                               collaboration=bool(team.investigation_limit))
-                  for name in team.menu())
+                  for name in names)
     return Packet(stage='coordinate', route=plan.route, output_schema={}, prompt=prompt, payload=payload, tools=tools)
 
 
@@ -522,7 +543,12 @@ def _team_result(plan: StudyPlan, team: TeamState, history: dict, application: d
     if isinstance(action, ResearchDirection):
         return result
     if isinstance(action, EvidenceRead):
-        if action.evidence in team.evidence:
+        document = action.evidence in application.get('domain_documents', {})
+        if name == 'read_team_evidence' and name not in team.menu() and not document:
+            raise ValueError('Choose a sealed domain document from the offered handles')
+        if document and (team.phase, action.evidence) in team.document_reads:
+            raise ValueError('Use the sealed document already read in this role phase')
+        if action.evidence in team.evidence and not document:
             raise ValueError('Use the retained observation already in the packet for this evidence')
         return read_team_evidence(plan, history, catalogue(history, application), action.evidence)
     visible = visible_handles(team, history)

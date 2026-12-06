@@ -15,6 +15,7 @@ from private_client_graph.research.artifacts import BudgetExceeded
 from .coding_progress import CodingProgress, EnforcedCodingProgress
 from .contracts import (
     ArchitectureFinding, CODING_COMPACTION_RESERVE, CODING_CONTEXT, CODING_CONTEXT_INPUT, CODING_OUTPUT,
+    DISCOVERY_CODING_GUIDANCE,
     EXPANDED_CODING_OUTPUT, EXPANDED_OPENCODE_INPUT, EXPANDED_OPENCODE_RESERVE, FRONTIER_CODING_MODEL,
     CodingProfile, ImplementationRequest, ImplementationRfi, ProcessResult,
 )
@@ -273,6 +274,7 @@ def _prompt(request: ImplementationRequest) -> str:
             'Report a blocker if the intervention requires modifying a protected file or a missing capability.',
         ])
     if request.coding_profile == 'native-v1':
+        discovery = (DISCOVERY_CODING_GUIDANCE,) if request.research_mode == 'architecture-discovery-v1' else ()
         if request.investigation:
             return ('Read-only architecture investigation. No workspace changes. Examine relevant code and tests and '
                     'challenge the proposed mechanism. Return a final JSON object with one implementation_rfi '
@@ -281,7 +283,7 @@ def _prompt(request: ImplementationRequest) -> str:
                     'can_continue means the proposed draft is sufficiently defined and feasible to implement.\n'
                     f'Draft: {request.intervention}\n'
                 f'Acceptance: {chr(10).join(request.acceptance)}\n'
-                f'Architectural question: {request.investigation_question}')
+                f'Architectural question: {request.investigation_question}' + ('\n' + discovery[0] if discovery else ''))
         rfi = (['For ambiguity, missing capability or infeasibility, make your final message a JSON object '
                'with one implementation_rfi field. Its object must contain constraint, why_clarification_is_needed, '
                'can_continue (boolean), evidence (objects with path, line and observation), and optional alternatives '
@@ -295,7 +297,7 @@ def _prompt(request: ImplementationRequest) -> str:
             if request.expanded_context else [])
         return '\n'.join([f'Workspace Git parent {request.parent}.', request.intervention, '', *scope,
                           '', *recovery, 'Frozen acceptance criteria', *request.acceptance,
-                          *rfi, *collaboration,
+                          *rfi, *collaboration, *discovery,
                           f'For read-only verification use git status --short or {_INSPECT_DIFF}.',
                           'Independent testing runs after the attempt.'])
     return '\n'.join([request.intervention, '', *scope, '', *recovery,

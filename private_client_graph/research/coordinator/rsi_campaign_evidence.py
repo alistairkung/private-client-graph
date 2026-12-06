@@ -9,6 +9,7 @@ from private_client_graph.rsi.scope import application_path
 
 from .authority import StudyPlan
 from .rsi_diagnostics import case_failure_evidence
+from .rsi_discovery import sealed_document
 
 
 def role_instructions(phase: str, *, advisory_readiness: bool = False) -> str:
@@ -31,10 +32,11 @@ def role_instructions(phase: str, *, advisory_readiness: bool = False) -> str:
             'investigation is unlikely to change the decision.')
 
 
-def evidence_catalogue(history: dict) -> dict[str, tuple[str, str]]:
+def evidence_catalogue(history: dict, documents: dict[str, str] | None = None) -> dict[str, tuple[str, str]]:
     patch = {'candidate-patch': ('patch', history['candidate'])} if history['candidate_parent'] else {}
     return {
         'comparison': ('summary', ''), **patch,
+        **{key: ('discovery_document', path) for key, path in (documents or {}).items()},
         **{f'case-{key}': ('case', key) for key in history['cases']},
         **{f'round-{key}': ('round', key) for key in history['rounds']},
         **{f'rfi-{key}': ('rfi', key) for key in history.get('implementation_rfis', {})},
@@ -55,6 +57,8 @@ def read_evidence(owner: StudyPlan, history: dict, section: str, reference: str)
         return history['implementation_rfis'][reference]
     policy = owner.spec.rsi_study
     assert policy
+    if section == 'discovery_document':
+        return {'path': reference, 'revision': policy.baseline, 'excerpt': sealed_document(policy, reference)}
     if section == 'patch':
         patch = git(policy.repository, 'diff', '--no-ext-diff', '--no-textconv',
                     history['candidate_parent'], history['candidate'], '--').decode(errors='replace')
@@ -115,6 +119,8 @@ def campaign_history(base: Path, owner: StudyPlan, completed: list[dict]) -> dic
                         prior_findings.append({'round': completed[cycle]['round'], 'state': exchange['state'],
                             'constraint': report['constraint'][:600]})
         summary['prior_architecture_findings'] = prior_findings[-8:]
+    if policy.is_architecture_discovery:
+        summary['architecture_roadmap'] = _discovery_roadmap(past, incumbent, policy.baseline)
     candidate = latest['candidate'] if latest else policy.baseline
     incumbent_paths = _application_paths(policy.repository, incumbent)
     return {'campaign': True, 'summary': summary, 'references': references, 'incumbent': incumbent,
@@ -123,6 +129,22 @@ def campaign_history(base: Path, owner: StudyPlan, completed: list[dict]) -> dic
             'candidate_paths': incumbent_paths if candidate == incumbent else _application_paths(policy.repository, candidate),
             'completed_round': latest['round'] if latest else None, 'rounds': past,
             'cases': cases, 'checkpoint_reads': [], 'implementation_rfis': findings}
+
+
+def _discovery_roadmap(rounds: dict, incumbent: str, baseline: str) -> dict:
+    """Summarize existing sealed decisions and interpretations without a second journal."""
+    experiments = []
+    for round_id, row in list(rounds.items())[-4:]:
+        plan = row['precommitment']['plan']
+        interpretation = row.get('interpretation', {})
+        experiments.append({
+            'round': round_id, 'hypothesized_capability': plan['hypothesis']['mechanism'][:500],
+            'disposition': row['hypothesis_disposition'], 'candidate': row.get('candidate'),
+            'finding': interpretation.get('interpretation', '')[:550],
+            'uncertainty': interpretation.get('remaining_uncertainty', '')[:400],
+        })
+    return {'incumbent_status': 'starting_architecture' if incumbent == baseline else 'admitted_candidate',
+            'experiments': experiments}
 
 
 def _application_paths(repository: Path, revision: str) -> tuple[str, ...]:

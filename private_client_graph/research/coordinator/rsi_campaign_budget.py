@@ -9,6 +9,7 @@ from .authority import Budget, StudyPlan, study_implementation_budget
 from .deepseek_reasoning import DIRECT_PROFILE
 from .rsi_acceptance import live_acceptance
 from .rsi_contracts import RsiStudyPolicy
+from .rsi_discovery import verify_discovery_documents
 from .rsi_live_fixed import architecture_budget, treatment_window
 
 
@@ -104,3 +105,5 @@ def verify_candidate_custody(root: Path, policy: RsiStudyPolicy) -> None:
         if git(repo, 'fsck', '--full', '--no-reflogs', '--unreachable', '--no-progress').strip():
             raise ValueError('The starting architecture checkout contains unreachable Git objects')
     check_baseline(repo, live_acceptance(policy))
+    if policy.is_architecture_discovery:
+        verify_discovery_documents(policy)

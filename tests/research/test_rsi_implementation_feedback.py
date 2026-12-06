@@ -21,6 +21,7 @@ from private_client_graph.research.coordinator.rsi_contracts import (
 from private_client_graph.research.coordinator.rsi_rounds import job_key
 from private_client_graph.research.coordinator.study import study_directory, verify_study
 from private_client_graph.research.retained_inputs import value_digest
+from private_client_graph.research.coordinator.rsi_discovery import DOCUMENTS
 from private_client_graph.rsi import implementation
 from private_client_graph.rsi.contracts import ArchitectureFinding, ImplementationRfi
 from private_client_graph.rsi.execution import Exchange, Observation
@@ -45,19 +46,22 @@ _FINDING = ImplementationRfi(constraint=_RETAINED_CONSTRAINT,
 @pytest.mark.parametrize('scenario', [
     'clarify', 'investigate', 'revise', 'abandon', 'checkpoint', 'collaborate', 'collaborate_abandon',
     'collaborate_checkpoint', 'collaborate_unused_hold', 'collaborate_two_rounds', 'collaborate_premature_selection',
-    'collaborate_advisory_direct', 'collaborate_advisory_revision',
+    'collaborate_advisory_direct', 'collaborate_advisory_revision', 'collaborate_advisory_discovery',
 ])
 def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path, monkeypatch, v4_archive, scenario):
     collaboration = scenario.startswith('collaborate')
     premature_selection = scenario == 'collaborate_premature_selection'
     advisory = scenario.startswith('collaborate_advisory_')
-    advisory_revision = scenario == 'collaborate_advisory_revision'
+    discovery = scenario == 'collaborate_advisory_discovery'
+    advisory_revision = scenario == 'collaborate_advisory_revision' or discovery
     root = tmp_path / 'study'
     tmp_path.chmod(0o700)
     custody, _, _ = v4_archive
     snapshot = publish_snapshot(root, SnapshotSelection(v4_development=('v4_a0',),
                                 rationale='Provider-free fixed cohort'), v4_custody=custody)
-    owner = _owner_grant(tmp_path)
+    documents = {path: f'Sealed {handle} for a fictional case.' for handle, path in DOCUMENTS.items()}
+    documents['docs/research-brief.md'] = 'Sealed mandate context for the synthetic application.'
+    owner = _owner_grant(tmp_path, documents=documents if discovery else None)
     monkeypatch.setattr(rsi_contracts, 'HACKATHON_BASELINE', owner.request.parent)
     manifest = tmp_path / 'acceptance.json'
     manifest.write_text(json.dumps({name: case.model_dump(mode='json')
@@ -77,6 +81,8 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
     policy = RsiStudyPolicy(mode='fixed', fixed_snapshot=snapshot.digest, repository=owner.repository,
         baseline=owner.request.parent, baseline_tree=owner.parent_tree, image=owner.image, regression_tests=3,
         implementation_attempts=8, coding_profile='native-v1', live=live,
+        starting_architecture='owner-sealed-v1' if discovery else None,
+        research_mode='architecture-discovery-v1' if discovery else None,
         standing=StandingRequirements(graph_f1=0, evidence_adjusted_f1=0, maximum_unavailable=0))
     _authorization(root, policy, reasoning_profile=DIRECT_PROFILE, rsi_runner='langgraph', attempts=200,
         provider_limits=ProviderLimits(deepseek=35), deadline=None, dispatch_window_seconds=44_000 if scenario == 'collaborate_two_rounds' else 22_000)
@@ -85,7 +91,7 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
     monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
     monkeypatch.setattr(cli, '_clean_checkout', lambda: None)
     edits, coding, paid_roles, plans, findings, evaluations = {}, [], [], [], [], []
-    _stubs(monkeypatch, edits=edits)
+    _stubs(monkeypatch, edits=edits, documents=documents if discovery else None)
     if collaboration:
         isolated = implementation.isolated
 
@@ -167,6 +173,9 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
         names = {tool['function']['name'] for tool in data['tools']}
         payload = json.loads(data['messages'][-1]['content'])['documentary_input']
         if name.startswith('implementation_rfi_'):
+            if discovery:
+                assert payload['domain_briefing'] == documents['docs/research-brief.md']
+                assert payload['research_mode'] == 'architecture-discovery-v1'
             frozen = payload['frozen_intervention']['specification']
             if collaboration:
                 assert frozen.startswith(plans[-1]['intervention']['specification'])
@@ -389,6 +398,8 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
     if advisory:
         assert len(inquiries) == int(advisory_revision)
         assert len(plans) == 1 + int(advisory_revision)
+        if discovery:
+            assert inquiries[0].research_mode == 'architecture-discovery-v1'
         assert result['campaign']['cycles'][0]['state'] == 'evaluated'
         if advisory_revision:
             selection = result['campaign']['selections'][0]

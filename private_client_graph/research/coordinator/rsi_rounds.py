@@ -184,7 +184,7 @@ def prepare_implementation(directory: Path, policy: RsiStudyPolicy, plan: RoundP
             application_test_edits=policy.allows_application_test_edits,
             acceptance=intervention.acceptance, model=policy.implementation_model,
             resources=CodingResources(seconds=policy.implementation_seconds, substituted_calls=0),
-            harness=policy.coding_harness,
+            harness=policy.coding_harness, research_mode=policy.research_mode,
             research_feedback=bool(policy.live and policy.live.campaign and policy.live.campaign.research_feedback),
             expanded_context=policy.collaboration is not None,
             coding_profile=policy.coding_profile,
@@ -214,7 +214,7 @@ def verify_intervention_grant(path: Path, policy: RsiStudyPolicy, plan: RoundPla
             or grant.request.acceptance != intervention.acceptance
             or grant.request.resources.seconds != policy.implementation_seconds
             or grant.request.coding_profile != policy.coding_profile or grant.request.harness != policy.coding_harness
-            or grant.request.model != policy.implementation_model
+            or grant.request.model != policy.implementation_model or grant.request.research_mode != policy.research_mode
             or grant.request.expanded_context != (policy.collaboration is not None) or grant.request.investigation
             or grant.request.allowed_paths != allowed_paths or grant.request.edit_scope != edit_scope
             or grant.request.application_test_edits != policy.allows_application_test_edits

@@ -19,6 +19,7 @@ from private_client_graph.research.coordinator.deepseek_reasoning import DIRECT_
 from private_client_graph.research.coordinator.rsi_contracts import (
     CampaignPolicy, LiveFixedPolicy, RsiStudyPolicy, StandingRequirements, TeamAllowance,
 )
+from private_client_graph.research.coordinator.rsi_discovery import DOCUMENTS
 from private_client_graph.research.coordinator.study import study_directory
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.research.semantic_evidence import assessment
@@ -74,19 +75,24 @@ def test_status_projects_pending_and_completed_nodes_from_one_checkpoint_read(tm
 ] + [(scenario, 'langgraph') for scenario in (
     'operational_pause', 'research_pause', 'reason_receipt', 'uncertain_reason',
     'baseline_publication', 'cancel_after_baseline', 'selection_publication', 'cancel_after_promotion',
-    'enforced_coding', 'frontier', 'frontier_resume',
+    'enforced_coding', 'frontier', 'frontier_resume', 'discovery', 'discovery_frontier',
 )])
 def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner):
     root = tmp_path / 'study'
     selection_recovery = scenario.startswith('selection_recovery')
     retained_campaign = scenario == 'continuation' or selection_recovery
-    frontier = scenario.startswith('frontier')
+    discovery = scenario.startswith('discovery')
+    frontier = 'frontier' in scenario
+    collaborative = frontier or discovery
+    briefing = 'A public synthetic domain briefing for the fictional application.'
     model = FRONTIER_CODING_MODEL if frontier else 'deepseek-v4-pro'
     tmp_path.chmod(0o700)
     custody, _, _ = v4_archive
     scope = publish_snapshot(root, SnapshotSelection(v4_development=('v4_a0',),
                              rationale='Original-qualified development fixture'), v4_custody=custody)
-    template = _owner_grant(tmp_path)
+    documents = {path: f'Sealed {handle} for provider-free verification.' for handle, path in DOCUMENTS.items()}
+    documents['docs/research-brief.md'] = briefing
+    template = _owner_grant(tmp_path, documents=documents if discovery else None)
     baseline = template.request.parent
     monkeypatch.setattr(rsi_contracts, 'HACKATHON_BASELINE', baseline)
     acceptance = tmp_path / 'acceptance.json'
@@ -96,23 +102,26 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
     campaign = CampaignPolicy(root=root, team=TeamAllowance(direction=2, analysis=3, design=3, selection=3, recovery=2),
                               implementation_recoveries=1, review_requests=2, interpretation_requests=2)
     wallet = None
-    if frontier:
+    if collaborative:
         from private_client_graph.research import provider_funding
         from private_client_graph.research.coordinator.rsi_contracts import CollaborationAllowance
 
         campaign = campaign.model_copy(update={'research_feedback': True, 'collaboration': CollaborationAllowance(
             coding_usd=12, investigations_per_round=1, investigation_requests=2, investigation_seconds=60,
             architecture_readiness='advisory-v1')})
-        wallet = WalletPolicy(directory=tmp_path / 'provider-wallet', deepseek_protected_usd=12, openrouter_protected_usd=12)
+        if frontier:
+            wallet = WalletPolicy(directory=tmp_path / 'provider-wallet', deepseek_protected_usd=12, openrouter_protected_usd=12)
         monkeypatch.setattr(provider_funding, 'read_provider_headroom', lambda *_args, **_kwargs: Decimal(100))
     live = LiveFixedPolicy(acceptance_file=acceptance, acceptance_sha256=checksum(acceptance.read_bytes()),
                            judge_calls_per_architecture=8, evaluation_seconds=60, max_rounds=2, campaign=campaign)
     policy = RsiStudyPolicy(mode='fixed', fixed_snapshot=scope.digest, repository=template.repository,
                             baseline=baseline, baseline_tree=template.parent_tree, image=template.image,
                             regression_tests=3, implementation_attempts=12 if retained_campaign else (4 if scenario == 'enforced_coding' else 2),
-                            live=live, coding_profile=('native-v1' if frontier else
+                            live=live, coding_profile=('native-v1' if collaborative else
                                 'progress-v2' if scenario == 'enforced_coding' else 'compacting-v1'),
                             coding_model=FRONTIER_CODING_MODEL if frontier else None,
+                            starting_architecture='owner-sealed-v1' if discovery else None,
+                            research_mode='architecture-discovery-v1' if discovery else None,
                             standing=StandingRequirements(graph_f1=0, evidence_adjusted_f1=0, maximum_unavailable=0))
     spec = _authorization(root, policy, reasoning_profile=DIRECT_PROFILE, rsi_runner=runner, attempts=43 if scenario == 'spending_limit' else 200,
                           provider_limits=ProviderLimits(deepseek=10 if frontier else 35, openrouter=16 if frontier else 0),
@@ -135,7 +144,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
     def mark_coding_attempt():
         edits[_APPLICATION] = f'VALUE = {len(coding)}\n'.encode()
 
-    _stubs(monkeypatch, edits=edits, model=model,
+    _stubs(monkeypatch, edits=edits, model=model, documents=documents if discovery else None,
            after_delivery=(lambda: None) if retained_campaign else mark_coding_attempt)
 
     cycle = -1
@@ -143,6 +152,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
     continuing = False
     correcting_selection = False
     uncertain = []
+    doc_reads = set()
 
     def reason_action(data):
         nonlocal cycle, design_calls
@@ -150,6 +160,22 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
         tools = {tool['function']['name'] for tool in data['tools']}
         assert tools.isdisjoint({'commission', 'implement_rsi', 'evaluate', 'promote_candidate'})
         assert str(env_file) not in str(data) and 'substituted-deepseek' not in str(data)
+        phase = payload.get('team_phase')
+        if discovery and phase is not None:
+            assert payload['research_mode'] == 'architecture-discovery-v1'
+            assert payload['domain_briefing'] == briefing
+            assert payload['sealed_domain_documents'] == DOCUMENTS
+            assert 'foundational capabilities' in data['messages'][0]['content']
+            if phase not in doc_reads and 'read_team_evidence' in tools:
+                doc_reads.add(phase)
+                return call('read_team_evidence', evidence='domain-evaluation',
+                            decision_relevance='Read the independent measuring instrument.')
+            received = payload['last_tool_result']
+            if received.get('tool') == 'read_team_evidence' and received['result'].get('document'):
+                handle = received['result']['evidence']
+                assert received['result']['observation']['excerpt'] == documents[DOCUMENTS[handle]]
+        elif phase is not None:
+            assert 'research_mode' not in payload and 'domain_briefing' not in payload
         if 'decide_research' in tools and continuing:
             assert set(payload['prior_analyses']) == set(payload['prior_team_decisions']) == {'cycle-0', 'cycle-1'}
             prior = payload['last_tool_result']
@@ -201,6 +227,11 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
         if 'delegate_research' in tools:
             cycle += 1
             prefix = payload['history']
+            if discovery:
+                roadmap = prefix['architecture_roadmap']
+                assert roadmap['incumbent_status'] == 'starting_architecture'
+                expected = ['cycle-0'] if cycle else []
+                assert [row['round'] for row in roadmap['experiments']] == expected
             if retained_campaign and cycle == 1:
                 assert prefix['prior_rounds'][0]['hypothesis_disposition'] == 'untested'
                 return call('delegate_research', analysis_objective='Review the unsuccessful coding.',
@@ -228,6 +259,9 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
             proposal = intervention_plan() | {'round_id': f'cycle-{cycle}', 'run_seconds': 60, 'judge_calls': 8,
                                                'outcome': {'metric': 'graph_f1', 'support_at_least': 0.01,
                                                            'disconfirm_at_most': 0}}
+            if discovery and cycle == 0:
+                proposal['hypothesis']['mechanism'] = 'The executable baseline has no relationship delivery capability.'
+                proposal['intervention']['specification'] = 'Establish an observable, document-supported foundational capability.'
             if not retained_campaign and cycle == 1:
                 proposal['intervention'].update(parent='candidate:cycle-0', comparator='incumbent',
                                                 parent_rationale='Use the admitted branch for a competing contrast.')
@@ -567,6 +601,20 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
     assert result['rounds']['cycle-1']['lineage']['parent'] == first['candidate']
     assert result['rounds']['cycle-1']['lineage']['comparator'] == baseline
     assert len(coding) == 3 and judgments
+    if discovery:
+        assert doc_reads == {'direction', 'analysis', 'design', 'selection'}
+        briefing_file = base / 'brief.json'
+        original = briefing_file.read_bytes()
+        record = json.loads(original)
+        record['references']['README.md'] = 'Substituted stale private material'
+        briefing_file.write_text(json.dumps(record))
+        with pytest.raises(JournalIntegrityError, match='retained discovery briefing'):
+            cli._dispatch(Namespace(action='verify', root=root))
+        briefing_file.write_bytes(original)
+        for file in (base / 'rounds').glob('*/plan.json'):
+            assert 'architecture-discovery-v1' not in file.read_text()
+        for path in base.glob('rsi-implementation-*/grant.json'):
+            assert read_record(path)['request']['research_mode'] == 'architecture-discovery-v1'
     if frontier:
         assert status['funding']['openrouter'] == {'verified_usd': '0.0024', 'outstanding_usd': '0',
             'protected_usd': '12', 'settlement_basis': 'provider_receipt'}

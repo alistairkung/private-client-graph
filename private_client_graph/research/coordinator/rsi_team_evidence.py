@@ -20,7 +20,7 @@ def catalogue(history: dict, application: dict) -> dict[str, tuple[str, str]]:
     if 'campaign' in history:
         from .rsi_campaign_evidence import evidence_catalogue
 
-        return evidence_catalogue(history)
+        return evidence_catalogue(history, application.get('domain_documents', {}))
     return {
         'comparison': ('round', history['completed_round']),
         'candidate-patch': ('patch', history['completed_round']),
@@ -49,7 +49,10 @@ def read_team_evidence(plan: StudyPlan, history: dict, catalog: dict[str, tuple[
     if 'campaign' in history:
         from .rsi_campaign_evidence import read_evidence
 
-        return {'evidence': handle, 'observation': bounded(read_evidence(plan, history, section, reference), 8500)}
+        value = read_evidence(plan, history, section, reference)
+        if section == 'discovery_document':
+            return {'evidence': handle, 'observation': value, 'document': True}
+        return {'evidence': handle, 'observation': bounded(value, 8500)}
     if section in ('code', 'candidate_code'):
         value = _sealed_code(plan, history, section, reference)
     elif section == 'patch':
