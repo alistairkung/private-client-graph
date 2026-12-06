@@ -4,6 +4,7 @@ from copy import deepcopy
 from typing import Literal
 
 import httpx2
+from pydantic import BaseModel
 
 from .contracts import Adjudication, Contract, ModelRoute, Triage
 from .providers import (OpenRouter, Packet, ProviderResponse, _parse_content, _verify_observation,
@@ -89,13 +90,14 @@ def _truncated(response: ProviderResponse) -> bool:
 
 def attempt_evidence(slot: str, packet: Packet, send: Callable[[str, Packet], ProviderResponse],
                      retain: Callable[[str, dict], None], *, managed_context: bool = False,
-                     allow_escalation: bool = True) -> ProviderResponse:
-    contract: type[Adjudication | Triage]
+                     allow_escalation: bool = True, contract: type[BaseModel] | None = None) -> ProviderResponse:
     caps: tuple[int, ...]
     if packet.stage == 'adjudicate':
-        contract, caps = Adjudication, EVIDENCE_POLICY.adjudication
+        contract = contract or Adjudication
+        caps = EVIDENCE_POLICY.adjudication
     elif packet.stage == 'triage':
-        contract, caps = Triage, EVIDENCE_POLICY.triage
+        contract = contract or Triage
+        caps = EVIDENCE_POLICY.triage
     else:
         raise ValueError('Only adjudication and triage may dispatch in Evidence continuation')
     if not allow_escalation:

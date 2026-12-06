@@ -14,7 +14,8 @@ from private_client_graph.research.retained_inputs import value_digest
 
 from .case import preflight_case
 from .construction_continuation import ContinuationPlan, _directory as construction_directory, _parent
-from .contracts import Adjudication, CaseRequest, Contract, Key, Limits, MatterPlan, Qualification, Reference
+from .contracts import (Adjudication, CaseRequest, Contract, Key, Limits, MatterPlan, PairedAdjudication,
+                        Qualification, Reference)
 from .coordination import _independent_utility, _ready
 from .diagnostic_continuation import _separate_custody
 from .evidence_resources import CaseOpenRouter, EVIDENCE_POLICY, EvidencePacket, native_evidence_route
@@ -161,7 +162,11 @@ def _adjudication(directory: Path, receipts: dict[str, str], request: CaseReques
             or value_digest({key: value for key, value in packet.payload.items() if key != 'search'})
             != value_digest(expected)):
         raise JournalIntegrityError('Retained adjudication differs from the frozen blind panel or its completed search')
-    return packet.model_dump(mode='json'), validate_stage_output(response, Adjudication), receipts[name]
+    if request.qualification.adjudication_contract:
+        ruling = validate_stage_output(response, PairedAdjudication).canonical_adjudication()
+    else:
+        ruling = validate_stage_output(response, Adjudication)
+    return packet.model_dump(mode='json'), ruling, receipts[name]
 
 
 def _assess(donor: _Donor, journal: Journal) -> dict:

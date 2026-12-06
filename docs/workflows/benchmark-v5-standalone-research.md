@@ -253,6 +253,14 @@ frozen roster remains in place. When the gate passes, the frozen Reflector
 matrix stops at its first unavailable Condition. `verify` recomputes the gate
 from the canonical parent report and returns it in `parent_gates`.
 
+The live continuation retained Mechanism A and enrolled Control B. It closed
+inconclusive with two vacant cohorts. A further continuation needs a versioned
+two-enrollment binding and separate owner authorization. New native Case
+grants can opt into paired citations and contributions with
+`qualification.adjudication_contract: pcg-v5-passage-contributions-v1`.
+[Prospective study outcomes](../artifacts/benchmark-v5-standalone/prospective-study.md) ·
+[Adjudication contract](benchmark-v5-evidence-resources.md#passage-contributions-in-new-case-grants)
+
 ## Authority, cancellation and replay
 
 Preview the native plan and review its digest from a clean revision. Authorize

@@ -54,3 +54,18 @@ original branches or runtime revisions for replay.
 
 [Workflow and model configuration](../../workflows/benchmark-v5-standalone-research.md) ·
 [Historical evidence](research-journey.md) · [Verified completed study](study.md)
+
+## LangGraph prospective execution
+
+| Pull request | Production capability and custody |
+| --- | --- |
+| [#315](https://github.com/alistairkung/private-client-graph/pull/315), [#325](https://github.com/alistairkung/private-client-graph/pull/325) | Reviewed prospective scientific admission, retained Mechanism A continuation and precommitted parent-to-child Evaluation gate. The prospective execution lineage was consolidated through #325. |
+| [#316](https://github.com/alistairkung/private-client-graph/pull/316), `cfe55b4f` | One bounded overnight mandate with independent proposal review and conditional delegation. The exact launcher commit reached main through #325. It remains pinned to the overnight run. |
+| [#317](https://github.com/alistairkung/private-client-graph/pull/317) | Native Case design and reflection recovery for an eligible pre-generation rejection. One separately reserved retry preserves request and route identity. |
+| [#326](https://github.com/alistairkung/private-client-graph/pull/326), `03a713b7` | Rolling provider wallet reservations and verified settlement. This revision remains pinned to the live prospective continuation. |
+| [#336](https://github.com/alistairkung/private-client-graph/pull/336) | Opt-in passage-contribution pairs at independent adjudication, with the existing canonical reference and proof validation. |
+
+Both live LangGraph runs reached terminal state. Their archived grants,
+private artifacts and pinned checkouts remain the replay authority.
+A new grant would need a continuation binding for both enrollments.
+[Prospective study outcomes and replay index](prospective-study.md)

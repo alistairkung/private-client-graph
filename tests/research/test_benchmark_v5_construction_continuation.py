@@ -27,9 +27,21 @@ def _audit(sources, findings):
                            'observation': 'Inspected the Source and its dated brief.'} for area in AUDIT_AREAS])
 
 
-def _original(root: Path):
+def _paired_reply(output):
+    for ruling in output['rulings']:
+        ruling['alternatives'] = [
+            {'members': [{'citation': citation, 'contribution': contribution}
+                         for citation, contribution in zip(route['members'], route['contributions'], strict=True)]}
+            for route in ruling['alternatives']
+        ]
+    return output
+
+
+def _original(root: Path, *, paired=False):
     root.mkdir(mode=0o700)
-    profile = preferred_qualification().model_copy(update={'max_sources': 1})
+    profile = preferred_qualification().model_copy(update={
+        'max_sources': 1, 'adjudication_contract': 'pcg-v5-passage-contributions-v1' if paired else None,
+    })
     plan = preflight_case(request(qualification=profile, coordination={'decisions_per_revision': 6},
         criteria=[{'unit': 'formal_targets', 'minimum': 1}],
         limits={'attempts': 60, 'repairs': 0, 'max_usd': 20,
@@ -46,7 +58,10 @@ def _original(root: Path):
             return answer(**{**utility().output, 'documentary_realism': 'concern', 'rationale': 'PRIVATE_UTILITY_SECRET'})
         if packet.stage == 'coordinate':
             return answer(action='stop', rationale='No qualifying independent construction review.')
-        return baseline(packet)
+        response = baseline(packet)
+        if paired and packet.stage == 'adjudicate':
+            _paired_reply(response.output)
+        return response
 
     result = continue_case(root, identity, provider)
     assert result.disposition == 'admitted' and result.objective_outcome.status == 'incomplete'
@@ -162,10 +177,12 @@ def test_unconfirmed_finding_cannot_modify_a_frozen_matter(tmp_path):
     assert verify(destination, history, result['id']) == result
 
 
-@pytest.mark.parametrize(('handoff', 'retained_failure'), [(False, False), (True, False), (True, True)])
-def test_full_continuation_uses_wire_validation_and_live_reservations(tmp_path, monkeypatch, handoff, retained_failure):
+@pytest.mark.parametrize(('handoff', 'retained_failure', 'paired'), [
+    (False, False, False), (True, False, False), (True, True, False), (True, True, True),
+])
+def test_full_continuation_uses_wire_validation_and_live_reservations(tmp_path, monkeypatch, handoff, retained_failure, paired):
     history, destination = tmp_path / 'donor', tmp_path / 'continuation'
-    identity, original = _original(history)
+    identity, original = _original(history, paired=paired)
     destination.mkdir(mode=0o700)
     task = initialize_task(destination, 'HTTP-only continuation fixture')
     limits = Limits.model_validate({
@@ -258,6 +275,9 @@ def test_full_continuation_uses_wire_validation_and_live_reservations(tmp_path, 
             assert body['reasoning']['effort'] == 'low'
             if retained_failure:
                 output['rulings'][0]['single_source_check'] = 'complete_no_alternative'
+            if paired:
+                assert 'PassageContribution' in body['response_format']['json_schema']['schema']['$defs']
+                return _paired_reply(output)
         return output
 
     def send(url, **options):

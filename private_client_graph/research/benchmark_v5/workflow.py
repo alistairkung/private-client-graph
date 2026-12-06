@@ -20,7 +20,7 @@ from private_client_graph.research.retained_inputs import value_digest
 
 from .agent_execution import execute_tool_task
 from .contracts import (Adjudication, CaseRequest, Contract, Dispute, DisputeKind, DisputeReview, DocumentaryText, MatterPlan,
-                        ModelRoute, Qualification, Reference, Stage, Triage)
+                        ModelRoute, PairedAdjudication, Qualification, Reference, Stage, Triage)
 from .evidence_resources import EVIDENCE_POLICY, attempt_evidence, native_evidence_route
 from .providers import Packet, construction_repair_route, supports_frontier_artifacts
 from .qualification import adjudication_input, exact, qualify, votes
@@ -630,8 +630,13 @@ def _adjudicate(request: CaseRequest, journal: Journal, state: State) -> State:
     def validate(ruling: Adjudication) -> None:
         validated_reference(ruling)
 
-    ruling = _ask(journal, f'{prefix}-adjudicate', 'adjudicate', inputs, profile.adjudicator, Adjudication,
-                  validate=validate, native_evidence=state.get('native_evidence', False))
+    if profile.adjudication_contract:
+        paired = _ask(journal, f'{prefix}-adjudicate', 'adjudicate', inputs, profile.adjudicator, PairedAdjudication,
+                      native_evidence=True)
+        ruling = paired.canonical_adjudication()
+    else:
+        ruling = _ask(journal, f'{prefix}-adjudicate', 'adjudicate', inputs, profile.adjudicator, Adjudication,
+                      validate=validate, native_evidence=state.get('native_evidence', False))
     reference = validated_reference(ruling)
     if reference.adjudication != ruling:
         journal.retain(f'{prefix}-adjudication.projection.json', {
@@ -736,9 +741,9 @@ def _ask(journal: Journal, slot: str, stage: Stage, payload: dict, route: ModelR
     if prompt_suffix:
         packet = packet.model_copy(update={'prompt': f'{packet.prompt}\n{prompt_suffix}'})
     if native_evidence:
-        result = contract.model_validate(attempt_evidence(slot, packet, journal.attempt, journal.retain,
-                                                          managed_context=True,
-                                                          allow_escalation=allow_evidence_escalation).output)
+        response = attempt_evidence(slot, packet, journal.attempt, journal.retain, managed_context=True,
+                                    allow_escalation=allow_evidence_escalation, contract=contract)
+        result = contract.model_validate(response.output)
         if validate:
             validate(result)
         return result
