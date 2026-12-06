@@ -263,6 +263,19 @@ Commission the vacant Control A before Mechanism B. Both new histories are
 fresh commissions. The frozen scientific plan, independent approval, matching
 bands, paired Evaluation and earlier terminal dispositions remain authoritative.
 
+`pcg-standalone-decision-context-v2` is an opt-in packet for this roster
+continuation. It retains the operative hypothesis, cohort criteria, outcome,
+arms, guardrails, stopping rule and current Case evidence. It omits generic
+repository documents, duplicate design descriptions and alternatives rejected
+at precommitment. Settled Case rows retain their disposition, a short reason,
+and objective status. Current eligibility evidence and the complete native Case
+records remain available. This version allows 131,072 serialized request bytes and
+reserves up to 131,072 input tokens per Coordinator turn. The byte check,
+the token reservation and the provider's context window are separate bounds.
+The owner grant must cover the larger reservation across its allowed turns.
+The full scientific plan, Case judgments and provider receipts stay in their
+original custody.
+
 The new grant uses `pcg-v5-construction-reflection-v4` with explicitly
 committed essential documents. Design assigns each requirement to an actual
 Source. Before freeze, reflection must cite exact current text from each
