@@ -35,6 +35,9 @@ def tool_prompt(stage: Literal['coordinate', 'reflect'], *, max_inspections: int
             'executes no calls. Use the indexed feedback to submit a fresh proposal on the next turn.')
 
 
+DocumentarySeverity = Literal['blocking_defect', 'material_uncertainty', 'advisory']
+
+
 class ConstructionFinding(Contract):
     source_id: Key
     reason: Text
@@ -43,6 +46,10 @@ class ConstructionFinding(Contract):
 
 class CitedFinding(ConstructionFinding):
     basis: tuple[Citation, ...] = Field(min_length=1, max_length=6)
+
+
+class MaterialityFinding(CitedFinding):
+    severity: DocumentarySeverity
 
 
 class Rationale(Contract):
@@ -88,6 +95,27 @@ class RepairDraft(Rationale):
     briefs: tuple[SourceBrief, ...] = Field(max_length=5)
 
 
+class EssentialDocument(Contract):
+    requirement: Key
+    citation: Citation
+
+
+class AcceptEssentialDocuments(Rationale):
+    essential_evidence: tuple[EssentialDocument, ...] = Field(min_length=1, max_length=6)
+
+
+class DeclareMaterialFindings(Rationale):
+    findings: tuple[MaterialityFinding, ...] = Field(min_length=1, max_length=5)
+
+
+class RepairMaterialDraft(RepairDraft):
+    findings: tuple[MaterialityFinding, ...] = Field(min_length=1, max_length=5)
+
+
+class DisposeMaterialFindings(DisposeFindings):
+    essential_evidence: tuple[EssentialDocument, ...] = Field(max_length=6)
+
+
 TOOLS: dict[str, tuple[type[Rationale], str, str]] = {
     'inspect_source': (InspectSource, 'inspect', 'Read one exact Source passage using its ID and character offset.'),
     'inspect_assessment': (InspectAssessment, 'inspect_assessment', 'Read one whole proof or dispute by zero-based index.'),
@@ -105,10 +133,25 @@ TOOLS: dict[str, tuple[type[Rationale], str, str]] = {
 }
 
 
-def tool_definitions(names: list[str]) -> tuple[dict, ...]:
+PROPORTIONATE_TOOLS: dict[str, type[Rationale]] = {
+    'record_finding': DeclareMaterialFindings,
+    'repair_draft': RepairMaterialDraft,
+    'disposition_findings': DisposeMaterialFindings,
+    'accept': AcceptEssentialDocuments,
+}
+
+
+def _tool(name: str, proportionate: bool) -> tuple[type[Rationale], str, str]:
+    contract, action, description = TOOLS[name]
+    if proportionate:
+        contract = PROPORTIONATE_TOOLS.get(name, contract)
+    return contract, action, description
+
+
+def tool_definitions(names: list[str], *, proportionate: bool = False) -> tuple[dict, ...]:
     definitions = []
     for name in names:
-        contract, _, description = TOOLS[name]
+        contract, _, description = _tool(name, proportionate)
         schema = contract.model_json_schema()
         portable_schema(schema, explicit_fields=True)
         definitions.append({'type': 'function', 'function': {
@@ -155,7 +198,8 @@ def decode_tool(response: ProviderResponse, names: list[str]) -> tuple[dict | No
     return None, rejected_submission(response, errors)
 
 
-def decode_tool_call(call: object, names: list[str], index: int, *, strict: bool = False) -> tuple[dict | None, list[dict]]:
+def decode_tool_call(call: object, names: list[str], index: int, *, strict: bool = False,
+                     proportionate: bool = False) -> tuple[dict | None, list[dict]]:
     path: list[str | int] = ['tool_calls', index]
     function = call.get('function') if isinstance(call, dict) and call.get('type') == 'function' else None
     if not isinstance(function, dict):
@@ -170,7 +214,7 @@ def decode_tool_call(call: object, names: list[str], index: int, *, strict: bool
     arguments, error = _parse_content(raw, unique_keys=True)
     if error:
         return None, [issue([*path, 'arguments'], error, 'Tool arguments must be one JSON object with unique keys')]
-    contract, action, _ = TOOLS[name]
+    contract, action, _ = _tool(name, proportionate)
     try:
         value = contract.model_validate_json(raw, strict=True) if strict else contract.model_validate(arguments)
         decision = value.model_dump(mode='json')

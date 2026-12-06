@@ -104,6 +104,8 @@ def _check_coordination(request: CaseRequest) -> None:
     if request.coordination.version == 'pcg-v5-objective-v2' and not request.limits.native_construction:
         raise ValueError('Record-based completion requires native construction tools')
     reflection = request.coordination.reflection
+    if reflection and reflection.proportionate and request.reflection_draft:
+        raise ValueError('Essential Source assignments require a fresh native design')
     if reflection and reflection.findings and not reflection.execution:
         raise ValueError('Tracked reflection findings require bounded native reflection execution')
     if reflection and reflection.findings and reflection.draft_repairs and reflection.draft_turns < 2:
@@ -359,7 +361,7 @@ def _runtime_mismatch(directory: Path) -> ValueError:
 def _execute(root, identity, plan, journal, saver=None) -> CaseResult:
     graph = case_graph(plan.request, journal, saver)
     reflection = plan.request.coordination.reflection if plan.request.coordination else None
-    steps = 100 if reflection and reflection.version == 'pcg-v5-construction-reflection-v3' else (
+    steps = 100 if reflection and (reflection.proportionate or reflection.version == 'pcg-v5-construction-reflection-v3') else (
         64 if _expanded_reflection(plan.request) else 32)
     config = {'configurable': {'thread_id': identity},
               'recursion_limit': steps}

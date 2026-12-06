@@ -74,6 +74,8 @@ class DocumentaryFixture:
         if packet.stage == 'design':
             brief = original['sources'][0]
             original['sources'] = [{**brief, 'id': key, 'participant': key} for key in self.sources]
+            if requirements := packet.payload.get('essential_documents'):
+                original['essential_sources'] = [{'requirement': key, 'source_id': 'S1'} for key in requirements]
         elif packet.stage in {'review', 'adjudicate'}:
             original = json.loads(json.dumps(original).replace('"deed"', '"S1"'))
         return ProviderResponse(output=original)
