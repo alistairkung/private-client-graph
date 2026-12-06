@@ -2,7 +2,7 @@
 from pathlib import PurePosixPath
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, field_validator, model_validator
 
 Commit = Annotated[str, StringConstraints(pattern=r'^[a-f0-9]{40}$')]
 Digest = Annotated[str, StringConstraints(pattern=r'^[a-f0-9]{64}$')]
@@ -29,6 +29,23 @@ class ImplementationRfi(Contract):
     why_clarification_is_needed: RfiText
     alternatives: tuple[RfiText, ...] = Field(default=(), max_length=3)
     can_continue: bool
+
+
+FindingText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class ArchitectureObservation(CodeObservation):
+    observation: FindingText
+
+
+class ArchitectureFinding(Contract):
+    """Advisory worker communication bounded by the existing coding transport."""
+
+    constraint: FindingText
+    evidence: tuple[ArchitectureObservation, ...] = Field(min_length=1)
+    why_clarification_is_needed: FindingText
+    alternatives: tuple[FindingText, ...] = ()
+    can_continue: StrictBool
 
 
 class RfiDecision(Contract):
@@ -154,7 +171,7 @@ class ProcessResult(Contract):
 
 
 Disposition = Literal['passed', 'tests_failed', 'scope_violation', 'harness_failed',
-                      'timed_out', 'infrastructure_failed', 'specification_unresolved']
+                      'timed_out', 'infrastructure_failed', 'specification_unresolved', 'findings_reported']
 
 
 class ImplementationResult(Contract):
@@ -165,6 +182,7 @@ class ImplementationResult(Contract):
     summary: str
     blocker: Text | None = Field(default=None, exclude_if=lambda value: value is None)
     rfi: ImplementationRfi | None = Field(default=None, exclude_if=lambda value: value is None)
+    architecture_finding: ArchitectureFinding | None = Field(default=None, exclude_if=lambda value: value is None)
     changed_files: tuple[Change, ...]
     tests: ProcessResult | None
     events: tuple[dict[str, Any], ...]

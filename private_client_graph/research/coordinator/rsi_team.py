@@ -2,6 +2,7 @@
 
 from collections import Counter
 from dataclasses import dataclass, field
+import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -126,7 +127,9 @@ class TeamState:
             self.progress[self.phase] = progress.apply(ProgressEvent(
                 rejected=status in {'rejected', 'provider_attempt_unavailable'}))
             return
-        self.correcting = False
+        # An inquiry taken from recovery still needs one turn to use its finding.
+        self.correcting = (tool == 'investigate_intervention' and self.correcting
+                           and self.remaining('selection') == 0)
         result = outcome['result']
         if tool in _READ_TOOLS:
             handle = result['evidence']
@@ -190,9 +193,13 @@ class TeamState:
         elif phase == 'selection':
             if self.can_revise('designer'):
                 offers.append('revise_team_handoff')
-            if (self.investigations < self.investigation_limit and self.remaining('selection') >= 3
+            selection_calls = self.remaining('selection') + (self.recovery_remaining if self.correcting else 0)
+            if (self.investigations < self.investigation_limit and selection_calls >= 2
                     and self.design and self.design['proposals']):
                 offers.append('investigate_intervention')
+            if self.investigation_limit:
+                # A rejected selection often needs a different action to become ready.
+                return tuple(offers)
         return actions_for(self.mode, offers, {'decide': {completion}, 'close': {completion}, 'recover': {completion}})
 
     def downstream_calls(self) -> int:
@@ -283,8 +290,10 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
     }
     if team.investigation_limit:
         payload['architecture_inquiries_remaining'] = team.investigation_limit - team.investigations
+        inquiry_count = sum(len(reports) for reports in team.architecture.values())
+        finding_budget = min(12_000, 42_000 // max(1, inquiry_count))
         payload['architecture_findings'] = [
-            {'proposal_digest': digest, 'exchanges': [_finding_summary(report) for report in reports]}
+            {'proposal_digest': digest, 'exchanges': [_finding_summary(report, finding_budget) for report in reports]}
             for digest, reports in team.architecture.items()
         ]
     if team.allowance.recovery:
@@ -329,9 +338,13 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
                        'An RFI is not an evaluated scientific result. A material revision needs a fresh round ID, '
                        'a validated proposal, and an unchanged Coordinator selection of that proposal.')
     if team.allowance.recovery:
-        prompt += (' Follow the advertised numeric, text and collection limits. During recovery, correct only '
-                   'the rejected handoff using the validation feedback. A retained rejected synthesis is data for '
-                   'correction and has no scientific authority. Submit your own complete corrected handoff.')
+        if phase == 'selection' and team.investigation_limit:
+            prompt += (' Use validation feedback to address missing prerequisites through the offered tools. '
+                       'A rejected selection confers no authority to commit an intervention.')
+        else:
+            prompt += (' Follow the advertised numeric, text and collection limits. During recovery, correct only '
+                       'the rejected handoff using the validation feedback. A retained rejected synthesis is data for '
+                       'correction and has no scientific authority. Submit your own complete corrected handoff.')
     if team.proposal_recovery:
         carry = team.proposal_recovery
         payload['retained_proposal_correction'] = {key: carry[key] for key in (
@@ -361,16 +374,24 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
     return Packet(stage='coordinate', route=plan.route, output_schema={}, prompt=prompt, payload=payload, tools=tools)
 
 
-def _finding_summary(exchange: dict) -> dict:
+def _finding_summary(exchange: dict, max_bytes: int) -> dict:
     finding = exchange['finding']
     if finding is None:
         return exchange
-    return {**exchange, 'finding': {
+    if len(json.dumps(finding, ensure_ascii=False).encode()) <= max_bytes:
+        return exchange
+    preview = {
         'constraint': finding['constraint'][:600],
         'why_clarification_is_needed': finding['why_clarification_is_needed'][:600],
-        'evidence': [{**row, 'observation': row['observation'][:400]} for row in finding['evidence']],
-        'alternatives': [row[:400] for row in finding['alternatives']],
-    }}
+        'evidence': [{**row, 'observation': row['observation'][:400]} for row in finding['evidence'][:4]],
+        'alternatives': [row[:400] for row in finding['alternatives'][:3]],
+        'can_continue': finding['can_continue'],
+    }
+    encoded = json.dumps(preview, ensure_ascii=False).encode()
+    if len(encoded) > max_bytes:
+        excerpt = encoded[:max_bytes].decode(errors='ignore')
+        preview = {'excerpt': excerpt, 'can_continue': finding['can_continue']}
+    return {**exchange, 'finding_excerpt': True, 'finding': preview}
 
 
 def _definition(name: str, *, terms: FixedRoundTerms | None = None, proposal_recovery: bool = False,
@@ -512,9 +533,13 @@ def _team_result(plan: StudyPlan, team: TeamState, history: dict, application: d
         if team.investigation_limit:
             reports = team.architecture.get(digest, [])
             if not reports or reports[-1]['state'] != 'ready':
-                raise ValueError('Obtain a read-only architectural readiness finding for the selected draft')
+                raise ToolValidationError(name, field='proposal_id', code='architecture_readiness_required',
+                    message='The selected draft needs a read-only architectural readiness finding.',
+                    instruction='Use investigate_intervention if offered, revise the draft, select a ready alternative, or decline.')
             if team.design and team.design['unresolved_questions']:
-                raise ValueError('Resolve the material questions with the specialists before selecting this proposal')
+                raise ToolValidationError(name, field='proposal_id', code='unresolved_architecture_questions',
+                    message='Material questions remain unresolved for the selected draft.',
+                    instruction='Use revise_team_handoff if offered to resolve the outstanding questions, or decline.')
         return {**result, 'handoff_digest': digest}
     raise JournalIntegrityError(f'Unexpected typed research tool {name}')
 

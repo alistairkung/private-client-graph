@@ -28,7 +28,7 @@ from typing import Annotated
 from private_client_graph.research.artifacts import BudgetExceeded
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError
 
-from .contracts import ImplementationRequest, ImplementationRfi
+from .contracts import ArchitectureFinding, ImplementationRequest, ImplementationRfi
 from .deepseek_relay import URL, CodingContextOverflow, constrained_request
 from .opencode import CodingRun, LiveCompletion, _stream, _workspace_revision
 from .rfi import AskResearch
@@ -228,8 +228,17 @@ class _Session:
                 self.run.rfi = rfi
             return 'The request for information is recorded.'
 
+        @tool('request_information', return_direct=True)
+        def report_architecture(rfi: ArchitectureFinding) -> str:
+            """Report architectural findings and their repository-relative supporting code references."""
+            if self.run.architecture_finding is None:
+                self.run.architecture_finding = rfi
+            return 'The architecture finding is recorded.'
+
         tools = [verify_workspace, report_blocker]
-        if self.request.research_feedback:
+        if self.request.investigation:
+            tools.append(report_architecture)
+        elif self.request.research_feedback:
             tools.append(request_information)
         return tools
 

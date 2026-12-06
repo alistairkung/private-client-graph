@@ -22,7 +22,7 @@ from private_client_graph.research.coordinator.rsi_rounds import job_key
 from private_client_graph.research.coordinator.study import study_directory, verify_study
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.rsi import implementation
-from private_client_graph.rsi.contracts import ImplementationRfi
+from private_client_graph.rsi.contracts import ArchitectureFinding, ImplementationRfi
 from private_client_graph.rsi.execution import Exchange, Observation
 from private_client_graph.rsi.opencode import CodingRun, NativeCodingAuthority, _stream
 
@@ -42,9 +42,10 @@ _FINDING = ImplementationRfi(constraint=_RETAINED_CONSTRAINT,
     can_continue=False)
 
 
-@pytest.mark.parametrize('scenario', ['clarify', 'investigate', 'revise', 'abandon', 'checkpoint', 'collaborate', 'collaborate_abandon', 'collaborate_checkpoint', 'collaborate_unused_hold', 'collaborate_two_rounds'])
+@pytest.mark.parametrize('scenario', ['clarify', 'investigate', 'revise', 'abandon', 'checkpoint', 'collaborate', 'collaborate_abandon', 'collaborate_checkpoint', 'collaborate_unused_hold', 'collaborate_two_rounds', 'collaborate_premature_selection'])
 def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path, monkeypatch, v4_archive, scenario):
     collaboration = scenario.startswith('collaborate')
+    premature_selection = scenario == 'collaborate_premature_selection'
     root = tmp_path / 'study'
     tmp_path.chmod(0o700)
     custody, _, _ = v4_archive
@@ -58,7 +59,7 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
     manifest.chmod(0o600)
     campaign = CampaignPolicy(root=root, research_feedback=True, implementation_recoveries=1,
         team=TeamAllowance(direction=2, analysis=3, design=6 if collaboration else 3,
-                           selection=8 if collaboration else 3, recovery=2),
+                           selection=8 if collaboration and not premature_selection else 3, recovery=2),
         collaboration=CollaborationAllowance(coding_usd=3, investigations_per_round=2,
             investigation_requests=2, investigation_seconds=60) if collaboration else None,
         review_requests=2, interpretation_requests=2)
@@ -91,6 +92,7 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
     if scenario == 'investigate':
         role_mode = 'investigate'
     replies, inquiries = [], []
+    tried_early_selection = False
 
     def worker(sandbox, request, fixtures, deadline, live_completion, *, ask_research=None):
         nonlocal role_mode
@@ -106,14 +108,22 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
         if request.investigation:
             assert ask_research is None
             assert 'Architectur' in request.investigation_question
-            ready = bool(round_number) or len(inquiries) == 1
-            finding = _FINDING.model_copy(update={'can_continue': ready})
-            complete({'content': json.dumps({'implementation_rfi': finding.model_dump(mode='json')})},
+            ready = premature_selection or bool(round_number) or len(inquiries) == 1
+            report = _FINDING.model_dump(mode='json') | {'can_continue': ready}
+            if premature_selection:
+                report['constraint'] = report['constraint'] * 15 + ' Final caveat: evidence still needs review.'
+                report['evidence'] = [
+                    {**report['evidence'][0], 'observation': f'Observation {index} about the verified interface.'}
+                    for index in range(1, 7)
+                ]
+            finding = ArchitectureFinding.model_validate(report)
+            terminal = json.dumps({'implementation_rfi': finding.model_dump(mode='json')})
+            complete({'content': 'Read-only architecture assessment follows.\n' + terminal},
                      request.investigation_question)
             inquiries.append(request)
-            return CodingRun([], [], ['fixture-session'], requests, rfi=finding)
+            return CodingRun([], [], ['fixture-session'], requests, architecture_finding=finding)
         if collaboration:
-            assert 'Implementation milestones' in request.intervention
+            assert ('Implementation milestones' in request.intervention) is not premature_selection
         blocked = None
         if round_number == 0 and not request.recovery_feedback:
             finding = _FINDING
@@ -140,7 +150,7 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
     monkeypatch.setattr(implementation, 'run_opencode', worker)
 
     def outcome(data):
-        nonlocal round_number
+        nonlocal round_number, tried_early_selection
         name = data['tools'][0]['function']['name']
         names = {tool['function']['name'] for tool in data['tools']}
         payload = json.loads(data['messages'][-1]['content'])['documentary_input']
@@ -148,7 +158,7 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
             frozen = payload['frozen_intervention']['specification']
             if collaboration:
                 assert frozen.startswith(plans[-1]['intervention']['specification'])
-                assert 'Implementation milestones' in frozen
+                assert ('Implementation milestones' in frozen) is not premature_selection
             else:
                 assert frozen == plans[0]['intervention']['specification']
             assert 'paired_roster_summary' not in payload and 'application_requirements' not in payload
@@ -197,16 +207,25 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
             planning = {'architectural_decisions': ['Keep the worker boundary and define its response first.'],
                         'milestones': [{'objective': 'Pin observable boundary behaviour.',
                                        'components_and_dependencies': 'Candidate extraction worker.',
-                                       'completion_and_verification': 'Replay independent fixture and validate output.'}]} if collaboration else {}
+                                       'completion_and_verification': 'Replay independent fixture and validate output.'}]} if collaboration and not premature_selection else {}
             return call('submit_proposals', proposals=[{**planning, 'kind': 'new', 'proposal_id': 'p', 'round': plan,
                 'evidence': ['comparison'], 'scientific_value': 'Test the contrast.', 'uncertainty': 'Small fixture.',
                 'implementation_and_evaluation_requirements': 'Use independent tests.', 'inconclusive_if': 'Bounds overlap.',
                 'operational_guardrails': 'Keep protection.'}], interpretation='Preserve the comparator.', unresolved_questions=[])
         if 'decide_research' in names:
+            if premature_selection and not inquiries:
+                if tried_early_selection:
+                    assert 'investigate_intervention' in names
+                    feedback = payload['last_tool_result']['validation_feedback']
+                    assert feedback['issues'][0]['code'] == 'architecture_readiness_required'
+                    assert 'investigate_intervention' in feedback['instruction']
+                    return call('investigate_intervention', proposal_id='p',
+                                question='Architectural question about the proposed worker boundary.')
+                tried_early_selection = True
             if round_number and collaboration and len(inquiries) == 2:
                 return call('investigate_intervention', proposal_id='p',
                             question='Architectural question arising from the first measured result.')
-            if collaboration and len(inquiries) < 2:
+            if collaboration and not premature_selection and len(inquiries) < 2:
                 if not inquiries or len(plans) > 1:
                     return call('investigate_intervention', proposal_id='p',
                                 question='Architectural question about the proposed worker boundary.')
@@ -217,9 +236,14 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
                                 alternatives_considered='Use another mechanism.', evidence=['comparison'])
                 return call('revise_team_handoff', role='designer', question='Resolve the contradicted boundary.',
                             evidence=['comparison'])
-            if collaboration:
-                assert len(payload['architecture_findings']) == (1 if round_number else 2)
-                assert payload['architecture_findings'][-1]['exchanges'][-1]['state'] == 'ready'
+            if collaboration and (not premature_selection or inquiries):
+                assert len(payload['architecture_findings']) == (1 if round_number or premature_selection else 2)
+                exchange = payload['architecture_findings'][-1]['exchanges'][-1]
+                assert exchange['state'] == 'ready'
+                assert exchange['receipt']['response_sha256']
+                if premature_selection:
+                    assert exchange['finding']['constraint'].endswith('Final caveat: evidence still needs review.')
+                    assert len(exchange['finding']['evidence']) == 6
             return call('decide_research', decision='select', proposal_id='p', interpretation='Select the controlled proposal.',
                         rationale='It is feasible.', alternatives_considered='Retain the baseline.', evidence=['comparison'])
         if 'submit_implementation_review' in names:
@@ -313,6 +337,17 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
         assert len(inquiries) == 3 and len(evaluations) == 3
         assert [row['state'] for row in result['campaign']['cycles']] == ['evaluated', 'evaluated']
         assert {row['round'] for row in result['campaign']['cycles']} == {'original', 'revised'}
+        return
+    if premature_selection:
+        assert tried_early_selection and len(inquiries) == 1 and len(plans) == 1
+        assert result['campaign']['cycles'][0]['state'] == 'evaluated'
+        assert len(evaluations) == 2
+        directory = study_directory(root)
+        receipt, = directory.glob('rsi-investigation-*/receipts/*.response.json')
+        original = read_record(receipt)
+        receipt.write_text(json.dumps(dict(original, body=original['body'].replace('Observation 6', 'false evidence'))))
+        with pytest.raises(JournalIntegrityError, match='provider completion'):
+            verify_study(root)
         return
     if collaboration:
         assert len(inquiries) == 2 and inquiries[0].parent == inquiries[1].parent

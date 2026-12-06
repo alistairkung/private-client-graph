@@ -53,6 +53,8 @@ def implement(repository: Path, root: Path, image: str, request: ImplementationR
         disposition = 'infrastructure_failed'
     elif monotonic() >= deadline or any(row.timed_out or row.exit_code in (124, 137) for row in coding.commands):
         disposition = 'timed_out'
+    elif coding.architecture_finding is not None:
+        disposition = 'findings_reported'
     elif coding.rfi is not None:
         disposition = 'specification_unresolved'
     elif not coding.succeeded or any(not row['permitted'] and not row.get('context_overflow') for row in coding.requests):
@@ -75,7 +77,8 @@ def implement(repository: Path, root: Path, image: str, request: ImplementationR
         'commands': [row.model_dump(mode='json') for row in coding.commands], 'requests': coding.requests})
     usage = tuple(event['part'] for event in coding.events if event.get('type') == 'step_finish')
     result = ImplementationResult(parent=request.parent, candidate=commit, attempt=attempt, disposition=disposition,
-                                  summary=coding.summary, blocker=coding.blocker, rfi=coding.rfi, changed_files=changes,
+                                  summary=coding.summary, blocker=coding.blocker, rfi=coding.rfi,
+                                  architecture_finding=coding.architecture_finding, changed_files=changes,
                                   tests=tests, image=image[7:],
                                   events=tuple(coding.events), sessions=tuple(coding.sessions),
                                   limitations=tuple(limitations), harness_usage=usage,

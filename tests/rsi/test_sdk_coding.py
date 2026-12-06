@@ -220,9 +220,8 @@ def test_native_rfi_resumes_the_same_session_and_workspace(tmp_path, harness):
     assert 'VALUE = 2' in str(packets[2]['messages'])
 
 
-@pytest.mark.parametrize('harness', ['opencode', 'deep-agents'])
-def test_collaborative_inquiry_reads_sealed_parent_without_workspace_write_authority(tmp_path, harness):
-    from private_client_graph.rsi.contracts import ImplementationRfi
+@pytest.mark.parametrize(('harness', 'needs_reformat'), [('opencode', False), ('opencode', True), ('deep-agents', False)])
+def test_collaborative_inquiry_reads_sealed_parent_without_workspace_write_authority(tmp_path, harness, needs_reformat):
     from private_client_graph.rsi.opencode import run_opencode
 
     initial = _request(tmp_path)
@@ -230,15 +229,25 @@ def test_collaborative_inquiry_reads_sealed_parent_without_workspace_write_autho
         coding_profile='native-v1', coding_request_limit=6, intervention=_OBJECTIVE,
         acceptance=initial.acceptance, resources=initial.resources, expanded_context=True,
         research_feedback=True, investigation=True, investigation_question='Which callers depend on the marker?')
-    finding = ImplementationRfi(constraint='The parent uses a numeric fixture marker.',
-        evidence=[{'path': _FILE, 'line': 1, 'observation': 'VALUE is initialized to 1.'}],
-        why_clarification_is_needed='The marker can change under the frozen criteria.',
-        can_continue=True)
+    finding = {
+        'constraint': 'The parent uses a numeric fixture marker. ' * 40 + 'The final code caveat is retained.',
+        'evidence': [{'path': _FILE, 'line': line, 'observation': f'Line {line} documents the marker.'}
+                     for line in range(1, 7)],
+        'why_clarification_is_needed': 'The marker can change under the frozen criteria.',
+        'alternatives': ['Retain numeric values.', 'Inspect the caller.', 'Keep the existing field.', 'Decline.'],
+        'can_continue': True,
+    }
+    terminal = 'The inspection is complete.\n\n' + '```json\n' + json.dumps({'implementation_rfi': finding}) + '\n```'
     read, report = ((_call('read', filePath=f'/work/repo/{_FILE}', limit=2),
-                      {'content': json.dumps({'implementation_rfi': finding.model_dump(mode='json')})})
+                      {'content': terminal})
                     if harness == 'opencode' else
                     (_call('read_file', file_path=f'/workspace/{_FILE}', limit=2),
-                     _call('request_information', rfi=finding.model_dump(mode='json'))))
+                     _call('request_information', rfi=finding)))
+    responses = [read]
+    if needs_reformat:
+        conflicting = json.dumps({'implementation_rfi': dict(finding, can_continue=False)})
+        responses.append({'content': f'{terminal}\n{conflicting}'})
+    responses.append(report)
     delivered = []
 
     def substitute(body, _deadline):
@@ -248,8 +257,10 @@ def test_collaborative_inquiry_reads_sealed_parent_without_workspace_write_autho
         offered = {row['function']['name'] for row in packet.get('tools', [])}
         if harness == 'deep-agents':
             assert not offered & {'edit_file', 'write_file', 'execute', 'verify_workspace'}
+        if needs_reformat and index == 2:
+            assert 'Reformat the existing observations and code references' in str(packet['messages'])
         delivered.append(packet)
-        return f'fixture-{index}', _stream([read, report][index], 'deepseek-v4-pro', index).encode()
+        return f'fixture-{index}', _stream(responses[index], 'deepseek-v4-pro', index).encode()
 
     image = resolve_image(os.environ['PCG_RSI_TEST_IMAGE'])
     deadline = monotonic() + 40
@@ -258,5 +269,7 @@ def test_collaborative_inquiry_reads_sealed_parent_without_workspace_write_autho
         runner = run_opencode if harness == 'opencode' else sdk_coding.run_deep_agents
         result = runner(sandbox, request, [], deadline, substitute)
         assert sandbox.run('head', '-n', '1', _FILE, deadline=deadline).output.strip() == 'VALUE = 1'
-    assert result.rfi == finding and len(delivered) == 2
+    observed = getattr(result, 'architecture_finding', None)
+    assert observed is not None and observed.model_dump(mode='json') == finding
+    assert len(delivered) == len(responses) and len(result.sessions) == 1
     assert 'VALUE = 1' in str(delivered[-1]['messages'])

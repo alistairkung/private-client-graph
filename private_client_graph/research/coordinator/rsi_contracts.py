@@ -11,7 +11,7 @@ from private_client_graph.research.benchmark_v5.protected_rsi import BaselineRec
 from private_client_graph.rsi.contracts import (
     CODING_CALLS, EXPANDED_CODING_CALLS, EXPANDED_CODING_SECONDS, LEGACY_CODING_SECONDS,
     NATIVE_CODING_CALLS, NATIVE_CODING_SECONDS, CodingHarness, CodingProfile, Commit, Digest, Disposition,
-    ImplementationRequest, ImplementationRfi,
+    ArchitectureFinding, ImplementationRequest, ImplementationRfi,
 )
 from private_client_graph.rsi.execution import Observation
 from private_client_graph.rsi.live_authority import allowance
@@ -45,6 +45,12 @@ class RsiAdmissionRequest(Contract):
     phase: RsiPhase
 
 
+class ArchitectureReport(Contract):
+    finding: ArchitectureFinding
+    provider_attempt: str = Field(pattern=r'^[a-f0-9]{32}$')
+    response_sha256: Digest
+
+
 class ImplementationAdmission(Contract):
     phase: Literal['implementation'] = 'implementation'
     commitment: Digest
@@ -57,6 +63,7 @@ class ImplementationAdmission(Contract):
     context_feedback: str | None = Field(default=None, exclude_if=lambda value: value is None)
     blocker: str | None = Field(default=None, exclude_if=lambda value: value is None)
     rfi: ImplementationRfi | None = Field(default=None, exclude_if=lambda value: value is None)
+    architecture_report: ArchitectureReport | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ProvisioningAdmission(Contract):

@@ -4,8 +4,9 @@ from pydantic import ValidationError
 
 
 class ToolValidationError(ValueError):
-    def __init__(self, tool: str | None, *, field: str, code: str, message: str):
+    def __init__(self, tool: str | None, *, field: str, code: str, message: str, instruction: str | None = None):
         self.tool = tool
+        self.instruction = instruction
         self.issues = [{'field': field, 'code': code, 'message': message}]
         super().__init__(message)
 
@@ -20,8 +21,10 @@ class ToolValidationError(ValueError):
         return error
 
     def rejection(self) -> dict:
-        instruction = (f'Submit a corrected {self.tool} call using the advertised fields and study identifiers.'
-                       if self.tool else 'Submit exactly one call using a currently advertised tool.')
+        instruction = self.instruction or (
+            f'Submit a corrected {self.tool} call using the advertised fields and study identifiers.'
+            if self.tool else 'Submit exactly one call using a currently advertised tool.'
+        )
         return {'status': 'rejected', 'reason': str(self), 'validation_feedback': {
             'tool': self.tool, 'issues': self.issues, 'instruction': instruction,
         }}
