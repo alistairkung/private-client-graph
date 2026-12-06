@@ -2,8 +2,9 @@
 
 from collections.abc import Callable
 import json
+import re
 
-from .contracts import ImplementationRfi, RfiDecision
+from .contracts import ArchitectureFinding, ImplementationRfi, RfiDecision
 
 
 AskResearch = Callable[[ImplementationRfi], RfiDecision | None]
@@ -22,7 +23,30 @@ def parse_rfi(text: str) -> ImplementationRfi | None:
         pass
     return None
 
-def reported_rfis(receipt: str, harness: str) -> list[ImplementationRfi]:
+def _unique_keys(items: list[tuple[str, object]]) -> dict:
+    result = {}
+    for key, value in items:
+        if key in result:
+            raise ValueError('Duplicate key in architecture finding')
+        result[key] = value
+    return result
+
+
+def parse_architecture_finding(text: str) -> ArchitectureFinding | None:
+    """Extract one unambiguous report from the worker's terminal text."""
+    envelopes = list(re.finditer(r'\{\s*"implementation_rfi"\s*:', text))
+    if len(envelopes) != 1:
+        return None
+    try:
+        value, _ = json.JSONDecoder(object_pairs_hook=_unique_keys).raw_decode(text, envelopes[0].start())
+        if isinstance(value, dict) and set(value) == {'implementation_rfi'}:
+            return ArchitectureFinding.model_validate(value['implementation_rfi'])
+    except (ValueError, RecursionError):
+        pass
+    return None
+
+
+def _worker_message(receipt: str) -> tuple[str, list[tuple[str, str]]]:
     text = ''
     calls: dict[int, tuple[str, str]] = {}
     for line in receipt.splitlines():
@@ -36,10 +60,31 @@ def reported_rfis(receipt: str, harness: str) -> list[ImplementationRfi]:
                 name, arguments = calls.get(index, ('', ''))
                 function = call.get('function', {})
                 calls[index] = (name + (function.get('name') or ''), arguments + (function.get('arguments') or ''))
+    return text, list(calls.values())
+
+
+def reported_architecture_findings(receipt: str, harness: str) -> list[ArchitectureFinding]:
+    text, calls = _worker_message(receipt)
+    if harness == 'opencode':
+        finding = parse_architecture_finding(text)
+        return [finding] if finding else []
+    findings = []
+    for name, arguments in calls:
+        if name != 'request_information':
+            continue
+        try:
+            findings.append(ArchitectureFinding.model_validate(json.loads(arguments, object_pairs_hook=_unique_keys)['rfi']))
+        except (ValueError, KeyError, TypeError, RecursionError):
+            continue
+    return findings
+
+
+def reported_rfis(receipt: str, harness: str) -> list[ImplementationRfi]:
+    text, calls = _worker_message(receipt)
     if harness == 'opencode':
         finding = parse_rfi(text)
         return [finding] if finding else []
-    return [finding for name, arguments in calls.values() if name == 'request_information'
+    return [finding for name, arguments in calls if name == 'request_information'
             and (finding := _parse_tool(arguments))]
 
 
