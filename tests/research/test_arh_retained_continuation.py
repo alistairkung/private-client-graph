@@ -338,11 +338,14 @@ def _two_enrollment_archive(tmp_path, execute, monkeypatch, spec, original_eligi
     return root, eligibility
 
 
-@pytest.mark.parametrize('outcome', ['allow', 'zero'])
-def test_cli_roster_continuation_keeps_two_enrollments_and_applies_original_gate(tmp_path, execute, monkeypatch, outcome):
+@pytest.mark.parametrize(('outcome', 'compact'), [('allow', False), ('allow', True), ('zero', True)])
+def test_cli_roster_continuation_keeps_two_enrollments_and_applies_original_gate(
+        tmp_path, execute, monkeypatch, outcome, compact):
     checkpoint, checkpoint_replay, spec = _checkpoint(tmp_path, execute, monkeypatch)
     original, eligibility_a = _fixture_archive(tmp_path, execute, monkeypatch, checkpoint, checkpoint_replay, spec)
     root, eligibility_b = _two_enrollment_archive(tmp_path, execute, monkeypatch, spec, eligibility_a)
+    if compact:
+        spec['standalone_execution']['decision_context'] = 'pcg-standalone-decision-context-v2'
     spec['case_policy']['qualification']['adjudication_contract'] = 'pcg-v5-passage-contributions-v1'
     spec['case_policy']['coordination']['reflection'].update(
         version='pcg-v5-construction-reflection-v4', essential_documents={'appointed_trustee': 'Operative appointment deed.'},
@@ -351,6 +354,8 @@ def test_cli_roster_continuation_keeps_two_enrollments_and_applies_original_gate
     put_record(request, spec)
     frozen = _authorize(execute, root, request)
     assert frozen['admitted_round'] == checkpoint_replay['precommitment']['plan']
+    if compact:
+        put_record(study.study_directory(root) / 'brief.json', {'references': {'history': 'Historical material ' * 4096}})
     with ThreadPoolExecutor() as executor:
         native = study.Study(root, executor=executor, case_provider=lambda _: pytest.fail('No Case dispatch'),
                              candidate=lambda *args: pytest.fail('No Evaluation dispatch'))
@@ -371,6 +376,16 @@ def test_cli_roster_continuation_keeps_two_enrollments_and_applies_original_gate
     assert all(row['request']['objective'] == 'relationship_coverage' for row in study._records(directory / 'cases'))
     assert events.count('parent') == 8
     assert events.count('child') == (4 if outcome == 'allow' else 0)
+    if compact:
+        packets = [read_record(path)['payload']
+                   for path in (study.study_directory(root) / 'turns').glob('*/request.json')]
+        assert packets
+        for packet in packets:
+            assert {'brief', 'permitted_designs'}.isdisjoint(packet)
+            retained = packet['retained_experiment']
+            assert 'alternatives' not in retained
+            assert retained['cohorts'] == frozen['admitted_round']['cohorts']
+            assert retained['stopping_rule'] == frozen['admitted_round']['stopping_rule']
     receipts = tuple(events)
     replay = execute(root, 'verify')
     assert replay['status']['terminal'] == status['terminal']

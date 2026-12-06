@@ -263,6 +263,14 @@ Commission the vacant Control A before Mechanism B. Both new histories are
 fresh commissions. The frozen scientific plan, independent approval, matching
 bands, paired Evaluation and earlier terminal dispositions remain authoritative.
 
+`pcg-standalone-decision-context-v2` is an opt-in packet for this roster
+continuation. It retains the operative hypothesis, cohort criteria, outcome,
+arms, guardrails, stopping rule and current Case evidence. It omits generic
+repository documents, duplicate design descriptions and alternatives rejected
+at precommitment. This leaves room for frozen Source text within the existing
+per-request byte envelope. The full scientific plan, Case judgments and
+provider receipts stay in their original custody.
+
 The new grant uses `pcg-v5-construction-reflection-v4` with explicitly
 committed essential documents. Design assigns each requirement to an actual
 Source. Before freeze, reflection must cite exact current text from each

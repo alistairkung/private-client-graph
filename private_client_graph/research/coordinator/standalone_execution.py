@@ -91,7 +91,7 @@ class StandaloneExecution(Contract):
     maximum_commissions: int = Field(ge=1, le=12)
     prospective: ProspectiveAdmission | None = Field(default=None, exclude_if=lambda value: value is None)
     state_aware_cases: bool = Field(default=False, exclude_if=lambda value: not value)
-    decision_context: Literal['pcg-standalone-decision-context-v1'] | None = Field(
+    decision_context: Literal['pcg-standalone-decision-context-v1', 'pcg-standalone-decision-context-v2'] | None = Field(
         default=None, exclude_if=lambda value: value is None)
     retained_case: PriorStandaloneCase | None = Field(default=None, exclude_if=lambda value: value is None)
     completion: StandaloneCompletion | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -106,6 +106,8 @@ class StandaloneExecution(Contract):
 
     @model_validator(mode='after')
     def continuation_limits(self):
+        if self.decision_context == 'pcg-standalone-decision-context-v2' and self.profile != ROSTER_CONTINUATION_PROFILE:
+            raise ValueError('Compact execution context requires the prospective roster continuation')
         if self.profile in {CONTINUATION_PROFILE, ROSTER_CONTINUATION_PROFILE}:
             minimum = 2 if self.profile == ROSTER_CONTINUATION_PROFILE else 3
             if (self.continuation is None or self.continuation.version != self.profile
