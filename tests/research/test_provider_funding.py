@@ -167,7 +167,8 @@ def test_rsi_bridge_rejects_wallet_shortfall_before_native_attempt(tmp_path):
     assert len(events) == 1 and 'cannot fund' in events[0]
 
 
-def test_rsi_known_native_refusal_releases_wallet_exposure(tmp_path):
+@pytest.mark.parametrize('integrity', [False, True])
+def test_rsi_known_native_refusal_releases_wallet_exposure(tmp_path, integrity):
     from contextlib import nullcontext
     from time import monotonic
     from types import SimpleNamespace
@@ -175,18 +176,20 @@ def test_rsi_known_native_refusal_releases_wallet_exposure(tmp_path):
     import httpx
 
     from private_client_graph.research.artifacts import BudgetExceeded
+    from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError
     from private_client_graph.rsi.deepseek_relay import DeepSeekRelay
 
     scope = _scope(tmp_path, 'rsi', [Decimal('2')])
+    refusal = JournalIntegrityError if integrity else BudgetExceeded
 
     def reject(*_):
-        raise BudgetExceeded('The native phase allowance is closed')
+        raise refusal('The native phase allowance is closed')
 
     ledger = SimpleNamespace(root=tmp_path / 'rsi-ledger', coding_profile=None, serial_dispatch=nullcontext,
                              reserve=reject, stop=lambda _: None)
     with httpx.Client(transport=httpx.MockTransport(lambda _: pytest.fail('RSI tried a paid call'))) as client:
         relay = DeepSeekRelay(client, 'direct', ledger, scope)
-        with pytest.raises(BudgetExceeded, match='native phase'):
+        with pytest.raises(refusal, match='native phase'):
             relay.send('candidate', {'model': 'deepseek-flash', 'messages': [{'role': 'user', 'content': 'Fixture'}]},
                        deadline=monotonic() + 10)
     assert funding_status(scope.policy, scope.study_root)['deepseek']['outstanding_usd'] == '0'
