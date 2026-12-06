@@ -64,8 +64,9 @@ original branches or runtime revisions for replay.
 | [#317](https://github.com/alistairkung/private-client-graph/pull/317) | Native Case design and reflection recovery for an eligible pre-generation rejection. One separately reserved retry preserves request and route identity. |
 | [#326](https://github.com/alistairkung/private-client-graph/pull/326), `03a713b7` | Rolling provider wallet reservations and verified settlement. This revision remains pinned to the live prospective continuation. |
 | [#336](https://github.com/alistairkung/private-client-graph/pull/336) | Opt-in passage-contribution pairs at independent adjudication, with the existing canonical reference and proof validation. |
+| Targeted roster continuation | Versioned import of the exact Mechanism A and Control B enrollments, proportionate documentary reflection and remaining fresh commissions under the original scientific plan and parent gate. [Workflow](../../workflows/benchmark-v5-standalone-research.md#authority-cancellation-and-replay) |
 
 Both live LangGraph runs reached terminal state. Their archived grants,
 private artifacts and pinned checkouts remain the replay authority.
-A new grant would need a continuation binding for both enrollments.
+The roster continuation requires its own exact owner-approved grant.
 [Prospective study outcomes and replay index](prospective-study.md)

@@ -363,6 +363,7 @@ def preview_study(spec: StudySpec) -> StudyPlan:
 
 
 def _verify_standalone_study(plan: StudyPlan, round_plan: 'RoundPlan') -> None:
+    from .prospective_continuation import ProspectiveRosterContinuation
     from .study import _arm_budget
 
     spec, profile = plan.spec, plan.spec.standalone_execution
@@ -370,12 +371,21 @@ def _verify_standalone_study(plan: StudyPlan, round_plan: 'RoundPlan') -> None:
     if profile.decision_context and not profile.state_aware_cases:
         raise ValueError('Standalone decision context requires state-aware Case actions')
     if profile.continuation is not None:
-        profile.continuation.verify(profile.precommitment)
-        donor, _ = open_grant(profile.continuation.enrollment.admission.source_root)
+        profile.continuation.carried(profile.precommitment)
+        donor, _ = open_grant(profile.continuation.source_root)
         prior = donor.spec.standalone_execution
         before, after = donor.spec.commissioning_policy(), spec.commissioning_policy()
+        qualification = before.qualification
+        if isinstance(profile.continuation, ProspectiveRosterContinuation):
+            qualification = qualification.model_copy(update={'adjudication_contract': 'pcg-v5-passage-contributions-v1'})
+            reflection = after.coordination.reflection if after.coordination else None
+            if (prior is None or prior.matching != profile.matching
+                    or reflection is None or reflection.version != 'pcg-v5-construction-reflection-v4'
+                    or after.coordination is None or after.coordination.allow_source_extension
+                    or after.coordination.allow_documentary_reauthoring):
+                raise ValueError('Roster continuation preserves the parent gate and requires scoped construction recovery')
         if (prior is None or prior.prospective != profile.prospective or prior.independent_review != profile.independent_review
-                or spec.arh_runner != 'langgraph' or after.qualification != before.qualification
+                or spec.arh_runner != 'langgraph' or after.qualification != qualification
                 or after.criteria != before.criteria or after.visibility != before.visibility or after.reflection_draft):
             raise ValueError('Continuation must reuse the original scientific review and independent qualification')
     elif profile.completion is not None:

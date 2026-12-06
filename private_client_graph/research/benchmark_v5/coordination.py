@@ -7,8 +7,9 @@ from private_client_graph.models.source import Source
 from private_client_graph.research.retained_inputs import value_digest
 
 from .artifact_tools import ArtifactTools, ReadSource, RejectedAction
-from .construction_tools import (ConstructionFinding, FindingDisposition, decode_tool, issue, rejected_submission, submission,
-                                 tool_definitions, tool_prompt, unwrap_object, validation_errors)
+from .construction_tools import (ConstructionFinding, EssentialDocument, FindingDisposition, MaterialityFinding,
+                                 decode_tool, issue, rejected_submission, submission, tool_definitions, tool_prompt,
+                                 unwrap_object, validation_errors)
 from .contracts import (BenchmarkUtility, CaseRequest, Contract, CriterionResult, DisputeReview, Key, MatterPlan,
                         Reference, ReflectionExecution, SourceBrief, Text)
 from .qualification import criteria_results, exact
@@ -40,6 +41,11 @@ class ConstructionDecision(Contract):
     assessment_read: AssessmentRead | None = None
     dispositions: tuple[FindingDisposition, ...] = Field(default=(), exclude_if=lambda value: not value)
     accept: bool = Field(default=False, exclude_if=lambda value: not value)
+
+
+class ProportionateDecision(ConstructionDecision):
+    findings: tuple[MaterialityFinding, ...] = Field(default=(), max_length=5)
+    essential_evidence: tuple[EssentialDocument, ...] = ()
 
 
 class VerifiedFinding(ConstructionFinding):
@@ -78,8 +84,7 @@ def reflect_draft(request: CaseRequest, journal: Journal, state: State) -> State
         if policy.progress:
             reason = 'Progress-aware reflection ended without a valid final disposition'
             terminal = {'reason': reason, 'status': 'progress_limit',
-                        'outstanding_findings': [row['id'] for row in state.get('draft_findings', ())
-                                                 if row['disposition'] is None]}
+                        'outstanding_findings': [row['id'] for row in _pending_draft_findings(state)]}
         journal.retain('draft-reflection-stop.json', terminal)
         return {'draft_route': 'stop', 'draft_feedback': {'reason': reason}}
     slot = f'r0-reflect-{turn}'
@@ -88,7 +93,9 @@ def reflect_draft(request: CaseRequest, journal: Journal, state: State) -> State
                'turns_remaining': policy.draft_turns - turn,
                'repairs_remaining': policy.draft_repairs - state.get('draft_revision', 0)}
     if policy.findings:
-        context['outstanding_findings'] = [row for row in state.get('draft_findings', ()) if row['disposition'] is None]
+        context['outstanding_findings'] = _pending_draft_findings(state)
+    if policy.proportionate:
+        context['advisory_findings'] = [row for row in state.get('draft_findings', ()) if row.get('severity') == 'advisory']
     if policy.execution:
         progress = ReflectionProgress(journal, policy, turn, context) if policy.progress else None
         update, feedback = _reflect_with_execution(request, journal, slot, documentary, context, policy.execution,
@@ -119,6 +126,10 @@ def _draft_tools(context: dict) -> list[str]:
     return tools
 
 
+def _pending_draft_findings(state: State) -> list[dict]:
+    return [row for row in state.get('draft_findings', ()) if PendingFinding.model_validate(row).blocks_freeze]
+
+
 def _apply_draft_action(documentary: State, context: dict, decision: ConstructionDecision) -> tuple[State, dict]:
     if decision.action in {'inspect', 'investigate'}:
         return {'draft_route': 'reflect'}, _observe(documentary, decision)
@@ -141,7 +152,7 @@ def _reflect_with_execution(request: CaseRequest, journal: Journal, slot: str, d
     maximum = policy.max_inspections
     if progress is not None:
         context['progress'] = progress.context()
-        names = reflection_menu(names, progress.mode, verifying_repair=bool(progress.verifications))
+        names = reflection_menu(names, progress.mode, verifying_repair=progress.verifying_repair)
         if progress.mode != 'explore':
             maximum = 1
     packet = _native_packet(request, 'reflect', context, names, max_inspections=maximum)
@@ -161,7 +172,8 @@ def _reflect_with_execution(request: CaseRequest, journal: Journal, slot: str, d
         if progress is not None:
             record['progress'] = {'mode': progress.mode, 'tools': names}
         _check_reflection_cancellation(journal, slot, record)
-        decoded, errors = decode_reflection(response, names, maximum)
+        proportionate = bool(context['commissioning'].get('essential_documents'))
+        decoded, errors = decode_reflection(response, names, maximum, proportionate=proportionate)
         update: State = {'draft_route': 'reflect'}
         feedback: dict = {}
         record['proposed_actions'] = decoded
@@ -169,7 +181,8 @@ def _reflect_with_execution(request: CaseRequest, journal: Journal, slot: str, d
             reads = [ReadSource.model_validate(decision['read']) for decision in decoded]
             feedback, errors = inspect_sources(reads, follow_up, admit=progress.admit_passage if progress else None)
         elif decoded:
-            decision = ConstructionDecision.model_validate(decoded[0])
+            contract = ProportionateDecision if proportionate else ConstructionDecision
+            decision = contract.model_validate(decoded[0])
             if 'outstanding_findings' in context:
                 update, feedback = _apply_tracked_action(request, journal, slot, documentary, context, decision)
             else:
@@ -190,15 +203,20 @@ def _apply_tracked_action(request: CaseRequest, journal: Journal, slot: str, doc
     carried = {row.id for row in records if row.first_seen == 'retained'}
     documents = {source['id']: source['text'] for source in documentary['sources']}
     try:
+        if decision.action == 'repair' and any(isinstance(row, MaterialityFinding) and row.severity == 'advisory'
+                                                for row in decision.findings):
+            raise ValueError('Use a targeted repair for a blocking defect or scientifically material uncertainty')
         if decision.action in {'record_finding', 'repair'}:
             records = record_findings(records, decision.findings, documents, slot)
         elif decision.action == 'disposition_findings':
             if any(row.finding_id in carried and row.status == 'deferred' for row in decision.dispositions):
                 raise ValueError('Resolve or refute each retained finding with exact current Evidence, or explicitly stop')
             records = disposition_findings(records, decision.dispositions, documents, accept=decision.accept)
-        if ((decision.action == 'accept' or decision.action == 'disposition_findings' and decision.accept)
-                and any(row.id in carried and row.disposition is None for row in records)):
-            raise ValueError('Resolve or refute each retained finding with exact current Evidence before freezing')
+        if decision.action == 'accept' or (decision.action == 'disposition_findings' and decision.accept):
+            if any(row.id in carried and row.disposition is None for row in records):
+                raise ValueError('Resolve or refute each retained finding with exact current Evidence before freezing')
+            if isinstance(decision, ProportionateDecision):
+                _require_essential_documents(decision, records, documentary.get('essential_sources', {}), documents)
     except ValueError as error:
         return {'draft_route': 'reflect'}, _rejected(str(error))
 
@@ -207,7 +225,8 @@ def _apply_tracked_action(request: CaseRequest, journal: Journal, slot: str, doc
         update, feedback = {'draft_route': 'reflect'}, {'status': 'recorded'}
     elif decision.action == 'disposition_findings':
         if context.get('progress', {}).get('mode') == 'close' and not decision.accept:
-            if any(row.disposition is None for row in records):
+            addressed = {row.finding_id for row in decision.dispositions}
+            if any(row.blocks_freeze and row.id not in addressed for row in records):
                 return {'draft_route': 'reflect'}, _rejected('Disposition every outstanding finding or explicitly stop')
             update, feedback = {'draft_route': 'stop'}, {'status': 'stopped', 'reason': decision.rationale}
         else:
@@ -224,8 +243,21 @@ def _apply_tracked_action(request: CaseRequest, journal: Journal, slot: str, doc
         records = record_repair(records, RepairAttempt(
             slot=slot, status='authorized' if feedback['status'] == 'authorized' else 'rejected',
             targets=tuple(finding.source_id for finding in decision.findings),
-            brief_replacements=tuple(brief.id for brief in decision.briefs)))
+            brief_replacements=tuple(brief.id for brief in decision.briefs),
+            before_digests=({finding.source_id: value_digest(documents[finding.source_id]) for finding in decision.findings}
+                            if isinstance(decision, ProportionateDecision) else None)))
     return {**update, 'draft_findings': [row.model_dump(mode='json') for row in records]}, feedback
+
+
+def _require_essential_documents(decision: ProportionateDecision, records: list[PendingFinding],
+                                 assignments: dict[str, str], documents: dict[str, str]) -> None:
+    if any(row.blocks_freeze for row in records):
+        raise ValueError('Resolve or refute each blocking defect and material uncertainty before freezing')
+    evidence = {item.requirement: item.citation for item in decision.essential_evidence}
+    if (not assignments or len(evidence) != len(decision.essential_evidence) or evidence.keys() != assignments.keys()
+            or any(citation.source_id != assignments[key] or not exact(citation, documents)
+                   for key, citation in evidence.items())):
+        raise ValueError('Cite exact text from the assigned Source for each essential documentary requirement')
 
 
 def _check_reflection_cancellation(journal: Journal, slot: str, record: dict) -> None:
@@ -247,8 +279,10 @@ def _scoped_reflection_error(decision: ConstructionDecision, feedback: dict) -> 
 
 
 def _construction_context(request: CaseRequest, state: State) -> dict:
-    return {**_documentary_input(state), 'matter': state['matter'],
-            'commissioning': _design_input(request, state['inventory'])}
+    commissioning = _design_input(request, state['inventory'])
+    if 'essential_sources' in state:
+        commissioning['essential_sources'] = state['essential_sources']
+    return {**_documentary_input(state), 'matter': state['matter'], 'commissioning': commissioning}
 
 
 def _decision(request: CaseRequest, journal: Journal, slot: str, stage: Literal['reflect', 'coordinate'],
@@ -275,6 +309,7 @@ def _decision(request: CaseRequest, journal: Journal, slot: str, stage: Literal[
 def _native_packet(request: CaseRequest, stage: Literal['reflect', 'coordinate'], context: dict, tools: list[str],
                    *, max_inspections: int | None = None) -> Packet:
     prompt = tool_prompt(stage, max_inspections=max_inspections)
+    proportionate = stage == 'reflect' and bool(context.get('commissioning', {}).get('essential_documents'))
     if stage == 'reflect' and 'outstanding_findings' in context:
         prompt += (' Track outstanding findings across reads. Supply only replacement briefs for named repair targets. '
                    'Omit unchanged briefs. After a rewrite, inspect the changed documentary record. Resolve with '
@@ -289,11 +324,19 @@ def _native_packet(request: CaseRequest, stage: Literal['reflect', 'coordinate']
         if progress['mode'] == 'close':
             prompt += (' Give an explicit disposition now. If findings remain, disposition them all or stop. '
                        'Set accept to false to close unsuccessfully with the dispositions and reason.')
+    if proportionate:
+        prompt += (' Distinguish a blocking documentary defect, a scientifically material uncertainty, and an '
+                   'advisory imperfection. Focus on the commission mechanism, required Sources, material consistency, '
+                   'relationship and Evidence determinability, realism and documentary independence. Record advisory '
+                   'findings without repairing them or delaying freeze. For each essential requirement cite exact text '
+                   'from the actual document. A plan, instruction or promise to produce it is insufficient. '
+                   'A verified unchanged rewrite consumes one opportunity and may be followed by a different targeted '
+                   'repair if time and capacity remain. An unresolved material concern prevents acceptance.')
     if stage == 'coordinate' and 'coordination_turns_remaining' in context:
         prompt += (' Close with acceptance when all gates pass and no material finding remains, or state why work '
                    'must stop. On the last turn, choose a disposition or an already authorized revision.')
     return Packet(stage=stage, route=request.qualification.designer, payload=context, output_schema={},
-                  tools=tool_definitions(tools), prompt=prompt)
+                  tools=tool_definitions(tools, proportionate=proportionate), prompt=prompt)
 
 
 def _rejected_action(feedback: dict, raw: dict, action: str) -> dict:
@@ -453,8 +496,8 @@ def coordinate(request: CaseRequest, journal: Journal, state: State) -> State:
 
 def _open_draft_findings(state: State) -> list[dict]:
     findings = [PendingFinding.model_validate(row) for row in state.get('draft_findings', ())]
-    return [row.model_dump(mode='json') for row in findings if row.disposition is None
-            or row.disposition.status == 'deferred']
+    return [row.model_dump(mode='json') for row in findings if row.severity != 'advisory'
+            and (row.disposition is None or row.disposition.status == 'deferred')]
 
 
 def _triage_complete(disputes: DisputeReview | None) -> bool:
@@ -661,10 +704,16 @@ def _exact_basis(finding: ConstructionFinding, sources: dict[str, str]) -> bool:
 
 def _independent_utility(request: CaseRequest, journal: Journal, state: State, prefix: str) -> BenchmarkUtility | None:
     route = request.qualification.adjudicator.model_copy(update={'output_limit': 8192})
+    payload = {**_documentary_input(state), 'objective': request.objective, 'inventory': state['inventory']}
+    reflection = request.coordination.reflection if request.coordination else None
+    suffix = None
+    if reflection and reflection.proportionate:
+        payload['essential_documents'] = reflection.essential_documents
+        payload['essential_sources'] = state['essential_sources']
+        suffix = ('Independently verify that the actual Sources contain every essential document. If an essential '
+                  'document is absent or only proposed rather than present, mark documentary_realism as a concern.')
     try:
-        return _ask(journal, f'{prefix}-utility', 'utility',
-                    {**_documentary_input(state), 'objective': request.objective, 'inventory': state['inventory']},
-                    route, BenchmarkUtility)
+        return _ask(journal, f'{prefix}-utility', 'utility', payload, route, BenchmarkUtility, prompt_suffix=suffix)
     except (ValidationError, OutputContractFailure) as error:
         journal.retain(f'{prefix}.utility-failure.json', {'reason': str(error)})
         return None
