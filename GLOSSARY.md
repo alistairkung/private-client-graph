@@ -127,3 +127,9 @@ The single organizational boundary assumed by an isolated synthetic prototype en
 _Avoid_: Firm, production tenant
 
 **Evidence Completeness** — The extent to which attached Evidence supports the material documentary facts of a represented relationship, including applicable qualifications and complementary facts across Sources.
+
+**Scientific Commitment**:
+An RSI round’s recorded intervention, comparator, Evaluation protocol and success criteria, fixed before implementation and testing.
+
+**Scientific Disposition**:
+The recorded conclusion about an RSI hypothesis under its Scientific Commitment. An evaluated hypothesis may be supported, disconfirmed or inconclusive. A treatment without an eligible comparison remains untested.
