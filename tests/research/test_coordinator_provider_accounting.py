@@ -1,8 +1,10 @@
 from decimal import Decimal
 
+import httpx2
 import pytest
 
-from private_client_graph.research.benchmark_v5.case import continue_case, preflight_case, submit_case, verify_case
+from private_client_graph.research.benchmark_v5 import storage
+from private_client_graph.research.benchmark_v5.case import cancel_case, continue_case, preflight_case, submit_case, verify_case
 from private_client_graph.research.benchmark_v5.contracts import preferred_qualification
 from private_client_graph.research.benchmark_v5.providers import OpenRouter, ProviderResponse
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, LiveAuthority, read_record
@@ -63,6 +65,132 @@ def _reserve_case(root, plan, key):
                                  kind='case')
     identity = submit_case(root, case, request_key=key, authority=authority)
     return case, identity
+
+
+class ThrottledCase(MeteredCase):
+    def __init__(self, *, retry_after='2', message='Temporarily rate limited', reject=1, generation_id=None,
+                 lose_retry_response=False):
+        super().__init__()
+        self.retry_after = retry_after
+        self.message = message
+        self.reject = reject
+        self.generation_id = generation_id
+        self.lose_retry_response = lose_retry_response
+
+    def __call__(self, packet):
+        if self.calls < self.reject:
+            self.calls += 1
+            reject_for_rate_limit(self.retry_after, self.message, self.generation_id)
+        if self.lose_retry_response and self.calls == 1:
+            self.calls += 1
+            raise KeyboardInterrupt
+        return super().__call__(packet)
+
+
+def reject_for_rate_limit(retry_after, message, generation_id=None):
+    request = httpx2.Request('POST', 'https://openrouter.ai/api/v1/chat/completions')
+    headers = {'Retry-After': retry_after} if retry_after is not None else {}
+    body = {'error': {'code': 429, 'message': message}}
+    if generation_id:
+        body['id'] = generation_id
+    response = httpx2.Response(429, request=request, headers=headers, json=body)
+    response.raise_for_status()
+
+
+@pytest.mark.parametrize('interrupted', [False, True])
+def test_transient_429_recovers_inside_the_same_authorized_case(tmp_path, monkeypatch, interrupted):
+    root = tmp_path / 'study'
+    plan = approval(root, provider_limits={'deepseek': 35, 'openrouter': 16}, max_usd=51)
+    key = 'case-first'
+    case, identity = _reserve_case(root, plan, key)
+    waits = []
+    provider = ThrottledCase()
+    if interrupted:
+        def lose_process(_delay):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(storage.time, 'sleep', lose_process)
+        with pytest.raises(KeyboardInterrupt):
+            continue_case(root, identity, provider)
+        assert provider.calls == 1
+
+    monkeypatch.setattr(storage.time, 'sleep', waits.append)
+    result = continue_case(root, identity, provider)
+    assert result.disposition == 'admitted'
+    assert result.attempts == provider.calls
+    assert len(waits) == 1 and 1.9 <= waits[0] <= 3.1
+    ledger = study_ledger(root)
+    first = read_record(ledger / 'reservations' / f'v5-{identity}-design.json')
+    retry = read_record(ledger / 'reservations' / f'v5-{identity}-rate-retry-design.json')
+    assert first['request_digest'] == retry['request_digest']
+    assert first['attempt_id'] != retry['attempt_id']
+    settle_case_capacity(root, key)
+    charge = Budget.model_validate(read_record(ledger / 'coordinator' / 'settled' / f'{key}.json'))
+    assert charge == Budget(attempts=result.attempts,
+                            usd=result.reserved_usd - case.request.qualification.designer.reservation + Decimal('0.001'))
+    assert verify_case(root, identity) == result
+    assert len(waits) == 1
+    verify_capacity(root, plan, terminal=True)
+
+
+@pytest.mark.parametrize(('retry_after', 'message', 'generation_id', 'reject', 'attempts'), [
+    (None, 'Rate limited', None, 1, 1),
+    ('bad-header', 'Rate limited', None, 1, 1),
+    ('120', 'Rate limited', None, 1, 1),
+    ('2', 'Monthly quota exceeded for confidential account', None, 1, 1),
+    ('2', 'Temporarily rate limited', 'gen-ambiguous', 1, 1),
+    ('2', 'Temporarily rate limited', None, 2, 2),
+])
+def test_429_recovery_does_not_loop_or_retry_unqualified_failures(tmp_path, monkeypatch, retry_after, message,
+                                                                  generation_id, reject, attempts):
+    root = tmp_path / 'study'
+    plan = approval(root, provider_limits={'deepseek': 35, 'openrouter': 16}, max_usd=51)
+    _, identity = _reserve_case(root, plan, 'case-first')
+    waits = []
+    monkeypatch.setattr(storage.time, 'sleep', waits.append)
+    provider = ThrottledCase(retry_after=retry_after, message=message, reject=reject, generation_id=generation_id)
+    result = continue_case(root, identity, provider)
+    assert result.disposition == 'failed'
+    assert result.reason == 'Provider HTTP 429'
+    assert result.attempts == provider.calls == attempts
+    assert len(waits) == attempts - 1
+    receipt = root / 'v5-cases' / identity / 'attempts' / 'design.result.json'
+    assert 'confidential account' not in receipt.read_text()
+    assert verify_case(root, identity) == result
+
+
+def test_cancel_during_rate_limit_wait_prevents_retry_dispatch(tmp_path, monkeypatch):
+    root = tmp_path / 'study'
+    plan = approval(root, provider_limits={'deepseek': 35, 'openrouter': 16}, max_usd=51)
+    _, identity = _reserve_case(root, plan, 'case-first')
+    monkeypatch.setattr(storage.time, 'sleep', lambda _delay: cancel_case(root, identity))
+    provider = ThrottledCase()
+    result = continue_case(root, identity, provider)
+    assert result.disposition == 'cancelled'
+    assert result.attempts == provider.calls == 1
+    assert verify_case(root, identity) == result
+
+
+def test_unresolved_retry_dispatch_cannot_be_issued_again(tmp_path, monkeypatch):
+    root = tmp_path / 'study'
+    plan = approval(root, provider_limits={'deepseek': 35, 'openrouter': 16}, max_usd=51)
+    key = 'case-first'
+    case, identity = _reserve_case(root, plan, key)
+    monkeypatch.setattr(storage.time, 'sleep', lambda _delay: None)
+    provider = ThrottledCase(lose_retry_response=True)
+    with pytest.raises(KeyboardInterrupt):
+        continue_case(root, identity, provider)
+    result = continue_case(root, identity, provider)
+    assert result.disposition == 'failed'
+    assert 'uncertain' in result.reason
+    assert result.attempts == provider.calls == 2
+    assert verify_case(root, identity) == result
+    settle_case_capacity(root, key)
+    ledger = study_ledger(root)
+    assert read_record(ledger / 'coordinator' / 'settled' / f'{key}.json') == {
+        'attempts': 2, 'usd': str(2 * case.request.qualification.designer.reservation),
+    }
+    verify_capacity(root, plan, terminal=True)
 
 
 def test_case_reconciles_only_individually_verified_costs_and_protects_unknowns(tmp_path):
@@ -147,7 +275,8 @@ def test_native_case_cannot_draw_a_provider_capped_task_without_a_hold(tmp_path)
     assert outcome.attempts == transport.calls == 0
 
 
-def test_staged_draft_calls_cannot_spend_the_independent_qualification_hold(tmp_path):
+@pytest.mark.parametrize('throttled', [False, True])
+def test_staged_draft_calls_cannot_spend_the_independent_qualification_hold(tmp_path, monkeypatch, throttled):
     root = tmp_path / 'study'
     profile = preferred_qualification().model_copy(update={'max_sources': 1})
     policy = request(qualification=profile, coordination={'reflection': {'draft_turns': 3, 'draft_repairs': 0}},
@@ -157,11 +286,14 @@ def test_staged_draft_calls_cannot_spend_the_independent_qualification_hold(tmp_
                     provider_limits={'deepseek': 35, 'openrouter': 16}, max_usd=51)
     assert plan.case_path.attempts == policy.limits.attempts
     _, identity = _reserve_case(root, plan, 'case-first')
+    monkeypatch.setattr(storage.time, 'sleep', lambda _delay: None)
 
     class UnresolvedDraft(MeteredCase):
         def __call__(self, packet):
             if packet.stage == 'reflect':
                 self.calls += 1
+                if throttled:
+                    reject_for_rate_limit('2', 'Temporarily rate limited')
                 return ProviderResponse(output={})
             return super().__call__(packet)
 

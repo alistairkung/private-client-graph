@@ -1,6 +1,8 @@
 """Retain a safe projection of OpenRouter HTTP errors."""
 import json
 import re
+from email.utils import parsedate_to_datetime
+from math import ceil
 from typing import TypeGuard
 
 import httpx2
@@ -16,9 +18,16 @@ _ERROR_TYPES = frozenset({
     'service_unavailable', 'timeout', 'unsupported_parameter',
 })
 _NO_ENDPOINT = ('no endpoints found', 'no endpoints support', 'no available providers')
+_LIMIT_SOURCES = frozenset({'openrouter_free_tier_per_minute', 'openrouter_free_tier_daily',
+                            'openrouter_in_flight_budget'})
+_PROVIDER_NAMES = frozenset({'deepinfra', 'openai', 'anthropic', 'google ai studio'})
+_NON_TRANSIENT_LIMIT = re.compile(r'quota|bill(?:ing|ed)|spend|credits?|balance|payment|daily|monthly|'
+                                  r'insufficient|hard.limit|permission|access.denied|rate.limit.*(?:day|month)')
+_CASE_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions'
+MAX_RATE_LIMIT_DELAY = 60
 
 
-def http_error_diagnostics(error: httpx2.HTTPStatusError) -> dict:
+def http_error_diagnostics(error: httpx2.HTTPStatusError, *, observed_at: float) -> dict:
     """Never copy arbitrary messages, metadata, input, or headers into the journal."""
     response = error.response
     secret = error.request.headers.get('authorization', '').removeprefix('Bearer ')
@@ -29,6 +38,12 @@ def http_error_diagnostics(error: httpx2.HTTPStatusError) -> dict:
         if _public_id(value, pattern, secret):
             ids[name] = value
     diagnostic: dict = {'http_status': response.status_code, 'request_ids': ids}
+    retry_after = response.headers.get('retry-after')
+    if retry_after is not None:
+        diagnostic['retry_after_present'] = True
+        delay = _retry_after_seconds(retry_after, observed_at)
+        if delay is not None:
+            diagnostic['retry_after_seconds'] = delay
     try:
         content = response.content
     except httpx2.ResponseNotRead:
@@ -46,7 +61,34 @@ def http_error_diagnostics(error: httpx2.HTTPStatusError) -> dict:
         identifier = body.get(name)
         if _public_id(identifier, _REQUEST_ID, secret):
             ids[name] = identifier
-    return {**diagnostic, 'body': 'json', **_error_fields(body), **_routing_fields(body)}
+    return {**diagnostic, 'body': 'json', **_error_fields(body), **_routing_fields(body),
+            **_rate_limit_fields(error, body)}
+
+
+def _retry_after_seconds(value: str, observed_at: float) -> int | None:
+    value = value.strip()
+    if re.fullmatch(r'[0-9]{1,9}', value):
+        return int(value)
+    if len(value) > 64:
+        return None
+    try:
+        date = parsedate_to_datetime(value)
+        return max(0, ceil(date.timestamp() - observed_at)) if date.tzinfo else None
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def _rate_limit_fields(error: httpx2.HTTPStatusError, body: dict) -> dict:
+    if error.response.status_code != 429 or str(error.request.url) != _CASE_ENDPOINT:
+        return {}
+    payload = body.get('error')
+    identity = body.get('id')
+    if (not isinstance(payload, dict) or payload.get('code') != 429 or body.get('choices') or body.get('usage')
+            or isinstance(identity, str) and identity.startswith(('gen-', 'chatcmpl-'))):
+        return {}
+    # Use the provider text only to rule out recovery. It may contain customer data.
+    details = json.dumps(payload, ensure_ascii=False).casefold()
+    return {'rate_limit_rejection': ('blocked' if _NON_TRANSIENT_LIMIT.search(details) else 'eligible_with_retry_after')}
 
 
 def _public_id(value: object, pattern: re.Pattern[str], secret: str) -> TypeGuard[str]:
@@ -68,6 +110,12 @@ def _error_fields(body: dict) -> dict:
             value = metadata.get(key)
             if isinstance(value, str) and value in _ERROR_TYPES:
                 data[key] = value
+        limit_source = metadata.get('limit_source')
+        if isinstance(limit_source, str) and limit_source in _LIMIT_SOURCES:
+            data['limit_source'] = limit_source
+        provider = metadata.get('provider_name')
+        if isinstance(provider, str) and provider.casefold() in _PROVIDER_NAMES:
+            data['provider_name'] = provider.casefold()
     message = error.get('message')
     if isinstance(message, str):
         text = message.casefold()
