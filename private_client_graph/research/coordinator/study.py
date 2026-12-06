@@ -10,7 +10,8 @@ from typing import Any
 
 from private_client_graph.research.agent_designs import get_agent_design
 from private_client_graph.research.benchmark_v5.case import (
-    CasePlan, cancel_case, case_result, case_status, continue_case, dispatch_case, preflight_case, submit_case,
+    CasePlan, _documentary_identity, cancel_case, case_result, case_status, continue_case, dispatch_case, preflight_case,
+    submit_case,
 )
 from private_client_graph.research.benchmark_v5.comparison import (
     ComparisonPlan, ConfigurationChange, freeze_comparison, operational_changes,
@@ -49,6 +50,8 @@ from .rsi_confirmed import CandidateDiffReview, confirmed_round, require_candida
 from .rsi_contracts import ImplementationAdmission, PromoteCandidate, RsiAdmissionRequest, RsiImplementationDispatch
 from .standalone_completion import ControlRecovery, EnrolledCase
 from .standalone_execution import research_result, reviewed_round
+from .prospective_continuation import COHORTS
+from .prospective_parent_gate import ProspectiveMatching, parent_gate
 from .tool_feedback import ToolValidationError
 from .rsi_implementation import (
     RfiHandler,
@@ -228,8 +231,10 @@ class Study:
         self.check_dispatch()
         plan = self.standalone_round
         self._commit_round(plan)
-        if self.standalone_completion is not None:
-            carried, _ = self.standalone_completion
+        completion = self.standalone_completion
+        continuation = self.prospective_continuation
+        carried = completion[0] if completion else (continuation[0],) if continuation else ()
+        if carried:
             directory = self._round_dir(plan)
             for item in carried:
                 enrollment, result = item.binding, item.result
@@ -258,6 +263,24 @@ class Study:
     def standalone_completion(self) -> tuple[tuple[EnrolledCase, ...], ControlRecovery] | None:
         profile = self.plan.spec.standalone_execution
         return profile.completion.verify() if profile and profile.completion else None
+
+    @cached_property
+    def prospective_continuation(self) -> tuple[EnrolledCase, ControlRecovery] | None:
+        profile = self.plan.spec.standalone_execution
+        return profile.continuation.verify(profile.precommitment) if profile and profile.continuation else None
+
+    def outstanding_control_commissions(self, directory: Path) -> tuple[str, ...]:
+        profile = self.plan.spec.standalone_execution
+        if profile is None or profile.continuation is None:
+            return ()
+        commissioned = {row['request']['cohort'] for row in _records(directory / 'cases') if not row.get('retained')}
+        return tuple(cohort for cohort in COHORTS[2:] if cohort not in commissioned)
+
+    def available_mechanism_draft(self, directory: Path) -> ControlRecovery | None:
+        continuation = self.prospective_continuation
+        if continuation is None or any(row.get('recovered_from') for row in _records(directory / 'cases')):
+            return None
+        return continuation[1]
 
     def first_control_recovery(self, directory: Path) -> ControlRecovery | None:
         if self.standalone_completion and not any(not row.get('retained') for row in _records(directory / 'cases')):
@@ -429,6 +452,17 @@ class Study:
         recovery = self.first_control_recovery(directory)
         if recovery and (action.cohort, action.brief, action.objective) != (recovery.cohort, recovery.brief, recovery.objective):
             raise ValueError('The first commission is bound to the retained Control D draft and brief')
+        if self.prospective_continuation:
+            controls = self.outstanding_control_commissions(directory)
+            if controls and action.cohort not in controls:
+                raise ValueError('Commission each outstanding control before spending authority on Mechanism B')
+            candidate = self.prospective_continuation[1]
+            if action.brief == candidate.brief:
+                if (action.cohort, action.objective) != (candidate.cohort, candidate.objective):
+                    raise ValueError('The retained draft is bound to its original Mechanism B cohort and objective')
+                recovery = self.available_mechanism_draft(directory)
+                if recovery is None:
+                    raise ValueError('The retained Mechanism B draft may be recovered once')
         case_plan = self._case_plan(action, round_plan, recovery=recovery)
         key = self._operation_key(action.round_id, f'case-{action.slot}')
         downstream = self._paired_budget(round_plan)
@@ -444,6 +478,8 @@ class Study:
                                      protected_providers=protected_providers)
         expected = native_operation_identity('case', key)
         record = {'case_id': expected, 'request': action.model_dump(mode='json'), 'operation': key}
+        if recovery and self.prospective_continuation:
+            record['recovered_from'] = recovery.case_id
         self._retain_submission_intent(directory, 'case', action.slot, case_plan.digest, record)
         identity = submit_case(self.root, case_plan, request_key=key, authority=authority)
         if identity != expected:
@@ -500,6 +536,11 @@ class Study:
         standalone = self.plan.spec.standalone_execution
         _verify_eligibility(decision, proof, standalone=standalone is not None,
                             decision_context=bool(standalone and standalone.decision_context))
+        if standalone and standalone.continuation and decision.eligible and proof.admission:
+            others = [case_with_custody(self.root, row['case_id']).admission
+                      for row in _records(directory / 'eligibility') if row['eligible'] and row['slot'] != decision.slot]
+            if any(other and _documentary_identity(other) == _documentary_identity(proof.admission) for other in others):
+                raise ValueError('This documentary history is already enrolled in the continuation')
         value = {**decision.model_dump(mode='json'), 'case_id': proof.case_id,
                  'cohort': record['request']['cohort'], 'native_disposition': proof.disposition}
         put_record(directory / 'eligibility' / f'{decision.slot}.json', value)
@@ -512,6 +553,8 @@ class Study:
         if (directory / 'result.json').exists():
             return round_summary(read_record(directory / 'result.json'))
         if (directory / 'closed.json').exists():
+            if (directory / 'parent-gate.json').is_file() and not read_record(directory / 'parent-gate.json')['allowed']:
+                return read_record(directory / 'closed.json')
             raise ValueError('The round already closed without evaluation')
         if active_rsi_jobs(self.directory):
             raise ValueError('Reconcile active RSI admission before starting another evaluation')
@@ -526,6 +569,12 @@ class Study:
         baseline = self._run_arm(directory, plan, snapshot, 'baseline')
         if baseline is None:
             return self.run_progress(RunRef(round_id=plan.round_id, arm='baseline'))
+        profile = self.plan.spec.standalone_execution
+        if profile and profile.matching:
+            gate = _prospective_gate(self.root, directory, snapshot, baseline, profile.matching)
+            put_record(directory / 'parent-gate.json', gate)
+            if not gate['allowed']:
+                return self.close_round(CloseRound(round_id=plan.round_id, rationale=' '.join(gate['reasons'])))
         if baseline['graph_state'] != 'complete' or baseline['state'] == 'cancelled':
             raise ValueError('The baseline is incomplete or cancelled; inspect or close this round')
         treatment = self._run_arm(directory, plan, snapshot, 'treatment', parent=baseline['run_id'])
@@ -988,6 +1037,12 @@ class Study:
             if not cohort.minimum <= len(cases) <= cohort.count:
                 raise ValueError(f'Cohort {cohort.name} has not achieved its precommitted allocation')
             selected.extend(cases)
+        profile = self.plan.spec.standalone_execution
+        if profile and profile.continuation:
+            admissions = [case_with_custody(self.root, case_id).admission for case_id in selected]
+            if len(selected) != 4 or any(admission is None for admission in admissions) or len({
+                    _documentary_identity(admission) for admission in admissions if admission is not None}) != 4:
+                raise JournalIntegrityError('Continuation requires four independently admitted documentary histories')
         if path.exists():
             retained = read_record(path)
             if retained['cases'] != selected or retained['precommitment'] != value_digest(plan.model_dump(mode='json')):
@@ -1153,6 +1208,15 @@ def _cohort_membership(directory: Path) -> dict[str, list[str]]:
         if row['eligible']:
             membership.setdefault(row['cohort'], []).append(row['case_id'])
     return membership
+
+
+def _prospective_gate(root: Path, directory: Path, snapshot: str, parent: dict, matching: ProspectiveMatching) -> dict:
+    objectives = {}
+    for row in _records(directory / 'eligibility'):
+        if row['eligible']:
+            commission = read_record(directory / 'cases' / f'{row["slot"]}.json')
+            objectives[row['case_id']] = commission['request']['objective']
+    return parent_gate(root, snapshot, parent, _cohort_membership(directory), objectives, matching)
 
 
 def _round_pending_cases(directory: Path) -> list[str]:
@@ -1468,6 +1532,19 @@ def _baseline_regression(baseline: dict, candidate: dict) -> str:
 
 def _verify_completed_roster(root: Path, directory: Path, enrollments: tuple[EnrolledCase, ...],
                              recovery: ControlRecovery) -> None:
+    fresh = _verify_enrolled_roster(root, directory, enrollments)
+    for index, row in enumerate(fresh):
+        request = row['request']
+        binding = read_record(root / 'v5-cases' / row['case_id'] / 'submission.json')['plan']['request']
+        seed = binding.get('reflection_draft')
+        if request['cohort'] != recovery.cohort or (index and seed is not None):
+            raise JournalIntegrityError('Completion may commission only the remaining control and recover its draft once')
+        if index == 0 and (seed != recovery.draft.model_dump(mode='json')
+                           or (request['brief'], request['objective']) != (recovery.brief, recovery.objective)):
+            raise JournalIntegrityError('Initial Control D commission differs from its authorized retained draft')
+
+
+def _verify_enrolled_roster(root: Path, directory: Path, enrollments: tuple[EnrolledCase, ...]) -> list[dict]:
     records = _records(directory / 'cases')
     carried_ids = [row['case_id'] for row in records if row.get('retained')]
     if sorted(carried_ids) != sorted(item.result.case_id for item in enrollments):
@@ -1482,16 +1559,45 @@ def _verify_completed_roster(root: Path, directory: Path, enrollments: tuple[Enr
                 or read_record(root / 'v5-retained-cases' / f'{case_id}.json') != descriptor
                 or read_record(root / 'v5-admissions' / f'{case_id}.json') != item.result.admission.model_dump(mode='json')):
             raise JournalIntegrityError('Completion changed a previously enrolled history')
-    fresh = [row for row in records if not row.get('retained')]
-    for index, row in enumerate(fresh):
-        request = row['request']
+    return [row for row in records if not row.get('retained')]
+
+
+def _verify_prospective_recovery(root: Path, directory: Path, enrolled: EnrolledCase, draft: ControlRecovery) -> None:
+    fresh = _verify_enrolled_roster(root, directory, (enrolled,))
+    recovered = [row for row in fresh if row.get('recovered_from')]
+    if len(recovered) > 1 or any(row['request']['cohort'] not in COHORTS[1:] for row in fresh):
+        raise JournalIntegrityError('The continuation changed its experimental scope')
+    for row in fresh:
         binding = read_record(root / 'v5-cases' / row['case_id'] / 'submission.json')['plan']['request']
-        seed = binding.get('reflection_draft')
-        if request['cohort'] != recovery.cohort or (index and seed is not None):
-            raise JournalIntegrityError('Completion may commission only the remaining control and recover its draft once')
-        if index == 0 and (seed != recovery.draft.model_dump(mode='json')
-                           or (request['brief'], request['objective']) != (recovery.brief, recovery.objective)):
-            raise JournalIntegrityError('Initial Control D commission differs from its authorized retained draft')
+        if row.get('recovered_from'):
+            request = row['request']
+            if (row['recovered_from'] != draft.case_id or binding.get('reflection_draft') != draft.draft.model_dump(mode='json')
+                    or (request['cohort'], request['brief'], request['objective']) != (draft.cohort, draft.brief, draft.objective)):
+                raise JournalIntegrityError('Recovered Mechanism B differs from its original draft')
+        elif binding.get('reflection_draft') is not None:
+            raise JournalIntegrityError('A fresh commission cannot use an uncommitted retained draft')
+
+
+def _verify_prospective_parent_gate(root: Path, directory: Path, grant: StudyPlan,
+                                    arms: dict[str, EvaluationResult]) -> dict:
+    profile = grant.spec.standalone_execution
+    assert profile is not None and profile.matching is not None
+    if 'baseline' not in arms or not (directory / 'parent-gate.json').is_file():
+        raise JournalIntegrityError('Prospective Reflector dispatch lacks its sealed parent gate')
+    parent = arms['baseline']
+    snapshot = read_record(directory / 'snapshot.json')['digest']
+    gate = _prospective_gate(root, directory, snapshot, parent.model_dump(mode='json'), profile.matching)
+    if gate != read_record(directory / 'parent-gate.json'):
+        raise JournalIntegrityError('The retained parent gate differs from canonical Evaluation replay')
+    if 'treatment' in arms:
+        child = arms['treatment']
+        if not gate['allowed'] or child.snapshot != snapshot or child.operations['upstream_run_id'] != parent.run_id:
+            raise JournalIntegrityError('The Reflector child differs from its authorized exact parent gate')
+    if not gate['allowed'] and (directory / 'closed.json').is_file():
+        closure = read_record(directory / 'closed.json')
+        if closure['verdict'] != 'inconclusive' or closure['reason'] != ' '.join(gate['reasons']):
+            raise JournalIntegrityError('The recorded closure differs from the precommitted parent prerequisites')
+    return gate
 
 
 def verify_study(root: Path) -> dict:
@@ -1526,10 +1632,12 @@ def verify_study(root: Path) -> dict:
                 or any((directory / 'promotions').glob('*.json'))):
             raise JournalIntegrityError('Confirmed experiment replay differs from its sealed scope')
     rounds = {}
+    parent_gates = {}
     standalone = grant.spec.standalone_execution is not None
     standalone_round = None
     imported = None
     completion = None
+    continuation = None
     if grant.spec.standalone_execution:
         profile = grant.spec.standalone_execution
         standalone_round = reviewed_round(profile)
@@ -1537,10 +1645,14 @@ def verify_study(root: Path) -> dict:
             raise JournalIntegrityError('Replayed admission differs from the frozen study grant')
         imported = profile.retained_case
         completion = profile.completion.verify() if profile.completion else None
+        continuation = profile.continuation.verify(profile.precommitment) if profile.continuation else None
         expected_admissions = ({item.binding.admission.case_id: item.binding.admission for item in completion[0]}
                                if completion else {})
         if imported:
             expected_admissions[imported.admission.case_id] = imported.admission
+        if continuation:
+            binding = continuation[0].binding.admission
+            expected_admissions[binding.case_id] = binding
         imports = {path.stem: read_record(path) for path in (root / 'v5-retained-cases').glob('*.json')}
         if imports and imports != {identity: entry.model_dump(mode='json') for identity, entry in expected_admissions.items()}:
             raise JournalIntegrityError('Retained Case custody differs from the continuation grant')
@@ -1560,6 +1672,8 @@ def verify_study(root: Path) -> dict:
             carried = [row for row in commissioned_cases if row.get('retained')]
             if completion is not None:
                 _verify_completed_roster(root, path, *completion)
+            elif continuation is not None:
+                _verify_prospective_recovery(root, path, *continuation)
             elif carried:
                 if imported is None:
                     raise JournalIntegrityError('The standalone grant did not authorize a retained Case')
@@ -1592,14 +1706,18 @@ def verify_study(root: Path) -> dict:
         if plan.intervention is not None:
             lineage = _retained_lineage(path)
             _round_implementation(root, directory, grant, plan, lineage)
+        replayed_arms = {}
         for label in ('baseline', 'treatment'):
             arm_run = path / f'{label}-run.json'
             arm_result = path / f'{label}-result.json'
             if not arm_run.exists():
                 continue
             retained_arm = verify_evaluation(root, read_record(arm_run)['run_id'])
+            replayed_arms[label] = retained_arm
             if arm_result.exists() and retained_arm.model_dump(mode='json') != read_record(arm_result):
                 raise ValueError('Retained Evaluation arm differs from its native replay')
+        if continuation and ((path / 'parent-gate.json').exists() or 'treatment' in replayed_arms):
+            parent_gates[path.name] = _verify_prospective_parent_gate(root, path, grant, replayed_arms)
         result_path = path / 'result.json'
         if result_path.exists():
             retained = read_record(result_path)
@@ -1643,6 +1761,8 @@ def verify_study(root: Path) -> dict:
 
         verify_scheduled_actions(directory, grant, status['terminal'])
     result = {'status': status, 'rounds': rounds, 'research_notes': notes}
+    if parent_gates:
+        result['parent_gates'] = parent_gates
     if grant.spec.precommitment:
         from .agent import verify_precommitment
 

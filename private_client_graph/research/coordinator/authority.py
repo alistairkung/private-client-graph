@@ -367,7 +367,16 @@ def _verify_standalone_study(plan: StudyPlan, round_plan: 'RoundPlan') -> None:
     assert profile is not None
     if profile.decision_context and not profile.state_aware_cases:
         raise ValueError('Standalone decision context requires state-aware Case actions')
-    if profile.completion is not None:
+    if profile.continuation is not None:
+        profile.continuation.verify(profile.precommitment)
+        donor, _ = open_grant(profile.continuation.enrollment.admission.source_root)
+        prior = donor.spec.standalone_execution
+        before, after = donor.spec.commissioning_policy(), spec.commissioning_policy()
+        if (prior is None or prior.prospective != profile.prospective or prior.independent_review != profile.independent_review
+                or spec.arh_runner != 'langgraph' or after.qualification != before.qualification
+                or after.criteria != before.criteria or after.visibility != before.visibility or after.reflection_draft):
+            raise ValueError('Continuation must reuse the original scientific review and independent qualification')
+    elif profile.completion is not None:
         profile.completion.verify()
         donor, _ = open_grant(profile.completion.source_root)
         before, after = donor.spec.commissioning_policy(), spec.commissioning_policy()
@@ -527,6 +536,9 @@ def _resolved_deadline(spec: StudySpec, authorized_at: datetime) -> datetime:
 
 def verify_study_inputs(root: Path, plan: StudyPlan):
     """Verify live fixed custody before claiming authority."""
+    standalone = plan.spec.standalone_execution
+    if standalone and standalone.continuation:
+        standalone.continuation.check_root(root)
     if plan.spec.coding_only_root:
         from .rsi_implementation import check_implementation_inputs
 
@@ -598,6 +610,9 @@ def authorize_study(root: Path, spec: StudySpec, *, approved_digest: str, approv
     plan = preview_study(spec)
     if approved_digest != plan.digest or not approval_reference.strip():
         raise ValueError('Owner approval must bind the exact Coordinator plan')
+    standalone = spec.standalone_execution
+    if standalone and standalone.continuation:
+        standalone.continuation.check_root(root)
     root = private_root(root)
     if spec.overnight:
         from .overnight import validate_delegation
@@ -639,6 +654,9 @@ def open_grant(root: Path) -> tuple[StudyPlan, str]:
     plan = StudyPlan.model_validate(record['plan'])
     if record['digest'] != plan.digest:
         raise ValueError('Retained study grant differs from its approved commitment')
+    standalone = plan.spec.standalone_execution
+    if standalone and standalone.continuation:
+        standalone.continuation.check_root(root)
     if plan.spec.coding_only_root and root.resolve() != plan.spec.coding_only_root:
         raise JournalIntegrityError('The coding-only grant was moved outside its frozen execution root')
     policy = plan.spec.rsi_study

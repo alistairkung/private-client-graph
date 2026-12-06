@@ -52,6 +52,16 @@ def next_actions(study: 'Study', state: dict, *, closing: bool) -> tuple[dict, t
 
     if profile.decision_context:
         context.update(_decision_context(study, directory, plan, context))
+        if profile.continuation:
+            gate = directory / 'parent-gate.json'
+            if gate.is_file():
+                context['parent_gate'] = read_record(gate)
+            if controls := study.outstanding_control_commissions(directory):
+                context['commissionable_cohorts'] = list(controls)
+            elif required.get('mechanism_history_B') and (draft := study.available_mechanism_draft(directory)):
+                context['recover_mechanism'] = {'case_id': draft.case_id, 'cohort': draft.cohort, 'brief': draft.brief,
+                                                'objective': draft.objective,
+                                                'finding_count': len(draft.draft.retained_findings)}
         if profile.completion and (recovery := study.first_control_recovery(directory)):
             context['recover_control'] = {'case_id': recovery.case_id, 'cohort': recovery.cohort,
                                           'brief': recovery.brief, 'objective': recovery.objective}
@@ -90,6 +100,12 @@ def next_actions(study: 'Study', state: dict, *, closing: bool) -> tuple[dict, t
                 if 'recover_control' in context else 'Commission a fresh independent history in an outstanding cohort.')
     if profile.completion and 'recover_control' not in context:
         feedback += ' Use the remaining authority for a fresh history if the previous failure leaves a feasible control.'
+    if profile.continuation:
+        if 'recover_mechanism' in context:
+            feedback += (' If the retained draft is suitable, copy its exact brief and objective to recover it once. '
+                         'Use a different fresh brief to commission a new Mechanism B history.')
+        elif study.outstanding_control_commissions(directory):
+            feedback += ' Commission both controls before Mechanism B.'
     return context, ('commission', 'close_round'), feedback
 
 
@@ -204,7 +220,8 @@ def bind_action(name: str, action: Contract, native: type[Contract], selected: d
     if name == 'commission':
         if recovery := selected.get('recover_control'):
             values.update(brief=recovery['brief'], objective=recovery['objective'])
-        cohorts = [cohort for cohort, required in selected['remaining_by_cohort'].items() if required]
+        cohorts = selected.get('commissionable_cohorts',
+                               [cohort for cohort, required in selected['remaining_by_cohort'].items() if required])
         if 'cohort' not in values and len(cohorts) == 1:
             values['cohort'] = cohorts[0]
         if values.get('cohort') not in cohorts:

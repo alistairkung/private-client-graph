@@ -15,6 +15,8 @@ from private_client_graph.research.benchmark_v5.storage import JournalIntegrityE
 from private_client_graph.research.retained_inputs import value_digest
 
 from .standalone_completion import StandaloneCompletion
+from .prospective_continuation import CONTINUATION_PROFILE, ProspectiveContinuation
+from .prospective_parent_gate import ProspectiveMatching
 
 if TYPE_CHECKING:
     from .contracts import RoundPlan
@@ -79,18 +81,21 @@ class ScientificReview(Contract):
 
 
 class StandaloneExecution(Contract):
-    profile: Literal['pcg-standalone-decoy-execution-v1', 'pcg-standalone-prospective-execution-v1'] = _PROFILE
+    profile: Literal['pcg-standalone-decoy-execution-v1', 'pcg-standalone-prospective-execution-v1',
+                     'pcg-standalone-prospective-continuation-v1'] = _PROFILE
     admission_policy: Literal['pcg-development-scientific-admission-v1'] = _PROTOCOL
     precommitment: str = Field(default=_RETAINED, pattern=r'^[a-f0-9]{64}$')
     independent_review: str = Field(pattern=r'^[a-f0-9]{64}$')
-    maximum_commissions: int = Field(ge=1, le=7)
+    maximum_commissions: int = Field(ge=1, le=12)
     prospective: ProspectiveAdmission | None = Field(default=None, exclude_if=lambda value: value is None)
     state_aware_cases: bool = Field(default=False, exclude_if=lambda value: not value)
     decision_context: Literal['pcg-standalone-decision-context-v1'] | None = Field(
         default=None, exclude_if=lambda value: value is None)
     retained_case: PriorStandaloneCase | None = Field(default=None, exclude_if=lambda value: value is None)
     completion: StandaloneCompletion | None = Field(default=None, exclude_if=lambda value: value is None)
-    reasoning_attempts: int = Field(ge=7, le=50)
+    continuation: ProspectiveContinuation | None = Field(default=None, exclude_if=lambda value: value is None)
+    matching: ProspectiveMatching | None = Field(default=None, exclude_if=lambda value: value is None)
+    reasoning_attempts: int = Field(ge=7, le=120)
 
     @property
     def schedules_evaluation(self) -> bool:
@@ -98,6 +103,14 @@ class StandaloneExecution(Contract):
 
     @model_validator(mode='after')
     def continuation_limits(self):
+        if self.profile == CONTINUATION_PROFILE:
+            if (self.continuation is None or self.matching is None or self.prospective is None or self.retained_case or self.completion
+                    or not self.state_aware_cases or not self.decision_context
+                    or self.maximum_commissions < 3 or self.reasoning_attempts < 16):
+                raise ValueError('Prospective continuation requires a reviewed plan, retained enrollment and remaining Case authority')
+            return self
+        if self.continuation is not None or self.matching is not None or self.maximum_commissions > 7 or self.reasoning_attempts > 50:
+            raise ValueError('Expanded continuation allowances require the versioned retained-study profile')
         if self.profile != _PROFILE:
             if (self.prospective is None or self.retained_case or self.completion or not self.state_aware_cases
                     or not self.decision_context or self.maximum_commissions < 4 or self.reasoning_attempts < 16):
@@ -137,7 +150,11 @@ def reviewed_round(profile: StandaloneExecution) -> 'RoundPlan':
     checkpoint, _ = open_grant(source)
     if checkpoint.digest != admission.checkpoint_grant or checkpoint.spec.precommitment is None:
         raise JournalIntegrityError('Prospective execution requires the original reasoning-only checkpoint grant')
-    commitment = verify_study(source)['precommitment']
+    runtime = profile.continuation.enrollment.admission.runtime if profile.continuation else None
+    if runtime and runtime.revision != checkpoint.revision:
+        raise JournalIntegrityError('The checkpoint and retained execution must bind the original reviewed revision')
+    replay = runtime.verify('private_client_graph.research.coordinator', source) if runtime else verify_study(source)
+    commitment = replay['precommitment']
     if commitment is None or commitment['digest'] != profile.precommitment:
         raise JournalIntegrityError('Prospective execution differs from the replayed scientific commitment')
     if checkpoint.spec.overnight:

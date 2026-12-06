@@ -23,10 +23,14 @@ class EnrolledCase:
     binding: RetainedEnrollment
     result: CaseResult
     eligibility: dict
+    objective: str | None = None
 
     @property
     def case_record(self) -> dict:
-        return {'case_id': self.result.case_id, 'request': {'cohort': self.eligibility['cohort']}, 'retained': True}
+        request = {'cohort': self.eligibility['cohort']}
+        if self.objective is not None:
+            request['objective'] = self.objective
+        return {'case_id': self.result.case_id, 'request': request, 'retained': True}
 
 
 @dataclass(frozen=True)

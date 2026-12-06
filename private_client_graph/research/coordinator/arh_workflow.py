@@ -270,7 +270,13 @@ def _scheduled_outcome_exists(study_directory: Path, directory: Path, intent: Sc
         result_path = native / 'result.json'
         if not result_path.is_file() and outcome == _blocked_parent_outcome(native, intent):
             return True
-        result = round_summary(read_record(result_path)) if result_path.is_file() else None
+        if result_path.is_file():
+            result = round_summary(read_record(result_path))
+        elif (native / 'parent-gate.json').is_file() and not read_record(native / 'parent-gate.json')['allowed']:
+            closure = native / 'closed.json'
+            result = read_record(closure) if closure.is_file() else None
+        else:
+            result = None
     if result is None or outcome != {'status': 'accepted', 'tool': intent['tool'],
                                      'arguments': intent['arguments'], 'result': result}:
         raise JournalIntegrityError('ARH scheduled outcome differs from its native result')

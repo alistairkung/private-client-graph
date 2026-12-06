@@ -325,7 +325,7 @@ def _load_case(root: Path, identity: str, *, historical: bool = False) -> tuple[
 
 def _expanded_reflection(request: CaseRequest) -> bool:
     reflection = request.coordination.reflection if request.coordination else None
-    return reflection is not None and reflection.version == 'pcg-v5-construction-reflection-v2'
+    return reflection is not None and reflection.version != 'pcg-v5-construction-reflection-v1'
 
 
 def _matches_previous_case_protocol(retained: CasePlan, current: CasePlan) -> bool:
@@ -345,8 +345,11 @@ def _runtime_mismatch(directory: Path) -> ValueError:
 
 def _execute(root, identity, plan, journal, saver=None) -> CaseResult:
     graph = case_graph(plan.request, journal, saver)
+    reflection = plan.request.coordination.reflection if plan.request.coordination else None
+    steps = 100 if reflection and reflection.version == 'pcg-v5-construction-reflection-v3' else (
+        64 if _expanded_reflection(plan.request) else 32)
     config = {'configurable': {'thread_id': identity},
-              'recursion_limit': 64 if _expanded_reflection(plan.request) else 32}
+              'recursion_limit': steps}
     saved = graph.get_state(config) if saver else None
     payload = ({'inventory': read_record(journal.directory / 'inventory.json')['matters']}
                if not saved or not saved.values else None)

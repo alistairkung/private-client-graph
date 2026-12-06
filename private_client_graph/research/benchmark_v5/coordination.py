@@ -193,6 +193,10 @@ def _apply_tracked_action(request: CaseRequest, journal: Journal, slot: str, doc
             records = record_findings(records, decision.findings, documents, slot)
         elif decision.action == 'disposition_findings':
             records = disposition_findings(records, decision.dispositions, documents, accept=decision.accept)
+        if ((decision.action == 'accept' or decision.action == 'disposition_findings' and decision.accept)
+                and request.reflection_draft and request.reflection_draft.retained_findings
+                and any(row.disposition is None or row.disposition.status == 'deferred' for row in records)):
+            raise ValueError('Resolve or refute each retained finding with exact current Evidence before freezing')
     except ValueError as error:
         return {'draft_route': 'reflect'}, _rejected(str(error))
 

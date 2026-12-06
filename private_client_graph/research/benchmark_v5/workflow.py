@@ -277,9 +277,21 @@ def _matched_draft(request: CaseRequest, journal: Journal) -> State:
     if not journal.has_attempt('r0-reflect-1'):
         require_path_capacity(request, journal)
     journal.retain('initial-reflection-draft.json', draft.model_dump(mode='json'))
-    return {'matter': draft.matter.model_dump(mode='json'), 'revision': 0,
-            'authored': {source.id: source.model_dump(exclude={'id'}) for source in draft.sources},
-            'native_evidence': native_evidence_route(request.qualification.adjudicator)}
+    state: State = {'matter': draft.matter.model_dump(mode='json'), 'revision': 0,
+                    'authored': {source.id: source.model_dump(exclude={'id'}) for source in draft.sources},
+                    'native_evidence': native_evidence_route(request.qualification.adjudicator)}
+    if draft.retained_findings:
+        from .reflection_findings import PendingFinding
+
+        texts = {source.id: source.text for source in draft.sources}
+        findings = [PendingFinding.model_validate(row) for row in draft.retained_findings]
+        if any(record.disposition is not None or record.finding.source_id not in texts for record in findings):
+            raise JournalIntegrityError('Retained reflection findings must identify outstanding draft Sources')
+        state['draft_findings'] = [record.model_copy(update={
+            'first_seen': 'retained', 'attempts': [],
+            'original_source_digest': value_digest(texts[record.finding.source_id]),
+        }).model_dump(mode='json') for record in findings]
+    return state
 
 
 def _design(request: CaseRequest, journal: Journal, state: State) -> State:

@@ -216,6 +216,40 @@ for diagnosis. A worker process or host restart requires re-entering the same
 `run` command under the original owner mandate. It cannot renew deadlines
 or repeat settled or uncertain native dispatches.
 
+## Prospective study continuation
+
+The `pcg-standalone-prospective-continuation-v1` profile carries the original
+approved RoundPlan and Mechanism A enrollment into one bound private root.
+Preflight verifies both with the archived runtime at its original Git revision.
+The earlier inconclusive closure and its accounting remain in the original
+root. The continuation requires a separate owner-approved digest and starts
+with the existing fourteen formal Evidence targets in Mechanism A.
+
+Commission both controls before spending Case authority on Mechanism B. The
+Coordinator can recover Commission 04 once using the advertised brief and
+objective. Its final retained Sources and unresolved findings enter native
+reflection. Dispositions need documentary support before the draft can be
+accepted. Independent blind qualification and eligibility then follow the same
+path as fresh commissions. The Coordinator may decline the retained draft and
+commission an independent replacement before the roster is frozen.
+
+The versioned Case policies support 40 reflection turns, including eight
+protected closing turns, six targeted repairs and twelve correction turns per
+review seat. The continuation profile supports up to twelve additional
+commissions and ten protected Coordinator interpretation turns. Calculate the
+grant from the full native reservations and dispatch windows before approval.
+Early completion releases unused capacity.
+
+The native scheduler freezes the four eligible histories before the sealed
+Parallel Discovery parent. The separate `parent-gate.json` checks the parent
+and snapshot bindings, matched construction objectives and frozen count bands,
+pruning opportunity and qualified trust Evidence before dispatching the exact
+Reflector child. Numeric band boundaries are explicit in the continuation
+grant. Measured zero, an unavailable observation and unknown opportunity remain
+separate in replay. A failed prerequisite closes the round inconclusive. The
+frozen roster remains in place. `verify` recomputes the gate from the canonical
+parent report and returns it in `parent_gates`.
+
 ## Authority, cancellation and replay
 
 Preview the native plan and review its digest from a clean revision. Authorize

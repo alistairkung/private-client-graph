@@ -1,7 +1,7 @@
 """Versioned PCG case commissioning and documentary qualification contracts."""
 from datetime import date
 from decimal import Decimal
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 from pydantic_core import InitErrorDetails, PydanticCustomError
@@ -148,7 +148,7 @@ class ToolTaskLimits(Contract):
 
 
 class ToolExecutionPolicy(ToolTaskLimits):
-    version: Literal['pcg-v5-tool-execution-v2'] = 'pcg-v5-tool-execution-v2'
+    version: Literal['pcg-v5-tool-execution-v2', 'pcg-v5-tool-execution-v3'] = 'pcg-v5-tool-execution-v2'
     stages: tuple[Stage, ...] = Field(min_length=1)
     reviewer_reconsideration: bool = False
     stage_limits: dict[Stage, ToolTaskLimits] = Field(default_factory=dict, exclude_if=lambda value: not value)
@@ -163,8 +163,10 @@ class ToolExecutionPolicy(ToolTaskLimits):
             raise ValueError('Stage limits may override only enabled tool execution stages')
         for stage in self.stages:
             bounds = self.limits_for(stage)
-            if stage != 'design' and max(bounds.model_turns, bounds.tool_actions) > 8:
-                raise ValueError('Only the Designer may have more than eight corrective turns or actions')
+            ceiling = (20 if stage == 'design' else
+                       12 if stage == 'review' and self.version == 'pcg-v5-tool-execution-v3' else 8)
+            if max(bounds.model_turns, bounds.tool_actions) > ceiling:
+                raise ValueError(f'{stage} permits at most {ceiling} corrective turns or actions')
         return self
 
     def limits_for(self, stage: Stage) -> ToolTaskLimits:
@@ -229,11 +231,12 @@ class ReflectionProgressPolicy(Contract):
 
 
 class ConstructionReflection(Contract):
-    version: Literal['pcg-v5-construction-reflection-v1', 'pcg-v5-construction-reflection-v2'] = (
+    version: Literal['pcg-v5-construction-reflection-v1', 'pcg-v5-construction-reflection-v2',
+                     'pcg-v5-construction-reflection-v3'] = (
         'pcg-v5-construction-reflection-v1')
     findings: Literal['pcg-v5-reflection-findings-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
-    draft_turns: int = Field(default=6, ge=1, le=20)
-    draft_repairs: int = Field(default=2, ge=0, le=3)
+    draft_turns: int = Field(default=6, ge=1, le=40)
+    draft_repairs: int = Field(default=2, ge=0, le=6)
     execution: ReflectionExecution | None = Field(default=None, exclude_if=lambda value: value is None)
     progress: ReflectionProgressPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -242,6 +245,8 @@ class ConstructionReflection(Contract):
         if self.version == 'pcg-v5-construction-reflection-v1':
             if self.draft_turns > 8 or self.draft_repairs > 2:
                 raise ValueError('The original reflection contract allows eight turns and two repairs')
+        elif self.version == 'pcg-v5-construction-reflection-v2' and (self.draft_turns > 20 or self.draft_repairs > 3):
+            raise ValueError('Reflection v2 permits twenty turns and three repairs')
         elif self.progress is None or self.progress.completion_turns < 3:
             raise ValueError('Expanded reflection requires progress tracking and three protected completion turns')
         if self.progress:
@@ -358,6 +363,7 @@ class ReflectionDraft(Contract):
     version: Literal['pcg-v5-matched-reflection-draft-v1'] = 'pcg-v5-matched-reflection-draft-v1'
     matter: MatterPlan
     sources: tuple[DraftSource, ...]
+    retained_findings: tuple[dict[str, Any], ...] = Field(default=(), max_length=8, exclude_if=lambda value: not value)
 
     @model_validator(mode='after')
     def bound_sources(self):
