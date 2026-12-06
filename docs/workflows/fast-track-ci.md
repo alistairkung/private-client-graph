@@ -4,7 +4,7 @@ GitHub's existing `tests` check and strict up-to-date requirement protect the de
 
 | PR change | Blocking verification | Advisory verification |
 | --- | --- | --- |
-| Allowlisted poster prose | Classification | — |
+| Allowlisted poster and presentation prose | Classification | — |
 | Allowlisted practitioner application | General Python shards, mypy, both web tests and builds, browser security and practitioner contracts. Backend changes also require Docker and Compose smoke. | Other application browser cases |
 | Benchmark packages or RSI | Both Python suites, mypy, both web tests and builds, research admission and benchmark browser lifecycle, Docker and Compose smoke | Application, research history and broader research execution browser suites |
 | Shared, mixed or unclassified | Full matrix | — |

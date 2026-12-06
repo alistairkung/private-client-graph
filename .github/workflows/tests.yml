@@ -85,13 +85,19 @@ jobs:
           sudo apt-get "${apt_sources[@]}" update
           sudo apt-get "${apt_sources[@]}" install -y postgresql-client-16
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
-      - name: Run general tests
-        if: matrix.suite == 'general'
-        run: uv run --extra rsi-sdk python -m pytest -p tools.ci.pytest_shard --ci-shard="${{ matrix.suite }}:${{ matrix.shard }}:${{ matrix.total }}" --durations=25 --ignore=tests/rsi --ignore-glob='tests/research/test_rsi_*.py'
-      - name: Run RSI tests
-        if: matrix.suite == 'rsi'
-        run: uv run --extra rsi-sdk python -m pytest -p tools.ci.pytest_shard --ci-shard="${{ matrix.suite }}:${{ matrix.shard }}:${{ matrix.total }}" --durations=25 tests/rsi tests/research/test_rsi_*.py
-
+      - name: Run the selected Python shard
+        env:
+          SUITE: ${{ matrix.suite }}
+          SHARD: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ matrix.total }}
+        run: |
+          case "$SUITE" in
+            general) selectors=(--ignore=tests/rsi '--ignore-glob=tests/research/test_rsi_*.py') ;;
+            rsi) selectors=(tests/rsi tests/research/test_rsi_*.py) ;;
+            *) exit 2 ;;
+          esac
+          uv run --extra rsi-sdk python -m pytest -p tools.ci.pytest_shard \
+            --ci-shard="$SUITE:$SHARD:$SHARD_COUNT" --durations=25 "${selectors[@]}"
 
   python_types:
     needs: plan

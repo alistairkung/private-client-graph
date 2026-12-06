@@ -21,6 +21,8 @@ _RSI = "private_client_graph/rsi/contracts.py"
     ("pull_request", "fast", None),
     ("pull_request", "fast", []),
     ("pull_request", "fast", [_APP, _RSI]),
+    ("pull_request", "fast", [_APP, _POSTER]),
+    ("pull_request", "fast", [_RSI, _POSTER]),
     ("pull_request", "fast", ["uv.lock", _POSTER]),
     ("pull_request", "fast", ["web/src/features/review/GraphDrawing.tsx"]),
     ("pull_request", "fast", ["research/poster/assembly/final/scientific-verification.json"]),
@@ -36,10 +38,10 @@ def test_unclassified_and_full_verification_require_every_job(event, mode, paths
 
 
 def test_editorial_plan_requires_only_classification():
-    selection = plan("pull_request", "fast", [_POSTER])
+    selection = plan("pull_request", "fast", [_POSTER, "presentation/product-demo/STORYBOARD.md"])
 
     assert not any(selection["required"].values())
-    assert selection["reason"] == "Allowlisted poster prose only"
+    assert selection["reason"] == "Allowlisted presentation prose only"
 
 
 @pytest.mark.parametrize(("path", "docker"), [
@@ -47,7 +49,7 @@ def test_editorial_plan_requires_only_classification():
     ("private_client_graph/api/auth.py", True),
 ])
 def test_application_keeps_security_and_general_python_required(path, docker):
-    selection = plan("pull_request", "fast", [path, _POSTER])
+    selection = plan("pull_request", "fast", [path])
 
     assert set(row["suite"] for row in selection["python_matrix"]["include"]) == {"general"}
     assert selection["blocking_browser"] == ("application-security",)

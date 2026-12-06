@@ -13,6 +13,9 @@ _BROWSER_SUITES = (
 _PYTHON_SHARDS = {"general": 6, "rsi": 7}
 _REQUIRED_JOBS = ("python", "python_types", "web_build", "browser_e2e", "docker_smoke")
 _EDITORIAL = {
+    "presentation/judge-folio/DIRECTION.md", "presentation/judge-folio/PANEL_REVIEW.md",
+    "presentation/judge-folio/README.md", "presentation/product-demo/README.md",
+    "presentation/product-demo/STORYBOARD.md",
     "research/poster/CAPTIONS.md", "research/poster/COVERAGE.md",
     "research/poster/PATTERN_MAPPING.md", "research/poster/README.md",
     "research/poster/REVIEW.md", "research/poster/SCREENSHOTS.md",
@@ -42,9 +45,9 @@ def plan(event: str, mode: str, paths: list[str] | None) -> dict:
     if not paths:
         return _full_plan("A complete, nonempty PR diff could not be verified")
 
-    components = {_component(path) for path in paths} - {"editorial"}
-    if not components:
-        return _selection("Allowlisted poster prose only", (), (), (), docker=False)
+    components = {_component(path) for path in paths}
+    if components == {"editorial"}:
+        return _selection("Allowlisted presentation prose only", (), (), (), docker=False)
     if components <= {"app-web", "app-backend"}:
         return _selection(
             "Practitioner application paths and related browser security checks",
