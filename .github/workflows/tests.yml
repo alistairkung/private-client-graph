@@ -15,26 +15,32 @@ permissions:
   contents: read
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      python_matrix: ${{ steps.select.outputs.python_matrix }}
+      blocking_browser: ${{ steps.select.outputs.blocking_browser }}
+      advisory_browser: ${{ steps.select.outputs.advisory_browser }}
+      required: ${{ steps.select.outputs.required }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Select checks
+        id: select
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 tools/ci/policy.py plan
+
   python:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.required).python
     name: python (${{ matrix.suite }} ${{ matrix.shard }})
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {suite: general, shard: 0, total: 6}
-          - {suite: general, shard: 1, total: 6}
-          - {suite: general, shard: 2, total: 6}
-          - {suite: general, shard: 3, total: 6}
-          - {suite: general, shard: 4, total: 6}
-          - {suite: general, shard: 5, total: 6}
-          - {suite: rsi, shard: 0, total: 7}
-          - {suite: rsi, shard: 1, total: 7}
-          - {suite: rsi, shard: 2, total: 7}
-          - {suite: rsi, shard: 3, total: 7}
-          - {suite: rsi, shard: 4, total: 7}
-          - {suite: rsi, shard: 5, total: 7}
-          - {suite: rsi, shard: 6, total: 7}
+      matrix: ${{ fromJSON(needs.plan.outputs.python_matrix) }}
     timeout-minutes: 35
     services:
       postgres:
@@ -80,13 +86,19 @@ jobs:
           sudo apt-get "${apt_sources[@]}" install -y postgresql-client-16
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
       - run: mkdir ci-shards
-      - name: Run general tests
-        if: matrix.suite == 'general'
-        run: uv run --extra rsi-sdk python -m pytest -p tools.ci.pytest_shard --ci-shard="${{ matrix.suite }}:${{ matrix.shard }}:${{ matrix.total }}" --ci-collection="ci-shards/${{ matrix.suite }}-${{ matrix.shard }}.json" --durations=25 --ignore=tests/rsi --ignore-glob='tests/research/test_rsi_*.py'
-      - name: Run RSI tests
-        if: matrix.suite == 'rsi'
-        run: uv run --extra rsi-sdk python -m pytest -p tools.ci.pytest_shard --ci-shard="${{ matrix.suite }}:${{ matrix.shard }}:${{ matrix.total }}" --ci-collection="ci-shards/${{ matrix.suite }}-${{ matrix.shard }}.json" --durations=25 tests/rsi tests/research/test_rsi_*.py
-
+      - name: Run the selected Python shard
+        env:
+          SUITE: ${{ matrix.suite }}
+          SHARD: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ matrix.total }}
+        run: |
+          case "$SUITE" in
+            general) selectors=(--ignore=tests/rsi '--ignore-glob=tests/research/test_rsi_*.py') ;;
+            rsi) selectors=(tests/rsi tests/research/test_rsi_*.py) ;;
+            *) exit 2 ;;
+          esac
+          uv run --extra rsi-sdk python -m pytest -p tools.ci.pytest_shard \
+            --ci-shard="$SUITE:$SHARD:$SHARD_COUNT" --ci-collection="ci-shards/$SUITE-$SHARD.json" --durations=25 "${selectors[@]}"
       - uses: actions/upload-artifact@v4
         with:
           name: ci-shard-${{ matrix.suite }}-${{ matrix.shard }}
@@ -96,6 +108,8 @@ jobs:
           overwrite: true
 
   python_types:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.required).python_types
     name: python-types
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -112,60 +126,16 @@ jobs:
       - name: Check application types
         run: uv run --extra rsi-sdk mypy benchmark_v3 private_client_graph/application private_client_graph/api private_client_graph/persistence private_client_graph/research private_client_graph/pipeline private_client_graph/extraction private_client_graph/resolution.py private_client_graph/extract.py private_client_graph/workbench private_client_graph/rsi/sdk_coding.py private_client_graph/rsi/sdk_workspace.py --follow-imports=silent
 
-  browser_e2e:
-    name: browser-e2e (${{ matrix.suite }})
+  web_build:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.required).web_build
+    name: web-build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - suite: application
-            config: playwright.config.ts
-          - suite: research-history
-            config: playwright.research.config.ts
-          - suite: research-execution
-            config: playwright.execution.config.ts
-          - suite: research-substituted-live
-            config: playwright.live.config.ts
-          - suite: research-benchmark-lifecycle
-            config: playwright.benchmark-live.config.ts
-    # Each matrix job owns its runner, PostgreSQL service and temporary test state.
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: pcg
-          POSTGRES_PASSWORD: test-only
-          POSTGRES_DB: pcg_e2e
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U pcg -d pcg_e2e"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      DATABASE_URL: postgresql://pcg:test-only@127.0.0.1:5432/pcg_e2e
-      PCG_GOOGLE_CLIENT_ID: test-client.apps.googleusercontent.com
-      PCG_GOOGLE_CLIENT_SECRET: test-google-secret
-      PCG_SESSION_SECRET: test-session-secret-with-at-least-32-characters
-      PCG_GOOGLE_SUB_ALLOWLIST: test-subject
-      PCG_TRUSTED_ORIGIN: https://127.0.0.1:8000
-      PCG_PROPOSAL_ANALYSIS_LIMIT: 100
-      PCG_PROPOSAL_ANALYSIS_WINDOW_SECONDS: 86400
-      DEEPSEEK_API_KEY: test-only
+    timeout-minutes: 8
+    outputs:
+      sha256: ${{ steps.archive.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v4
-      - name: Install uv
-        uses: astral-sh/setup-uv@v10.2.0
-        with:
-          version: "0.12.17"
-          enable-cache: true
-      - name: Set up Python
-        run: uv python install
-      - name: Install locked environment
-        run: uv sync --locked
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -180,34 +150,49 @@ jobs:
           npm run build
           npm run test:research
           npm run build:research
-      - name: Install browser
-        working-directory: web
-        run: npx playwright install --with-deps chromium
-      - name: Initialize browser-test PostgreSQL database
+      - name: Archive web build
+        id: archive
         run: |
-          uv run alembic upgrade head
-          uv run python -m private_client_graph.persistence.seeds.evergreen
-      - name: Test ${{ matrix.suite }} journey
-        working-directory: web
-        env:
-          PLAYWRIGHT_CONFIG: ${{ matrix.config }}
-          PLAYWRIGHT_JSON_OUTPUT_NAME: playwright-results.json
-        run: npx playwright test --config "$PLAYWRIGHT_CONFIG" --reporter=line,json
+          archive="$RUNNER_TEMP/web-build.tar"
+          tar -cf "$archive" web/dist web/research-dist
+          sha256sum "$archive" | awk '{print "sha256=" $1}' >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
-        if: matrix.suite == 'research-benchmark-lifecycle'
         with:
-          name: benchmark-v4-score-cost
-          path: web/test-results/**/benchmark-cost-results/*.json
+          name: web-build-${{ github.sha }}
+          path: ${{ runner.temp }}/web-build.tar
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: browser-test-results-${{ matrix.suite }}
-          path: |
-            web/test-results/
-            web/playwright-results.json
+          retention-days: 30
+          overwrite: true
+
+  browser_e2e:
+    needs: [plan, web_build]
+    if: needs.plan.outputs.blocking_browser != '[]'
+    name: browser-e2e (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.plan.outputs.blocking_browser) }}
+    uses: ./.github/workflows/browser-tests.yml
+    with:
+      suite: ${{ matrix.suite }}
+      build_sha256: ${{ needs.web_build.outputs.sha256 }}
+
+  browser_advisory:
+    needs: [plan, web_build]
+    if: needs.plan.outputs.advisory_browser != '[]'
+    name: advisory browser (${{ matrix.suite }})
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(needs.plan.outputs.advisory_browser) }}
+    uses: ./.github/workflows/browser-tests.yml
+    with:
+      suite: ${{ matrix.suite }}
+      build_sha256: ${{ needs.web_build.outputs.sha256 }}
 
   docker_smoke:
+    needs: plan
+    if: fromJSON(needs.plan.outputs.required).docker_smoke
     name: docker-smoke
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -261,26 +246,24 @@ jobs:
   tests:
     name: tests
     if: always()
-    needs: [python, python_types, browser_e2e, docker_smoke]
+    needs: [plan, python, python_types, web_build, browser_e2e, docker_smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Verify all required test jobs passed
-        env:
-          TYPES_RESULT: ${{ needs.python_types.result }}
-          PYTHON_RESULT: ${{ needs.python.result }}
-          BROWSER_E2E_RESULT: ${{ needs.browser_e2e.result }}
-          DOCKER_SMOKE_RESULT: ${{ needs.docker_smoke.result }}
-        run: |
-          test "$TYPES_RESULT" = success
-          test "$PYTHON_RESULT" = success
-          test "$BROWSER_E2E_RESULT" = success
-          test "$DOCKER_SMOKE_RESULT" = success
       - uses: actions/checkout@v4
+      - name: Verify selected blocking jobs
+        env:
+          EXPECTED: ${{ needs.plan.outputs.required }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: python3 tools/ci/policy.py verify
       - uses: actions/download-artifact@v4
+        if: fromJSON(needs.plan.outputs.required).python
         with:
           pattern: ci-shard-*
           merge-multiple: true
           path: ci-shards
       - name: Verify Python shard coverage
-        run: python3 tools/ci/verify_shards.py ci-shards general:6 rsi:7
+        if: fromJSON(needs.plan.outputs.required).python
+        env:
+          PYTHON_MATRIX: ${{ needs.plan.outputs.python_matrix }}
+        run: python3 -m tools.ci.policy verify-shards
