@@ -59,6 +59,8 @@ class CasePlan(Contract):
 
 def preflight_case(request: CaseRequest) -> CasePlan:
     _check_coordination(request)
+    if request.qualification.adjudication_contract and not native_evidence_route(request.qualification.adjudicator):
+        raise ValueError('Paired passage contributions require the committed native Evidence adjudicator')
     if request.qualification.citation_selection:
         tool_policy = request.limits.tool_execution
         if tool_policy is None or 'review' not in tool_policy.stages:

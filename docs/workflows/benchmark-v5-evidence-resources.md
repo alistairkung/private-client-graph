@@ -26,6 +26,22 @@ The provider receives the direct native `Adjudication` or `Triage` schema. The p
 
 The plan bounds **4 attempts**, **131,072 input tokens**, **147,456 completion tokens**, and **USD 1.302528** of reservations, with a proposed authorization ceiling of **USD 1.31**. It uses the original route's 90-second network timeout and a 45-minute dispatch window. Triage retains independent documentary evaluation and receives neither reviewer identities nor vote counts. The Evidence packet contains the frozen Sources, cutoff, ontology, majority propositions, supporting candidate routes and the retained search findings. It excludes commissioning intent and expected answers.
 
+## Passage contributions in new Case grants
+
+A new native Benchmark v5 Case grant can set
+`qualification.adjudication_contract: pcg-v5-passage-contributions-v1`.
+Each alternative then contains a `members` array of objects with a required
+`citation` and `contribution`. The citation identifies the exact passage by
+Source ID and verbatim quote. The contribution describes that passage's
+material role in the route.
+
+The Case runner projects the pairs into the canonical reference and applies the
+existing qualification checks for exact quotes, inspected Sources, distinct
+routes and complete Multi-Source proof. Invalid pairs fail validation before
+they can produce a reference. The existing length-based escalation and attempt
+ceilings apply. Archived grants replay from their original runtime, including
+their original provider response schema and qualification decisions.
+
 ## Preflight and verification
 
 Use `python -m private_client_graph.research.benchmark_v5.evidence_continuation --history HISTORY --assessment PRIOR_DIAGNOSTIC prepare DONOR_ID CATALOG.json` from the reviewed checkout. The catalog is the unauthenticated OpenRouter endpoints response for the committed model. Preflight verifies the sealed original Case and derivative, including both the search response and its contribution to the retained request. The new execution accepts only its own approved plan digest and attempt cap under separate owner-only custody.

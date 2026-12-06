@@ -88,6 +88,8 @@ class Qualification(Contract):
     citation_selection: Literal['pcg-v5-citation-selection-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     vote_comparison: Literal['pcg-v5-documentary-casing-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     reviewer_contract: ReviewerContractVersion | None = Field(default=None, exclude_if=lambda value: value is None)
+    adjudication_contract: Literal['pcg-v5-passage-contributions-v1'] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     seats: tuple[ReviewerSeat, ...] = Field(
         default_factory=lambda: tuple(ReviewerSeat(id=f'r{i}') for i in range(1, 6)), min_length=1)
     threshold: int = Field(default=3, gt=0)
@@ -398,6 +400,48 @@ class Adjudication(Contract):
     rulings: tuple[Ruling, ...]
     inspected_sources: tuple[Key, ...]
     limitations: tuple[Text, ...] = ()
+
+
+class PassageContribution(Contract):
+    citation: Citation
+    contribution: str = Field(min_length=1, pattern=r'\S', description='The material role of this exact citation.')
+
+
+class PairedAlternative(Contract):
+    members: tuple[PassageContribution, ...] = Field(min_length=1)
+
+    def canonical_route(self) -> Alternative:
+        return Alternative(members=tuple(member.citation for member in self.members),
+                           contributions=tuple(member.contribution for member in self.members))
+
+
+class PairedRuling(Contract):
+    source: Text
+    predicate: RelationshipType
+    target: Text
+    decision: Literal['supported', 'not_established', 'unresolved']
+    reason: Text
+    support: tuple[Citation, ...] = ()
+    alternatives: tuple[PairedAlternative, ...] = ()
+    single_source_check: Literal['found', 'complete_no_alternative', 'incomplete'] = 'incomplete'
+
+    def canonical_ruling(self) -> Ruling:
+        return Ruling.model_validate({
+            **self.model_dump(exclude={'alternatives'}),
+            'alternatives': tuple(route.canonical_route() for route in self.alternatives),
+        })
+
+
+class PairedAdjudication(Contract):
+    """Provider response whose route members explicitly bind each citation to its contribution."""
+
+    rulings: tuple[PairedRuling, ...]
+    inspected_sources: tuple[Key, ...]
+    limitations: tuple[Text, ...] = ()
+
+    def canonical_adjudication(self) -> Adjudication:
+        return Adjudication(rulings=tuple(ruling.canonical_ruling() for ruling in self.rulings),
+                            inspected_sources=self.inspected_sources, limitations=self.limitations)
 
 
 DisputeKind = Literal['minority_proposition', 'majority_objection', 'unresolved_ruling',
