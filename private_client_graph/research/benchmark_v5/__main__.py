@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import yaml
 
-from ..provider_funding import WalletPolicy, funds_for, rolling_funding
+from ..provider_funding import WalletPolicy, rolling_funding
 from .batch import (BatchRequest, batch_result, batch_status, cancel_batch, continue_batch,
                     preflight_batch, submit_batch, verify_batch)
 from .case import (cancel_case, case_result, case_status, continue_case, preflight_case,
@@ -173,8 +173,6 @@ def _dispatch(args):
     authority = _authority(args, plan.digest)
     submit = submit_batch if batch else submit_case
     identity = submit(root, plan, request_key=args.request_key or uuid4().hex, authority=authority)
-    if authority:
-        funds_for(root)
     if authority and (request['template'].get('visibility') if batch else request.get('visibility')) == 'untouched':
         args.owner_reference = authority.approval_reference
     return _launch(args, identity)
@@ -221,8 +219,6 @@ def _evaluation(args):
         authority = None
     identity = submit_evaluation(args.root, plan, request_key=args.request_key or uuid4().hex,
                                  comparison=args.comparison, authority=authority, owner_reference=args.owner_reference)
-    if authority:
-        funds_for(args.root)
     return {'run_id': identity}
 
 

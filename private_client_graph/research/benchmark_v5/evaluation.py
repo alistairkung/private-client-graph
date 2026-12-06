@@ -314,6 +314,8 @@ def submit_evaluation(root: Path, plan: EvaluationPlan, *, request_key: str,
                 raise ValueError('The request key already binds another Run plan')
         else:
             require_unexposed_snapshot(root, inspect_snapshot(root, plan.request.snapshot, owner_reference=owner_reference))
+            if authority:
+                funds_for(root)
             Bundle.create(directory, plan.run, task_ledger=ledger)
         put_record(directory / 'v5-binding.json', plan.model_dump(mode='json'))
         put_record(directory / 'v5-owner.json', {'reference': owner_reference})

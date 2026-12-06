@@ -80,6 +80,8 @@ def submit_batch(root: Path, plan: BatchPlan, *, request_key: str,
     directory = _directory(root, identity)
     directory.mkdir(parents=True, mode=0o700, exist_ok=True)
     with locked(directory / '.batch.lock'):
+        if authority and not (directory / 'submission.json').exists():
+            funds_for(root)
         put_record(directory / 'submission.json', {'plan': plan.model_dump(mode='json'),
                    'authority': authority.model_dump(mode='json') if authority else None})
     return identity

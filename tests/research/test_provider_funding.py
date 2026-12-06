@@ -119,7 +119,8 @@ def test_openrouter_probes_wallet_and_key_with_separate_credentials(monkeypatch)
             body = {'total_credits': '21', 'total_usage': '1'}
         else:
             body = {'limit': '30', 'limit_remaining': '28', 'expires_at': None,
-                    'effective_budget': {'remaining_usd': '15'}, 'organization_id': 'research', 'workspace_id': 'lab'}
+                    'effective_budget': {'remaining_usd': '15'}, 'organization_id': 'research',
+                'workspace_id': 'lab' if request.headers['Authorization'] == 'Bearer inference' else None}
         return httpx.Response(200, json={'data': body}, request=request)
 
     monkeypatch.setattr(httpx.Client, 'send', send)

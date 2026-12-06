@@ -90,13 +90,14 @@ def read_provider_headroom(provider: ProviderName, key: str, *, management_key: 
         return capacity
 
 
-def _openrouter_owner(row: dict) -> tuple[str, str, str]:
-    organization, workspace = row['organization_id'], row['workspace_id']
-    if organization:
-        return 'organization', organization, workspace or ''
-    if workspace or not row.get('creator_user_id'):
+def _openrouter_owner(row: dict) -> tuple[str, str]:
+    organization = row.get('organization_id')
+    if isinstance(organization, str) and organization:
+        return 'organization', organization
+    creator = row.get('creator_user_id')
+    if not isinstance(creator, str) or not creator:
         raise FinancialCapacityExceeded('OpenRouter credential account identity is unavailable')
-    return 'personal', row['creator_user_id'], ''
+    return 'personal', creator
 
 
 class RollingFunds:
@@ -242,7 +243,9 @@ def funds_for(root: Path) -> RollingFunds | None:
     root = root.resolve()
     selected = _ACTIVE.get(root)
     if not (root / 'live-task.json').is_file():
-        return selected
+        if selected is not None:
+            raise FinancialCapacityExceeded('Initialize the native live task before binding its rolling funding scope')
+        return None
     ledger = Path(read_task(root)['ledger'])
     binding = ledger / 'rolling-funding.json'
     grant = ledger / 'coordinator' / 'grant.json'

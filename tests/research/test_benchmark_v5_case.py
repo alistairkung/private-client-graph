@@ -1031,6 +1031,7 @@ def test_live_authority_violation_blocks_reservations_across_the_shared_task(tmp
 def test_native_case_without_bound_wallet_does_not_become_terminal(tmp_path, monkeypatch):
     from decimal import Decimal
 
+    from private_client_graph.research.benchmark_v5.providers import OpenRouter
     from private_client_graph.research.benchmark_v5.storage import LiveAuthority
     from private_client_graph.research.live_accounting import initialize_task
     from private_client_graph.research.provider_funding import (
@@ -1053,7 +1054,47 @@ def test_native_case_without_bound_wallet_does_not_become_terminal(tmp_path, mon
         continue_case(root, identity, lambda _: pytest.fail('The Case attempted dispatch without its wallet'))
     case = root / 'v5-cases' / identity
     assert not (case / 'result.json').exists() and not (case / 'execution-start.json').exists()
+    class FixtureOpenRouter(OpenRouter):
+        def __call__(self, packet):
+            return DocumentaryProvider()(packet)
+
     with rolling_funding(root, wallet, openrouter='fixture', deepseek=''):
-        result = continue_case(root, identity, DocumentaryProvider())
+        result = continue_case(root, identity, FixtureOpenRouter('fixture'))
     assert result.disposition == 'admitted'
     assert verify_case(root, identity) == result
+
+
+def test_case_binds_wallet_before_publishing_native_authority(tmp_path, monkeypatch):
+    from decimal import Decimal
+    from pathlib import Path
+
+    from private_client_graph.research.benchmark_v5 import case as case_runtime
+    from private_client_graph.research.benchmark_v5.storage import LiveAuthority
+    from private_client_graph.research.live_accounting import initialize_task
+    from private_client_graph.research.provider_funding import FinancialCapacityExceeded, WalletPolicy, rolling_funding
+
+    root = tmp_path / 'study'
+    root.mkdir(mode=0o700)
+    task = initialize_task(root, 'Wallet publication fixture')
+    wallet = WalletPolicy(directory=tmp_path / 'account', openrouter_protected_usd=Decimal('1'),
+                          deepseek_protected_usd=Decimal('1'))
+    plan = preflight_case(request())
+    authority = LiveAuthority(plan_digest=plan.digest, task_cap=25, approval_reference='fixture')
+    native_put = case_runtime.put_record
+
+    def interrupted(path, value):
+        if path.name == 'submission.json':
+            assert (Path(task['ledger']) / 'rolling-funding.json').is_file()
+            raise BlockingIOError('Substituted interruption before native authority publication')
+        native_put(path, value)
+
+    with monkeypatch.context() as before_publication:
+        before_publication.setattr(case_runtime, 'put_record', interrupted)
+        with rolling_funding(root, wallet, openrouter='fixture', deepseek=''):
+            with pytest.raises(BlockingIOError, match='before native authority'):
+                submit_case(root, plan, request_key='first', authority=authority)
+    assert not list(Path(task['ledger']).glob('authorizations/*.json'))
+    with pytest.raises(FinancialCapacityExceeded, match='previously bound'):
+        submit_case(root, plan, request_key='first', authority=authority)
+    with rolling_funding(root, wallet, openrouter='fixture', deepseek=''):
+        assert submit_case(root, plan, request_key='first', authority=authority)

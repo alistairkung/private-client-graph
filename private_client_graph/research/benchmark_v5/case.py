@@ -146,9 +146,13 @@ def submit_case(root: Path, plan: CasePlan, *, request_key: str,
     record = {'plan': plan.model_dump(mode='json'), 'plan_digest': plan.digest,
               'authority': authority.model_dump(mode='json') if authority else None}
     with locked(directory / '.case.lock'):
-        if (directory / 'submission.json').exists() and read_record(directory / 'submission.json') != record:
-            raise ValueError('The request key already binds another case plan or authority')
-        put_record(directory / 'submission.json', record)
+        submission = directory / 'submission.json'
+        if submission.exists():
+            if read_record(submission) != record:
+                raise ValueError('The request key already binds another case plan or authority')
+        elif authority:
+            funds_for(root)
+        put_record(submission, record)
         if authority:
             bind_live_authority(root, identity, authority, kind='v5-case')
         if not (directory / 'runtime.json').exists():

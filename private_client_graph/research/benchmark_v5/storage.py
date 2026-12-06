@@ -304,6 +304,10 @@ class Journal:
                 if funds and wallet_hold is not None:
                     funds.release_unsent(wallet_hold, checksum(stopped.read_bytes()))
                 raise
+            except JournalIntegrityError as error:
+                if funds and wallet_hold is not None:
+                    funds.release_unsent(wallet_hold, str(error))
+                raise
             write_json_once(start_path, start)
         started = time.perf_counter()
         record: dict[str, Any]
