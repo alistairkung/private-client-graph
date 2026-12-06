@@ -103,6 +103,16 @@ def campaign_history(base: Path, owner: StudyPlan, completed: list[dict]) -> dic
     if findings:
         summary['implementation_rfis'] = {key: {'constraint': row['finding']['constraint'],
                                                 'disposition': row['decision']['disposition']} for key, row in findings.items()}
+    if policy.collaboration:
+        prior_findings = []
+        for cycle in range(len(completed)):
+            selection = read_record(base / 'campaign' / f'{cycle:03d}' / 'selection.json')
+            for exchanges in selection['architecture_findings'].values():
+                for exchange in exchanges:
+                    if report := exchange['finding']:
+                        prior_findings.append({'round': completed[cycle]['round'], 'state': exchange['state'],
+                            'constraint': report['constraint'][:600]})
+        summary['prior_architecture_findings'] = prior_findings[-8:]
     candidate = latest['candidate'] if latest else policy.baseline
     incumbent_paths = _application_paths(policy.repository, incumbent)
     return {'campaign': True, 'summary': summary, 'references': references, 'incumbent': incumbent,

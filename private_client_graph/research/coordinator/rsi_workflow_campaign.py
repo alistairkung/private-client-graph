@@ -1,5 +1,6 @@
 """LangGraph nodes for unattended, fixed-development experiments."""
 
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
@@ -19,6 +20,8 @@ from .rsi_campaign import (
 from .rsi_campaign_continuation import select_retained
 from .rsi_campaign_evidence import campaign_history
 from .rsi_campaign_replay import replay_interpretation, replay_team_progress
+from .rsi_campaign_turn import research_turn_path
+from .rsi_collaboration import complete_investigation, investigation_key
 from .rsi_implementation import verify_implementation
 from .rsi_rounds import job_key
 from .rsi_rfi import handler as rfi_handler, protected_rfi_budget, resolve_pending, unresolved_for_round
@@ -100,15 +103,23 @@ def _campaign_route(state: WorkflowState) -> str:
 
 def _next_role(state: WorkflowState) -> str:
     role = state.get('role')
-    return END if state.get('recovery_phase') or role == END else _ROLES[state['role']]
+    return END if state.get('recovery_phase') or role == END else _ROLES.get(state['role'], state['role'])
 
 
 def _research_team(campaign: '_Campaign'):
     team = StateGraph(WorkflowState)
-    add_nodes(team, {node: partial(campaign.role_turn, role) for role, node in _ROLES.items()})
+    nodes: dict[str, Callable[[WorkflowState], WorkflowState]] = {
+        node: partial(campaign.role_turn, role) for role, node in _ROLES.items()
+    }
     team.add_edge(START, _ROLES['direction'])
-    for node in _ROLES.values():
-        team.add_conditional_edges(node, _next_role, [*_ROLES.values(), END])
+    policy = campaign.study.plan.spec.rsi_study
+    targets = [*_ROLES.values(), END]
+    if policy and policy.collaboration:
+        nodes['architecture_investigation'] = campaign.investigate
+        targets.append('architecture_investigation')
+    add_nodes(team, nodes)
+    for node in nodes:
+        team.add_conditional_edges(node, _next_role, targets)
     return team.compile(name='RSI research team')
 
 
@@ -144,14 +155,32 @@ class _Campaign:
         history = campaign_history(self.base, self.study.plan, self._completed()[:cycle])
         application = brief(self.study)
         team, previous, slot = replay_team_progress(self.study.root, self.study.plan, self.base, cycle, history, set())
+        if self._pending_inquiry(cycle, slot, previous):
+            return {'role': 'architecture_investigation', 'turn': slot, 'mode': 'explore'}
         if team.can_dispatch and not team.completed and team.phase == role:
             self.study.check_dispatch()
             previous = dispatch_team_turn(self.study, self.reason, cycle, slot, team, history, application, previous)
             slot += 1
+        if self._pending_inquiry(cycle, slot, previous):
+            return {'role': 'architecture_investigation', 'turn': slot, 'mode': 'explore'}
         if team.can_dispatch and not team.completed:
             return {'role': team.phase, 'turn': slot, 'mode': team.mode}
         put_record(path / 'selection.json', team_selection(team, previous, slot))
         return {'role': END, 'turn': slot, 'mode': 'verify'}
+
+    def _pending_inquiry(self, cycle: int, slot: int, previous: dict) -> bool:
+        if previous.get('tool') != 'investigate_intervention' or previous['status'] != 'accepted':
+            return False
+        key = investigation_key(research_turn_path(self.base, cycle, slot - 1))
+        return not (self.base / key / 'result.json').exists()
+
+    def investigate(self, state: WorkflowState) -> WorkflowState:
+        cycle = state['cycle']
+        history = campaign_history(self.base, self.study.plan, self._completed()[:cycle])
+        team, previous, slot = replay_team_progress(self.study.root, self.study.plan, self.base, cycle, history, set())
+        if self._pending_inquiry(cycle, slot, previous):
+            complete_investigation(self.study, cycle, slot - 1, team, previous['result'])
+        return {'role': 'selection', 'turn': slot, 'mode': 'decide'}
 
     def retained_selection(self, state: WorkflowState) -> WorkflowState:
         self.study.check_dispatch()
