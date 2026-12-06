@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from decimal import Decimal
 from pathlib import Path
+from random import uniform
 from typing import Any
 
 import fcntl
@@ -17,7 +18,7 @@ from private_client_graph.research.live_accounting import read_task, task_lock, 
 from private_client_graph.research.retained_inputs import value_digest
 
 from .contracts import Contract, Key, Limits, ModelRoute
-from .provider_errors import http_error_diagnostics
+from .provider_errors import MAX_RATE_LIMIT_DELAY, http_error_diagnostics, rate_limit_retry_delay
 from .providers import (CaseProvider, OpenRouter, Packet, ProviderResponse, RouteObservationError,
                         _verify_observation, context_routes, input_wire_bytes, packet_wire_input, resolve_route, wire_limit)
 
@@ -28,6 +29,12 @@ class AttemptFailure(ValueError):
 
 class DefinitiveConnectionFailure(AttemptFailure):
     pass
+
+
+class RateLimitRejection(AttemptFailure):
+    def __init__(self, retry_not_before: float):
+        super().__init__('Provider HTTP 429')
+        self.retry_not_before = retry_not_before
 
 
 class UncertainAttempt(AttemptFailure):
@@ -224,6 +231,18 @@ class Journal:
         return self.attempt_preserving(slot, packet, ())
 
     def attempt_preserving(self, slot: str, packet: Packet, preserve: tuple[ModelRoute, ...]) -> ProviderResponse:
+        try:
+            return self._attempt_once(slot, packet, preserve)
+        except RateLimitRejection as rejection:
+            # The rejected request remains in custody. Reserve a distinct attempt on the same route.
+            retry = f'rate-retry-{slot}'
+            if not self.replay and not self.has_attempt(retry) and not (self.directory / 'cancel.json').exists():
+                delay = rejection.retry_not_before - time.time()
+                if delay > 0:
+                    time.sleep(min(delay, MAX_RATE_LIMIT_DELAY + 1))
+            return self._attempt_once(retry, packet, preserve)
+
+    def _attempt_once(self, slot: str, packet: Packet, preserve: tuple[ModelRoute, ...]) -> ProviderResponse:
         directory = self.directory / 'attempts'
         start_path = directory / f'{slot}.start.json'
         outcome = directory / f'{slot}.result.json'
@@ -289,8 +308,13 @@ class Journal:
             record = {'response': None, 'failure': type(error).__name__, 'definitive_connection_failure': True}
         except httpx2.HTTPStatusError as error:
             status = error.response.status_code
+            observed_at = time.time()
+            diagnostics = http_error_diagnostics(error, observed_at=observed_at)
             record = {'response': None, 'failure': f'Provider HTTP {status}', 'authorization_failure': status in {401, 403},
-                      'provider_error': http_error_diagnostics(error)}
+                      'provider_error': diagnostics}
+            delay = rate_limit_retry_delay(diagnostics)
+            if packet.stage in {'design', 'reflect'} and delay is not None:
+                record['retry_not_before'] = observed_at + max(1, delay) + uniform(0, 1)
         except Exception as error:
             record = {'response': None, 'failure': type(error).__name__}
         record['latency_seconds'] = time.perf_counter() - started
@@ -392,6 +416,9 @@ class Journal:
             raise DefinitiveConnectionFailure(record['failure'])
         if record.get('authorization_failure') is True:
             raise ProviderAuthorityFailure(record['failure'])
+        if (record.get('retry_not_before') is not None and record['response'] is None
+                and record.get('provider_error', {}).get('rate_limit_rejection') == 'eligible_with_retry_after'):
+            raise RateLimitRejection(record['retry_not_before'])
         if record['failure']:
             failure = RouteCommitmentFailure if record['response'] is not None else AttemptFailure
             raise failure(record['failure'])

@@ -1,9 +1,14 @@
 """Case lifecycle regressions using native tool arrays from sealed DeepSeek receipts."""
 import json
+from datetime import datetime, timezone
+from email.utils import format_datetime
 from pathlib import Path
+from types import SimpleNamespace
 
+import httpx2
 import pytest
 
+from private_client_graph.research.benchmark_v5 import storage
 from private_client_graph.research.benchmark_v5.case import cancel_case, continue_case, preflight_case, submit_case, verify_case
 from private_client_graph.research.benchmark_v5.contracts import preferred_qualification
 from private_client_graph.research.benchmark_v5.providers import OpenRouter, ProviderResponse, construction_route, packet_wire_input
@@ -102,6 +107,38 @@ def test_retained_deepseek_reads_accept_one_ordered_batch_and_complete_a_case(tm
     assert sum(packet.stage == 'reflect' for packet in fixture.packets) == 2
     assert sum(packet.stage == 'review' for packet in fixture.packets) == 5
     assert verify_case(tmp_path, identity) == result
+
+
+def test_bounded_rate_limit_retry_preserves_the_native_reflection_turn(tmp_path, monkeypatch):
+    _, identity = start_case(tmp_path, turns=1)
+    observed_at = 1800000000
+    retry_after = format_datetime(datetime.fromtimestamp(observed_at + 3, timezone.utc), usegmt=True)
+    waits = []
+    monkeypatch.setattr(storage, 'time', SimpleNamespace(time=lambda: observed_at, sleep=waits.append,
+                                                         perf_counter=lambda: 1000))
+    monkeypatch.setattr(storage, 'uniform', lambda _min, _max: 0.5)
+    packets = []
+
+    def reflect(packet):
+        packets.append(packet)
+        if len(packets) == 1:
+            request = httpx2.Request('POST', 'https://openrouter.ai/api/v1/chat/completions')
+            response = httpx2.Response(429, request=request, headers={'Retry-After': retry_after},
+                                       json={'error': {'code': 429, 'metadata': {'provider_name': 'DeepInfra'}}})
+            response.raise_for_status()
+        return accept()
+
+    fixture = DocumentaryFixture(reflect)
+    result = continue_case(tmp_path, identity, fixture)
+    assert result.disposition == 'admitted'
+    assert len(packets) == 2 and packets[0] == packets[1]
+    attempts = tmp_path / 'v5-cases' / identity / 'attempts'
+    assert [path.name for path in attempts.glob('r0-reflect-*.decision.json')] == ['r0-reflect-1.decision.json']
+    receipt = read_record(attempts / 'r0-reflect-1.result.json')
+    assert receipt['provider_error']['retry_after_seconds'] == 3
+    assert receipt['provider_error']['provider_name'] == 'deepinfra'
+    assert verify_case(tmp_path, identity) == result
+    assert waits == [3.5]
 
 
 def test_retained_five_terms_are_corrected_on_the_next_authorized_turn(tmp_path):
