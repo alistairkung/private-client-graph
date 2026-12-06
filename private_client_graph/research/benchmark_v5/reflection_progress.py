@@ -47,10 +47,12 @@ class ReflectionProgress:
             record = read_record(journal.directory / 'attempts' / f'{slot}.decision.json')
             previous_findings = self._record(slot, record, previous_findings)
         self.verifications = _repair_observations(self.pending, context['sources'])
+        self.verifying_repair = (any(row['changed'] for row in self.verifications) if policy.proportionate
+                                 else bool(self.verifications))
         self.passages = self.drafts.get(self.draft, [])
         limits = ProgressLimits(ceiling=policy.draft_turns, discretionary=options.discretionary_turns,
                                 stagnation=options.stagnation_turns, completion=options.completion_turns)
-        self.mode = limits.mode(self.progress, used=turn - 1, needs_decision=bool(self.verifications))
+        self.mode = limits.mode(self.progress, used=turn - 1, needs_decision=self.verifying_repair)
 
     def _record(self, slot: str, record: dict, previous_findings: dict[str, dict]) -> dict[str, dict]:
         feedback = record['feedback']
@@ -129,6 +131,8 @@ def _advances(slot: str, feedback: dict, previous: dict[str, dict], findings: di
     events = []
     for key, finding in findings.items():
         source = finding['finding']['source_id']
+        if finding.get('severity') == 'advisory':
+            continue
         # A new ID or revised rationale for the same documentary task cannot buy more exploration.
         if finding['first_seen'] == slot:
             events.append(f'finding:{source}')
@@ -155,7 +159,13 @@ def _passages(slot: str, record: dict) -> Iterable[Passage]:
 
 def _repair_observations(pending: list[dict], sources: list[dict]) -> list[dict]:
     current = {source['id']: value_digest(source['text']) for source in sources}
-    return [{'finding_id': row['id'], 'source_id': row['finding']['source_id'],
-             'source_digest': current[row['finding']['source_id']],
-             'changed': current[row['finding']['source_id']] != row['original_source_digest']}
-            for row in pending if any(a['status'] == 'authorized' for a in row['attempts'])]
+    observations = []
+    for row in pending:
+        latest = next((attempt for attempt in reversed(row['attempts']) if attempt['status'] == 'authorized'), None)
+        if latest is None:
+            continue
+        source = row['finding']['source_id']
+        before = (latest.get('before_digests') or {}).get(source, row['original_source_digest'])
+        observations.append({'finding_id': row['id'], 'source_id': source, 'source_digest': current[source],
+                             'changed': current[source] != before})
+    return observations

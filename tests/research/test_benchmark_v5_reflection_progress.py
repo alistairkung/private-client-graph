@@ -25,13 +25,14 @@ PROGRESS = {
 }
 
 
-def planned_case(root, *, progress=PROGRESS, turns=5, limits=None, authority=None, draft=None):
+def planned_case(root, *, progress=PROGRESS, turns=5, limits=None, authority=None, draft=None, reflection_options=None):
     profile = preferred_qualification().model_copy(update={'designer': construction_route('deepseek-v4-pro'),
                                                           'max_sources': 3})
     reflection = {'execution': {'max_inspections': 3}, 'findings': 'pcg-v5-reflection-findings-v1',
                   'draft_turns': turns, 'draft_repairs': 1}
     if progress is not None:
         reflection['progress'] = progress
+    reflection.update(reflection_options or {})
     plan = preflight_case(request(brief=None, qualification=profile, coordination={'reflection': reflection},
                                   **({'reflection_draft': draft} if draft else {}),
                                   limits={'attempts': 80, 'max_usd': 30, 'repairs': 0,
@@ -323,6 +324,92 @@ def test_identical_rewrite_cannot_resolve_pending_finding(tmp_path):
 
     result = continue_case(tmp_path, identity, DocumentaryFixture(reflect))
     assert result.disposition == 'failed' and result.reason == 'The author did not resolve the issue.'
+    assert verify_case(tmp_path, identity) == result
+
+
+ESSENTIAL_REFLECTION = {'version': 'pcg-v5-construction-reflection-v4', 'draft_repairs': 2,
+                        'draft_turns': 7, 'progress': {**PROGRESS, 'completion_turns': 3},
+                        'essential_documents': {'appointment': 'The operative trustee appointment.'}}
+
+
+@pytest.mark.parametrize('severity', ['advisory', 'blocking_defect', 'material_uncertainty'])
+def test_reflection_v4_only_allows_advisory_findings_through_freeze(tmp_path, severity):
+    _, identity = planned_case(tmp_path, reflection_options=ESSENTIAL_REFLECTION)
+    packets = []
+
+    def reflect(packet):
+        packets.append(packet)
+        evidence = [{'requirement': 'appointment', 'citation': finding(packet, 'S1', 'Present')['basis'][0]}]
+        if len(packets) == 1:
+            return calls(function('record_finding', rationale='Classify this discrepancy.',
+                                  findings=[{**finding(packet, 'S3', 'The filing has a discrepancy.'), 'severity': severity}]))
+        if severity == 'advisory':
+            assert 'accept' in tool_names(packet)
+            assert not packet.payload['outstanding_findings']
+            assert packet.payload['advisory_findings'][0]['severity'] == 'advisory'
+            if len(packets) == 2:
+                return calls(function('accept', rationale='Attempt to use a note from an unassigned Source.',
+                                      essential_evidence=[{'requirement': 'appointment',
+                                                           'citation': finding(packet, 'S3', 'Unassigned')['basis'][0]}]))
+            assert 'each essential documentary requirement' in str(packet.payload['feedback'])
+            return calls(function('accept', rationale='Cite the operative appointment.', essential_evidence=evidence))
+        pending, = packet.payload['outstanding_findings']
+        assert 'accept' not in tool_names(packet)
+        if len(packets) == 2:
+            return calls(function('disposition_findings', rationale='Attempt to defer a material issue.',
+                                  accept=True, essential_evidence=evidence,
+                                  dispositions=[{'finding_id': pending['id'], 'status': 'deferred',
+                                                 'reason': 'The date is still unresolved.', 'basis': []}]))
+        assert 'must be resolved or refuted' in str(packet.payload['feedback'])
+        return calls(function('stop', rationale='A substantive contradiction remains.'))
+
+    fixture = DocumentaryFixture(reflect)
+    result = continue_case(tmp_path, identity, fixture)
+    assert (result.disposition == 'admitted') is (severity == 'advisory')
+    assert sum(packet.stage == 'review' for packet in fixture.packets) == (5 if severity == 'advisory' else 0)
+    assert verify_case(tmp_path, identity) == result
+
+
+def test_reflection_v4_recovers_after_an_unchanged_author_response(tmp_path):
+    _, identity = planned_case(tmp_path, reflection_options=ESSENTIAL_REFLECTION)
+    packets = []
+    rewrites = 0
+    filing = 'Filed 2 January 2025.'
+
+    def reflect(packet):
+        packets.append(packet)
+        if len(packets) < 3:
+            assert 'repair_draft' in tool_names(packet)
+            if len(packets) == 2:
+                observation, = packet.payload['progress']['repair_observations']
+                assert observation['changed'] is False
+                assert packet.payload['repairs_remaining'] == 1
+            defect = {**finding(packet, 'S3', 'Add the missing filing date.'), 'severity': 'blocking_defect'}
+            return calls(function('repair_draft', rationale='Correct the dated filing.', findings=[defect], briefs=[]))
+        observation, = packet.payload['progress']['repair_observations']
+        assert observation['changed'] is True
+        assert 'repair_draft' not in tool_names(packet)
+        pending, = packet.payload['outstanding_findings']
+        return calls(function('disposition_findings', rationale='The filing is dated and the appointment is present.',
+                              accept=True, essential_evidence=[{'requirement': 'appointment',
+                                                               'citation': finding(packet, 'S1', 'Present')['basis'][0]}],
+                              dispositions=[{'finding_id': pending['id'], 'status': 'resolved',
+                                             'reason': 'The current filing now establishes the date.',
+                                             'basis': [{'source_id': 'S3', 'quote': filing}]}]))
+
+    fixture = DocumentaryFixture(reflect)
+
+    def provider(packet):
+        nonlocal rewrites
+        response = fixture(packet)
+        if packet.stage == 'author' and packet.payload.get('documentary_defect'):
+            rewrites += 1
+            if rewrites == 2:
+                return ProviderResponse(output={**response.output, 'text': filing})
+        return response
+
+    result = continue_case(tmp_path, identity, provider)
+    assert result.disposition == 'admitted' and rewrites == 2
     assert verify_case(tmp_path, identity) == result
 
 

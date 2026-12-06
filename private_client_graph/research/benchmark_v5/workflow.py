@@ -19,7 +19,7 @@ from private_client_graph.models.types import RelationshipType
 from private_client_graph.research.retained_inputs import value_digest
 
 from .agent_execution import execute_tool_task
-from .contracts import (Adjudication, CaseRequest, Contract, Dispute, DisputeKind, DisputeReview, DocumentaryText, MatterPlan,
+from .contracts import (Adjudication, CaseRequest, Contract, Dispute, DisputeKind, DisputeReview, DocumentaryText, Key, MatterPlan,
                         ModelRoute, PairedAdjudication, Qualification, Reference, Stage, Triage)
 from .evidence_resources import EVIDENCE_POLICY, attempt_evidence, native_evidence_route
 from .providers import Packet, construction_repair_route, supports_frontier_artifacts
@@ -195,6 +195,7 @@ def scan_case_sources(plan: EvidenceSearch, sources: tuple[Source, ...]) -> dict
 
 
 class State(TypedDict, total=False):
+    essential_sources: dict[str, str]
     matter: dict[str, Any]
     inventory: list[dict]
     authored: dict[str, dict]
@@ -298,16 +299,43 @@ def _design(request: CaseRequest, journal: Journal, state: State) -> State:
     profile = request.qualification
     if not journal.has_attempt('design'):
         require_path_capacity(request, journal)
+    inputs = _design_input(request, state['inventory'])
+    requirements = inputs.get('essential_documents', {})
+
     def validate(plan: MatterPlan) -> None:
         if len(plan.sources) > profile.max_sources:
             raise ArtifactIssue(Diagnostic(kind='structural', paths=(('sources',),),
                                            reason=f'Matter plan has {len(plan.sources)} Sources. '
                                                   f'The committed maximum is {profile.max_sources}.'))
+        if isinstance(plan, EssentialMatterPlan):
+            sources = plan.essential_source_ids
+            if (len(sources) != len(plan.essential_sources) or sources.keys() != requirements.keys()
+                    or not set(sources.values()) <= {brief.id for brief in plan.sources}):
+                raise ArtifactIssue(Diagnostic(kind='structural', paths=(('essential_sources',),),
+                                               reason='Assign every essential requirement once to an existing Source ID.'))
 
-    inputs = _design_input(request, state['inventory'])
-    plan = _ask(journal, 'design', 'design', inputs, profile.designer, MatterPlan, validate=validate)
-    return {'matter': plan.model_dump(mode='json'), 'authored': {}, 'revision': 0,
-            'native_evidence': native_evidence_route(profile.adjudicator)}
+    contract = EssentialMatterPlan if requirements else MatterPlan
+    suffix = ('Assign each essential documentary requirement to the Source that will actually contain the '
+              'document. A Source proposing or describing future execution is insufficient.') if requirements else None
+    plan = _ask(journal, 'design', 'design', inputs, profile.designer, contract, validate=validate, prompt_suffix=suffix)
+    result: State = {'matter': plan.model_dump(mode='json', exclude={'essential_sources'}), 'authored': {},
+                     'revision': 0, 'native_evidence': native_evidence_route(profile.adjudicator)}
+    if isinstance(plan, EssentialMatterPlan):
+        result['essential_sources'] = plan.essential_source_ids
+    return result
+
+
+class EssentialSource(Contract):
+    requirement: Key
+    source_id: Key
+
+
+class EssentialMatterPlan(MatterPlan):
+    essential_sources: tuple[EssentialSource, ...] = Field(min_length=1, max_length=6)
+
+    @property
+    def essential_source_ids(self) -> dict[str, str]:
+        return {row.requirement: row.source_id for row in self.essential_sources}
 
 
 def _design_input(request: CaseRequest, inventory: list[dict]) -> dict:
@@ -319,6 +347,9 @@ def _design_input(request: CaseRequest, inventory: list[dict]) -> dict:
                     'symmetric': predicate in SYMMETRIC_TYPES, 'definition': _RELATIONSHIP_DEFINITIONS[predicate]}
         for predicate, (source_type, target_type) in ENDPOINT_TYPES.items()
     }
+    reflection = request.coordination.reflection if request.coordination else None
+    requirements = ({'essential_documents': reflection.essential_documents}
+                    if reflection and reflection.proportionate else {})
     return {
         'documentary_domain': ('Synthetic private-client legal and advisory files concerning family circumstances, '
                                'succession or estate planning, and the establishment or administration of trusts.'),
@@ -326,7 +357,7 @@ def _design_input(request: CaseRequest, inventory: list[dict]) -> dict:
         'hypothesis': request.hypothesis.model_dump() if request.hypothesis else None,
         'documentary_brief': request.documentary_brief, 'preferences': request.preferences,
         'criteria': [criterion.model_dump() for criterion in request.criteria],
-        'inventory': inventory, 'max_sources': request.qualification.max_sources,
+        'inventory': inventory, 'max_sources': request.qualification.max_sources, **requirements,
     }
 
 
@@ -512,6 +543,12 @@ def _authors(request: CaseRequest, journal: Journal, state: State) -> State:
     def author(brief):
         payload = {'participant': brief.participant, 'date': brief.date.isoformat(), 'purpose': brief.purpose,
                    'known_facts': brief.known_facts, 'received': [outputs[key] for key in brief.received]}
+        if state.get('essential_sources'):
+            assert request.coordination and request.coordination.reflection
+            requirements = request.coordination.reflection.essential_documents
+            assigned = [requirements[key] for key, source in state['essential_sources'].items() if source == brief.id]
+            if assigned:
+                payload['essential_document_contents'] = assigned
         defect = repairs.get(brief.id)
         if not defect and brief.id == state.get('repair_source'):
             defect = state.get('defect')

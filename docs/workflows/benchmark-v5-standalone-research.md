@@ -254,10 +254,32 @@ matrix stops at its first unavailable Condition. `verify` recomputes the gate
 from the canonical parent report and returns it in `parent_gates`.
 
 The live continuation retained Mechanism A and enrolled Control B. It closed
-inconclusive with two vacant cohorts. A further continuation needs a versioned
-two-enrollment binding and separate owner authorization. New native Case
-grants can opt into paired citations and contributions with
-`qualification.adjudication_contract: pcg-v5-passage-contributions-v1`.
+inconclusive with two vacant cohorts. A separate grant can opt into
+`pcg-standalone-prospective-continuation-v2`. It replays the settled first
+continuation at its pinned revision and imports the exact Mechanism A and
+Control B eligibility records, native admissions and retained Case bindings.
+The imported Cases contribute their original 14 and 12 formal Evidence targets.
+Commission the vacant Control A before Mechanism B. Both new histories are
+fresh commissions. The frozen scientific plan, independent approval, matching
+bands, paired Evaluation and earlier terminal dispositions remain authoritative.
+
+The new grant uses `pcg-v5-construction-reflection-v4` with explicitly
+committed essential documents. Design assigns each requirement to an actual
+Source. Before freeze, reflection must cite exact current text from each
+assigned Source and resolve or refute any blocking
+defect or material uncertainty. Advisory findings are retained without
+preventing freeze. An unchanged rewrite consumes an opportunity and leaves a
+further justified repair available within the remaining budget. The native
+deterministic completion gate still depends on independent qualification,
+documentary utility and construction criteria.
+
+The grant can allocate one post-freeze revision through the existing native
+documentary repair authority. A scoped documentary defect must be verified
+before repair. Changed Sources require a fresh full blind panel, adjudication
+and utility assessment. An unchanged frozen revision ends without resampling
+the panel. The new native Cases use the five-seat qualification panel and
+`qualification.adjudication_contract: pcg-v5-passage-contributions-v1` with
+the pinned independent adjudicator.
 [Prospective study outcomes](../artifacts/benchmark-v5-standalone/prospective-study.md) ·
 [Adjudication contract](benchmark-v5-evidence-resources.md#passage-contributions-in-new-case-grants)
 

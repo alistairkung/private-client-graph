@@ -7,7 +7,8 @@ from .contracts import MatterPlan
 from .providers import Packet, ProviderResponse, input_fits, packet_wire_input
 
 
-def decode_reflection(response: ProviderResponse, names: list[str], maximum: int) -> tuple[list[dict], list[dict]]:
+def decode_reflection(response: ProviderResponse, names: list[str], maximum: int, *,
+                      proportionate: bool = False) -> tuple[list[dict], list[dict]]:
     if response.finish_reason not in {None, 'tool_calls', 'stop'}:
         return [], [issue([], 'incomplete_response', f'Provider completion ended with {response.finish_reason}')]
     calls = response.tool_calls
@@ -19,7 +20,7 @@ def decode_reflection(response: ProviderResponse, names: list[str], maximum: int
     decisions = []
     errors: list[dict] = []
     for index, call in enumerate(calls):
-        decision, invalid = decode_tool_call(call, names, index, strict=True)
+        decision, invalid = decode_tool_call(call, names, index, strict=True, proportionate=proportionate)
         if decision is None:
             errors.extend(invalid)
         elif count > 1 and decision['action'] != 'inspect':

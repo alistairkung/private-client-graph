@@ -15,7 +15,9 @@ from private_client_graph.research.benchmark_v5.storage import JournalIntegrityE
 from private_client_graph.research.retained_inputs import value_digest
 
 from .standalone_completion import StandaloneCompletion
-from .prospective_continuation import CONTINUATION_PROFILE, ProspectiveContinuation
+from .prospective_continuation import (
+    CONTINUATION_PROFILE, ROSTER_CONTINUATION_PROFILE, ProspectiveContinuation, ProspectiveRosterContinuation,
+)
 from .prospective_parent_gate import ProspectiveMatching
 
 if TYPE_CHECKING:
@@ -82,7 +84,7 @@ class ScientificReview(Contract):
 
 class StandaloneExecution(Contract):
     profile: Literal['pcg-standalone-decoy-execution-v1', 'pcg-standalone-prospective-execution-v1',
-                     'pcg-standalone-prospective-continuation-v1'] = _PROFILE
+                     'pcg-standalone-prospective-continuation-v1', 'pcg-standalone-prospective-continuation-v2'] = _PROFILE
     admission_policy: Literal['pcg-development-scientific-admission-v1'] = _PROTOCOL
     precommitment: str = Field(default=_RETAINED, pattern=r'^[a-f0-9]{64}$')
     independent_review: str = Field(pattern=r'^[a-f0-9]{64}$')
@@ -93,7 +95,8 @@ class StandaloneExecution(Contract):
         default=None, exclude_if=lambda value: value is None)
     retained_case: PriorStandaloneCase | None = Field(default=None, exclude_if=lambda value: value is None)
     completion: StandaloneCompletion | None = Field(default=None, exclude_if=lambda value: value is None)
-    continuation: ProspectiveContinuation | None = Field(default=None, exclude_if=lambda value: value is None)
+    continuation: ProspectiveContinuation | ProspectiveRosterContinuation | None = Field(
+        default=None, exclude_if=lambda value: value is None)
     matching: ProspectiveMatching | None = Field(default=None, exclude_if=lambda value: value is None)
     reasoning_attempts: int = Field(ge=7, le=120)
 
@@ -103,10 +106,12 @@ class StandaloneExecution(Contract):
 
     @model_validator(mode='after')
     def continuation_limits(self):
-        if self.profile == CONTINUATION_PROFILE:
-            if (self.continuation is None or self.matching is None or self.prospective is None or self.retained_case or self.completion
+        if self.profile in {CONTINUATION_PROFILE, ROSTER_CONTINUATION_PROFILE}:
+            minimum = 2 if self.profile == ROSTER_CONTINUATION_PROFILE else 3
+            if (self.continuation is None or self.continuation.version != self.profile
+                    or self.matching is None or self.prospective is None or self.retained_case or self.completion
                     or not self.state_aware_cases or not self.decision_context
-                    or self.maximum_commissions < 3 or self.reasoning_attempts < 16):
+                    or self.maximum_commissions < minimum or self.reasoning_attempts < 16):
                 raise ValueError('Prospective continuation requires a reviewed plan, retained enrollment and remaining Case authority')
             return self
         if self.continuation is not None or self.matching is not None or self.maximum_commissions > 7 or self.reasoning_attempts > 50:
@@ -150,7 +155,7 @@ def reviewed_round(profile: StandaloneExecution) -> 'RoundPlan':
     checkpoint, _ = open_grant(source)
     if checkpoint.digest != admission.checkpoint_grant or checkpoint.spec.precommitment is None:
         raise JournalIntegrityError('Prospective execution requires the original reasoning-only checkpoint grant')
-    runtime = profile.continuation.enrollment.admission.runtime if profile.continuation else None
+    runtime = profile.continuation.checkpoint_runtime if profile.continuation else None
     if runtime and runtime.revision != checkpoint.revision:
         raise JournalIntegrityError('The checkpoint and retained execution must bind the original reviewed revision')
     replay = runtime.verify('private_client_graph.research.coordinator', source) if runtime else verify_study(source)

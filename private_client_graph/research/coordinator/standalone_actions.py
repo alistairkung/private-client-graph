@@ -12,6 +12,7 @@ from private_client_graph.research.benchmark_v5.storage import read_record
 from .context import CASE_EXCERPT_CHARACTERS, eligibility_context
 from .contracts import RoundPlan, Slot
 from .outcomes import round_summary
+from .prospective_continuation import ProspectiveRosterContinuation
 from .tool_feedback import ToolValidationError
 
 if TYPE_CHECKING:
@@ -53,6 +54,8 @@ def next_actions(study: 'Study', state: dict, *, closing: bool) -> tuple[dict, t
     if profile.decision_context:
         context.update(_decision_context(study, directory, plan, context))
         if profile.continuation:
+            if isinstance(profile.continuation, ProspectiveRosterContinuation):
+                context['commission_objective'] = 'relationship_coverage'
             gate = directory / 'parent-gate.json'
             if gate.is_file():
                 context['parent_gate'] = read_record(gate)
@@ -104,8 +107,10 @@ def next_actions(study: 'Study', state: dict, *, closing: bool) -> tuple[dict, t
         if 'recover_mechanism' in context:
             feedback += (' If the retained draft is suitable, copy its exact brief and objective to recover it once. '
                          'Use a different fresh brief to commission a new Mechanism B history.')
-        elif study.outstanding_control_commissions(directory):
-            feedback += ' Commission both controls before Mechanism B.'
+        elif controls := study.outstanding_control_commissions(directory):
+            feedback += (' Commission both controls before Mechanism B.' if len(controls) == 2
+                         or profile.continuation.version == 'pcg-standalone-prospective-continuation-v1'
+                         else ' Commission the outstanding control before Mechanism B.')
     return context, ('commission', 'close_round'), feedback
 
 
@@ -197,6 +202,8 @@ def case_input(name: str, native: type[Contract], selected: dict) -> type[Contra
             omitted.update(('extended_resources', 'resource_rationale'))
             if 'recover_control' in selected:
                 omitted.update(('brief', 'objective'))
+            if 'commission_objective' in selected:
+                omitted.add('objective')
             if len(selected['commissionable_cohorts']) == 1:
                 omitted.add('cohort')
         elif name in _RUN_ACTIONS and len(selected['active_arms']) == 1:
@@ -220,6 +227,8 @@ def bind_action(name: str, action: Contract, native: type[Contract], selected: d
     if name == 'commission':
         if recovery := selected.get('recover_control'):
             values.update(brief=recovery['brief'], objective=recovery['objective'])
+        if 'commission_objective' in selected:
+            values['objective'] = selected['commission_objective']
         cohorts = selected.get('commissionable_cohorts',
                                [cohort for cohort, required in selected['remaining_by_cohort'].items() if required])
         if 'cohort' not in values and len(cohorts) == 1:

@@ -462,8 +462,10 @@ def test_deepseek_frontier_route_preflights_with_independent_adjudication():
             update={'seats': same_family_panel})}))
 
 
-@pytest.mark.parametrize('outcome', ['admit', 'cancel', 'routing_failure'])
-def test_deepseek_verified_repair_through_openrouter(tmp_path, monkeypatch, outcome):
+@pytest.mark.parametrize(('outcome', 'proportionate'), [
+    ('admit', False), ('cancel', False), ('routing_failure', False), ('admit', True),
+])
+def test_deepseek_verified_repair_through_openrouter(tmp_path, monkeypatch, outcome, proportionate):
     import json
     from decimal import Decimal
     from types import SimpleNamespace
@@ -478,10 +480,17 @@ def test_deepseek_verified_repair_through_openrouter(tmp_path, monkeypatch, outc
     task = initialize_task(tmp_path, 'Substituted DeepSeek repair')
     profile = preferred_qualification().model_copy(update={
         'designer': construction_route('deepseek-v4-pro'), 'max_sources': 1})
+    reflection = {'draft_repairs': 0}
+    if proportionate:
+        reflection.update(version='pcg-v5-construction-reflection-v4', essential_documents={
+            'appointment': 'The signed trustee appointment.'},
+            findings='pcg-v5-reflection-findings-v1', execution={'max_inspections': 3},
+            progress={'discretionary_turns': 3, 'stagnation_turns': 2, 'completion_turns': 3})
     plan = preflight_case(request(
-        qualification=profile, coordination={'decisions_per_revision': 3, 'reflection': {'draft_repairs': 0}},
+        qualification=profile, coordination={'decisions_per_revision': 3, 'reflection': reflection,
+                                            'version': 'pcg-v5-objective-v2' if proportionate else 'pcg-v5-objective-v1'},
         limits={'repairs': 1, 'attempts': 60, 'max_usd': 20, 'total_input_tokens': 4_000_000,
-                'total_output_tokens': 1_000_000, 'native_construction': True,
+                'total_output_tokens': 1_000_000, 'native_construction': True, 'seconds': 9000,
                 'construction_handoff': 'pcg-v5-construction-handoff-v1'},
     ))
     transport = OpenRouter('fixture-router')
@@ -516,8 +525,12 @@ def test_deepseek_verified_repair_through_openrouter(tmp_path, monkeypatch, outc
         if stage == 'SearchTerms':
             return {'terms': ['Marta Bell']}
         if stage == 'BenchmarkUtility':
+            if proportionate:
+                assert payload['essential_documents'] == {'appointment': 'The signed trustee appointment.'}
             return utility().output | {'documentary_realism': 'concern' if '[name]' in str(payload) else 'adequate'}
         result = documentary(SimpleNamespace(stage=stage, payload=payload)).output
+        if proportionate and stage == 'design':
+            result['essential_sources'] = [{'requirement': 'appointment', 'source_id': 'deed'}]
         if stage == 'adjudicate':
             assert route['provider']['only'] == ['google-ai-studio']
             result['rulings'][0]['single_source_check'] = 'complete_no_alternative'
@@ -529,7 +542,11 @@ def test_deepseek_verified_repair_through_openrouter(tmp_path, monkeypatch, outc
         names = {tool['function']['name'] for tool in body['tools']}
         assert body['provider']['only'] == ['deepinfra/fp8']
         if 'accept' in names:
-            return 'accept', {'rationale': 'The documentary record is ready.'}
+            arguments = {'rationale': 'The documentary record is ready.'}
+            if 'reflection_execution' in data:
+                arguments['essential_evidence'] = [{'requirement': 'appointment',
+                                                   'citation': {'source_id': 'deed', 'quote': proof}}]
+            return 'accept', arguments
         if data['verified_repair_sources']:
             assert 'repair_sources' in names
             return 'repair_sources', {'targets': ['deed'], 'rationale': 'Repair the confirmed attestation.'}
@@ -592,7 +609,7 @@ def test_deepseek_verified_repair_through_openrouter(tmp_path, monkeypatch, outc
         monkeypatch.setattr(httpx2, 'post', lambda *args, **kwargs: pytest.fail('Replay must stay offline'))
         assert verify_case(tmp_path, identity) == result
         return
-    assert calls.count('tool:verify_construction') == calls.count('verify_construction') == 1
+    assert calls.count('tool:verify_construction') == calls.count('verify_construction') == 1, result.reason
     assert calls.count('direct_repair') == 1
     assert result.attempts == len(calls) - 1  # The direct repair annotation is not an HTTP dispatch.
     assert result.reported_usd == Decimal('0.001') * result.attempts < result.reserved_usd

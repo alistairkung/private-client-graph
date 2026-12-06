@@ -50,7 +50,7 @@ from .rsi_confirmed import CandidateDiffReview, confirmed_round, require_candida
 from .rsi_contracts import ImplementationAdmission, PromoteCandidate, RsiAdmissionRequest, RsiImplementationDispatch
 from .standalone_completion import ControlRecovery, EnrolledCase
 from .standalone_execution import research_result, reviewed_round
-from .prospective_continuation import COHORTS
+from .prospective_continuation import COHORTS, ProspectiveRosterContinuation
 from .prospective_parent_gate import ProspectiveMatching, parent_gate
 from .tool_feedback import ToolValidationError
 from .rsi_implementation import (
@@ -233,7 +233,7 @@ class Study:
         self._commit_round(plan)
         completion = self.standalone_completion
         continuation = self.prospective_continuation
-        carried = completion[0] if completion else (continuation[0],) if continuation else ()
+        carried = completion[0] if completion else continuation[0] if continuation else ()
         if carried:
             directory = self._round_dir(plan)
             for item in carried:
@@ -265,15 +265,17 @@ class Study:
         return profile.completion.verify() if profile and profile.completion else None
 
     @cached_property
-    def prospective_continuation(self) -> tuple[EnrolledCase, ControlRecovery] | None:
+    def prospective_continuation(self) -> tuple[tuple[EnrolledCase, ...], ControlRecovery | None] | None:
         profile = self.plan.spec.standalone_execution
-        return profile.continuation.verify(profile.precommitment) if profile and profile.continuation else None
+        return profile.continuation.carried(profile.precommitment) if profile and profile.continuation else None
 
     def outstanding_control_commissions(self, directory: Path) -> tuple[str, ...]:
         profile = self.plan.spec.standalone_execution
         if profile is None or profile.continuation is None:
             return ()
-        commissioned = {row['request']['cohort'] for row in _records(directory / 'cases') if not row.get('retained')}
+        count_carried = isinstance(profile.continuation, ProspectiveRosterContinuation)
+        commissioned = {row['request']['cohort'] for row in _records(directory / 'cases')
+                        if count_carried or not row.get('retained')}
         return _uncommissioned_controls(commissioned)
 
     def available_mechanism_draft(self, directory: Path) -> ControlRecovery | None:
@@ -439,7 +441,10 @@ class Study:
         if cohort is None:
             raise ValueError('Commission in a precommitted cohort')
         eligibility = _records(directory / 'eligibility')
-        if self.plan.spec.standalone_execution:
+        profile = self.plan.spec.standalone_execution
+        if profile:
+            if isinstance(profile.continuation, ProspectiveRosterContinuation) and action.objective != 'relationship_coverage':
+                raise ValueError('Fresh commissions must match the retained relationship-coverage objective')
             if not self._standalone_cases(directory, round_plan).attempts:
                 raise CapacityError('The retained standalone commission allowance is exhausted')
             assessed = {row['case_id'] for row in eligibility}
@@ -457,7 +462,7 @@ class Study:
             if controls and action.cohort not in controls:
                 raise ValueError('Commission each outstanding control before spending authority on Mechanism B')
             candidate = self.prospective_continuation[1]
-            if action.brief == candidate.brief:
+            if candidate and action.brief == candidate.brief:
                 if (action.cohort, action.objective) != (candidate.cohort, candidate.objective):
                     raise ValueError('The retained draft is bound to its original Mechanism B cohort and objective')
                 recovery = self.available_mechanism_draft(directory)
@@ -1571,12 +1576,17 @@ def _verify_enrolled_roster(root: Path, directory: Path, enrollments: tuple[Enro
     return [row for row in records if not row.get('retained')]
 
 
-def _verify_prospective_recovery(root: Path, directory: Path, enrolled: EnrolledCase, draft: ControlRecovery) -> None:
-    fresh = _verify_enrolled_roster(root, directory, (enrolled,))
+def _verify_prospective_recovery(root: Path, directory: Path, enrolled: tuple[EnrolledCase, ...],
+                                 draft: ControlRecovery | None) -> None:
+    fresh = _verify_enrolled_roster(root, directory, enrolled)
     recovered = [row for row in fresh if row.get('recovered_from')]
-    if len(recovered) > 1 or any(row['request']['cohort'] not in COHORTS[1:] for row in fresh):
+    occupied = {row.eligibility['cohort'] for row in enrolled}
+    vacancies = set(COHORTS) - occupied
+    if (len(recovered) > int(draft is not None)
+            or any(row['request']['cohort'] not in vacancies for row in fresh)
+            or (draft is None and any(row['request']['objective'] != 'relationship_coverage' for row in fresh))):
         raise JournalIntegrityError('The continuation changed its experimental scope')
-    commissioned: set[str] = set()
+    commissioned = occupied.copy() if draft is None else set()
     for row in fresh:
         cohort = row['request']['cohort']
         if cohort == COHORTS[1] and _uncommissioned_controls(commissioned):
@@ -1585,7 +1595,8 @@ def _verify_prospective_recovery(root: Path, directory: Path, enrolled: Enrolled
         binding = read_record(root / 'v5-cases' / row['case_id'] / 'submission.json')['plan']['request']
         if row.get('recovered_from'):
             request = row['request']
-            if (row['recovered_from'] != draft.case_id or binding.get('reflection_draft') != draft.draft.model_dump(mode='json')
+            if (draft is None or row['recovered_from'] != draft.case_id
+                    or binding.get('reflection_draft') != draft.draft.model_dump(mode='json')
                     or (request['cohort'], request['brief'], request['objective']) != (draft.cohort, draft.brief, draft.objective)):
                 raise JournalIntegrityError('Recovered Mechanism B differs from its original draft')
         elif binding.get('reflection_draft') is not None:
@@ -1661,14 +1672,13 @@ def verify_study(root: Path) -> dict:
             raise JournalIntegrityError('Replayed admission differs from the frozen study grant')
         imported = profile.retained_case
         completion = profile.completion.verify() if profile.completion else None
-        continuation = profile.continuation.verify(profile.precommitment) if profile.continuation else None
+        continuation = profile.continuation.carried(profile.precommitment) if profile.continuation else None
         expected_admissions = ({item.binding.admission.case_id: item.binding.admission for item in completion[0]}
                                if completion else {})
         if imported:
             expected_admissions[imported.admission.case_id] = imported.admission
         if continuation:
-            binding = continuation[0].binding.admission
-            expected_admissions[binding.case_id] = binding
+            expected_admissions.update({item.result.case_id: item.binding.admission for item in continuation[0]})
         imports = {path.stem: read_record(path) for path in (root / 'v5-retained-cases').glob('*.json')}
         if imports and imports != {identity: entry.model_dump(mode='json') for identity, entry in expected_admissions.items()}:
             raise JournalIntegrityError('Retained Case custody differs from the continuation grant')

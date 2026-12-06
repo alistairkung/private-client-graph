@@ -234,16 +234,24 @@ class ReflectionProgressPolicy(Contract):
 
 class ConstructionReflection(Contract):
     version: Literal['pcg-v5-construction-reflection-v1', 'pcg-v5-construction-reflection-v2',
-                     'pcg-v5-construction-reflection-v3'] = (
+                     'pcg-v5-construction-reflection-v3', 'pcg-v5-construction-reflection-v4'] = (
         'pcg-v5-construction-reflection-v1')
     findings: Literal['pcg-v5-reflection-findings-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     draft_turns: int = Field(default=6, ge=1, le=40)
     draft_repairs: int = Field(default=2, ge=0, le=6)
     execution: ReflectionExecution | None = Field(default=None, exclude_if=lambda value: value is None)
     progress: ReflectionProgressPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
+    essential_documents: dict[Key, Text] = Field(default_factory=dict, max_length=6,
+                                                exclude_if=lambda value: not value)
+
+    @property
+    def proportionate(self) -> bool:
+        return self.version == 'pcg-v5-construction-reflection-v4'
 
     @model_validator(mode='after')
     def bounded_progress(self):
+        if self.proportionate != bool(self.essential_documents):
+            raise ValueError('Reflection v4 requires explicit essential documents')
         if self.version == 'pcg-v5-construction-reflection-v1':
             if self.draft_turns > 8 or self.draft_repairs > 2:
                 raise ValueError('The original reflection contract allows eight turns and two repairs')

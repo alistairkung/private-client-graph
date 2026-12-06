@@ -1,4 +1,5 @@
 """Exercise continuation admission, construction and both gate outcomes through the CLI."""
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from itertools import count
 import json
@@ -10,7 +11,9 @@ import pytest
 import yaml
 
 from private_client_graph.research.artifacts import checksum
-from private_client_graph.research.benchmark_v5.case import _documentary_identity, continue_case, preflight_case, submit_case
+from private_client_graph.research.benchmark_v5.case import (
+    _documentary_identity, continue_case, preflight_case, submit_case, verify_case,
+)
 from private_client_graph.research.benchmark_v5.comparison import operational_changes
 from private_client_graph.research.benchmark_v5.contracts import CaseRequest
 from private_client_graph.research.benchmark_v5.evaluation import EvaluationPlan
@@ -18,6 +21,7 @@ from private_client_graph.research.benchmark_v5.providers import ProviderRespons
 from private_client_graph.research.benchmark_v5.retained_case import RetainedRuntime
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, put_record, read_record
 from private_client_graph.research.coordinator import __main__ as cli, study
+from private_client_graph.research.coordinator.contracts import Commission
 from private_client_graph.research.coordinator.prospective_continuation import COHORTS, retained_mechanism_draft
 from private_client_graph.research.retained_inputs import value_digest
 from test_arh_prospective_execution import CHECKPOINT, EXECUTION, _authorize, execute
@@ -185,7 +189,7 @@ def _fixture_archive(tmp_path, execute, monkeypatch, checkpoint, checkpoint_repl
     return identity, eligibility
 
 
-def _substitute_continuation(monkeypatch, outcome):
+def _substitute_continuation(monkeypatch, outcome, *, roster=False):
     events = []
     generations = count(1)
     controls = {COHORTS[2]: 'Oak', COHORTS[3]: 'Yew'}
@@ -196,13 +200,17 @@ def _substitute_continuation(monkeypatch, outcome):
         available = {tool['function']['name'] for tool in packet.tools}
         context = packet.payload['current_study_decision']
         if 'commission' in available:
+            if roster:
+                schema = next(tool['function']['parameters'] for tool in packet.tools if tool['function']['name'] == 'commission')
+                assert context['commission_objective'] == 'relationship_coverage'
+                assert 'objective' not in schema['properties']
             cohort = context['commissionable_cohorts'][0]
             events.append(cohort)
             arguments = {'cohort': cohort} if len(context['commissionable_cohorts']) > 1 else {}
             if cohort in controls:
                 brief = f'Fixture {controls[cohort]}'
             else:
-                brief = 'Fixture Alder' if outcome == 'fresh_mechanism' else context['recover_mechanism']['brief']
+                brief = 'Fixture Alder' if roster or outcome == 'fresh_mechanism' else context['recover_mechanism']['brief']
             action = call('commission', brief=brief, **arguments)
         elif 'assess_case' in available:
             packet_case, = context['eligibility_packets']
@@ -230,6 +238,8 @@ def _substitute_continuation(monkeypatch, outcome):
         user = body['messages'][1]['content']
         history, = [entry for entry in _HISTORIES if f'{entry} Trust' in user]
         trust, names, sentences, minute = _texts(history)
+        if roster and history == 'Yew':
+            names, sentences = names[:12], sentences[:12]
         if body.get('tools'):
             events.append('parent')
             relationships = [{'source_name': name, 'relationship_type': 'trustee_of', 'target_name': trust,
@@ -251,9 +261,124 @@ def _substitute_continuation(monkeypatch, outcome):
             'usage': {'prompt_tokens': 900, 'completion_tokens': 100, 'total_tokens': 1000}})
 
     monkeypatch.setattr(cli, 'OpenRouter', lambda _key: reason)
-    monkeypatch.setattr(cli, 'CaseOpenRouter', lambda _key: lambda packet: metered(packet, _fixture_case(packet)))
+    monkeypatch.setattr(cli, 'CaseOpenRouter', lambda _key: lambda packet: metered(packet, _fixture_roster_case(packet)
+                                                                                 if roster else _fixture_case(packet)))
     monkeypatch.setattr(httpx2.Client, 'send', direct)
     return events
+
+
+def _fixture_roster_case(packet):
+    if packet.stage == 'reflect' and packet.payload['commissioning'].get('essential_documents'):
+        deed = next(document for document in packet.payload['sources'] if document['id'] == 'deed')
+        return call('accept', rationale='The operative appointment deed is present.', essential_evidence=[
+            {'requirement': 'appointed_trustee', 'citation': {'source_id': 'deed', 'quote': deed['text']}}])
+    response = _fixture_case(packet)
+    if packet.stage == 'design' and packet.payload.get('essential_documents'):
+        response.output['essential_sources'] = [{'requirement': 'appointed_trustee', 'source_id': 'deed'}]
+    if packet.stage == 'review' and 'Yew Trust' in json.dumps(packet.payload):
+        response.output['relationships'] = response.output['relationships'][:12]
+    if packet.stage == 'adjudicate':
+        if 'Yew Trust' in json.dumps(packet.payload):
+            response.output['rulings'] = response.output['rulings'][:12]
+        if 'PassageContribution' in packet.output_schema.get('$defs', {}):
+            for ruling in response.output['rulings']:
+                for route in ruling['alternatives']:
+                    route['members'] = [{'citation': citation, 'contribution': contribution}
+                                        for citation, contribution in zip(route['members'], route.pop('contributions'), strict=True)]
+    return response
+
+
+def _two_enrollment_archive(tmp_path, execute, monkeypatch, spec, original_eligibility):
+    profile = spec['standalone_execution']
+    original = profile['continuation']['enrollment']
+    donor = tmp_path / 'continuation'
+    request = tmp_path / 'first-continuation.json'
+    put_record(request, spec)
+    frozen = _authorize(execute, donor, request)
+    policy = CaseRequest.model_validate(spec['case_policy']).model_copy(update={'documentary_brief': 'Fixture Yew'})
+    case_id = submit_case(donor, preflight_case(policy), request_key='qualified-control')
+    result = continue_case(donor, case_id, _fixture_roster_case)
+    assert result.admission is not None and len(result.admission.reference.proofs) == 12, result.reason
+
+    eligibility = {**original_eligibility, 'slot': 'commission_02', 'cohort': COHORTS[3], 'case_id': case_id,
+                   'evidence': [{'source_id': 'deed', 'quote': _texts('Yew')[2][0]}]}
+    round_directory = study.study_directory(donor) / 'rounds' / _ROUND
+    put_record(donor / 'v5-retained-cases' / f"{original['admission']['case_id']}.json", original['admission'])
+    for row, retained in ((original_eligibility, True), (eligibility, False)):
+        record = {'case_id': row['case_id'], 'request': {'cohort': row['cohort'], 'objective': 'relationship_coverage'}}
+        if retained:
+            record['retained'] = True
+        put_record(round_directory / 'cases' / f"{row['slot']}.json", record)
+        put_record(round_directory / 'eligibility' / f"{row['slot']}.json", row)
+    runtime = {'checkout': str(tmp_path / 'prior-continuation-checkout'), 'revision': frozen['revision']}
+    control = {'slot': eligibility['slot'], 'eligibility_digest': value_digest(eligibility),
+               'admission': {'source_root': str(donor), 'case_id': case_id, 'runtime': runtime,
+                             'result_digest': value_digest(result.model_dump(mode='json')),
+                             'admission_digest': value_digest(result.admission.model_dump(mode='json')),
+                             'documentary_digest': _documentary_identity(result.admission)}}
+    terminal = {'reason': 'no_useful_action', 'interpretation': 'Two eligible histories remain.'}
+    archived = RetainedRuntime.verify
+
+    def replay(runtime, module, root, *arguments):
+        if root == donor:
+            if arguments:
+                assert arguments == (case_id,)
+                return verify_case(donor, case_id).model_dump(mode='json')
+            return {'status': {'terminal': terminal, 'round_progress': {
+                _ROUND: {'eligibility': [original_eligibility, eligibility]}}},
+                'rounds': {_ROUND: {'verdict': 'inconclusive'}}}
+        return archived(runtime, module, root, *arguments)
+
+    monkeypatch.setattr(RetainedRuntime, 'verify', replay)
+    version = 'pcg-standalone-prospective-continuation-v2'
+    root = tmp_path / 'roster-continuation'
+    profile.update(profile=version, continuation={
+        'version': version, 'execution_root': str(root), 'source_root': str(donor), 'source_runtime': runtime,
+        'source_grant': frozen['digest'], 'source_terminal': value_digest(terminal), 'enrollments': [original, control]})
+    return root, eligibility
+
+
+@pytest.mark.parametrize('outcome', ['allow', 'zero'])
+def test_cli_roster_continuation_keeps_two_enrollments_and_applies_original_gate(tmp_path, execute, monkeypatch, outcome):
+    checkpoint, checkpoint_replay, spec = _checkpoint(tmp_path, execute, monkeypatch)
+    original, eligibility_a = _fixture_archive(tmp_path, execute, monkeypatch, checkpoint, checkpoint_replay, spec)
+    root, eligibility_b = _two_enrollment_archive(tmp_path, execute, monkeypatch, spec, eligibility_a)
+    spec['case_policy']['qualification']['adjudication_contract'] = 'pcg-v5-passage-contributions-v1'
+    spec['case_policy']['coordination']['reflection'].update(
+        version='pcg-v5-construction-reflection-v4', essential_documents={'appointed_trustee': 'Operative appointment deed.'},
+        progress={'discretionary_turns': 16, 'stagnation_turns': 5, 'completion_turns': 4})
+    request = tmp_path / 'roster.json'
+    put_record(request, spec)
+    frozen = _authorize(execute, root, request)
+    assert frozen['admitted_round'] == checkpoint_replay['precommitment']['plan']
+    with ThreadPoolExecutor() as executor:
+        native = study.Study(root, executor=executor, case_provider=lambda _: pytest.fail('No Case dispatch'),
+                             candidate=lambda *args: pytest.fail('No Evaluation dispatch'))
+        native.initial_standalone_round()
+        with pytest.raises(ValueError, match='retained relationship-coverage objective'):
+            native.commission(Commission(round_id=_ROUND, slot='commission_01', cohort=COHORTS[2],
+                                         brief='Wrong objective', objective='negative_control'))
+        assert not list((study.study_directory(root) / 'capacity').glob('*.json'))
+    events = _substitute_continuation(monkeypatch, outcome, roster=True)
+    status = execute(root, 'run')
+    directory = study.study_directory(root) / 'rounds' / _ROUND
+    assert status['terminal']['reason'] == ('objective_achieved' if outcome == 'allow' else 'no_useful_action'), status
+    for eligibility in (eligibility_a, eligibility_b):
+        assert read_record(directory / 'eligibility' / f"{eligibility['slot']}.json") == eligibility
+        assert not (root / 'v5-cases' / eligibility['case_id']).exists()
+    assert (root / 'v5-retained-cases' / f'{original}.json').is_file()
+    assert events[:2] == [COHORTS[2], COHORTS[1]]
+    assert all(row['request']['objective'] == 'relationship_coverage' for row in study._records(directory / 'cases'))
+    assert events.count('parent') == 8
+    assert events.count('child') == (4 if outcome == 'allow' else 0)
+    receipts = tuple(events)
+    replay = execute(root, 'verify')
+    assert replay['status']['terminal'] == status['terminal']
+    gate = replay['parent_gates'][_ROUND]
+    assert gate['allowed'] == (outcome == 'allow')
+    if gate['allowed']:
+        assert replay['rounds'][_ROUND]['comparison']['right']['operations']['upstream_run_id'] == gate['parent']
+    assert tuple(events) == receipts
 
 
 @pytest.mark.parametrize('outcome', ['allow', 'zero', 'excess_control', 'altered_parent', 'unavailable_child',
