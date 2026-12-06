@@ -73,3 +73,20 @@ test("starter discovery archive preserves separate comparators and scientific di
   expect(trajectory.getAllByText("0.0174", { exact: true })).toHaveLength(3);
   expect(screen.queryByText("Receiving live updates", { exact: true })).toBeNull();
 });
+
+test("agentic DeepSeek archive retains untested rounds and baseline delivery uncertainty", () => {
+  openObservatory("/rsi-observatory#agentic-discovery-deepseek");
+  const trajectory = within(screen.getByRole("region", { name: "Scientific trajectory" }));
+  expect(trajectory.getAllByText("Untested", { exact: true })).toHaveLength(4);
+  expect(screen.getByText(/6 scored deliveries and 28 uncertain deliveries/)).toBeVisible();
+  expect(screen.queryByText("Candidate", { exact: true })).toBeNull();
+});
+
+test("agentic Opus archive shows complete baseline delivery and unresolved coding exposure", () => {
+  openObservatory("/rsi-observatory#agentic-discovery-opus");
+  const trajectory = within(screen.getByRole("region", { name: "Scientific trajectory" }));
+  expect(trajectory.getAllByText("Untested", { exact: true })).toHaveLength(4);
+  expect(screen.getByText(/34 of 34 scored deliveries/)).toBeVisible();
+  expect(screen.getByText(/four unresolved reservations total/)).toBeVisible();
+  expect(screen.queryByText("Candidate", { exact: true })).toBeNull();
+});

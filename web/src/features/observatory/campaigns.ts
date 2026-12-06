@@ -1,4 +1,5 @@
 import { advisoryReadinessCampaigns } from "./advisoryReadiness";
+import { agenticDeepSeekCampaign, agenticOpusCampaign } from "./agenticDiscovery";
 import { starterDiscoveryCampaign } from "./starterDiscovery";
 
 export const roles = {
@@ -95,6 +96,8 @@ export const campaigns: Campaign[] = [
     ],
   },
   starterDiscoveryCampaign,
+  agenticDeepSeekCampaign,
+  agenticOpusCampaign,
   ...advisoryReadinessCampaigns,
   {
     id: "paired-prompt", title: "The prompt change that lost relationships",
