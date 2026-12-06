@@ -49,11 +49,17 @@ class RfiDecision(Contract):
 
 
 NATIVE_CODING_SECONDS = 45 * 60
+EXPANDED_CODING_SECONDS = 200 * 60
+EXPANDED_CODING_CALLS = 600
+EXPANDED_CODING_INPUT = 192_000
+EXPANDED_CODING_OUTPUT = 12_288
+EXPANDED_OPENCODE_INPUT = 32_768
+EXPANDED_OPENCODE_RESERVE = 6_144
 LEGACY_CODING_SECONDS = 600
 
 
 class CodingResources(Contract):
-    seconds: int = Field(default=120, ge=1, le=NATIVE_CODING_SECONDS)
+    seconds: int = Field(default=120, ge=1, le=EXPANDED_CODING_SECONDS)
     substituted_calls: int = Field(default=12, ge=0, le=64)
     paid_calls: Literal[0] = 0
     max_usd: Literal[0] = 0
@@ -89,7 +95,10 @@ class ImplementationRequest(Contract):
     recovery_feedback: Text | None = Field(default=None, exclude_if=lambda value: value is None)
     coding_profile: CodingProfile | None = Field(default=None, exclude_if=lambda value: value is None)
     research_feedback: bool = Field(default=False, exclude_if=lambda value: not value)
-    coding_request_limit: int | None = Field(default=None, ge=1, le=NATIVE_CODING_CALLS, exclude_if=lambda value: value is None)
+    expanded_context: bool = Field(default=False, exclude_if=lambda value: not value)
+    investigation: bool = Field(default=False, exclude_if=lambda value: not value)
+    investigation_question: RfiText | None = Field(default=None, exclude_if=lambda value: value is None)
+    coding_request_limit: int | None = Field(default=None, ge=1, le=EXPANDED_CODING_CALLS, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def one_edit_scope(self):
@@ -103,6 +112,15 @@ class ImplementationRequest(Contract):
             raise ValueError('Deep Agents requires one session with the native-v1 accounting envelope')
         if self.research_feedback and self.coding_profile != 'native-v1':
             raise ValueError('Research feedback requires native-v1 coding')
+        if self.expanded_context and not self.research_feedback:
+            raise ValueError('The expanded coding envelope requires a fresh RFI campaign')
+        if not self.expanded_context and ((self.coding_request_limit or 0) > NATIVE_CODING_CALLS
+                                          or self.resources.seconds > NATIVE_CODING_SECONDS):
+            raise ValueError('These coding allowances require the expanded profile')
+        if self.investigation != (self.investigation_question is not None):
+            raise ValueError('An architecture investigation requires a scoped question')
+        if self.investigation and (not self.expanded_context or self.edit_scope or self.allowed_paths):
+            raise ValueError('Architecture investigation requires the expanded read-only profile')
         if self.edit_scope and self.allowed_paths:
             raise ValueError('Choose either the intervention edit scope or exact allowed paths')
         return self

@@ -185,6 +185,7 @@ def prepare_implementation(directory: Path, policy: RsiStudyPolicy, plan: RoundP
             resources=CodingResources(seconds=policy.implementation_seconds, substituted_calls=0),
             harness=policy.coding_harness,
             research_feedback=bool(policy.live and policy.live.campaign and policy.live.campaign.research_feedback),
+            expanded_context=policy.collaboration is not None,
             coding_profile=policy.coding_profile,
             coding_request_limit=policy.implementation_attempts if policy.coding_profile in OWNER_LIMITED_PROFILES else None,
             recovery_feedback=read_record(round_dir / 'coding-recovery.json')['feedback'] if recovery else None,
@@ -212,6 +213,7 @@ def verify_intervention_grant(path: Path, policy: RsiStudyPolicy, plan: RoundPla
             or grant.request.acceptance != intervention.acceptance
             or grant.request.resources.seconds != policy.implementation_seconds
             or grant.request.coding_profile != policy.coding_profile or grant.request.harness != policy.coding_harness
+            or grant.request.expanded_context != (policy.collaboration is not None) or grant.request.investigation
             or grant.request.allowed_paths != allowed_paths or grant.request.edit_scope != edit_scope
             or grant.request.recovery_feedback != feedback
             or grant.request.research_feedback != bool(policy.live and policy.live.campaign and policy.live.campaign.research_feedback)

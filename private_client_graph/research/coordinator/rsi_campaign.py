@@ -13,7 +13,9 @@ from .authority import Budget, StudyPlan, available, coding_recovery_available, 
 from .context import brief
 from .contracts import CloseRound, RoundPlan, RoundRef
 from .deepseek_reasoning import with_previous_tool
-from .rsi_campaign_budget import cycle_seconds, experiment_budget, experiment_seconds, reasoning_budget, research_calls
+from .rsi_campaign_budget import (
+    cycle_seconds, experiment_budget, experiment_seconds, investigation_budget, reasoning_budget, research_calls,
+)
 from .rsi_campaign_evidence import campaign_history, measurements
 from .rsi_campaign_review import review_candidate
 from .rsi_campaign_turn import research_turn_path, role_turn, turn_path, typed_response, typed_tool
@@ -95,6 +97,9 @@ def campaign_can_start(study: 'Study', cycle: int) -> bool:
     if (path / 'selection.json').exists() or turn_path(study.directory, cycle, 0).exists():
         return True
     budget = experiment_budget(study.plan) + reasoning_budget(study.plan, research_calls(study.plan))
+    policy = study.plan.spec.rsi_study
+    if policy and policy.collaboration:
+        budget += investigation_budget(study.plan, policy.collaboration.investigations_per_round)
     return _can_complete(study, budget, cycle_seconds(study.plan))
 
 
@@ -120,6 +125,7 @@ def dispatch_team_turn(study: 'Study', reason: CaseProvider, cycle: int, slot: i
     turn = research_turn_path(study.directory, cycle, slot)
     packet = team_packet(study.plan, team, history, application, previous, turn, study.root)
     hold = experiment_budget(study.plan) + reasoning_budget(study.plan, team.protected_calls())
+    hold += investigation_budget(study.plan, team.investigation_limit - team.investigations)
     outcome = role_turn(study, turn, reason, packet, hold, team_decoder(study.root, study.plan, team, history, application))
     outcome = {**outcome, 'team_phase': team.phase}
     team.consume(outcome)
@@ -174,16 +180,18 @@ def team_decoder(root: Path, owner: StudyPlan, team: TeamState, history: dict, a
 
 
 def team_selection(team: TeamState, previous: dict, turn_count: int) -> dict:
+    journal: dict = {'turns': turn_count}
+    if team.investigation_limit:
+        journal['architecture_findings'] = team.architecture
     if not team.completed:
-        return {'state': 'exhausted', 'turns': turn_count,
+        return {'state': 'exhausted', **journal,
                 'interpretation': f'The {team.phase} phase exhausted its execution and correction allowance.'}
     decision = previous['result']
     if decision.get('team_decline'):
-        return {'state': 'declined', 'turns': turn_count, 'interpretation': decision['interpretation'], 'decision': decision}
+        return {'state': 'declined', **journal, 'interpretation': decision['interpretation'], 'decision': decision}
     selected = _selected(team, decision['proposal_id'])
-    return {'state': 'selected', 'turns': turn_count, 'plan': selected['plan'],
+    return {'state': 'selected', **journal, 'plan': selected['plan'],
             'proposal': selected, 'decision': decision}
-
 
 def _execute(study: 'Study', reason: CaseProvider, cycle: int, plan: RoundPlan, incumbent: str) -> dict:
     base = study.directory

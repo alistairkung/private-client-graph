@@ -22,7 +22,7 @@ from .rsi_contracts import TeamAllowance
 from .rsi_feasibility import require_feasible_thresholds
 from .rsi_team_evidence import catalogue, handoff_handles, paired_roster_summary, read_team_evidence, visible_handles
 from .rsi_team_contracts import (
-    AnalysisHandoff, CoordinatorDecision, DesignHandoff, EvidenceRead, NewProposal, ProposalCorrection, ResearchDirection,
+    AnalysisHandoff, ArchitectureInquiry, CoordinatorDecision, DesignHandoff, EvidenceRead, NewProposal, ProposalCorrection, ResearchDirection,
     TeamPhase, TeamRevision,
 )
 from .rsi_tooling import FixedRoundTerms, resolve_round
@@ -55,6 +55,8 @@ _TOOLS: dict[str, tuple[type[Contract], str]] = {
     'clarify_team_evidence': (EvidenceRead, 'Ask one targeted evidence question and retrieve its sealed source.'),
     'submit_proposals': (DesignHandoff, 'Return up to two advisory proposals or explain why none is supported.'),
     'revise_team_handoff': (TeamRevision, 'Request one targeted revision if remaining role allowances permit it.'),
+    'investigate_intervention': (ArchitectureInquiry, 'Ask the coding agent to inspect the draft in a read-only '
+                                 'checkout of its exact parent and report architectural evidence and feasibility.'),
     'decide_research': (CoordinatorDecision, 'Select an advisory proposal or record a justified scientific decline.'),
 }
 _COMPLETION = {'direction': 'delegate_research', 'analysis': 'submit_analysis',
@@ -90,6 +92,9 @@ class TeamState:
     recovery_spent: int = 0
     proposal_recovery: dict | None = None
     transport_recovery: bool = False
+    investigation_limit: int = 0
+    investigations: int = 0
+    architecture: dict[str, list[dict]] = field(default_factory=dict)
 
     @classmethod
     def from_history(cls, allowance: TeamAllowance, history: dict) -> 'TeamState':
@@ -136,6 +141,8 @@ class TeamState:
         elif tool == 'revise_team_handoff':
             self.revision = result
             self.phase = 'analysis' if result['role'] == 'analyst' else 'design'
+        elif tool == 'investigate_intervention':
+            self.investigations += 1
         elif tool == 'decide_research':
             self.completed = True
 
@@ -158,7 +165,7 @@ class TeamState:
         return self.downstream_calls() + self.recovery_remaining - int(self.draws_recovery)
 
     def can_revise(self, role: str) -> bool:
-        return (self.phase == 'selection' and self.revision is None and self.remaining('selection') >= 3
+        return (self.phase == 'selection' and (self.revision is None or self.investigation_limit > 0) and self.remaining('selection') >= 3
                 and self.remaining('design') >= 2 and (role == 'designer' or self.remaining('analysis') >= 3))
 
     @property
@@ -180,8 +187,12 @@ class TeamState:
             offers.append('read_team_evidence')
         elif phase == 'design' and not self.spent[phase]:
             offers.append('clarify_team_evidence')
-        elif phase == 'selection' and self.can_revise('designer'):
-            offers.append('revise_team_handoff')
+        elif phase == 'selection':
+            if self.can_revise('designer'):
+                offers.append('revise_team_handoff')
+            if (self.investigations < self.investigation_limit and self.remaining('selection') >= 3
+                    and self.design and self.design['proposals']):
+                offers.append('investigate_intervention')
         return actions_for(self.mode, offers, {'decide': {completion}, 'close': {completion}, 'recover': {completion}})
 
     def downstream_calls(self) -> int:
@@ -270,6 +281,12 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
                                    'correction_streak': progress.corrections},
         'last_tool_result': bounded(previous, 5000) if previous.get('team_phase') == phase else {},
     }
+    if team.investigation_limit:
+        payload['architecture_inquiries_remaining'] = team.investigation_limit - team.investigations
+        payload['architecture_findings'] = [
+            {'proposal_digest': digest, 'exchanges': [_finding_summary(report) for report in reports]}
+            for digest, reports in team.architecture.items()
+        ]
     if team.allowance.recovery:
         payload['completion_budget'] = {'mode': 'validation_recovery' if team.correcting else 'ordinary',
                                         'draw': 'shared_recovery' if team.draws_recovery else 'role',
@@ -327,20 +344,46 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
                    'treatment minus comparator for increase and comparator minus treatment for decrease. '
                    'An Evidence guardrail always uses treatment minus comparator. Removal and unavailability '
                    'guardrails count events. The Coordinator must confirm the revised proposal unchanged or decline.')
+    if team.investigation_limit:
+        prompt += (
+            ' Develop the intervention specification collaboratively. Use read-only coding investigations for '
+            'architecture evidence and feasibility. Resolve material contradictions with targeted specialist '
+            'handoffs or decline an incoherent proposal. Selection requires a readiness finding for the exact '
+            'current draft and no outstanding material questions in its design handoff. Use additional exchanges '
+            'when they could change the research decision. Keep the treatment falsifiable and acceptance observable.'
+        )
     terms = FixedRoundTerms(plan.spec.desired_cases, policy.live.judge_calls_per_architecture,
                             policy.live.evaluation_seconds) if team.allowance.recovery else None
     tools = tuple(_definition(name, terms=terms, proposal_recovery=team.proposal_recovery is not None,
-                              campaign_refs=tuple(history['references']) if 'campaign' in history else ())
+                              campaign_refs=tuple(history['references']) if 'campaign' in history else (),
+                              collaboration=bool(team.investigation_limit))
                   for name in team.menu())
     return Packet(stage='coordinate', route=plan.route, output_schema={}, prompt=prompt, payload=payload, tools=tools)
 
 
+def _finding_summary(exchange: dict) -> dict:
+    finding = exchange['finding']
+    if finding is None:
+        return exchange
+    return {**exchange, 'finding': {
+        'constraint': finding['constraint'][:600],
+        'why_clarification_is_needed': finding['why_clarification_is_needed'][:600],
+        'evidence': [{**row, 'observation': row['observation'][:400]} for row in finding['evidence']],
+        'alternatives': [row[:400] for row in finding['alternatives']],
+    }}
+
+
 def _definition(name: str, *, terms: FixedRoundTerms | None = None, proposal_recovery: bool = False,
-                campaign_refs: tuple[str, ...] = ()) -> dict:
+                campaign_refs: tuple[str, ...] = (), collaboration: bool = False) -> dict:
     contract, description = _TOOLS[name]
     if name == 'submit_proposals' and proposal_recovery:
         contract = ProposalCorrection
     schema = contract.model_json_schema()
+    if name == 'submit_proposals' and not collaboration:
+        proposal = schema['$defs']['NewProposal']['properties']
+        proposal.pop('architectural_decisions', None)
+        proposal.pop('milestones', None)
+        schema['$defs'].pop('ImplementationMilestone', None)
     portable_schema(schema, preserve_constraints=terms is not None)
     if terms is not None:
         description += _CONTRACT_GUIDANCE.get(name, '')
@@ -360,6 +403,9 @@ def _definition(name: str, *, terms: FixedRoundTerms | None = None, proposal_rec
                     'Unique campaign round ID. Keep it short and avoid the reserved repair- prefix.'))
                 description = ('Submit zero to two new formal comparisons. Use reachable paired deltas, '
                                'the full pinned roster and the exact advertised Evaluation terms and parents.')
+                if collaboration:
+                    description += (' Document architectural decisions and their rationale. Include milestones only '
+                                    'when decomposition helps. Keep material uncertainties visible for further inquiry.')
     return {'type': 'function', 'function': {'name': name, 'description': description,
                                              'parameters': schema, 'strict': False}}
 
@@ -392,6 +438,14 @@ def _validated_proposals(plan: StudyPlan, history: dict, action: DesignHandoff, 
         if isinstance(proposal, NewProposal):
             references = history.get('references', {'baseline': policy.baseline, 'incumbent': history['incumbent']})
             canonical = resolve_round(proposal.round, references, terms)
+            if proposal.architectural_decisions or proposal.milestones:
+                if not policy.collaboration or canonical.intervention is None:
+                    raise ValueError('Implementation planning details require the collaborative campaign profile')
+                specification = _implementation_specification(canonical.intervention.specification, proposal)
+                intervention = type(canonical.intervention).model_validate({
+                    **canonical.intervention.model_dump(), 'specification': specification,
+                })
+                canonical = canonical.model_copy(update={'intervention': intervention})
             if canonical.exploratory or canonical.round_id in history['rounds']:
                 raise ValueError('Use a distinct round ID and a formal comparison for a new proposal')
             row = proposal.model_dump(mode='json', exclude={'round'})
@@ -405,6 +459,19 @@ def _validated_proposals(plan: StudyPlan, history: dict, action: DesignHandoff, 
                          'precommitment': history['rounds'][proposal.round_id]['precommitment']})
     return {'proposals': rows, 'interpretation': action.interpretation,
             'unresolved_questions': list(action.unresolved_questions)}
+
+
+def _implementation_specification(specification: str, proposal: NewProposal) -> str:
+    sections = [specification]
+    if proposal.architectural_decisions:
+        sections.append('Agreed architectural decisions and rationale')
+        sections.extend(f'- {decision}' for decision in proposal.architectural_decisions)
+    if proposal.milestones:
+        sections.append('Implementation milestones')
+        for milestone in proposal.milestones:
+            sections.extend((f'- {milestone.objective}', milestone.components_and_dependencies,
+                             milestone.completion_and_verification))
+    return '\n\n'.join(sections)
 
 
 def _team_result(plan: StudyPlan, team: TeamState, history: dict, application: dict,
@@ -432,6 +499,8 @@ def _team_result(plan: StudyPlan, team: TeamState, history: dict, application: d
         if not team.can_revise(action.role):
             raise ValueError('A revision needs enough role capacity for a handoff and a final Coordinator decision')
         return result
+    if isinstance(action, ArchitectureInquiry):
+        return architecture_inquiry(team.design, action)
     if isinstance(action, CoordinatorDecision):
         _require_evidence(set(action.evidence), visible)
         if not {'comparison', *(key for key in visible if key.startswith('case-'))} & set(action.evidence):
@@ -439,8 +508,25 @@ def _team_result(plan: StudyPlan, team: TeamState, history: dict, application: d
         if action.proposal_id is None:
             return {'team_decline': True, **result}
         chosen = _selected(team, action.proposal_id)
-        return {**result, 'handoff_digest': value_digest(chosen)}
+        digest = value_digest(chosen)
+        if team.investigation_limit:
+            reports = team.architecture.get(digest, [])
+            if not reports or reports[-1]['state'] != 'ready':
+                raise ValueError('Obtain a read-only architectural readiness finding for the selected draft')
+            if team.design and team.design['unresolved_questions']:
+                raise ValueError('Resolve the material questions with the specialists before selecting this proposal')
+        return {**result, 'handoff_digest': digest}
     raise JournalIntegrityError(f'Unexpected typed research tool {name}')
+
+
+def architecture_inquiry(design: dict | None, action: ArchitectureInquiry) -> dict:
+    for proposal in (design or {}).get('proposals', []):
+        if proposal['proposal_id'] == action.proposal_id and proposal['kind'] == 'new':
+            intervention = proposal['plan']['intervention']
+            return {'proposal_id': action.proposal_id, 'proposal_digest': value_digest(proposal),
+                    'parent': intervention['parent'], 'specification': intervention['specification'],
+                    'acceptance': intervention['acceptance'], 'question': action.question}
+    raise ValueError('Choose a current draft intervention for architectural investigation')
 
 
 def _validate_proposal_revision(design: dict, carry: dict, mechanism_revision_reason: str | None) -> None:

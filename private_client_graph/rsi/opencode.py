@@ -15,9 +15,11 @@ from private_client_graph.research.artifacts import BudgetExceeded
 from .coding_progress import CodingProgress, EnforcedCodingProgress
 from .contracts import (
     CODING_COMPACTION_RESERVE, CODING_CONTEXT, CODING_CONTEXT_INPUT, CODING_OUTPUT,
+    EXPANDED_CODING_OUTPUT, EXPANDED_OPENCODE_INPUT, EXPANDED_OPENCODE_RESERVE,
     CodingProfile, ImplementationRequest, ImplementationRfi, ProcessResult,
 )
 from .opencode_delivery import enforce_tools
+from .deepseek_relay import CodingContextOverflow, constrained_request
 from .rfi import AskResearch, parse_rfi
 from .sandbox import OutputLimit, Pipe, Sandbox, write_input
 from .scope import ENTRY, SOURCED_PROMPT, application_path, native_edit_permissions
@@ -100,6 +102,8 @@ def run_opencode(sandbox: Sandbox, request: ImplementationRequest, fixtures: lis
             unanswered = run.rfi if decision.disposition == 'investigate' else None
             run.rfi = None
             prompt, session, before = decision.coding_message(), run.sessions[-1], len(run.events)
+            if isinstance(progress, NativeCodingAuthority) and progress.expanded_context:
+                progress.research_note = prompt
         if request.continuation and run.succeeded:
             _turn(sandbox, request, request.continuation, run, env, deadline, session=run.sessions[-1])
     return run
@@ -112,6 +116,8 @@ class NativeCodingAuthority:
         assert request.coding_request_limit is not None
         self.brief = _prompt(request)
         self.remaining = request.coding_request_limit
+        self.expanded_context = request.expanded_context
+        self.research_note = ''
 
     def prepare(self, body: dict) -> dict:
         if not self.remaining:
@@ -119,6 +125,8 @@ class NativeCodingAuthority:
         self.remaining -= 1
         messages = body.get('messages', [])
         note = f'Authorized coding requests after this request: {self.remaining}.'
+        if self.research_note:
+            note += '\n\n' + self.research_note
         if not any(row.get('role') == 'user' and row.get('content') == self.brief for row in messages):
             note += '\n\nFrozen implementation brief:\n' + self.brief
         if messages and messages[0].get('role') == 'system' and isinstance(messages[0].get('content'), str):
@@ -169,7 +177,12 @@ def _configuration(port: int, provider: str, model: str, profile: CodingProfile 
     limits = {'context': 32768, 'output': 4096}
     options: dict[str, Any] = {}
     if profile == 'native-v1':
-        limits = {'context': CODING_CONTEXT, 'output': CODING_OUTPUT}
+        if request and request.expanded_context:
+            limits = {'context': EXPANDED_OPENCODE_INPUT + EXPANDED_CODING_OUTPUT,
+                      'input': EXPANDED_OPENCODE_INPUT, 'output': EXPANDED_CODING_OUTPUT}
+            options['compaction'] = {'auto': True, 'prune': True, 'reserved': EXPANDED_OPENCODE_RESERVE}
+        else:
+            limits = {'context': CODING_CONTEXT, 'output': CODING_OUTPUT}
     elif profile:
         limits = {'context': CODING_CONTEXT, 'input': CODING_CONTEXT_INPUT, 'output': CODING_OUTPUT}
         options['compaction'] = {'auto': True, 'prune': True, 'reserved': CODING_COMPACTION_RESERVE}
@@ -180,6 +193,9 @@ def _configuration(port: int, provider: str, model: str, profile: CodingProfile 
         assert request is not None
         verification = {'bash': {'*': 'deny', _INSPECT_DIFF: 'allow', 'git status --short': 'allow'},
                         'edit': native_edit_permissions(request)}
+        if request.investigation:
+            verification = dict.fromkeys(('bash', 'edit', 'write', 'apply_patch', 'task', 'skill',
+                                          'lsp', 'code_search', 'webfetch', 'websearch'), 'deny')
     legacy_permissions = provider == 'rsi' and profile != 'native-v1'
     return {'enabled_providers': [provider], 'share': 'disabled', 'autoupdate': False,
             'agent': {'title': {'disable': True}, 'summary': {'disable': True}},
@@ -221,15 +237,29 @@ def _prompt(request: ImplementationRequest) -> str:
             'Report a blocker if the intervention requires modifying a protected file or a missing capability.',
         ])
     if request.coding_profile == 'native-v1':
+        if request.investigation:
+            return ('Read-only architecture investigation. No workspace changes. Examine relevant code and tests and '
+                    'challenge the proposed mechanism. Return a final JSON object with one implementation_rfi '
+                    'field containing constraint, why_clarification_is_needed, can_continue, evidence (objects '
+                    'with repository-relative path, line and observation) and optional alternatives. Here '
+                    'can_continue means the proposed draft is sufficiently defined and feasible to implement.\n'
+                    f'Draft: {request.intervention}\n'
+                f'Acceptance: {chr(10).join(request.acceptance)}\n'
+                f'Architectural question: {request.investigation_question}')
         rfi = (['For ambiguity, missing capability or infeasibility, make your final message a JSON object '
                'with one implementation_rfi field. Its object must contain constraint, why_clarification_is_needed, '
                'can_continue (boolean), evidence (objects with path, line and observation), and optional alternatives '
                '(list of strings). Cite repository-relative paths. The research team can answer in this session.']
               if request.research_feedback else
               ['Report a concrete blocker if the frozen objective cannot be implemented.'])
+        collaboration = (
+            ['When code contradicts the objective, a protected test, or an interface assumption, stop that part of the '
+             'work and send an RFI promptly. Continue independent work only when it is useful and consistent with the '
+             'draft. Plan and verify milestones when the change merits them.']
+            if request.expanded_context else [])
         return '\n'.join([f'Workspace Git parent {request.parent}.', request.intervention, '', *scope,
                           '', *recovery, 'Frozen acceptance criteria', *request.acceptance,
-                          *rfi,
+                          *rfi, *collaboration,
                           f'For read-only verification use git status --short or {_INSPECT_DIFF}.',
                           'Independent testing runs after the attempt.'])
     return '\n'.join([request.intervention, '', *scope, '', *recovery,
@@ -244,7 +274,8 @@ def _turn(sandbox: Sandbox, request: ImplementationRequest, prompt: str, run: Co
             'build', '--format', 'json', '--model', request.model, '--title', 'RSI implementation']
     if session:
         args.extend(('--session', session))
-    command = sandbox.run(*args, '--', prompt, deadline=deadline, env=env, stop=stop)
+    options = {'output_limit': 64 * 1024 * 1024} if request.expanded_context else {}
+    command = sandbox.run(*args, '--', prompt, deadline=deadline, env=env, stop=stop, **options)
     run.commands.append(command)
     for line in command.output.splitlines():
         try:
@@ -267,6 +298,8 @@ def _substitute(sandbox: Sandbox, model: str, fixtures: list[dict], limit: int,
     with sandbox.exec('python', '-u', '-c', source, interactive=True, stderr=subprocess.DEVNULL) as relay:
         assert relay.stdin is not None and relay.stdout is not None
         limit_bytes = 32 * 1024 * 1024 if isinstance(progress, NativeCodingAuthority) else 16 * 1024 * 1024
+        if isinstance(progress, NativeCodingAuthority) and progress.expanded_context:
+            limit_bytes = (progress.remaining + 16) * 512 * 1024
         messages = Pipe(relay.stdout, deadline, limit_bytes)
         worker = None
         try:
@@ -285,8 +318,10 @@ def _serve(stdin, messages: Pipe, model: str, fixtures: list[dict], limit: int,
            requests: list[dict], live: LiveCompletion | None, stop: Event | None,
            progress: CodingProgress | EnforcedCodingProgress | NativeCodingAuthority | None = None, *,
            observe_workspace: Callable[[], str | None] | None = None) -> None:
+    expanded = isinstance(progress, NativeCodingAuthority) and progress.expanded_context
+    recovering = False
     try:
-        while line := messages.line():
+        while line := (messages.line(max_bytes=512 * 1024 + 1) if expanded else messages.line()):
             original = json.loads(line)
             step = None
             try:
@@ -301,6 +336,9 @@ def _serve(stdin, messages: Pipe, model: str, fixtures: list[dict], limit: int,
                         continue
                 else:
                     body = progress.prepare(original) if progress is not None else original
+                if expanded:
+                    candidate = {**body, 'model': 'deepseek-v4-pro'}
+                    constrained_request('coding', candidate, 'native-v1', expanded_context=True)
                 if live is not None:
                     attempt, payload = live(body, messages.deadline)
                 else:
@@ -310,6 +348,19 @@ def _serve(stdin, messages: Pipe, model: str, fixtures: list[dict], limit: int,
                         _send(stdin, messages, 403, '{"error":{"message":"Fixture authorization unavailable"}}')
                         continue
                     payload = _stream(fixtures[index], model, index).encode()
+            except CodingContextOverflow as error:
+                assert isinstance(progress, NativeCodingAuthority) and expanded
+                progress.remaining += 1
+                requests.append({'body': original, 'permitted': False, 'denial': str(error),
+                                 'context_overflow': True, 'research_note': progress.research_note})
+                if recovering:
+                    if stop is not None:
+                        stop.set()
+                    return
+                recovering = True
+                message = 'The request exceeded the maximum context length before dispatch. Compact and resume.'
+                _send(stdin, messages, 413, json.dumps({'error': {'code': 'context_length_exceeded', 'message': message}}))
+                continue
             except (BudgetExceeded, ValueError) as error:
                 reason = str(error) if isinstance(error, BudgetExceeded) else type(error).__name__
                 requests.append({'body': original, 'permitted': False, 'denial': reason})
@@ -319,7 +370,10 @@ def _serve(stdin, messages: Pipe, model: str, fixtures: list[dict], limit: int,
                     _send(stdin, messages, 403, '{"error":{"message":"Coding authority unavailable"}}')
                 return
 
+            recovering = False
             row = {'body': original if live is not None else body, 'permitted': True}
+            if isinstance(progress, NativeCodingAuthority) and progress.expanded_context:
+                row['research_note'] = progress.research_note
             if live is not None:
                 row['attempt'] = attempt
             requests.append(row)
