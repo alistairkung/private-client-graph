@@ -141,8 +141,9 @@ class ImplementationRequest(Contract):
             raise ValueError('Architecture investigation requires the expanded read-only profile')
         if self.edit_scope and self.allowed_paths:
             raise ValueError('Choose either the intervention edit scope or exact allowed paths')
-        if self.application_test_edits and (self.edit_scope or self.allowed_paths or self.investigation):
-            raise ValueError('Application test edits require the ordinary implementation scope')
+        if self.application_test_edits and (self.coding_profile != 'native-v1' or self.edit_scope
+                                            or self.allowed_paths or self.investigation):
+            raise ValueError('Application test edits require ordinary native-v1 implementation')
         return self
 
     @field_validator('allowed_paths')

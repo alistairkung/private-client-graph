@@ -365,6 +365,8 @@ class RsiStudyPolicy(Contract):
                 raise ValueError('Extended implementation allowances require a fresh native-v1 RFI campaign')
         if self.coding_harness == 'deep-agents' and self.coding_profile != 'native-v1':
             raise ValueError('Deep Agents requires the native-v1 accounting envelope')
+        if self.allows_application_test_edits and self.coding_profile != 'native-v1':
+            raise ValueError('Application development test authority requires native-v1 coding')
         if self.coding_profile == 'progress-v2' and self.implementation_attempts < 4:
             raise ValueError('Progress v2 needs four protected coding request opportunities')
         if self.collaboration is None and self.implementation_seconds > NATIVE_CODING_SECONDS:

@@ -1,3 +1,5 @@
+import pytest
+
 from private_client_graph.rsi.contracts import Change, CodingResources, ImplementationRequest
 from private_client_graph.rsi.scope import native_edit_permissions, scope_problems
 
@@ -6,7 +8,7 @@ def test_development_test_changes_preserve_independent_test_surfaces(tmp_path):
     request = ImplementationRequest(parent='1' * 40, intervention='Change extraction evidence attachment.',
                                     acceptance=('Preserve the public prediction contract.',),
                                     resources=CodingResources(seconds=120, substituted_calls=0),
-                                    application_test_edits=True)
+                                    coding_profile='native-v1', coding_request_limit=12, application_test_edits=True)
     permitted = (
         Change(path='private_client_graph/extraction/semantic.py', status='modified'),
         Change(path='tests/test_extraction.py', status='modified'),
@@ -29,3 +31,6 @@ def test_development_test_changes_preserve_independent_test_surfaces(tmp_path):
     assert 'tests/*' not in permissions
     assert permissions['tests/test_extraction.py'] == 'allow'
     assert permissions['tests/development/test_*.py'] == 'allow'
+
+    with pytest.raises(ValueError, match='ordinary native-v1 implementation'):
+        ImplementationRequest.model_validate({**request.model_dump(), 'coding_profile': 'progress-v2'})
