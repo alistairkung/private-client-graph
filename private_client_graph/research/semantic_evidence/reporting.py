@@ -125,6 +125,8 @@ def _assessment_report(plan: Plan, targets: list[dict[str, Any]], reservations: 
         _add_reliability_metrics(data, plan.inputs, plan.reliability_policy, campaign_stop=campaign_stop)
     if plan.evaluation_hold:
         data['evaluation_hold'] = plan.evaluation_hold
+    if plan.supplements_assessment_sha256:
+        data['supplements_assessment_sha256'] = plan.supplements_assessment_sha256
     return data
 
 

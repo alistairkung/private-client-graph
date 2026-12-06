@@ -1,4 +1,7 @@
 import type {
+  AdditionalJudgingApproval,
+  AdditionalJudgingReview,
+  AdditionalJudgingStart,
   CaseMetadata,
   BenchmarkRoster,
   BenchmarkCostResult,
@@ -33,8 +36,9 @@ export async function request<T>(
   method = "POST",
   signal?: AbortSignal,
 ): Promise<T> {
+  const publicPath = /^\/research-results\/?$/.test(window.location.pathname) ? publishedRead(path, body) : null;
   const response = await fetch(
-    `/api/research/v2${path}`,
+    publicPath ?? `/api/research/v2${path}`,
     body === undefined
       ? { signal }
       : {
@@ -57,6 +61,20 @@ export async function request<T>(
   }
   return response.json() as Promise<T>;
 }
+function publishedRead(path: string, body: unknown) {
+  const base = "/api/research-results/showcase";
+  const evaluation = /^\/semantic-evidence\/runs\/([a-f0-9]{32})(?:\/summary)?$/.exec(path);
+  if (body === undefined && evaluation) return `${base}/evaluations/${evaluation[1]}`;
+  const [route, query] = path.split("?");
+  if (body === undefined && query && route === "/semantic-evidence/comparison") {
+    return `${base}/evidence-comparison?${query}`;
+  }
+  if (body === undefined && query && /^\/experiments\/[a-f0-9]{32}\/comparison$/.test(route)) {
+    return `${base}/graph-comparison?${query}`;
+  }
+  throw new Error("This operation is unavailable on the public showcase.");
+}
+
 const workspacePath = (id: string) => `/experiments/${encodeURIComponent(id)}`;
 export const runPath = (experiment: string, run: string) =>
   `${workspacePath(experiment)}/runs/${encodeURIComponent(run)}`;
@@ -91,6 +109,10 @@ export const authorizeRun = (id: string, run: string, body: LiveApproval) =>
   request<RunAuthorization>(`${runPath(id, run)}/authorize`, body);
 export const authorizeAndStartRun = (id: string, run: string, body: LiveApproval) =>
   request<RunStatus>(`${runPath(id, run)}/authorize-and-start`, body);
+export const reviewAdditionalJudging = (id: string, run: string) =>
+  request<AdditionalJudgingReview>(`${runPath(id, run)}/additional-judging/review`, {});
+export const authorizeAdditionalJudging = (id: string, run: string, body: AdditionalJudgingApproval) =>
+  request<AdditionalJudgingStart>(`${runPath(id, run)}/additional-judging/authorize-and-start`, body);
 export function authorizeReviewedRun(id: string, run: FrozenPlan, reviewed: Preview, request_id: string) {
   if (!reviewed.task_id || JSON.stringify(reviewed) !== JSON.stringify(run.preview)) {
     throw new Error("The frozen Run differs from this review. Review the current Run before authorizing.");

@@ -15,7 +15,7 @@ import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
 import { CasePicker } from "./CasePicker";
 import { AgentDesignSelect } from "./AgentDesignSelect";
-import { benchmarkConfiguration, compatibleExtractionRuns, usesLocalEmbeddingRetrieval, retainedOriginLabel, usesCompleteness, usesReflectorOrigin, usesRetainedWorkers } from "./run-configuration";
+import { benchmarkConfiguration, compatibleExtractionRuns, DEFAULT_JUDGE_ATTEMPTS, usesLocalEmbeddingRetrieval, retainedOriginLabel, usesCompleteness, usesReflectorOrigin, usesRetainedWorkers } from "./run-configuration";
 import { authorizeReviewedRun, freezeDraft, getRun, previewDraft, saveDraft } from "./api";
 import "../configuration/configuration.css";
 
@@ -69,8 +69,7 @@ export function DraftEditor({
     ? !origins.some(origin => origin.id === configuration.retained_run_id)
     : !configuration.retained_run_id;
   const needsOrigin = !!(isBenchmark && design?.reuse_extraction_from && originMissing);
-  const needsJudgeAllowance = isBenchmark && localEmbeddings && configuration.judge_attempt_limit == null;
-  const blockedByDesign = isBenchmark && (!designAvailable || needsOrigin || needsJudgeAllowance);
+  const blockedByDesign = isBenchmark && (!designAvailable || needsOrigin);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [error, setError] = useState("");
   const [freezeError, setFreezeError] = useState("");
@@ -105,11 +104,6 @@ export function DraftEditor({
     setError("");
     setState("Checking draft…");
     if (blockedByDesign) {
-      if (needsJudgeAllowance && !needsOrigin) {
-        setState("Choose a semantic judgment allowance");
-        saving(false);
-        return;
-      }
       setState(needsOrigin ? `Select a ${recovery ? "verified Exact-Edge v2 origin" : reconciliation ? "verified Parallel Discovery origin" : "verified extraction origin"}` : "Choose an available Agent Design");
       saving(false);
       return;
@@ -154,7 +148,7 @@ export function DraftEditor({
       clearTimeout(timer);
       controller.abort();
     };
-  }, [configuration, id, blockedByDesign, needsJudgeAllowance, needsOrigin, reconciliation, recovery, retry]); // saved is a notification, not an input to persistence.
+  }, [configuration, id, blockedByDesign, needsOrigin, reconciliation, recovery, retry]); // saved is a notification, not an input to persistence.
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (state !== "Saved") {
@@ -182,8 +176,8 @@ export function DraftEditor({
       ...(usesLocalEmbeddingRetrieval(selected) ? {
         evaluation_mode: "semantic",
         judge_prompt_sha256: undefined,
-        ...(selected.id === configuration.agent_design_id ? {} : { judge_attempt_limit: undefined }),
       } : {}),
+      ...(selected.id === configuration.agent_design_id ? {} : { judge_attempt_limit: undefined }),
       completeness_mode: usesCompleteness(selected) ? configuration.completeness_mode ?? "search" : undefined,
       completeness_input_ids: selected.id === configuration.agent_design_id ? configuration.completeness_input_ids : undefined,
       input_mode: selected.reuse_extraction_from ? "saved" : "fresh",
@@ -280,6 +274,9 @@ export function DraftEditor({
       }
       freezeId.current = crypto.randomUUID();
       setReview(null);
+      if (configuration.judge_attempt_limit != null) {
+        setConfiguration(value => ({ ...value, judge_attempt_limit: undefined }));
+      }
       frozen(result.id, unified && !localEmbeddings);
     } catch (error) {
       setFreezeError((error as Error).message);
@@ -349,7 +346,7 @@ export function DraftEditor({
           </label>
           {configuration.evaluation_mode !== "exact_only" && <label>
             Maximum semantic judgment attempts
-            <input type="number" min={0} max={10000} disabled={busy} value={configuration.judge_attempt_limit ?? (localEmbeddings ? "" : 192)}
+            <input type="number" min={0} max={10000} disabled={busy} value={configuration.judge_attempt_limit ?? DEFAULT_JUDGE_ATTEMPTS}
               onChange={event => update({ judge_attempt_limit: event.target.value === "" ? undefined : Number(event.target.value) })} />
           </label>}
           {designAvailable && design?.reuse_extraction_from && (origins.length > 0 ? (

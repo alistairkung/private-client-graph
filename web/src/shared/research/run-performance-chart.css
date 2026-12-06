@@ -360,6 +360,16 @@
 .run-chart-comparison .chart-point[aria-pressed="true"]::before,
 .run-chart-comparison .chart-point:hover::before { visibility: visible; }
 .run-chart-comparison .chart-point span { position: relative; width: 10px; height: 10px; }
+.chart-score-range {
+  position: absolute;
+  width: 12px;
+  min-height: 2px;
+  transform: translateX(-50%);
+  background: linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat;
+  border-block: 2px solid currentColor;
+  pointer-events: none;
+}
+.run-chart-comparison .chart-point[data-score-range] > span { opacity: 0; }
 .run-chart-comparison .chart-point-value {
   position: absolute;
   transform: translate(-50%, -50%);

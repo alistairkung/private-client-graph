@@ -1,5 +1,7 @@
 import type { AgentDesignLabel, BenchmarkRoster, Capabilities, RunConfiguration, RunDetail } from "../shared/contracts";
 
+export const DEFAULT_JUDGE_ATTEMPTS = 192;
+
 export function usesRecoveryOrigin(design?: AgentDesignLabel | null) {
   return design?.id === "parallel-discovery-reflector-evidence-recovery";
 }

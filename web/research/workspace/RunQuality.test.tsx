@@ -436,6 +436,28 @@ it("shows approved score bounds and recovery warnings in the Workbench evaluatio
   expect(screen.getByText(/sealed-receipt/)).toBeVisible();
 });
 
+it("plots a held evaluation as an Evidence-Adjusted F1 range in its Experiment", async () => {
+  const run = qualityRun("held", quality);
+  run.lifecycle = "stopped";
+  run.plan.preview.proposal.evaluation_mode = "semantic";
+  const summary = scoreSummary(run.id, 0.6992, "pending");
+  const range = { lower: 0.6992, upper: 0.721, determinate: false };
+  summary.score_bounds = {
+    evidence_adjusted_f1: range, evidence_support: range,
+    proof_completion: range, multi_source_coverage: range,
+  };
+  readSummary.mockResolvedValue(summary);
+  const workspace: WorkspaceDetail = {
+    api_version: "2", id: "experiment", name: "Synthetic comparison",
+    created_at: "2026-11-27", description: null, hypothesis: null,
+    draft: { revision: 0, configuration: run.plan.preview.proposal, copied_from_run: null },
+    run_ids: [run.id], metadata_available: true, read_only_import: false,
+  };
+  render(<RunChart workspace={workspace} runs={[run]} selected={run.id} select={vi.fn()} />);
+  const chart = await screen.findByRole("figure", { name: "Evidence-Adjusted F1" });
+  expect(within(chart).getByRole("button", { name: /69\.92%–72\.10%, pending,.*Evaluation pending/ })).toBeVisible();
+});
+
 it("shows paired score-delta bounds when compatible reliability reports contain unresolved judgments", async () => {
   const left = scoreSummary("left", 0.7);
   const right = scoreSummary("right", 0.72, "complete_with_failures");
@@ -553,4 +575,21 @@ it("reports partial cost coverage separately from complete cost points", async (
   expect(cells("Run 3")).toEqual(["USD 0.0190 · Reference rates", "1", "1", "Unavailable"]);
   expect(cells("Run 4")).toEqual(["USD 0.1813 · Graph stages at sealed reference rates", "1", "1", "USD 0.5033"]);
   expect(table.queryByRole("row", { name: /Run 1/ })).not.toBeInTheDocument();
+});
+
+it("plots verified pipeline timing and selects the Run from a latency point", async () => {
+  const first = qualityRun("first", quality, { live: true });
+  const second = qualityRun("second", quality, { live: true });
+  first.pipeline_usage!.full_pipeline_seconds = 123;
+  readSummary.mockImplementation(async id => scoreSummary(id, 0.82));
+  const select = vi.fn();
+  render(<RunChart workspace={{ name: "Showcase", run_ids: [first.id, second.id] } as WorkspaceDetail}
+    runs={[first, second]} selected={second.id} select={select} published />);
+  fireEvent.click(await screen.findByRole("tab", { name: "Vs Latency" }));
+  const plot = within(screen.getByRole("figure", { name: "Evidence-Adjusted F1" }));
+  const point = await plot.findByRole("button", { name: /Run 1.*82\.00%/ });
+  expect(plot.getAllByRole("button")).toEqual([point]);
+  expect(plot.getByText("Full pipeline time (seconds)")).toBeVisible();
+  fireEvent.click(point);
+  expect(select).toHaveBeenCalledWith(first.id);
 });

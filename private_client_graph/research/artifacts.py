@@ -441,10 +441,15 @@ class Bundle:
             raise BudgetExceeded('Task call allowance exhausted; obtain approval before more calls')
 
     def complete(self, attempt_id: str, observation: dict[str, Any]) -> None:
-        if not (self.path / 'attempts' / f'{_safe_id(attempt_id)}.started.json').exists():
+        started = self.path / 'attempts' / f'{_safe_id(attempt_id)}.started.json'
+        if not started.exists():
             raise ValueError('Cannot finish an unreserved attempt')
-        write_json_once(self.path / 'attempts' / f'{attempt_id}.finished.json',
+        finished = self.path / 'attempts' / f'{attempt_id}.finished.json'
+        write_json_once(finished,
                         {**observation, 'attempt_id': attempt_id, 'finished_at': utc_now()})
+        from .rolling_funding import settle_funding
+
+        settle_funding(self, json.loads(started.read_bytes()), finished)
         if isinstance(self.plan, (RunPlan, RetainedGraphPlan)) and not attempt_id.startswith('evidence-'):
             from .live_accounting import require_graph_usage_within_approval
             require_graph_usage_within_approval(self.plan, observation)

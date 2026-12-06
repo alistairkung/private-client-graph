@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from private_client_graph.research.demo import recorded_response
-from private_client_graph.research.artifacts import Bundle, checksum, write_json_once
+from private_client_graph.research.artifacts import BudgetExceeded, Bundle, checksum, write_json_once
 from private_client_graph.research.benchmark_v4_run import graph_stage_complete
 from private_client_graph.research.retained_graph_plan import RetainedGraphPlan
 from private_client_graph.research.run_plan import RunPlan
@@ -18,14 +18,28 @@ from .tracing import workbench_tracing
 
 
 def run(root: Path, identity: str, invocation: str, parent: int) -> None:
-    bundle, plan = open_executable(root, identity)
+    path = root / identity
+    request = path / 'commands' / f'{invocation}.json'
+    command = json.loads(request.read_text()) if request.is_file() else {}
+    if 'additional_judging' in command:
+        bundle = Bundle.open(path)
+    else:
+        bundle, plan = open_executable(root, identity)
     def should_stop() -> bool:
         return (bundle.path / 'stops' / f'{invocation}.json').exists() or os.getppid() != parent
     try:
-        if isinstance(bundle.plan, RetainedGraphPlan):
+        if 'additional_judging' in command:
+            from .judging_recovery import execute_additional_judging
+
+            evaluation = execute_additional_judging(root, identity, command, should_stop)
+            state, message = (_evaluation_outcome(evaluation) if evaluation is not None
+                              else ('stopped', 'Additional judging paused before the next attempt.'))
+        elif isinstance(bundle.plan, RetainedGraphPlan):
             state, message = _execute_hybrid(root, bundle, invocation, should_stop)
         else:
             state, message = _execute_standard(root, bundle, invocation, plan.preview.invocation_cap, should_stop)
+    except BudgetExceeded as error:
+        state, message = 'stopped', str(error)
     except Exception as error:
         state, message = 'failed', f'Execution stopped: {type(error).__name__}. Inspect retained artifacts.'
     _finish(root, bundle, state, message, invocation)
@@ -126,7 +140,10 @@ def _evaluate_evidence(root: Path, bundle: Bundle, invocation: str, should_stop:
                max_usd=stage.judge_max_usd, run=bundle, donors=donors)
     if not execute_for_run(bundle, directory, api_key=os.getenv('DEEPSEEK_API_KEY', ''), should_stop=should_stop):
         return 'stopped', 'Evidence assessment paused before the next attempt.'
-    evaluation = report(directory)
+    return _evaluation_outcome(report(directory))
+
+
+def _evaluation_outcome(evaluation: dict) -> tuple[str, str]:
     if evaluation.get('evaluation_hold'):
         return 'stopped', evaluation['evaluation_hold']['reason']
     state = evaluation['state']

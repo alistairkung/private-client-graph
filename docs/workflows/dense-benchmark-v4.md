@@ -31,7 +31,7 @@ distribution records differ.
 
 ## Prepare each frozen Run
 
-Select **Dense Hybrid Reconciliation** over the agreed retained Discovery origin in the existing Benchmark v4 Experiment. Enter an explicit semantic attempt allowance. Freeze the Run and inspect the exact plan before choosing **Authorize and Run** on the frozen Run. Complete Arm A first so Arm B can reuse compatible sealed judgments. The Workbench's combined grant independently bounds graph and semantic stages and consumes authority through the shared task ledger.
+Select **Dense Hybrid Reconciliation** over the agreed retained Discovery origin in the existing Benchmark v4 Experiment. The Workbench defaults to 192 new semantic judgment attempts. Review or edit that allowance, freeze the Run, and inspect the exact plan before choosing **Authorize and Run** on the frozen Run. Complete Arm A first so Arm B can reuse compatible sealed judgments. The Workbench's combined grant independently bounds graph and semantic stages and consumes authority through the shared task ledger.
 
 Use the approved sealed baseline directory and BM25 characterization projection to produce the provider-free review. Inspect the exact plan and request commitments, complete offline replay, reservation ceilings and historical-usage expenditure scenarios before any live authorization. The review command invokes local inference and reads existing receipts. It cannot grant authority or send an inference or judge request to a provider.
 
@@ -42,7 +42,7 @@ uv run --no-sync python -m private_client_graph.workbench.dense_experiment \
   review /absolute/private/workbench/frozen-run
 ```
 
-If novel semantic requests exceed the approved ceiling, the existing evaluator holds the entire payable inventory and exposes unresolved bounds. The existing overflow workflow requires separate approval. Keep the original Run, Workbench task ledger, verified model assets and runtime together for exact replay.
+If novel semantic requests exceed the approved ceiling, the evaluator holds the entire payable inventory and exposes unresolved bounds. Open **Review additional judging** on the Run page to review the exact outstanding assessment and approve it against the retained graphs. Keep the original Run, assessment task ledgers, verified model assets and runtime together for exact replay.
 
 ## Characterize the paired Runs
 
