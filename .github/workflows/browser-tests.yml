@@ -111,6 +111,9 @@ jobs:
             *) exit 2 ;;
           esac
           npx playwright test --config "$config" --reporter=line,json "${files[@]}"
+      - name: Inject an advisory failure for this disposable probe
+        if: inputs.suite == 'application-other'
+        run: exit 1
       - uses: actions/upload-artifact@v4
         if: inputs.suite == 'research-benchmark-lifecycle'
         with:
