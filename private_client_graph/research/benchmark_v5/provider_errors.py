@@ -24,7 +24,7 @@ _PROVIDER_NAMES = frozenset({'deepinfra', 'openai', 'anthropic', 'google ai stud
 _NON_TRANSIENT_LIMIT = re.compile(r'quota|bill(?:ing|ed)|spend|credits?|balance|payment|daily|monthly|'
                                   r'insufficient|hard.limit|permission|access.denied|rate.limit.*(?:day|month)')
 _CASE_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions'
-_GENERATION_EVIDENCE = re.compile(r'(?i)\b(?:gen-|chatcmpl-)[\w-]+|"usage"\s*:|"generation_id"\s*:')
+_GENERATION_EVIDENCE = re.compile(r'(?i)\b(?:gen-|chatcmpl-)[\w-]+|"(?:choices|usage|generation_id)"\s*:')
 MAX_RATE_LIMIT_DELAY = 60
 
 

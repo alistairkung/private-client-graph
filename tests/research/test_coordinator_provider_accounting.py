@@ -186,7 +186,8 @@ def test_cancel_during_rate_limit_wait_prevents_retry_dispatch(tmp_path, monkeyp
 
 
 @pytest.mark.parametrize('raw', ['Account quota exhausted', {'status': 'ambiguous'},
-                                  '{"id": "gen-uncertain", "usage": {"completion_tokens": 1}}'])
+                                  '{"id": "gen-uncertain", "usage": {"completion_tokens": 1}}',
+                                  '{"choices": [{"message": {"content": "draft"}}]}'])
 def test_upstream_error_metadata_can_preclude_a_429_retry(tmp_path, monkeypatch, raw):
     root = tmp_path / 'study'
     plan = approval(root, provider_limits={'deepseek': 35, 'openrouter': 16}, max_usd=51)
@@ -361,7 +362,10 @@ def test_staged_draft_calls_cannot_spend_the_independent_qualification_hold(tmp_
 
     transport = UnresolvedDraft()
     outcome = continue_case(root, identity, transport)
-    assert outcome.disposition == 'limits_reached'
+    assert outcome.disposition == ('failed' if throttled else 'limits_reached')
+    if throttled:
+        assert outcome.reason == 'Provider HTTP 429'
+        assert not any(slot.startswith('rate-retry-') for slot in outcome.receipt_digests)
     assert outcome.attempts == transport.calls == 3
     assert verify_case(root, identity) == outcome
 
