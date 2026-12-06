@@ -276,8 +276,11 @@ export function Workspace({
   const liveStatus = executionProgress?.plan.id === activeProgressId ? executionProgress : undefined;
   const candidate = progressRun ?? run;
   const completedAssessment = candidate && assessments.reads.get(candidate.id);
-  const verifying = editCapabilities && candidate?.lifecycle === "complete" && hasUnifiedEvaluation(candidate) &&
-    !completedAssessment?.summary && !completedAssessment?.error ? candidate : undefined;
+  const awaitingRetainedRun = trackedRunId && !progressRun && workspace?.run_ids.includes(trackedRunId) &&
+    !failures.has(trackedRunId) ? trackedRunId : undefined;
+  const awaitingAssessment = candidate?.lifecycle === "complete" && hasUnifiedEvaluation(candidate) &&
+    !completedAssessment?.summary && !completedAssessment?.error ? candidate.id : undefined;
+  const verifying = editCapabilities && (awaitingRetainedRun ?? awaitingAssessment);
   const runActivity = activeProgressId ? (editCapabilities && activeProgressRun && !liveStatus
     ? renderExecution(activeProgressRun, true)
     : <WorkbenchRunActivity key={activeProgressId} number={runNumber(activeProgressId)}
@@ -287,8 +290,8 @@ export function Workspace({
         assessing={!liveStatus && !!activeProgressRun && hasUnifiedEvaluation(activeProgressRun) && activeProgressRun.benchmark_v4?.state === "complete"}
         assessment={assessments.reads.get(activeProgressId)}
         executionStatus={liveStatus}
-        delayed={delayed && !liveStatus} />) : verifying && <WorkbenchRunActivity key={verifying.id}
-        number={runNumber(verifying.id)} lifecycle={verifying.lifecycle} assessing verifying delayed={delayed} />;
+        delayed={delayed && !liveStatus} />) : verifying && <WorkbenchRunActivity key={verifying}
+        number={runNumber(verifying)} lifecycle="complete" assessing verifying delayed={delayed} />;
   const needsExecutionControls = (item: RunDetail) =>
     item.id !== activeProgressId && (["frozen", "stopped", "interrupted", "failed"].includes(item.lifecycle) || item.can_archive);
   const executionControls = [...new Set([...topExecutionRuns, run].filter((item): item is RunDetail => !!item && !!needsExecutionControls(item)))];

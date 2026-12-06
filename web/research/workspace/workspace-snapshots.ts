@@ -47,7 +47,7 @@ export async function readActiveRun(
   const retrieval = usesRetrieval(retained?.agent_design);
   if (!retained || retrieval) {
     const status = await readProgress();
-    if (!status || retrieval || usesRetrieval(status.plan.preview.agent_design)) return;
+    if (retrieval || usesRetrieval(status?.plan.preview.agent_design) || signal.aborted) return;
   }
 
   try {

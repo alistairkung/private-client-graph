@@ -51,3 +51,11 @@ it("observes retrieval progress without taking the full inspection lock", async 
   expect(showProgress).toHaveBeenCalledWith(status);
   expect(getRun).not.toHaveBeenCalled();
 });
+
+it("loads the active Run where the native execution endpoint is unavailable", async () => {
+  vi.mocked(progress).mockRejectedValueOnce(new Error("Execution endpoint unavailable"));
+  const run = snapshot("active", "running", "active-digest");
+  vi.mocked(getRun).mockResolvedValueOnce(run);
+  const signal = new AbortController().signal;
+  await expect(readActiveRun("workspace", run.id, undefined, signal, vi.fn())).resolves.toBe(run);
+});
