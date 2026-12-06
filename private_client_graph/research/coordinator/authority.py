@@ -978,9 +978,13 @@ def _verify_provider_settlement(root: Path, ledger: Path, key: str, hold: dict, 
             profile = (standalone.request.coding_profile if standalone is not None
                        else study.coding_profile if study is not None else None)
             if study is not None and study.collaboration is not None:
-                from .rsi_implementation import verified_coding_charge
+                base = ledger / 'coordinator'
+                if not rows and not (base / key / 'request.json').exists():
+                    expected = Budget()
+                else:
+                    from .rsi_implementation import verified_coding_charge
 
-                expected = verified_coding_charge(root, ledger / 'coordinator', plan, key)
+                    expected = verified_coding_charge(root, base, plan, key)
             else:
                 expected = implementation_budget(len(rows), profile)
         if used != expected:
