@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { LocaleProvider } from "../../shared/locale";
@@ -57,5 +57,19 @@ test.each([
   expect(screen.getByText(result, { exact: true })).toBeVisible();
   expect(screen.getByText(disposition, { exact: true })).toBeVisible();
   expect(screen.getAllByText(stop, { exact: true }).length).toBeGreaterThan(0);
+  expect(screen.queryByText("Receiving live updates", { exact: true })).toBeNull();
+});
+
+test("starter discovery archive preserves separate comparators and scientific dispositions", () => {
+  openObservatory("/rsi-observatory#starter-discovery-opencode");
+  expect(screen.getByText("Recorded campaign", { exact: true })).toBeVisible();
+  expect(screen.getByText("Sealed starter retained", { exact: true })).toBeVisible();
+  const trajectory = within(screen.getByRole("region", { name: "Scientific trajectory" }));
+  expect(trajectory.getByText("Supported", { exact: true })).toBeVisible();
+  expect(trajectory.getByText("Refuted", { exact: true })).toBeVisible();
+  expect(trajectory.getAllByText("Untested", { exact: true })).toHaveLength(2);
+  expect(trajectory.getByText("34 fixed development Cases compared with the sealed starter")).toBeVisible();
+  expect(trajectory.getByText("34 fixed development Cases compared with the Round 2 candidate")).toBeVisible();
+  expect(trajectory.getAllByText("0.0174", { exact: true })).toHaveLength(3);
   expect(screen.queryByText("Receiving live updates", { exact: true })).toBeNull();
 });

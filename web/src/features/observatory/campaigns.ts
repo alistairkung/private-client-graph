@@ -1,4 +1,5 @@
 import { advisoryReadinessCampaigns } from "./advisoryReadiness";
+import { starterDiscoveryCampaign } from "./starterDiscovery";
 
 export const roles = {
   coordinator: "Coordinator",
@@ -93,6 +94,7 @@ export const campaigns: Campaign[] = [
         detail: "No candidate was admitted, so no paired treatment score exists. The baseline remained incumbent." },
     ],
   },
+  starterDiscoveryCampaign,
   ...advisoryReadinessCampaigns,
   {
     id: "paired-prompt", title: "The prompt change that lost relationships",

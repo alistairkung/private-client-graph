@@ -15,6 +15,11 @@ Evaluation and an independently rejected second implementation.
 refuted paired Evaluation and a wallet stop before the second commitment.
 The archive presents each treatment against its own comparator.
 
+The [OpenCode starter discovery archive](https://rsi-observatory-production.up.railway.app/rsi-observatory#starter-discovery-opencode)
+records four commitments and two paired Evaluations. The second round compares
+with the sealed starter. The third round compares with the second-round
+candidate. The sealed starter remained incumbent.
+
 The full campaign accounting archive and evaluation records remain local.
 The receipt estimate values reported provider usage. Conservative ledger charges
 include settlement at authority bounds when applicable. Remaining execution
