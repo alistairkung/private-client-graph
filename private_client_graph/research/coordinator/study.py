@@ -38,6 +38,7 @@ from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.research.semantic_evidence.assessment import Judge
 
 from .authority import (
+    CHECKPOINT_JUDGMENTS_PER_ARM,
     RSI_IMPLEMENTATION, Budget, CapacityError, Design, ProviderLimits, StudyPlan, available, dispatch_deadline, study_implementation_budget,
     native_operation_identity, open_grant, provider_available, reserve_capacity, settle_capacity, settle_case_capacity,
     study_ledger, verify_capacity,
@@ -47,7 +48,7 @@ from .outcomes import round_result, round_summary
 from .rsi_confirmed import CandidateDiffReview, confirmed_round, require_candidate_review
 from .rsi_contracts import ImplementationAdmission, PromoteCandidate, RsiAdmissionRequest, RsiImplementationDispatch
 from .standalone_completion import ControlRecovery, EnrolledCase
-from .standalone_execution import research_result, retained_round, verify_independent_review
+from .standalone_execution import research_result, reviewed_round
 from .tool_feedback import ToolValidationError
 from .rsi_implementation import (
     RfiHandler,
@@ -107,10 +108,16 @@ class Study:
         self.rsi_graphs = rsi_graphs
         self.pending: dict[str, Future[CaseResult]] = {}
 
+    @property
+    def owner_cancelled(self) -> bool:
+        delegation = self.plan.spec.overnight
+        return ((self.directory / 'cancel.json').exists()
+                or delegation is not None and (delegation.root / 'cancel.json').exists())
+
     def check_dispatch(self) -> None:
         if (self.directory.parent / 'v5-tool-integrity-stop.json').exists():
             raise JournalIntegrityError('Native Case Generation recorded a shared integrity stop')
-        if (self.directory / 'cancel.json').exists():
+        if self.owner_cancelled:
             raise CapacityError('The owner cancelled the study')
         if datetime.now(timezone.utc) >= self.deadline:
             raise CapacityError('The study deadline has passed')
@@ -219,7 +226,7 @@ class Study:
         if profile is None or (self.directory / 'terminal.json').exists():
             return
         self.check_dispatch()
-        plan = retained_round()
+        plan = self.standalone_round
         self._commit_round(plan)
         if self.standalone_completion is not None:
             carried, _ = self.standalone_completion
@@ -242,6 +249,10 @@ class Study:
             put_record(self.root / 'v5-admissions' / f'{result.case_id}.json', result.admission.model_dump(mode='json'))
             put_record(directory / 'cases' / f'{prior.original_slot}.json', record)
             self._retain_completed_case(Slot(round_id=plan.round_id, slot=prior.original_slot), record, result)
+
+    @cached_property
+    def standalone_round(self) -> RoundPlan:
+        return self.plan.standalone_round()
 
     @cached_property
     def standalone_completion(self) -> tuple[tuple[EnrolledCase, ...], ControlRecovery] | None:
@@ -285,7 +296,7 @@ class Study:
                          for control in (False, True)}
         if round_plan.exploratory or cohort_counts != {False: 2, True: 2}:
             raise ValueError('Precommit two mechanism histories and two comparable control histories')
-        if round_plan.judge_calls > 12 or round_plan.run_seconds > 1800:
+        if round_plan.judge_calls > CHECKPOINT_JUDGMENTS_PER_ARM or round_plan.run_seconds > 1800:
             raise ValueError('The planned Evaluation allows at most twelve judge calls and thirty minutes per arm')
         if not round_plan.guardrails.minimum_false_positive_removals:
             raise ValueError('A benefit claim needs a precommitted correct false-positive removal requirement')
@@ -524,8 +535,8 @@ class Study:
         result['precommitment'] = value_digest(plan.model_dump(mode='json'))
         result['cohorts'] = _cohort_membership(directory)
         result['commissioning'] = _commissioning(directory)
-        if self.plan.spec.standalone_execution:
-            result['scientific_result'] = research_result(self.root, result, plan)
+        if profile := self.plan.spec.standalone_execution:
+            result['scientific_result'] = research_result(self.root, result, plan, profile)
         put_record(directory / 'result.json', result)
         return round_summary(result)
 
@@ -1212,7 +1223,7 @@ def study_status(root: Path) -> dict[str, Any]:
             'profile': plan.spec.standalone_execution.profile,
             'precommitment': plan.spec.standalone_execution.precommitment,
             'remaining_by_provider': providers.model_dump(mode='json') if providers else None,
-            'research_verdict': next((read_record(path)['scientific_result']['verdict']
+            'research_verdict': next((read_record(path)['scientific_result'].get('verdict')
                                       for path in (directory / 'rounds').glob('*/result.json')), None),
         }
     if plan.spec.precommitment and (directory / 'precommitment.json').is_file():
@@ -1250,7 +1261,7 @@ def reconcile_interrupted_submissions(root: Path, plan: StudyPlan) -> None:
     if not plan.spec.standalone_execution:
         return
     coordinator = study_directory(root)
-    directory = coordinator / 'rounds' / retained_round().round_id
+    directory = coordinator / 'rounds' / plan.standalone_round().round_id
     for path in (directory / 'submission-intents').glob('*.json'):
         intent = read_record(path)
         kind, label, record = intent['kind'], intent['label'], intent['binding']
@@ -1520,9 +1531,10 @@ def verify_study(root: Path) -> dict:
     imported = None
     completion = None
     if grant.spec.standalone_execution:
-        verify_independent_review(grant.spec.standalone_execution)
-        standalone_round = retained_round()
         profile = grant.spec.standalone_execution
+        standalone_round = reviewed_round(profile)
+        if standalone_round != grant.standalone_round():
+            raise JournalIntegrityError('Replayed admission differs from the frozen study grant')
         imported = profile.retained_case
         completion = profile.completion.verify() if profile.completion else None
         expected_admissions = ({item.binding.admission.case_id: item.binding.admission for item in completion[0]}
@@ -1611,8 +1623,8 @@ def verify_study(root: Path) -> dict:
                 result['precommitment'] = value_digest(plan.model_dump(mode='json'))
                 result['cohorts'] = _cohort_membership(path)
                 result['commissioning'] = _commissioning(path)
-                if standalone:
-                    result['scientific_result'] = research_result(root, result, plan)
+                if execution := grant.spec.standalone_execution:
+                    result['scientific_result'] = research_result(root, result, plan, execution)
             else:
                 result = _rsi_result(root, path, grant, plan, snapshot.digest,
                                      retained['baseline'], retained['treatment'], lineage)

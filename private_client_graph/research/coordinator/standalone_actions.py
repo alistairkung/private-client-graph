@@ -28,9 +28,7 @@ _CITATION_GUIDANCE = ('Decide from frozen Sources and the named cohort criteria.
 
 def next_actions(study: 'Study', state: dict, *, closing: bool) -> tuple[dict, tuple[str, ...], str]:
     """Bind only the single owner-pinned round and advertise its current prerequisites."""
-    from .standalone_execution import retained_round
-
-    plan = retained_round()
+    plan = study.standalone_round
     directory = study.directory / 'rounds' / plan.round_id
     rows = _case_rows(study.root, directory)
     pending = [row['slot'] for row in rows if row['state'] == 'active']
@@ -84,7 +82,7 @@ def next_actions(study: 'Study', state: dict, *, closing: bool) -> tuple[dict, t
     if pending:
         return context, ('await_case', 'case_status', 'cancel_case'), 'Reconcile the submitted Case before advancing.'
     if ready:
-        tools = ('evaluate',) if profile.completion else ('evaluate', 'close_round')
+        tools = ('evaluate',) if profile.schedules_evaluation else ('evaluate', 'close_round')
         return context, tools, 'The roster prerequisites are met. Run or continue paired Evaluation.'
     if remaining < sum(required.values()):
         return context, ('close_round',), 'The remaining commissions cannot complete the four-history roster. Record the shortfall.'

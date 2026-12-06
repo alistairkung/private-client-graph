@@ -38,13 +38,19 @@ def test_retained_wrong_slot_trajectory_cannot_act_past_pending_eligibility():
     assert bound.evidence == case.evidence
 
 
+def _standalone_study(root, plan, *, maximum_commissions=4, decision_context=None, completion=False):
+    profile = SimpleNamespace(maximum_commissions=maximum_commissions, decision_context=decision_context,
+                              completion=completion, schedules_evaluation=completion)
+    return SimpleNamespace(root=root, directory=root, standalone_round=plan, first_control_recovery=lambda _: None,
+                           plan=SimpleNamespace(spec=SimpleNamespace(standalone_execution=profile)))
+
+
 def test_multiple_pending_cases_require_a_current_explicit_selection(tmp_path):
     plan = retained_round()
     directory = tmp_path / 'rounds' / plan.round_id
     for slot, case, cohort in (('first', 'f1', plan.cohorts[0].name), ('second', 's2', plan.cohorts[1].name)):
         put_record(directory / 'cases' / f'{slot}.json', {'case_id': case, 'request': {'cohort': cohort}})
-    study = SimpleNamespace(root=tmp_path, directory=tmp_path,
-        plan=SimpleNamespace(spec=SimpleNamespace(standalone_execution=SimpleNamespace(maximum_commissions=4, completion=None, decision_context=None))))
+    study = _standalone_study(tmp_path, plan)
     state = {'open_rounds': [plan.round_id]}
     projection, names, _ = next_actions(study, state, closing=False)
     assert names == ('await_case', 'case_status', 'cancel_case')
@@ -124,11 +130,7 @@ def test_full_documents_use_only_remaining_serialized_allowance(tmp_path, monkey
 def test_only_achievable_operations_offered_after_parent_failure_and_closure(tmp_path):
     plan = retained_round()
     directory = tmp_path / 'rounds' / plan.round_id
-    study = SimpleNamespace(root=tmp_path, directory=tmp_path, plan=SimpleNamespace(
-        spec=SimpleNamespace(standalone_execution=SimpleNamespace(
-            maximum_commissions=4, completion=None, decision_context='pcg-standalone-decision-context-v1',
-        )),
-    ))
+    study = _standalone_study(tmp_path, plan, decision_context='pcg-standalone-decision-context-v1')
     put_record(directory / 'baseline-run.json', {'run_id': 'parent'})
     put_record(directory / 'baseline-result.json', {'state': 'complete_with_failures', 'graph_state': 'incomplete'})
     state = {'open_rounds': [plan.round_id]}
@@ -154,9 +156,8 @@ def test_completion_offers_fresh_control_after_recovery_failure(tmp_path, monkey
     control = plan.cohorts[-1].name
     rows.append({'slot': 'commission_01', 'state': 'settled', 'cohort': control, 'retained': False})
     monkeypatch.setattr('private_client_graph.research.coordinator.standalone_actions._case_rows', lambda *_: rows)
-    profile = SimpleNamespace(maximum_commissions=3, completion=True, decision_context='pcg-standalone-decision-context-v1')
-    study = SimpleNamespace(root=tmp_path, directory=tmp_path, first_control_recovery=lambda _: None,
-                            plan=SimpleNamespace(spec=SimpleNamespace(standalone_execution=profile)))
+    study = _standalone_study(tmp_path, plan, maximum_commissions=3, completion=True,
+                              decision_context='pcg-standalone-decision-context-v1')
     decision, names, feedback = next_actions(study, {'open_rounds': [plan.round_id]}, closing=False)
     assert names == ('commission', 'close_round')
     assert 'fresh history' in feedback

@@ -22,7 +22,7 @@ from private_client_graph.research.benchmark_v5.snapshot import verify_snapshot
 from private_client_graph.research.benchmark_v5.storage import locked, read_record
 from private_client_graph.research.coordinator import agent as coordinator_agent, study as coordinator_study
 from private_client_graph.research.coordinator.__main__ import _dispatch
-from private_client_graph.research.coordinator.authority import REPOSITORY, StudySpec, authorize_study, preview_study
+from private_client_graph.research.coordinator.authority import REPOSITORY, StudySpec, authorize_study, open_grant, preview_study
 from private_client_graph.research.coordinator.standalone_completion import _recovery
 from private_client_graph.research.coordinator.standalone_execution import retained_round
 from private_client_graph.research.coordinator.study import study_directory
@@ -493,10 +493,10 @@ def _exercise_retained_cli(tmp_path, monkeypatch, semantic, carry, complete, run
             'administrative': Counter({name: reasoning[name] for name in names})}
 
 
-def _run_with_interrupted_publications(root, monkeypatch):
+def _run_with_interrupted_publications(root, monkeypatch, *, fresh_cases=1):
     put_record = coordinator_study.put_record
     put_turn = coordinator_agent.put_record
-    round_id = retained_round().round_id
+    round_id = open_grant(root)[0].standalone_round().round_id
     before = {'case binding', 'snapshot.json', 'baseline-run.json', 'treatment-run.json'}
     after = {'Case settlement', 'baseline-result.json', 'treatment-result.json', 'result.json', 'finish outcome'}
     pauses = []
@@ -547,13 +547,13 @@ def _run_with_interrupted_publications(root, monkeypatch):
     assert not before and not after
     assert len(pauses) == 9
     assert status['workflow']['checkpoint']['state'] == 'idle'
-    assert len(new_cases()) == 1
+    assert len(new_cases()) == fresh_cases
     return status
 
 
 def _cancel_unpublished_submission(root, monkeypatch, submission, events, case_stages):
     put_record = coordinator_study.put_record
-    round_id = retained_round().round_id
+    round_id = open_grant(root)[0].standalone_round().round_id
     interrupted = False
     owner_cancelled = Event()
 
