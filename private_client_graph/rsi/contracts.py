@@ -92,7 +92,10 @@ CodingHarness = Literal['opencode', 'deep-agents']
 ResearchMode = Literal['architecture-optimization-v1', 'architecture-discovery-v1']
 DISCOVERY_CODING_GUIDANCE = (
     'Use README.md and the sealed product, domain and Evaluation briefing in docs/research-brief.md, '
-    'docs/domain.md and docs/evaluation.md. Work from the committed intervention and the public application contract. '
+    'docs/domain.md and docs/evaluation.md. Build an effective agentic AI application within the committed '
+    'intervention and the public application contract. The application can use DeepSeek Flash through its injected '
+    'model client, independently of the model used for coding. Read README.md for the authorized interface. '
+    'Choose model workflows and deterministic components appropriate to the task and verify their behaviour. '
     'Develop and verify a plan proportionate to the work. Use an RFI when an architectural finding requires a decision.'
 )
 FRONTIER_CODING_MODEL = 'anthropic/claude-opus-5.5'

@@ -10,7 +10,7 @@ from private_client_graph.rsi.contracts import FRONTIER_CODING_MODEL, Implementa
 from private_client_graph.rsi.deepseek_relay import constrained_request
 from private_client_graph.rsi.live_authority import allowance
 from private_client_graph.rsi.openrouter_coding import routed_usage
-from private_client_graph.rsi.opencode import _configuration, _stream, run_opencode
+from private_client_graph.rsi.opencode import _configuration, _prompt, _stream, run_opencode
 from private_client_graph.rsi.sandbox import isolated, resolve_image
 
 from test_boundaries import _repository
@@ -40,6 +40,21 @@ def routed_stream(message, index=0, *, provider='Anthropic', cost=0.000772, reas
                               'prompt_tokens_details': {'cached_tokens': 10, 'cache_write_tokens': 10}}
         frames.append('data: ' + json.dumps(frame))
     return ('\n\n'.join([*frames, 'data: [DONE]']) + '\n\n').encode()
+
+
+def test_discovery_application_model_guidance_is_independent_of_opencode_coding_model():
+    model_prompts = []
+    for model in ('deepseek-v4-pro', FRONTIER_CODING_MODEL):
+        request = ImplementationRequest(parent='a' * 40, intervention='Implement the agreed capability.',
+            acceptance=('Preserve the public application contract.',), model=f'rsi/{model}', coding_profile='native-v1', coding_request_limit=120,
+            research_feedback=True, expanded_context=True, research_mode='architecture-discovery-v1',
+            resources={'seconds': 40, 'substituted_calls': 0})
+        prompt = _prompt(request)
+        assert 'agentic AI application' in prompt and 'DeepSeek Flash' in prompt
+        assert 'authorized interface' in prompt and 'README.md' in prompt
+        assert 'agentic AI application' not in _prompt(request.model_copy(update={'research_mode': None}))
+        model_prompts.append(prompt)
+    assert model_prompts[0] == model_prompts[1]
 
 
 def test_frozen_route_overrides_candidate_provider_and_retains_signed_reasoning():

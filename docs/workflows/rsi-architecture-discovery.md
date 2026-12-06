@@ -14,6 +14,12 @@ are part of the native grant.
 | Intervention Designer | Propose a falsifiable development contrast. | Also develop coherent foundational contrasts with observable acceptance and optional milestones. |
 | Coding agent | Faithfully implement and verify the locked specification. | Also use the sealed domain material while planning a proportionate foundational change or later refinement. |
 
+Discovery aims to build an effective agentic AI application. The application
+can use DeepSeek Flash via the authorized model client, with the same runtime
+capabilities regardless of which coding model implements it. Researchers decide
+how to use AI workflows and deterministic components and justify complexity with
+independent Evaluation.
+
 Every principal role receives the concise, verified discovery briefing.
 Research roles can read the full documents through the existing evidence
 tool when role capacity permits, with a completion opportunity retained.
@@ -30,9 +36,11 @@ records. The roadmap is a bounded view with no authority over selection.
 The original scientific, review, admission and Evaluation contracts govern
 which experiments are valid.
 
-The immutable [starter-v2 release](https://github.com/alistairkung/private-client-graph-starter/releases/tag/starter-v2)
-pins commit `180715d39eaeb54dc436aac6ede8b6bebaa096d4` and tree
-`ce3847f87b994738095e3b76c020a96273be0f4a`. Fetch only the pinned root into a
+The immutable [starter-v3 release](https://github.com/alistairkung/private-client-graph-starter/releases/tag/starter-v3)
+pins commit `909906f86fabd65eabf9c6fd9d171240e43b80a1` and tree
+`de205c8e67b9a5abd3274f169b1170668e745698`. Fetch only the pinned root into a
 fresh campaign checkout and remove remote access. Require a clean worktree,
 a self-contained root commit and no unreachable objects. The earlier
-starter-v1 release remains available for historical reproduction.
+starter-v1 and starter-v2 releases remain available for historical reproduction.
+Replay historical grants from their pinned trusted execution revision, which
+reconstructs the prompts approved for that campaign.

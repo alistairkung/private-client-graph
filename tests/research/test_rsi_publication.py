@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from private_client_graph.research.coordinator.rsi_publication import Publication, PublicationPrivacy
+from private_client_graph.research.coordinator.rsi_publication import Campaign, Publication, PublicationPrivacy
 from tools.publish_rsi_research import GitHubPublication, PublicationError, _owner_environment
 
 
@@ -33,6 +33,31 @@ class _Remote(GitHubPublication):
         self.updated += 1
         self.pr['body'] = payload['body']
         return self.pr
+
+
+@pytest.mark.parametrize(('starting_commit', 'architecture', 'allowed'), [
+    ('909906f86fabd65eabf9c6fd9d171240e43b80a1', 'owner-sealed-v1', True),
+    ('909906f86fabd65eabf9c6fd9d171240e43b80a1', None, False),
+    ('180715d39eaeb54dc436aac6ede8b6bebaa096d4', 'owner-sealed-v1', True),
+    ('0' * 40, 'owner-sealed-v1', False),
+])
+def test_sealed_starter_publication_routes_to_the_private_application_repository(
+    tmp_path, monkeypatch, starting_commit, architecture, allowed,
+):
+    from private_client_graph.research.coordinator import rsi_publication
+    from private_client_graph.research.retained_inputs import value_digest
+
+    plan = {'revision': 'trusted', 'spec': {'rsi_study': {
+        'baseline': starting_commit, 'starting_architecture': architecture, 'repository': str(tmp_path / 'app'),
+        'live': {'campaign': {'root': str(tmp_path)}},
+    }}}
+    monkeypatch.setattr(rsi_publication, 'read_task', lambda root: {'ledger': str(root)})
+    monkeypatch.setattr(rsi_publication, 'read_record', lambda path: {'plan': plan, 'digest': value_digest(plan)})
+    if allowed:
+        assert Campaign.capture(tmp_path).repository == 'alistairkung/private-client-graph-starter'
+    else:
+        with pytest.raises(ValueError, match='No private publication repository'):
+            Campaign.capture(tmp_path)
 
 
 def test_retry_recovers_existing_draft_and_updates_evaluation():
@@ -67,11 +92,13 @@ def test_privacy_filter_excludes_case_references_and_secrets():
 def test_provider_credentials_do_not_enter_owner_git_transport(monkeypatch):
     monkeypatch.setenv('DEEPSEEK_API_KEY', 'secret')
     monkeypatch.setenv('OPENROUTER_API_KEY', 'secret')
+    monkeypatch.setenv('OPEN_ROUTER_SECRET_KEY', 'secret')
     monkeypatch.setenv('ANTHROPIC_API_KEY', 'secret')
     monkeypatch.setenv('GIT_CONFIG_COUNT', '1')
     monkeypatch.setenv('GH_TOKEN', 'authorized-owner')
     env = _owner_environment()
-    assert not {'DEEPSEEK_API_KEY', 'OPENROUTER_API_KEY', 'ANTHROPIC_API_KEY', 'GIT_CONFIG_COUNT'} & env.keys()
+    assert not {'DEEPSEEK_API_KEY', 'OPENROUTER_API_KEY', 'OPEN_ROUTER_SECRET_KEY',
+                'ANTHROPIC_API_KEY', 'GIT_CONFIG_COUNT'} & env.keys()
     assert env['GH_TOKEN'] == 'authorized-owner'
 
 

@@ -166,16 +166,19 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
             assert payload['domain_briefing'] == briefing
             assert payload['sealed_domain_documents'] == DOCUMENTS
             assert 'foundational capabilities' in data['messages'][0]['content']
+            assert 'agentic AI application' in data['messages'][0]['content']
+            assert 'DeepSeek Flash' in data['messages'][0]['content']
             if phase not in doc_reads and 'read_team_evidence' in tools:
                 doc_reads.add(phase)
-                return call('read_team_evidence', evidence='domain-evaluation',
-                            decision_relevance='Read the independent measuring instrument.')
+                return call('read_team_evidence', evidence='domain-product',
+                            decision_relevance='Read the application objective and authorized model interface.')
             received = payload['last_tool_result']
             if received.get('tool') == 'read_team_evidence' and received['result'].get('document'):
                 handle = received['result']['evidence']
                 assert received['result']['observation']['excerpt'] == documents[DOCUMENTS[handle]]
         elif phase is not None:
             assert 'research_mode' not in payload and 'domain_briefing' not in payload
+            assert 'agentic AI application' not in data['messages'][0]['content']
         if 'decide_research' in tools and continuing:
             assert set(payload['prior_analyses']) == set(payload['prior_team_decisions']) == {'cycle-0', 'cycle-1'}
             prior = payload['last_tool_result']
