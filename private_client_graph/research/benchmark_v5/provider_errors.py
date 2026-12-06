@@ -24,6 +24,7 @@ _PROVIDER_NAMES = frozenset({'deepinfra', 'openai', 'anthropic', 'google ai stud
 _NON_TRANSIENT_LIMIT = re.compile(r'quota|bill(?:ing|ed)|spend|credits?|balance|payment|daily|monthly|'
                                   r'insufficient|hard.limit|permission|access.denied|rate.limit.*(?:day|month)')
 _CASE_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions'
+_GENERATION_EVIDENCE = re.compile(r'(?i)\b(?:gen-|chatcmpl-)[\w-]+|"usage"\s*:|"generation_id"\s*:')
 MAX_RATE_LIMIT_DELAY = 60
 
 
@@ -74,7 +75,7 @@ def http_error_diagnostics(error: httpx2.HTTPStatusError, *, observed_at: float)
         if _public_id(identifier, _REQUEST_ID, secret):
             ids[name] = identifier
     return {**diagnostic, 'body': 'json', **_error_fields(body), **_routing_fields(body),
-            **_rate_limit_fields(error, body)}
+            **_rate_limit_fields(error, body, ids)}
 
 
 def _retry_after_seconds(value: str, observed_at: float) -> int | None:
@@ -90,20 +91,21 @@ def _retry_after_seconds(value: str, observed_at: float) -> int | None:
         return None
 
 
-def _rate_limit_fields(error: httpx2.HTTPStatusError, body: dict) -> dict:
+def _rate_limit_fields(error: httpx2.HTTPStatusError, body: dict, ids: dict[str, str]) -> dict:
     if error.response.status_code != 429 or str(error.request.url) != _CASE_ENDPOINT:
         return {}
     payload = body.get('error')
     identity = body.get('id')
     if (not isinstance(payload, dict) or payload.get('code') != 429 or body.get('choices') or body.get('usage')
-            or isinstance(identity, str) and identity.startswith(('gen-', 'chatcmpl-'))):
+            or isinstance(identity, str) and _GENERATION_EVIDENCE.search(identity)
+            or any(_GENERATION_EVIDENCE.search(value) for value in ids.values())):
         return {}
     # Use the provider text only to rule out recovery. It may contain customer data.
     details = [payload.get('message')]
     metadata = payload.get('metadata')
     if isinstance(metadata, dict):
         raw = metadata.get('raw')
-        if raw is not None and not isinstance(raw, str):
+        if raw is not None and (not isinstance(raw, str) or _GENERATION_EVIDENCE.search(raw)):
             return {}
         details.extend(metadata.get(key) for key in ('raw', 'error_type', 'provider_code', 'limit_source', 'reason'))
     blocked = any(isinstance(value, str) and _NON_TRANSIENT_LIMIT.search(value.casefold()) for value in details)

@@ -4,6 +4,7 @@ import time
 from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from random import uniform
@@ -313,7 +314,8 @@ class Journal:
             record = {'response': None, 'failure': f'Provider HTTP {status}', 'authorization_failure': status in {401, 403},
                       'provider_error': diagnostics}
             delay = rate_limit_retry_delay(diagnostics)
-            if packet.stage in {'design', 'reflect'} and delay is not None:
+            # Tool-managed corrections have a tighter per-stage allowance.
+            if (slot == 'design' or packet.stage == 'reflect') and delay is not None:
                 record['retry_not_before'] = observed_at + max(1, delay) + uniform(0, 1)
         except Exception as error:
             record = {'response': None, 'failure': type(error).__name__}
@@ -379,6 +381,8 @@ class Journal:
             if approval != {**authority, 'task_id': state['task_id'], 'kind': self.kind}:
                 raise JournalIntegrityError('Case authority differs from the task ledger')
             self._verify_coordinator_hold(ledger, authority)
+            if slot.startswith('rate-retry-'):
+                self._check_retry_owner(ledger)
             halt = self._shared_halt()
             if halt.exists():
                 raise SharedIntegrityStop(checksum(halt.read_bytes()))
@@ -389,6 +393,20 @@ class Journal:
                 raise BudgetExceeded('Shared task cap reached')
             write_json_once(path, {**start, 'authorization': identity, 'attempt_id': slot,
                                    'task_id': state['task_id']})
+
+    def _check_retry_owner(self, ledger: Path) -> None:
+        coordinator = ledger / 'coordinator'
+        grant_path = coordinator / 'grant.json'
+        if not grant_path.is_file():
+            return
+        grant = read_record(grant_path)
+        delegation = grant['plan']['spec'].get('overnight')
+        if ((coordinator / 'cancel.json').is_file()
+                or delegation and (Path(delegation['root']) / 'cancel.json').is_file()):
+            raise BudgetExceeded('Study cancelled before Case retry dispatch')
+        deadline = grant.get('dispatch_deadline')
+        if deadline and time.time() >= datetime.fromisoformat(deadline).timestamp():
+            raise BudgetExceeded('Study deadline passed before Case retry dispatch')
 
     def _verify_coordinator_hold(self, ledger: Path, authority: dict) -> None:
         base = ledger / 'coordinator'

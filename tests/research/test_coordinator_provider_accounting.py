@@ -1,4 +1,6 @@
+from datetime import datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
 import httpx2
 import pytest
@@ -113,20 +115,24 @@ def test_transient_429_recovers_inside_the_same_authorized_case(tmp_path, monkey
     case, identity = _reserve_case(root, plan, key)
     waits = []
     provider = ThrottledCase(retry_after=hint, metadata=metadata)
+    now = storage.time.time()
+    clock = SimpleNamespace(time=lambda: now, sleep=waits.append, perf_counter=lambda: 0)
+    monkeypatch.setattr(storage, 'time', clock)
+    monkeypatch.setattr(storage, 'uniform', lambda _low, _high: 0.5)
     if interrupted:
         def lose_process(_delay):
             raise KeyboardInterrupt
 
-        monkeypatch.setattr(storage.time, 'sleep', lose_process)
+        monkeypatch.setattr(clock, 'sleep', lose_process)
         with pytest.raises(KeyboardInterrupt):
             continue_case(root, identity, provider)
         assert provider.calls == 1
 
-    monkeypatch.setattr(storage.time, 'sleep', waits.append)
+    monkeypatch.setattr(clock, 'sleep', waits.append)
     result = continue_case(root, identity, provider)
     assert result.disposition == 'admitted'
     assert result.attempts == provider.calls
-    assert len(waits) == 1 and wait_seconds - 0.2 <= waits[0] <= wait_seconds + 1
+    assert waits == [wait_seconds + 0.5]
     ledger = study_ledger(root)
     first = read_record(ledger / 'reservations' / f'v5-{identity}-design.json')
     retry = read_record(ledger / 'reservations' / f'v5-{identity}-rate-retry-design.json')
@@ -179,7 +185,8 @@ def test_cancel_during_rate_limit_wait_prevents_retry_dispatch(tmp_path, monkeyp
     assert verify_case(root, identity) == result
 
 
-@pytest.mark.parametrize('raw', ['Account quota exhausted', {'status': 'ambiguous'}])
+@pytest.mark.parametrize('raw', ['Account quota exhausted', {'status': 'ambiguous'},
+                                  '{"id": "gen-uncertain", "usage": {"completion_tokens": 1}}'])
 def test_upstream_error_metadata_can_preclude_a_429_retry(tmp_path, monkeypatch, raw):
     root = tmp_path / 'study'
     plan = approval(root, provider_limits={'deepseek': 35, 'openrouter': 16}, max_usd=51)
@@ -194,6 +201,36 @@ def test_upstream_error_metadata_can_preclude_a_429_retry(tmp_path, monkeypatch,
     receipt = root / 'v5-cases' / identity / 'attempts' / 'design.result.json'
     assert 'raw' not in read_record(receipt)['provider_error']
     assert verify_case(root, identity) == result
+
+
+@pytest.mark.parametrize('stop', ['cancel', 'deadline'])
+def test_study_stop_during_backoff_prevents_retry_reservation(tmp_path, monkeypatch, stop):
+    root = tmp_path / 'study'
+    plan = approval(root, provider_limits={'deepseek': 35, 'openrouter': 16}, max_usd=51)
+    key = 'case-first'
+    case, identity = _reserve_case(root, plan, key)
+    coordinator = study_ledger(root) / 'coordinator'
+    deadline = datetime.fromisoformat(read_record(coordinator / 'grant.json')['dispatch_deadline']).timestamp()
+    current = deadline - 2
+
+    def stop_study(_delay):
+        nonlocal current
+        if stop == 'cancel':
+            (coordinator / 'cancel.json').write_text('{}')
+        else:
+            current = deadline
+
+    monkeypatch.setattr(storage, 'time', SimpleNamespace(time=lambda: current, sleep=stop_study, perf_counter=lambda: 0))
+    provider = ThrottledCase()
+    result = continue_case(root, identity, provider)
+    assert result.disposition == 'limits_reached'
+    assert result.attempts == provider.calls == 1
+    assert verify_case(root, identity) == result
+    settle_case_capacity(root, key)
+    assert read_record(coordinator / 'settled' / f'{key}.json') == {
+        'attempts': 1, 'usd': str(case.request.qualification.designer.reservation),
+    }
+    verify_capacity(root, plan, terminal=True)
 
 
 def test_unresolved_retry_dispatch_cannot_be_issued_again(tmp_path, monkeypatch):
