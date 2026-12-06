@@ -19,9 +19,12 @@ DOCUMENTS = {
 _BRIEF = 'docs/research-brief.md'
 
 MANDATE = (
-    'Independently develop an effective application architecture under the canonical Eval Harness. '
+    'Independently develop an effective agentic AI application under the canonical Eval Harness. '
     'The minimal starting application provides executable domain contracts. Begin by understanding the problem, '
     'product, domain model, available documentary inputs, runtime contracts and Evaluation criteria. '
+    'The application can invoke DeepSeek Flash through its authorized model client. Use the sealed product '
+    'documentation to understand that profile separately from the research and coding models. Design your own AI '
+    'workflows and deterministic components. Justify architectural complexity through independent Evaluation. '
     'When foundational capabilities are absent, develop and test a coherent initial approach at a tractable scale. '
     'Refine useful capabilities as evidence accumulates. Keep each intervention falsifiable with observable acceptance '
     'and check potential regressions. Use architectural inquiry, collaboration and milestones where they improve '

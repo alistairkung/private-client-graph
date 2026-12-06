@@ -30,7 +30,7 @@ def _command(arguments: list[str], *, cwd: Path | None = None, data: str | None 
 
 def _owner_environment() -> dict[str, str]:
     return {name: value for name, value in os.environ.items()
-            if not name.startswith(('GIT_', 'GH_DEBUG', 'DEEPSEEK_', 'OPENROUTER_', 'ANTHROPIC_'))}
+            if not name.startswith(('GIT_', 'GH_DEBUG', 'DEEPSEEK_', 'OPENROUTER_', 'OPEN_ROUTER_', 'ANTHROPIC_'))}
 
 
 def replay_campaign(campaign: Campaign, execution: Path) -> dict:
