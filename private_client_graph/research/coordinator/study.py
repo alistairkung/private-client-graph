@@ -274,7 +274,7 @@ class Study:
         if profile is None or profile.continuation is None:
             return ()
         commissioned = {row['request']['cohort'] for row in _records(directory / 'cases') if not row.get('retained')}
-        return tuple(cohort for cohort in COHORTS[2:] if cohort not in commissioned)
+        return _uncommissioned_controls(commissioned)
 
     def available_mechanism_draft(self, directory: Path) -> ControlRecovery | None:
         continuation = self.prospective_continuation
@@ -571,7 +571,11 @@ class Study:
             return self.run_progress(RunRef(round_id=plan.round_id, arm='baseline'))
         profile = self.plan.spec.standalone_execution
         if profile and profile.matching:
-            gate = _prospective_gate(self.root, directory, snapshot, baseline, profile.matching)
+            bound_parent = read_record(directory / 'baseline-run.json')['run_id']
+            verified_parent = verify_evaluation(self.root, bound_parent).model_dump(mode='json')
+            if verified_parent != baseline:
+                raise JournalIntegrityError('Coordinator parent result differs from canonical Evaluation')
+            gate = _prospective_gate(self.root, directory, snapshot, verified_parent, profile.matching)
             put_record(directory / 'parent-gate.json', gate)
             if not gate['allowed']:
                 return self.close_round(CloseRound(round_id=plan.round_id, rationale=' '.join(gate['reasons'])))
@@ -1219,6 +1223,10 @@ def _prospective_gate(root: Path, directory: Path, snapshot: str, parent: dict, 
     return parent_gate(root, snapshot, parent, _cohort_membership(directory), objectives, matching)
 
 
+def _uncommissioned_controls(commissioned: set[str]) -> tuple[str, ...]:
+    return tuple(cohort for cohort in COHORTS[2:] if cohort not in commissioned)
+
+
 def _round_pending_cases(directory: Path) -> list[str]:
     return [path.stem for path in sorted((directory / 'cases').glob('*.json'))
             if not (directory / 'completed-cases' / path.name).exists()]
@@ -1567,7 +1575,12 @@ def _verify_prospective_recovery(root: Path, directory: Path, enrolled: Enrolled
     recovered = [row for row in fresh if row.get('recovered_from')]
     if len(recovered) > 1 or any(row['request']['cohort'] not in COHORTS[1:] for row in fresh):
         raise JournalIntegrityError('The continuation changed its experimental scope')
+    commissioned: set[str] = set()
     for row in fresh:
+        cohort = row['request']['cohort']
+        if cohort == COHORTS[1] and _uncommissioned_controls(commissioned):
+            raise JournalIntegrityError('The continuation commissioned Mechanism B before both controls')
+        commissioned.add(cohort)
         binding = read_record(root / 'v5-cases' / row['case_id'] / 'submission.json')['plan']['request']
         if row.get('recovered_from'):
             request = row['request']

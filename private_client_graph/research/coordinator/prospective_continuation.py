@@ -14,6 +14,10 @@ CONTINUATION_PROFILE: Final = 'pcg-standalone-prospective-continuation-v1'
 COHORTS = ('mechanism_history_A', 'mechanism_history_B', 'control_history_A', 'control_history_B')
 
 
+def _overlaps(left: Path, right: Path) -> bool:
+    return left.is_relative_to(right) or right.is_relative_to(left)
+
+
 class ProspectiveContinuation(Contract):
     version: Literal['pcg-standalone-prospective-continuation-v1'] = CONTINUATION_PROFILE
     execution_root: Path
@@ -26,7 +30,7 @@ class ProspectiveContinuation(Contract):
     def check_root(self, root: Path) -> None:
         source = self.enrollment.admission.source_root
         if (root != self.execution_root or not root.is_absolute() or root.resolve() != root
-                or root.is_relative_to(source) or source.is_relative_to(root)):
+                or _overlaps(root, source)):
             raise JournalIntegrityError('Continuation requires its frozen execution root outside the original custody')
 
     def verify(self, commitment: str) -> tuple[EnrolledCase, ControlRecovery]:
@@ -43,6 +47,9 @@ class ProspectiveContinuation(Contract):
         if (grant.digest != self.source_grant or grant.revision != admission.runtime.revision or profile is None
                 or profile.prospective is None or profile.continuation or profile.precommitment != commitment):
             raise JournalIntegrityError('The continuation does not bind the original prospective grant')
+        archive = grant.spec.overnight.root if grant.spec.overnight else profile.prospective.checkpoint_root
+        if _overlaps(self.execution_root, archive) or _overlaps(self.execution_root, admission.runtime.checkout):
+            raise JournalIntegrityError('Use a continuation root outside the original study and runtime archive')
         plan = grant.standalone_round()
         if tuple(cohort.name for cohort in plan.cohorts) != COHORTS:
             raise JournalIntegrityError('The continuation requires its original four precommitted cohorts')

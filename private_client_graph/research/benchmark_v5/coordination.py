@@ -187,15 +187,17 @@ def _reflect_with_execution(request: CaseRequest, journal: Journal, slot: str, d
 def _apply_tracked_action(request: CaseRequest, journal: Journal, slot: str, documentary: State,
                           context: dict, decision: ConstructionDecision) -> tuple[State, dict]:
     records = [PendingFinding.model_validate(row) for row in documentary.get('draft_findings', ())]
+    carried = {row.id for row in records if row.first_seen == 'retained'}
     documents = {source['id']: source['text'] for source in documentary['sources']}
     try:
         if decision.action in {'record_finding', 'repair'}:
             records = record_findings(records, decision.findings, documents, slot)
         elif decision.action == 'disposition_findings':
+            if any(row.finding_id in carried and row.status == 'deferred' for row in decision.dispositions):
+                raise ValueError('Resolve or refute each retained finding with exact current Evidence, or explicitly stop')
             records = disposition_findings(records, decision.dispositions, documents, accept=decision.accept)
         if ((decision.action == 'accept' or decision.action == 'disposition_findings' and decision.accept)
-                and request.reflection_draft and request.reflection_draft.retained_findings
-                and any(row.disposition is None or row.disposition.status == 'deferred' for row in records)):
+                and any(row.id in carried and row.disposition is None for row in records)):
             raise ValueError('Resolve or refute each retained finding with exact current Evidence before freezing')
     except ValueError as error:
         return {'draft_route': 'reflect'}, _rejected(str(error))

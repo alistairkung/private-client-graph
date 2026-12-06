@@ -2,6 +2,8 @@
 from decimal import Decimal
 from itertools import count
 import json
+from pathlib import Path
+import subprocess
 
 import httpx2
 import pytest
@@ -12,7 +14,7 @@ from private_client_graph.research.benchmark_v5.case import _documentary_identit
 from private_client_graph.research.benchmark_v5.contracts import CaseRequest
 from private_client_graph.research.benchmark_v5.providers import ProviderResponse
 from private_client_graph.research.benchmark_v5.retained_case import RetainedRuntime
-from private_client_graph.research.benchmark_v5.storage import put_record, read_record
+from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, put_record, read_record
 from private_client_graph.research.coordinator import __main__ as cli, study
 from private_client_graph.research.coordinator.prospective_continuation import COHORTS, retained_mechanism_draft
 from private_client_graph.research.retained_inputs import value_digest
@@ -57,6 +59,11 @@ def _fixture_case(packet):
         if findings:
             pending, = findings
             if any(document['text'] == _DEFECT for document in wire['sources']):
+                if wire['turns_remaining'] == 19:
+                    return call('disposition_findings', rationale='Try leaving the retained defect for later.',
+                                accept=False, dispositions=[{'finding_id': pending['id'], 'status': 'deferred',
+                                                             'reason': 'Defer for now.', 'basis': []}])
+                assert 'Resolve or refute each retained finding' in json.dumps(wire['feedback'])
                 return call('repair_draft', rationale='Supply the committed filing date.',
                             findings=[pending['finding']], briefs=[])
             assert wire['repairs_remaining'] == 2
@@ -172,11 +179,11 @@ def _fixture_archive(tmp_path, execute, monkeypatch, checkpoint, checkpoint_repl
                           'admission': {'source_root': str(root), 'case_id': identity, 'result_digest': value_digest(result.model_dump(mode='json')),
                               'admission_digest': value_digest(result.admission.model_dump(mode='json')),
                               'documentary_digest': _documentary_identity(result.admission),
-                              'runtime': {'checkout': str(tmp_path), 'revision': source['revision']}}}})
+                              'runtime': {'checkout': str(tmp_path / 'archived-runtime'), 'revision': source['revision']}}}})
     return identity, eligibility
 
 
-def _substitute_continuation(monkeypatch, permit):
+def _substitute_continuation(monkeypatch, permit, excess_control=False):
     events = []
     generations = count(1)
     controls = {COHORTS[2]: 'Oak', COHORTS[3]: 'Yew'}
@@ -221,9 +228,9 @@ def _substitute_continuation(monkeypatch, permit):
             relationships = [{'source_name': name, 'relationship_type': 'trustee_of', 'target_name': trust,
                               'source_id': 'deed', 'supporting_text': sentence}
                              for name, sentence in zip(names, sentences, strict=True)]
-            if permit and history in _HISTORIES[:2]:
-                relationships.append({'source_name': f'{history} Parent', 'relationship_type': 'parent_of',
-                                      'target_name': f'{history} Child', 'source_id': 'minute', 'supporting_text': minute})
+            if ((permit or excess_control) and history in _HISTORIES[:2]) or (excess_control and history == 'Oak'):
+                relationships.append({'source_name': f'{history} Child', 'relationship_type': 'trustee_of',
+                                      'target_name': trust, 'source_id': 'minute', 'supporting_text': minute})
             action = call(body['tools'][0]['function']['name'], relationships=relationships, findings=[])
             message = {'role': 'assistant', 'content': '', 'tool_calls': action.tool_calls}
         else:
@@ -240,8 +247,10 @@ def _substitute_continuation(monkeypatch, permit):
     return events
 
 
-@pytest.mark.parametrize('permit', [True, False])
-def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, execute, monkeypatch, permit):
+@pytest.mark.parametrize('outcome', ['allow', 'zero', 'excess_control', 'altered_parent'])
+def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, execute, monkeypatch, outcome):
+    permit = outcome in ('allow', 'altered_parent')
+    excess_control = outcome == 'excess_control'
     checkpoint, checkpoint_replay, spec = _checkpoint(tmp_path, execute, monkeypatch)
     identity, eligibility = _fixture_archive(tmp_path, execute, monkeypatch, checkpoint, checkpoint_replay, spec)
     request, root = tmp_path / 'continuation.json', tmp_path / 'continuation'
@@ -250,9 +259,15 @@ def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, exe
     with pytest.raises(SystemExit, match='2'):
         execute(wrong_root, 'preflight', request)
     assert not wrong_root.exists()
+    archive_path = checkpoint / 'new-custody'
+    spec['standalone_execution']['continuation']['execution_root'] = str(archive_path)
+    put_record(tmp_path / 'overlapping-request.json', spec)
+    with pytest.raises(SystemExit, match='2'):
+        execute(archive_path, 'preflight', tmp_path / 'overlapping-request.json')
+    assert not archive_path.exists()
     frozen = _authorize(execute, root, request)
     assert frozen['admitted_round'] == checkpoint_replay['precommitment']['plan']
-    events = _substitute_continuation(monkeypatch, permit)
+    events = _substitute_continuation(monkeypatch, permit, excess_control)
     interruptions = []
     run_arm = study.Study._run_arm
 
@@ -265,19 +280,29 @@ def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, exe
 
     monkeypatch.setattr(study.Study, '_run_arm', interrupt_before_child)
     status = execute(root, 'run')
+    directory = study.study_directory(root) / 'rounds' / _ROUND
     if permit:
         assert interruptions == ['treatment'] and status['terminal'] is None
         assert events.count('parent') == 8 and 'child' not in events
+        if outcome == 'altered_parent':
+            path = directory / 'baseline-result.json'
+            record = read_record(path)
+            record['cases'][0]['fp'] = []
+            path.write_text(json.dumps(record))
+            status = execute(root, 'resume')
+            assert status['terminal']['reason'] == 'integrity_stop'
+            assert events.count('parent') == 8 and 'child' not in events
+            return
         status = execute(root, 'resume')
     assert status['terminal']['reason'] == ('objective_achieved' if permit else 'no_useful_action'), status
-    directory = study.study_directory(root) / 'rounds' / _ROUND
     assert read_record(directory / 'eligibility' / 'commission_03.json') == eligibility
     assert not (root / 'v5-cases' / identity).exists()
     assert events[:3] == [*COHORTS[2:], COHORTS[1]]
     gate = read_record(directory / 'parent-gate.json')
     assert gate['allowed'] is permit
     assert events.count('parent') == 8 and events.count('child') == (4 if permit else 0)
-    assert gate['histories'][COHORTS[0]]['opportunity_state'] == ('positive' if permit else 'zero')
+    assert gate['histories'][COHORTS[0]]['opportunity_state'] == ('positive' if permit or excess_control else 'zero')
+    assert gate['histories'][COHORTS[2]]['opportunity_state'] == ('positive' if excess_control else 'zero')
     assert (directory / 'treatment-run.json').exists() is permit
     previous = list(events)
     replay = execute(root, 'verify')
@@ -287,3 +312,18 @@ def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, exe
     if permit:
         result = replay['rounds'][_ROUND]
         assert result['comparison']['right']['operations']['upstream_run_id'] == gate['parent']
+
+
+def test_retained_runtime_uses_the_real_provider_free_checkpoint_cli(tmp_path, execute, monkeypatch):
+    checkpoint, replay, _ = _checkpoint(tmp_path, execute, monkeypatch)
+    repo = Path(study.__file__).resolve().parents[3]
+    revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=repo, text=True).strip()
+    archive = tmp_path / 'archived-runtime'
+    subprocess.run(['git', 'clone', '--local', '--shared', '--no-checkout', str(repo), str(archive)],
+                   check=True, capture_output=True)
+    subprocess.run(['git', 'checkout', '--detach', revision], cwd=archive, check=True, capture_output=True)
+    runtime = RetainedRuntime(checkout=archive, revision=revision)
+    assert runtime.verify('private_client_graph.research.coordinator', checkpoint) == replay
+    previous = subprocess.check_output(['git', 'rev-parse', 'HEAD^'], cwd=repo, text=True).strip()
+    with pytest.raises(JournalIntegrityError, match='checkout differs'):
+        runtime.model_copy(update={'revision': previous}).verify('private_client_graph.research.coordinator', checkpoint)

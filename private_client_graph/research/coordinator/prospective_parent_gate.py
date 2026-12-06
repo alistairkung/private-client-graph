@@ -81,7 +81,7 @@ def _measure(case: Admission, observation: dict | None, objective: str, matching
     missed = {tuple(edge) for edge in observation['fn']}
     observed_evidence = {tuple(proof['edge']) for proof in observation.get('proofs', ())
                          if (proof['coverage_bounds'].get('lower') or 0) > 0}
-    opportunities = sum(edge[1] == 'parent_of' for edge in observation['fp'])
+    opportunities = len(observation['fp'])
     count = observation['tp'] + len(observation['fp'])
     supported = [proof for proof in reference.proofs if (proof.edge[1] in _TRUST_ROLES
                  and tuple(proof.edge) in observed_evidence and tuple(proof.edge) not in missed and (proof.multi_source == 'qualified' or

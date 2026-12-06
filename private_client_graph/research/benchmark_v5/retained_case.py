@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from pydantic import Field, TypeAdapter
 
@@ -11,6 +12,16 @@ from private_client_graph.research.retained_inputs import value_digest
 
 from .contracts import CaseResult, Contract, Key
 from .storage import JournalIntegrityError, private_root, read_record
+
+_OFFLINE_REPLAY = '''\
+import os, runpy, socket, sys
+def blocked(*args, **kwargs): raise RuntimeError("Retained replay is offline")
+socket.socket.connect = socket.socket.connect_ex = socket.create_connection = blocked
+socket.getaddrinfo = blocked
+sys.path.insert(0, os.getcwd())
+module = sys.argv.pop(1)
+runpy.run_module(module, run_name="__main__", alter_sys=True)
+'''
 
 
 class RetainedRuntime(Contract):
@@ -22,7 +33,7 @@ class RetainedRuntime(Contract):
         path = self.checkout
         if not path.is_absolute() or path.resolve() != path:
             raise JournalIntegrityError('Retained replay requires a canonical checkout path')
-        env = {'PATH': os.defpath, 'PYTHONNOUSERSITE': '1'}
+        env = {'PATH': os.defpath, 'PYTHONNOUSERSITE': '1', 'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_GLOBAL': os.devnull}
         try:
             repository = Path(__file__).resolve().parents[3]
             subprocess.run(['git', 'merge-base', '--is-ancestor', self.revision, 'HEAD'], cwd=repository,
@@ -33,19 +44,22 @@ class RetainedRuntime(Contract):
                                              cwd=path, env=env, text=True)
             if recorded != [str(path), self.revision] or status:
                 raise JournalIntegrityError('Retained replay checkout differs from the frozen revision')
-            script = ('import os, runpy, socket, sys\n'
-                      'def blocked(*args, **kwargs): raise RuntimeError("Retained replay is offline")\n'
-                      'socket.socket.connect = socket.socket.connect_ex = socket.create_connection = blocked\n'
-                      'socket.getaddrinfo = blocked\n'
-                      'sys.path.insert(0, os.getcwd())\n'
-                      'module = sys.argv.pop(1)\n'
-                      'runpy.run_module(module, run_name="__main__", alter_sys=True)\n')
-            output = subprocess.check_output([sys.executable, '-I', '-B', '-c', script, module, '--root', str(root),
-                                              'verify', *arguments], cwd=path, env=env, text=True,
-                                             stderr=subprocess.PIPE, timeout=90)
-            return json.loads(output)
+            return self._replay_tree(path, env, module, root, arguments)
         except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
             raise JournalIntegrityError('The frozen runtime could not replay the retained research records') from error
+
+    def _replay_tree(self, path: Path, env: dict[str, str], module: str, root: Path, arguments: tuple[str, ...]) -> dict:
+        # Materialize only tracked code. Git status alone does not exclude ignored imports or bytecode.
+        with TemporaryDirectory(prefix='pcg-retained-replay-') as temporary:
+            tree = Path(temporary) / 'code'
+            subprocess.run(['git', 'clone', '--local', '--shared', '--no-checkout', '--', str(path), str(tree)],
+                           env=env, capture_output=True, check=True, timeout=30)
+            subprocess.run(['git', '-c', f'core.hooksPath={os.devnull}', 'checkout', '--detach', self.revision],
+                           cwd=tree, env=env, capture_output=True, check=True, timeout=30)
+            output = subprocess.check_output([sys.executable, '-I', '-B', '-c', _OFFLINE_REPLAY, module, '--root',
+                                              str(root), 'verify', *arguments], cwd=tree, env=env, text=True,
+                                             stderr=subprocess.PIPE, timeout=90)
+            return json.loads(output)
 
 
 class RetainedAdmission(Contract):
