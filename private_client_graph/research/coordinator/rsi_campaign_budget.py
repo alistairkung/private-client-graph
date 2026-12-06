@@ -5,7 +5,7 @@ from pathlib import Path
 from private_client_graph.rsi.git_store import git
 from private_client_graph.rsi.test_authority import check_baseline
 
-from .authority import Budget, StudyPlan, implementation_budget
+from .authority import Budget, StudyPlan, study_implementation_budget
 from .deepseek_reasoning import DIRECT_PROFILE
 from .rsi_acceptance import live_acceptance
 from .rsi_contracts import RsiStudyPolicy
@@ -16,10 +16,18 @@ def reasoning_budget(owner: StudyPlan, calls: int) -> Budget:
     return Budget(attempts=calls, usd=calls * owner.route.reservation)
 
 
+def investigation_budget(owner: StudyPlan, count: int) -> Budget:
+    policy = owner.spec.rsi_study
+    terms = policy.collaboration if policy else None
+    if terms is None:
+        return Budget()
+    return Budget(attempts=terms.investigation_requests * count, usd=terms.investigation_usd * count)
+
+
 def experiment_budget(owner: StudyPlan) -> Budget:
     policy = owner.spec.rsi_study
     assert policy and policy.live and policy.live.campaign
-    return (implementation_budget(policy.implementation_attempts, policy.coding_profile)
+    return (study_implementation_budget(policy)
             + architecture_budget(owner) + reasoning_budget(owner, policy.live.campaign.review_requests)
             + owner.interpretation)
 
@@ -41,7 +49,9 @@ def research_calls(owner: StudyPlan) -> int:
 def cycle_seconds(owner: StudyPlan) -> int:
     policy = owner.spec.rsi_study
     assert policy and policy.live and policy.live.campaign
-    return experiment_seconds(owner) + research_calls(owner) * owner.route.timeout_seconds
+    terms = policy.collaboration
+    investigation_seconds = terms.investigations_per_round * terms.investigation_seconds if terms else 0
+    return experiment_seconds(owner) + research_calls(owner) * owner.route.timeout_seconds + investigation_seconds
 
 
 def verify_campaign_terms(owner: StudyPlan) -> None:
@@ -57,8 +67,12 @@ def verify_campaign_terms(owner: StudyPlan) -> None:
                                               or policy.implementation_attempts < 12):
         raise ValueError('Campaign coding continuation needs the progress profile and a protected implementation window')
     baseline_window = policy.live.evaluation_seconds * (1 if policy.live.campaign.continuation else 2)
-    if spec.dispatch_window_seconds is None or spec.dispatch_window_seconds <= cycle_seconds(owner) + baseline_window:
-        raise ValueError('The campaign window must protect cold baseline and one complete research cycle')
+    required_window = cycle_seconds(owner)
+    if policy.collaboration:
+        required_window *= policy.live.max_rounds
+        required_window += experiment_seconds(owner) * policy.live.campaign.implementation_recoveries
+    if spec.dispatch_window_seconds is None or spec.dispatch_window_seconds <= required_window + baseline_window:
+        raise ValueError('The campaign window must protect cold baseline and the required research and recovery window')
 
 
 def verify_candidate_custody(root: Path, policy: RsiStudyPolicy) -> None:

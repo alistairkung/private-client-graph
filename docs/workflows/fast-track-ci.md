@@ -15,7 +15,7 @@ Advisory jobs keep their original failure status and reports. Check advisory fai
 
 ## Shards and browser artifacts
 
-Python sharding uses the per-test timing tails from Actions runs [47553528792](https://github.com/alistairkung/private-client-graph/actions/runs/47553528792) and [47613238644](https://github.com/alistairkung/private-client-graph/actions/runs/47613238644). The largest observed duration for each recorded test takes precedence over a suite-wide estimate for unreported tests. Every shard starts from the original collection and logs its collection digest and selected count. The union contains every original node once. Each full CI run executes six general and seven RSI shards with isolated PostgreSQL services. Each successful shard verifies that pytest reported every assigned test.
+Python sharding uses the per-test timing tails from Actions runs [47553528792](https://github.com/alistairkung/private-client-graph/actions/runs/47553528792) and [47613238644](https://github.com/alistairkung/private-client-graph/actions/runs/47613238644). The largest observed duration for each recorded test takes precedence over a suite-wide estimate for unreported tests. Every shard starts from the original collection and logs its collection digest and selected count. The union contains every original node once. Each full CI run executes six general and seven RSI shards with isolated PostgreSQL services. Each successful shard verifies that pytest reported every assigned test. The required gate compares all selected shards and fails if collections disagree, a report is missing, or any collected test is assigned other than exactly once.
 
 The frontend job executes both test/build pairs once. Each browser runner downloads the artifact from its own workflow run, checks the SHA-256 from the build job, and unpacks both outputs. Browser services, temporary state, result reports and the benchmark score/cost artifact use their own jobs. Interim web archives are retained for 30 days for browser reruns.
 
@@ -32,3 +32,7 @@ The baseline of 18 full-gate runs on 5–6 December 2026 had a median required-c
 3. Record the submission SHA, workflow URL and relevant artifact digests with the submission evidence. Retain the benchmark score/cost and reproducibility artifacts in their durable project location before Actions expires them. Leave authoritative research artifacts and ledgers together under the existing custody policy.
 
 GitHub CI verifies deterministic fixtures and substitutes paid provider boundaries. RSI's independent candidate acceptance, sealed runtime, protected Evaluation, and the separate owner authorization for live experiments remain required by their existing procedures.
+
+## Revert an optimisation
+
+Restore full mode first if the selection policy needs to be suspended. Revert the policy PR before reverting either parent so the original full gate and browser job layout can be restored cleanly. With the policy reverted, the shared build can be reverted independently by restoring per-browser builds. To revert sharding, restore the original unsharded Python jobs and remove the shard coverage step from the required gate. Run the complete protected matrix after each rollback.

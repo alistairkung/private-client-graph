@@ -46,6 +46,10 @@ class RelayLedger(Protocol):
     def stop(self, reason: str) -> None: ...
 
 
+class CodingContextOverflow(BudgetExceeded):
+    """An undispatched request exceeded the local byte envelope."""
+
+
 class DeepSeekRelay:
     def __init__(self, client: httpx.Client, api_key: str, ledger: RelayLedger):
         if not api_key.strip():
@@ -58,7 +62,8 @@ class DeepSeekRelay:
         with self.ledger.serial_dispatch():
             if monotonic() >= deadline:
                 raise BudgetExceeded('Phase deadline reached')
-            body = constrained_request(phase, packet, self.ledger.coding_profile)
+            body = constrained_request(phase, packet, self.ledger.coding_profile,
+                                       expanded_context=getattr(self.ledger, 'expanded_context', False))
             attempt = self.ledger.reserve(phase, body)
             payload = self._receive(phase, attempt, body, deadline)
             return RelayResponse(attempt, payload)
@@ -79,7 +84,7 @@ class DeepSeekRelay:
                         {'body': payload.decode(), 'stream': body['stream']})
         self.ledger.finish(phase, attempt, outcome='completed', usage=usage,
                            response_sha256=sha256(payload).hexdigest())
-        limits = allowance(phase, self.ledger.coding_profile)
+        limits = allowance(phase, self.ledger.coding_profile, expanded_context=getattr(self.ledger, 'expanded_context', False))
         assert usage.input_tokens is not None and usage.output_tokens is not None
         if usage.input_tokens > limits.input_limit or usage.output_tokens > limits.output_limit:
             self.ledger.stop('Reported usage exceeded the reserved token envelope')
@@ -99,12 +104,13 @@ class DeepSeekRelay:
         return bytes(payload)
 
 
-def constrained_request(phase: Phase, packet: dict, coding_profile: CodingProfile | None = None) -> dict:
-    limits = allowance(phase, coding_profile)
+def constrained_request(phase: Phase, packet: dict, coding_profile: CodingProfile | None = None, *,
+                        expanded_context: bool = False) -> dict:
+    limits = allowance(phase, coding_profile, expanded_context=expanded_context)
     if packet.get('model') != limits.model:
         raise BudgetExceeded('The model differs from its approved phase')
     messages = packet.get('messages')
-    if (not isinstance(messages, list) or not 0 < len(messages) <= 128
+    if (not isinstance(messages, list) or not 0 < len(messages) <= (256 if expanded_context else 128)
             or any(not _text_message(message) for message in messages)):
         raise BudgetExceeded('The pilot admits only text chat messages')
     tools = packet.get('tools', [])
@@ -115,14 +121,16 @@ def constrained_request(phase: Phase, packet: dict, coding_profile: CodingProfil
     body = {key: value for key, value in packet.items() if key in _KEYS}
     body['messages'] = [{key: value for key, value in message.items() if key != 'reasoning_content'}
                         for message in messages]
-    body.update(model=limits.model, max_tokens=limits.output_limit, stream=stream,
+    output = min(limits.output_limit, 2200) if phase == 'coding' and expanded_context and not tools else limits.output_limit
+    body.update(model=limits.model, max_tokens=output, stream=stream,
                 thinking={'type': 'disabled'})
     if stream:
         body['stream_options'] = {'include_usage': True}
     serialized_bytes = len(json.dumps(body, ensure_ascii=True, allow_nan=False).encode())
     if serialized_bytes + _FRAMING > limits.input_limit:
         if phase == 'coding' and coding_profile:
-            raise BudgetExceeded(
+            failure = CodingContextOverflow if expanded_context else BudgetExceeded
+            raise failure(
                 f'Coding context exceeds the reserved envelope ({serialized_bytes} serialized bytes plus '
                 f'{_FRAMING} framing, limit {limits.input_limit}). Use smaller file ranges or compact earlier.'
             )

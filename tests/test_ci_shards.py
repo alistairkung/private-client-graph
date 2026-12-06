@@ -43,3 +43,28 @@ def test_pytest_shard_uses_complete_parametrized_collection(tmp_path):
         selected.extend(data["selected"])
 
     assert sorted(selected) == sorted(data["collected"])
+
+
+def test_gate_rejects_missing_or_disagreeing_collections(tmp_path):
+    from tools.ci.verify_shards import verify_reports
+
+    reports = {
+        0: {"collected": ["a", "b"], "selected": ["a"]},
+        1: {"collected": ["a", "b"], "selected": ["b"]},
+    }
+    for index, report in reports.items():
+        (tmp_path / f"general-{index}.json").write_text(json.dumps(report))
+    verify_reports(tmp_path, {"general": 2})
+
+    path = tmp_path / "general-1.json"
+    path.write_text(json.dumps({"collected": ["a", "c"], "selected": ["c"]}))
+    with pytest.raises(ValueError, match="different collections"):
+        verify_reports(tmp_path, {"general": 2})
+
+    path.write_text(json.dumps({"collected": ["a", "b"], "selected": ["a"]}))
+    with pytest.raises(ValueError, match="exactly once"):
+        verify_reports(tmp_path, {"general": 2})
+
+    path.unlink()
+    with pytest.raises(ValueError, match="Missing or unexpected"):
+        verify_reports(tmp_path, {"general": 2})

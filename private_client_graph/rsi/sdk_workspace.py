@@ -129,6 +129,8 @@ class SdkWorkspace(BackendProtocol):
             return WriteResult(path=file_path)
 
     def _write_target(self, path: str) -> PurePosixPath | None:
+        if self._request.investigation:
+            return None
         target = _path(path)
         if target is None or target == _ROOT:
             return None

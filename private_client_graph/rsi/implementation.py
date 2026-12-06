@@ -36,7 +36,7 @@ def implement(repository: Path, root: Path, image: str, request: ImplementationR
         write_json_once(receipts / 'fixture.json', fixtures)
     deadline = monotonic() + request.resources.seconds
     coding, files, unsafe, limitations = _develop(repository, image, request, fixtures, deadline, live, ask_research)
-    commit, changes = seal(repository, request.parent, attempt, files)
+    commit, changes = (request.parent, ()) if request.investigation else seal(repository, request.parent, attempt, files)
     changed_paths = {change.path for change in changes}
     unpermitted = scope_problems(repository, request, commit, changes)
     limitations.extend(unpermitted)
@@ -55,7 +55,7 @@ def implement(repository: Path, root: Path, image: str, request: ImplementationR
         disposition = 'timed_out'
     elif coding.rfi is not None:
         disposition = 'specification_unresolved'
-    elif not coding.succeeded or any(not row['permitted'] for row in coding.requests):
+    elif not coding.succeeded or any(not row['permitted'] and not row.get('context_overflow') for row in coding.requests):
         disposition = 'harness_failed'
     elif request.coding_profile is not None and not changes:
         harness = 'OpenCode' if request.harness == 'opencode' else 'Deep Agents'
@@ -103,7 +103,8 @@ def _develop(repository: Path, image: str, request: ImplementationRequest,
     unsafe: tuple[str, ...] = ()
     limitations = []
     try:
-        with isolated(repository, request.parent, image) as sandbox:
+        options = {'read_only': True} if request.investigation else {}
+        with isolated(repository, request.parent, image, **options) as sandbox:
             try:
                 feedback = {'ask_research': ask_research} if ask_research is not None else {}
                 if request.harness == 'deep-agents':

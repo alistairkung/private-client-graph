@@ -27,6 +27,11 @@ _RSI = "private_client_graph/rsi/contracts.py"
     ("pull_request", "fast", ["web/src/features/review/GraphDrawing.tsx"]),
     ("pull_request", "fast", ["research/poster/assembly/final/scientific-verification.json"]),
     ("pull_request", "fast", [".github/workflows/tests.yml"]),
+    ("pull_request", "fast", ["private_client_graph/api/discovery.py"]),
+    ("pull_request", "fast", ["web/src/features/matters/package-lock.json"]),
+    ("pull_request", "fast", ["private_client_graph/rsi/schema.json"]),
+    ("pull_request", "fast", ["benchmark_v3/fixtures/ground_truth.py"]),
+    ("unsupported_event", "fast", [_POSTER]),
 ])
 def test_unclassified_and_full_verification_require_every_job(event, mode, paths):
     selection = plan(event, mode, paths)
@@ -134,3 +139,28 @@ def test_advisory_failure_stays_visible_outside_required_workflow_dependencies()
     browser = yaml.safe_load(Path(jobs["browser_advisory"]["uses"]).read_text())
     assert "continue-on-error" not in browser["jobs"]["playwright"]
     assert all("continue-on-error" not in step for step in browser["jobs"]["playwright"]["steps"])
+
+
+def test_incomplete_diff_falls_back_to_full(monkeypatch):
+    answers = iter(["revision\nbase\n", b"research/poster/CAPTIONS.md\0incomplete"])
+    monkeypatch.setattr(subprocess, "check_output", lambda *args, **kwargs: next(answers))
+
+    assert _changed_paths("base", "revision") is None
+
+
+def test_required_browser_subset_rejects_a_missing_security_spec(tmp_path):
+    workflow = yaml.safe_load(Path(".github/workflows/browser-tests.yml").read_text())
+    step = next(s for s in workflow["jobs"]["playwright"]["steps"] if s.get("name", "").endswith("journey"))
+    (tmp_path / "e2e").mkdir()
+    (tmp_path / "e2e/api-contract.spec.ts").touch()
+    (tmp_path / "e2e/public-access.spec.ts").touch()
+    runner = tmp_path / "npx"
+    runner.write_text("#!/bin/sh\nexit 0\n")
+    runner.chmod(0o755)
+    result = subprocess.run(
+        ["bash", "-e", "-c", step["run"]], cwd=tmp_path, capture_output=True, text=True,
+        env={"PATH": f"{tmp_path}:/usr/bin:/bin", "PLAYWRIGHT_SUITE": "application-security"},
+    )
+
+    assert result.returncode != 0
+    assert "practitioner.spec.ts" in result.stderr

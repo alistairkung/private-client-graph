@@ -85,6 +85,7 @@ jobs:
           sudo apt-get "${apt_sources[@]}" update
           sudo apt-get "${apt_sources[@]}" install -y postgresql-client-16
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+      - run: mkdir ci-shards
       - name: Run the selected Python shard
         env:
           SUITE: ${{ matrix.suite }}
@@ -97,7 +98,14 @@ jobs:
             *) exit 2 ;;
           esac
           uv run --extra rsi-sdk python -m pytest -p tools.ci.pytest_shard \
-            --ci-shard="$SUITE:$SHARD:$SHARD_COUNT" --durations=25 "${selectors[@]}"
+            --ci-shard="$SUITE:$SHARD:$SHARD_COUNT" --ci-collection="ci-shards/$SUITE-$SHARD.json" --durations=25 "${selectors[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ci-shard-${{ matrix.suite }}-${{ matrix.shard }}
+          path: ci-shards/*.json
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
 
   python_types:
     needs: plan
@@ -248,3 +256,14 @@ jobs:
           EXPECTED: ${{ needs.plan.outputs.required }}
           RESULTS: ${{ toJSON(needs) }}
         run: python3 tools/ci/policy.py verify
+      - uses: actions/download-artifact@v4
+        if: fromJSON(needs.plan.outputs.required).python
+        with:
+          pattern: ci-shard-*
+          merge-multiple: true
+          path: ci-shards
+      - name: Verify Python shard coverage
+        if: fromJSON(needs.plan.outputs.required).python
+        env:
+          PYTHON_MATRIX: ${{ needs.plan.outputs.python_matrix }}
+        run: python3 -m tools.ci.policy verify-shards

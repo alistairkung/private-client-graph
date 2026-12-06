@@ -92,7 +92,13 @@ jobs:
             application) config=playwright.config.ts ;;
             application-security)
               config=playwright.config.ts
-              files=(api-contract.spec.ts practitioner.spec.ts public-access.spec.ts)
+              files=(e2e/api-contract.spec.ts e2e/practitioner.spec.ts e2e/public-access.spec.ts)
+              for spec in "${files[@]}"; do
+                if [[ ! -f "$spec" ]]; then
+                  echo "Missing required browser spec: $spec" >&2
+                  exit 1
+                fi
+              done
               ;;
             application-other)
               config=playwright.config.ts

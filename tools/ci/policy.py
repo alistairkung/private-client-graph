@@ -85,9 +85,14 @@ def _component(path: str) -> str:
         return "editorial"
     if path in _APP_BACKEND:
         return "app-backend"
-    if path.startswith(_APP_WEB_PREFIXES):
+    candidate = Path(path)
+    if {"fixture", "fixtures", "schema", "schemas", "config", "configuration"}.intersection(candidate.parts):
+        return "unknown"
+    if ".config." in candidate.name or candidate.stem in {"config", "configuration", "schema"}:
+        return "unknown"
+    if path.startswith(_APP_WEB_PREFIXES) and candidate.suffix in {".ts", ".tsx", ".css"}:
         return "app-web"
-    if path.startswith(_SCIENCE_PREFIXES):
+    if path.startswith(_SCIENCE_PREFIXES) and candidate.suffix == ".py":
         return "science"
     return "unknown"
 
@@ -127,6 +132,8 @@ def _changed_paths(base: str, revision: str) -> list[str] | None:
         diff = subprocess.check_output(
             ["git", "diff", "--name-only", "--no-renames", "-z", parent, head, "--"],
         )
+        if diff and not diff.endswith(b"\0"):
+            return None
         return diff.decode("utf-8").split("\0")[:-1]
     except (subprocess.CalledProcessError, ValueError):
         return None
@@ -134,10 +141,10 @@ def _changed_paths(base: str, revision: str) -> list[str] | None:
 
 def _write_plan() -> None:
     mode = Path(__file__).with_name("mode").read_text().strip()
-    event = os.environ["GITHUB_EVENT_NAME"]
+    event = os.environ.get("GITHUB_EVENT_NAME", "")
     paths = None
     if event == "pull_request" and mode == "fast":
-        paths = _changed_paths(os.environ["BASE_SHA"], os.environ["GITHUB_SHA"])
+        paths = _changed_paths(os.environ.get("BASE_SHA", ""), os.environ.get("GITHUB_SHA", ""))
     selection = plan(event, mode, paths)
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         for key in ("python_matrix", "blocking_browser", "advisory_browser", "required"):
@@ -157,7 +164,15 @@ if __name__ == "__main__":
         failures = gate_failures(json.loads(os.environ["EXPECTED"]), json.loads(os.environ["RESULTS"]))
         if failures:
             sys.exit("\n".join(failures))
+    elif sys.argv[1:] == ["verify-shards"]:
+        from tools.ci.verify_shards import verify_reports
+
+        matrix = json.loads(os.environ["PYTHON_MATRIX"])["include"]
+        suites = {row["suite"]: _PYTHON_SHARDS[row["suite"]] for row in matrix}
+        if not suites:
+            sys.exit("Missing suite selection for the required Python shard check")
+        verify_reports(Path("ci-shards"), suites)
     elif sys.argv[1:] == ["plan"]:
         _write_plan()
     else:
-        sys.exit("Use plan or verify")
+        sys.exit("Use plan, verify or verify-shards")

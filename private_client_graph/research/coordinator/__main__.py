@@ -26,7 +26,7 @@ from .authority import (
 from .deepseek_reasoning import DeepSeekReasoning
 from .rsi_implementation import ImplementationTransport, coding_status
 from .rsi_live_graphs import LiveGraphTransport
-from .study import cancel_study, implementation_jobs, study_directory, study_status, verify_study
+from .study import cancel_study, implementation_jobs, investigation_jobs, study_directory, study_status, verify_study
 
 
 def main() -> None:
@@ -125,6 +125,12 @@ def _operator_status(root: Path, status: dict) -> dict:
         workflow['dispatch_deadline'] = dispatch_deadline(root, plan).isoformat()
         workflow['coding'] = [coding_status(root, directory, plan, key) for key in implementation_jobs(directory)
                               if (directory / key / 'authority.json').exists()]
+        policy = plan.spec.rsi_study
+        if policy and policy.collaboration:
+            workflow['architecture_inquiries'] = [
+                coding_status(root, directory, plan, key) for key in investigation_jobs(directory)
+                if (directory / key / 'authority.json').exists()
+            ]
         status['workflow'] = workflow
     return status
 
