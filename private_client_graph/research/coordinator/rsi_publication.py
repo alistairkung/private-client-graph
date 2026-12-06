@@ -15,6 +15,8 @@ from private_client_graph.research.provider_funding import WalletPolicy, funding
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.rsi.git_store import git
 
+from .rsi_campaign_turn import research_turn_path
+
 _STARTER = '7268b5597bca2fb100d570588683e17edb18b69b'
 _HACKATHON = '718b66243a584b9af931bc4846e289cab2a708ae'
 _DESTINATIONS = {
@@ -232,7 +234,7 @@ def _publication(campaign: Campaign, replay: dict, round_id: str, entry: dict, p
     try:
         privacy.check(original)
         disclosure = (value_digest([candidate, commitment])
-                      if _used_private_observations(campaign, round_id) else None)
+                      if _used_private_observations(campaign, replay, entry['cycle']) else None)
     except ValueError:
         # Protected inputs were in the causal path to the patch. Require exact
         # owner review of the sealed code and the redacted commitment together.
@@ -244,17 +246,17 @@ def _publication(campaign: Campaign, replay: dict, round_id: str, entry: dict, p
 
 
 
-def _used_private_observations(campaign: Campaign, round_id: str) -> bool:
-    cutoff = (campaign.journal / 'rounds' / round_id / 'plan.json').stat().st_mtime_ns
-    for path in (campaign.journal / 'turns').glob('*/outcome.json'):
-        if path.stat().st_mtime_ns > cutoff:
-            continue
-        row = read_record(path)
-        if row.get('status') == 'accepted' and row.get('tool') == 'read_team_evidence':
-            reference = row['result']['evidence']
-            if _CASE_REFERENCE.search(reference):
+def _used_private_observations(campaign: Campaign, replay: dict, cycle: int) -> bool:
+    for index, selection in enumerate(replay['campaign']['selections'][:cycle + 1]):
+        for turn in range(selection['turns']):
+            path = research_turn_path(campaign.journal, index, turn) / 'outcome.json'
+            row = read_record(path)
+            if (row.get('status') == 'accepted'
+                    and row.get('tool') in ('read_team_evidence', 'clarify_team_evidence')
+                    and _CASE_REFERENCE.search(row['result']['evidence'])):
                 return True
     return False
+
 
 def _commitment_text(campaign: Campaign, entry: dict, privacy: PublicationPrivacy) -> str:
     plan, lineage, implementation = entry['plan'], entry['lineage'], entry['implementation']

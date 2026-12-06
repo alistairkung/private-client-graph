@@ -146,3 +146,23 @@ def test_terminal_replay_recaptures_a_new_admission(tmp_path, monkeypatch):
                                      '--observatory', 'owner link', '--preview'])
     tool.main()
     assert seen == [('first',), ('first', 'second')]
+
+
+
+def test_case_evidence_disclosure_follows_verified_turn_order_without_mtime(tmp_path):
+    import json
+    from types import SimpleNamespace
+
+    from private_client_graph.research.coordinator.rsi_publication import _used_private_observations
+    from private_client_graph.research.coordinator.rsi_campaign_turn import research_turn_path
+
+    campaign = SimpleNamespace(journal=tmp_path)
+    replay = {'campaign': {'selections': [{'turns': 1}, {'turns': 1}]}}
+    for cycle, evidence in enumerate(('comparison', 'case-v4_a0')):
+        turn = research_turn_path(tmp_path, cycle, 0)
+        turn.mkdir(parents=True)
+        (turn / 'outcome.json').write_text(json.dumps({
+            'status': 'accepted', 'tool': 'clarify_team_evidence', 'result': {'evidence': evidence},
+        }))
+    assert not _used_private_observations(campaign, replay, 0)
+    assert _used_private_observations(campaign, replay, 1)
