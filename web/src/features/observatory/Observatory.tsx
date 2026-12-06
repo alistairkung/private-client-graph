@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { PublicHeader } from "../../shared/public/PublicHeader";
 import { campaigns, roles, type Campaign, type Intervention, type ResearchEvent, type Resources, type Role } from "./campaigns";
 import { liveEvents, useLiveObservatory } from "./live";
+import "../../styles/global.css";
 import "./observatory.css";
 
 const defaultCampaign = campaigns[0];
@@ -117,10 +118,21 @@ function LiveView() {
         <ResourcesPanel data={snapshot.resources} costBasis="Settled ledger charges and remaining commitments come from separate accounting records." />
       </div>
       <Team events={events} />
-      <section className="obs-panel">
-        <h2>Research activity</h2>
-        <ActivityFeed events={events} focusedIndex={null} />
-      </section>
+      <div className="obs-columns">
+        <section className="obs-panel">
+          <h2>Scientific trajectory</h2>
+          <p className="obs-baseline">{snapshot.events.some(event => event.code === "baseline")
+            ? "Independent baseline recorded" : "Independent baseline update pending"}</p>
+          <p>{snapshot.events.some(event => event.code === "paired")
+            ? "A paired Evaluation has been recorded."
+            : "Awaiting a public paired Evaluation update."}</p>
+          {snapshot.events.some(event => event.code === "promoted") && <strong>Incumbent replaced</strong>}
+        </section>
+        <section className="obs-panel">
+          <h2>Research activity</h2>
+          <ActivityFeed events={events} focusedIndex={null} />
+        </section>
+      </div>
     </> : <section className="obs-panel obs-empty">
       <h2>No live snapshot yet</h2>
       <p>This view shows updates when a research host publishes an opted-in campaign.</p>
