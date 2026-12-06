@@ -40,7 +40,7 @@ def test_retained_wrong_slot_trajectory_cannot_act_past_pending_eligibility():
 
 def _standalone_study(root, plan, *, maximum_commissions=4, decision_context=None, completion=False):
     profile = SimpleNamespace(maximum_commissions=maximum_commissions, decision_context=decision_context,
-                              completion=completion, schedules_evaluation=completion)
+                              completion=completion, schedules_evaluation=completion, continuation=None)
     return SimpleNamespace(root=root, directory=root, standalone_round=plan, first_control_recovery=lambda _: None,
                            plan=SimpleNamespace(spec=SimpleNamespace(standalone_execution=profile)))
 

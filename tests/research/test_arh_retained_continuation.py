@@ -185,10 +185,12 @@ def _fixture_archive(tmp_path, execute, monkeypatch, checkpoint, checkpoint_repl
     return identity, eligibility
 
 
-def _substitute_continuation(monkeypatch, permit, excess_control=False, unavailable_child=False):
+def _substitute_continuation(monkeypatch, outcome):
     events = []
     generations = count(1)
     controls = {COHORTS[2]: 'Oak', COHORTS[3]: 'Yew'}
+    permit = outcome not in ('zero', 'excess_control')
+    excess_control = outcome == 'excess_control'
 
     def reason(packet):
         available = {tool['function']['name'] for tool in packet.tools}
@@ -197,8 +199,11 @@ def _substitute_continuation(monkeypatch, permit, excess_control=False, unavaila
             cohort = context['commissionable_cohorts'][0]
             events.append(cohort)
             arguments = {'cohort': cohort} if len(context['commissionable_cohorts']) > 1 else {}
-            action = call('commission', brief=f'Fixture {controls[cohort]}' if cohort in controls else
-                          context['recover_mechanism']['brief'], **arguments)
+            if cohort in controls:
+                brief = f'Fixture {controls[cohort]}'
+            else:
+                brief = 'Fixture Alder' if outcome == 'fresh_mechanism' else context['recover_mechanism']['brief']
+            action = call('commission', brief=brief, **arguments)
         elif 'assess_case' in available:
             packet_case, = context['eligibility_packets']
             action = call('assess_case', eligible=True, rationale='Separate qualifying history with comparable Sources.',
@@ -237,7 +242,7 @@ def _substitute_continuation(monkeypatch, permit, excess_control=False, unavaila
             message = {'role': 'assistant', 'content': '', 'tool_calls': action.tool_calls}
         else:
             events.append('child')
-            if unavailable_child:
+            if outcome == 'unavailable_child':
                 raise httpx2.ConnectError('Substituted unavailable Reflector Condition', request=request)
             message = {'role': 'assistant', 'content': json.dumps({'decisions': []})}
         return httpx2.Response(200, request=request, json={'id': f'gen-fixture-{next(generations)}',
@@ -251,9 +256,10 @@ def _substitute_continuation(monkeypatch, permit, excess_control=False, unavaila
     return events
 
 
-@pytest.mark.parametrize('outcome', ['allow', 'zero', 'excess_control', 'altered_parent', 'unavailable_child'])
+@pytest.mark.parametrize('outcome', ['allow', 'zero', 'excess_control', 'altered_parent', 'unavailable_child',
+                                    'fresh_mechanism', 'owner_cancelled'])
 def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, execute, monkeypatch, outcome):
-    permit = outcome in ('allow', 'altered_parent', 'unavailable_child')
+    permit = outcome not in ('zero', 'excess_control')
     excess_control = outcome == 'excess_control'
     checkpoint, checkpoint_replay, spec = _checkpoint(tmp_path, execute, monkeypatch)
     identity, eligibility = _fixture_archive(tmp_path, execute, monkeypatch, checkpoint, checkpoint_replay, spec)
@@ -271,7 +277,7 @@ def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, exe
     assert not archive_path.exists()
     frozen = _authorize(execute, root, request)
     assert frozen['admitted_round'] == checkpoint_replay['precommitment']['plan']
-    events = _substitute_continuation(monkeypatch, permit, excess_control, unavailable_child=outcome == 'unavailable_child')
+    events = _substitute_continuation(monkeypatch, outcome)
     interruptions = []
     run_arm = study.Study._run_arm
 
@@ -297,11 +303,19 @@ def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, exe
             assert status['terminal']['reason'] == 'integrity_stop'
             assert events.count('parent') == 8 and 'child' not in events
             return
+        if outcome == 'owner_cancelled':
+            status = execute(root, 'cancel')
+            assert status['terminal']['reason'] == 'owner_cancelled'
+            assert execute(root, 'verify')['status']['terminal'] == status['terminal']
+            assert events.count('parent') == 8 and 'child' not in events
+            return
         status = execute(root, 'resume')
     assert status['terminal']['reason'] == ('objective_achieved' if permit else 'no_useful_action'), status
     assert read_record(directory / 'eligibility' / 'commission_03.json') == eligibility
     assert not (root / 'v5-cases' / identity).exists()
     assert events[:3] == [*COHORTS[2:], COHORTS[1]]
+    recovered = [row for path in (directory / 'cases').glob('*.json') if (row := read_record(path)).get('recovered_from')]
+    assert [row['recovered_from'] for row in recovered] == ([] if outcome == 'fresh_mechanism' else ['retained-draft'])
     gate = read_record(directory / 'parent-gate.json')
     assert gate['allowed'] is permit
     expected_children = 1 if outcome == 'unavailable_child' else 4 if permit else 0
