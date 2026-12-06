@@ -98,15 +98,17 @@ The loader verifies these against the existing public admissions register and
 Benchmark v4 manifest. The published v4 references support reproducible
 experiments.
 
-For live experiments, add `DEEPSEEK_API_KEY` and
-`PCG_RESEARCH_LIVE_ENABLED=1` to your ignored `.env` file. Build or recreate the
-service with the same Compose command. Provision a zero-allowance task once per
-new artifact directory.
+Local Compose enables live mode by default. To select Agent Designs,
+provision a zero-allowance task once per new artifact directory.
 
 ```sh
 docker compose exec research python -m private_client_graph.workbench.approval \
   /artifacts --label "Benchmark v4 ablations"
 ```
+
+To run a paid experiment, add `DEEPSEEK_API_KEY` to your ignored `.env` file,
+recreate the service, and explicitly approve the Run. To disable live mode,
+set `PCG_RESEARCH_LIVE_ENABLED=0` and recreate the service.
 
 Create an **Experiment**. For a shared-upstream ablation, start with **Parallel
 Discovery**, then use that completed Run as the origin for separate **Reasoned

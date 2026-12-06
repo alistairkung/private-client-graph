@@ -87,6 +87,20 @@ def packaged_benchmark_v4():
     assert len(u8['benchmark']['expected']['relationships']) == 6
 
 
+def live_design_selection():
+    path = '/api/research/v1/capabilities'
+    before = read(path)
+    assert not before['live_enabled']
+    assert before['live_task'] is None
+
+    compose('exec', '-T', 'research', 'python', '-m', 'private_client_graph.workbench.approval',
+            '/artifacts', '--label', 'Compose smoke test')
+    after = read(path)
+    assert after['live_enabled']
+    assert after['live_task']['used'] == after['live_task']['cap'] == 0
+    assert any(design['id'] == 'parallel-discovery' for design in after['agent_designs'])
+
+
 def snapshot():
     page = read('/api/research/v1/experiments')
     details = []
@@ -103,6 +117,7 @@ def main() -> None:
         wait_ready()
         packaged_case_catalog()
         packaged_benchmark_v4()
+        live_design_selection()
         offline_journey()
         original = snapshot()
         assert any(item['history']['kind'] == 'task_b_pilot' for item in original)
