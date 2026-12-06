@@ -11,7 +11,9 @@ import yaml
 
 from private_client_graph.research.artifacts import checksum
 from private_client_graph.research.benchmark_v5.case import _documentary_identity, continue_case, preflight_case, submit_case
+from private_client_graph.research.benchmark_v5.comparison import operational_changes
 from private_client_graph.research.benchmark_v5.contracts import CaseRequest
+from private_client_graph.research.benchmark_v5.evaluation import EvaluationPlan
 from private_client_graph.research.benchmark_v5.providers import ProviderResponse
 from private_client_graph.research.benchmark_v5.retained_case import RetainedRuntime
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, put_record, read_record
@@ -315,6 +317,11 @@ def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, exe
     if permit:
         result = replay['rounds'][_ROUND]
         assert result['comparison']['right']['operations']['upstream_run_id'] == gate['parent']
+        parent, child = [EvaluationPlan.model_validate(read_record(root / result[label] / 'v5-binding.json'))
+                         for label in ('baseline', 'treatment')]
+        changed = child.request.model_copy(update={'task_cap': child.request.task_cap + 1})
+        differences = operational_changes(parent, child.model_copy(update={'request': changed}))
+        assert [item.path for item in differences][-2:] == ['stop_on_unavailable', 'task_cap']
         if outcome == 'unavailable_child':
             assert result['verdict'] == 'inconclusive'
             assert [row['outcome'] for row in result['comparison']['right']['cases']] == [
