@@ -1,11 +1,16 @@
+import fcntl
+import os
+
 from datetime import datetime, timedelta, timezone
 import json
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from private_client_graph.api.observatory import observatory_router
-from tools.publish_rsi_observatory import sealed_events
+from private_client_graph.research.retained_inputs import value_digest
+from tools.publish_rsi_observatory import next_publication, sealed_events
 
 
 def test_public_snapshot_transport_rejects_private_content_and_stale_writes(monkeypatch):
@@ -61,3 +66,78 @@ def test_journal_projection_uses_sealed_public_event_kinds(tmp_path):
     assert {event.code for event in events} == {"finding", "rejected", "admitted", "paired", "inconclusive"}
     assert all(set(event.model_dump()) == {"code", "at"} for event in events)
     assert set(tmp_path.rglob("*")) == before
+
+
+def _study(runs, name, started, *, activity=None, terminal=None, rsi=True):
+    root = runs / name / "opencode" / "study"
+    root.mkdir(parents=True, mode=0o700)
+    ledger = root / "task-ledgers" / "live-test"
+    coordinator = ledger / "coordinator"
+    coordinator.mkdir(parents=True)
+    registry = {"root": str(root), "ledger": str(ledger), "task_id": "live-test"}
+    (root / "live-task.json").write_text(json.dumps(registry))
+    (ledger / "task.json").write_text(json.dumps(registry))
+    spec = {"attempts": 20, "max_usd": "5.00"}
+    if rsi:
+        spec["rsi_study"] = {"live": {"campaign": {"root": str(root), "future_field": True}}}
+    plan = {"spec": spec}
+    grant = {"plan": plan, "digest": value_digest(plan), "authorized_at": started.isoformat(),
+             "dispatch_deadline": (started + timedelta(hours=8)).isoformat()}
+    (coordinator / "grant.json").write_text(json.dumps(grant))
+    if activity is not None:
+        path = ledger / "reservations" / "provider-call.json"
+        path.parent.mkdir()
+        _record_at(path, activity)
+    if terminal is not None:
+        _record_at(coordinator / "terminal.json", terminal)
+    return root, coordinator
+
+
+def _record_at(path, when):
+    path.write_text("{}")
+    os.utime(path, (when.timestamp(), when.timestamp()))
+
+
+def test_watcher_hands_off_between_campaigns_without_writing_or_locking(tmp_path, monkeypatch):
+    now = datetime.now(timezone.utc)
+    started = now - timedelta(minutes=2)
+    first, first_journal = _study(tmp_path, "rsi-first", started, activity=started)
+    second, second_journal = _study(tmp_path, "rsi-second", now - timedelta(minutes=1))
+    _study(tmp_path, "rsi-old", started, activity=started, terminal=now - timedelta(seconds=30))
+    _study(tmp_path, "rsi-inactive", now - timedelta(minutes=40), activity=now - timedelta(minutes=20))
+    _study(tmp_path, "rsi-unrelated", started, activity=started, rsi=False)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("The Observatory tried to create a directory or take a file lock")
+
+    with monkeypatch.context() as read_only:
+        read_only.setattr(os, "mkdir", forbidden)
+        read_only.setattr(fcntl, "flock", forbidden)
+        current, snapshot = next_publication(tmp_path, None, now)
+    assert current == first
+    assert snapshot.state == "open"
+    assert snapshot.resources.requests == 1
+
+    reservation = second_journal.parent / "reservations"
+    reservation.mkdir()
+    _record_at(reservation / "first.json", now)
+    assert next_publication(tmp_path, first, now)[0] == first
+    _record_at(first_journal / "terminal.json", now)
+
+    current, snapshot = next_publication(tmp_path, first, now)
+    assert current == first
+    assert snapshot.state == "closed"
+    assert snapshot.events[-1].code == "closed"
+    assert next_publication(tmp_path, None, now)[0] == second
+
+
+def test_watcher_waits_when_only_closed_cancelled_or_relocated_campaigns_exist(tmp_path):
+    now = datetime.now(timezone.utc)
+    started = now - timedelta(minutes=2)
+    _study(tmp_path, "rsi-closed", started, activity=started, terminal=now)
+    _, journal = _study(tmp_path, "rsi-cancelled", started, activity=started)
+    _record_at(journal / "cancel.json", now)
+    root, _ = _study(tmp_path, "hidden", started, activity=started)
+    (tmp_path / "rsi-linked").symlink_to(root.parent.parent, target_is_directory=True)
+
+    assert next_publication(tmp_path, None, now) is None

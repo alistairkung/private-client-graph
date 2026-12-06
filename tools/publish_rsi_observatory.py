@@ -1,8 +1,9 @@
-"""Opt-in, lock-free export of fixed event codes from one RSI study."""
+"""Opt-in, lock-free export of fixed RSI Observatory event codes."""
 
 import argparse
 from collections.abc import Callable, Iterator
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import json
 import os
@@ -13,7 +14,17 @@ from urllib.parse import urlsplit
 import httpx
 
 from private_client_graph.api.observatory import EventCode, PublicEvent, PublicResources, PublicTelemetry
-from private_client_graph.research.coordinator.authority import _capacity_rows, open_grant, study_ledger
+from private_client_graph.research.coordinator.authority import Budget, _capacity_rows
+from private_client_graph.research.live_accounting import read_task
+from private_client_graph.research.retained_inputs import value_digest
+
+POLL_SECONDS = 15
+ACTIVITY_WINDOW = timedelta(minutes=15)
+CAMPAIGN_LOCATIONS = (
+    "rsi-*/live-task.json",
+    "rsi-*/study/live-task.json",
+    "rsi-*/*/study/live-task.json",
+)
 
 Rule = Callable[[dict], EventCode | None]
 TURN_EVENTS: dict[str, EventCode] = {
@@ -91,15 +102,103 @@ def sealed_events(directory: Path, observed_at: datetime) -> Iterator[PublicEven
                 yield PublicEvent(code=code, at=at)
 
 
+@dataclass(frozen=True)
+class _Study:
+    root: Path
+    ledger: Path
+    started: datetime
+    deadline: datetime
+    budget: Budget
+    campaign: bool
+
+    @property
+    def journal(self) -> Path:
+        return self.ledger / "coordinator"
+
+
 def observe(root: Path, receipt_summary: Path | None = None) -> PublicTelemetry:
-    plan, _ = open_grant(root)
-    if plan.spec.rsi_study is None:
+    return _snapshot(_read_study(root), datetime.now(timezone.utc), receipt_summary)
+
+
+def next_publication(runs: Path, current: Path | None, now: datetime) -> tuple[Path, PublicTelemetry] | None:
+    """Choose one live campaign and deliver its closure before following another."""
+    if current is not None:
+        study = _possible_study(current)
+        if study and ((study.journal / "terminal.json").is_file() or _has_activity(study, now)):
+            return study.root, _snapshot(study, now)
+
+    studies = []
+    for pattern in CAMPAIGN_LOCATIONS:
+        for registry in runs.glob(pattern):
+            root = registry.parent
+            if root.resolve() != root:
+                continue
+            study = _possible_study(root)
+            if study and _has_activity(study, now):
+                studies.append(study)
+    if not studies:
+        return None
+
+    study = max(studies, key=lambda item: (item.started, str(item.root)))
+    snapshot = _snapshot(study, now)
+    return (study.root, snapshot) if snapshot.state == "open" else None
+
+
+def _read_study(root: Path) -> _Study:
+    root = root.resolve(strict=True)
+    metadata = root.stat()
+    if not root.is_dir() or metadata.st_uid != os.getuid() or metadata.st_mode & 0o077:
+        raise ValueError("Expected an owner-only RSI study root")
+    ledger = Path(read_task(root)["ledger"])
+    grant_path = ledger / "coordinator" / "grant.json"
+    if grant_path.resolve(strict=True) != grant_path:
+        raise ValueError("Study grant must reside in its original ledger")
+    grant = json.loads(grant_path.read_bytes())
+    plan = grant["plan"]
+    if value_digest(plan) != grant["digest"]:
+        raise ValueError("Study grant does not match its recorded digest")
+    spec = plan["spec"]
+    policy = spec.get("rsi_study")
+    if not isinstance(policy, dict):
         raise ValueError("Select an RSI study")
-    ledger = study_ledger(root)
-    directory = ledger / "coordinator"
-    grant = json.loads((directory / "grant.json").read_bytes())
+    live = policy.get("live")
+    campaign = live.get("campaign") if isinstance(live, dict) else None
+    if campaign and Path(campaign["root"]) != root:
+        raise ValueError("RSI campaign is outside its approved study root")
     started = datetime.fromisoformat(grant["authorized_at"])
-    observed = datetime.now(timezone.utc)
+    deadline = datetime.fromisoformat(grant.get("dispatch_deadline") or spec["deadline"])
+    if started.utcoffset() is None or deadline.utcoffset() is None:
+        raise ValueError("Study timestamps must include time zones")
+    return _Study(root, ledger, started, deadline, Budget(attempts=spec["attempts"], usd=spec["max_usd"]),
+                  bool(campaign))
+
+
+def _possible_study(root: Path) -> _Study | None:
+    try:
+        study = _read_study(root)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return study if study.campaign else None
+
+
+def _has_activity(study: _Study, now: datetime) -> bool:
+    if (not study.started <= now < study.deadline or (study.journal / "cancel.json").exists()
+            or (study.journal / "terminal.json").exists()):
+        return False
+    earliest = max(study.started, now - ACTIVITY_WINDOW).timestamp()
+    latest = now.timestamp()
+    try:
+        return any(earliest <= path.stat().st_mtime <= latest
+                   for path in (study.ledger / "reservations").glob("*.json")
+                   if not path.is_symlink())
+    except OSError:
+        # A record that changed during observation can be retried on the next poll.
+        return False
+
+
+def _snapshot(study: _Study, observed: datetime, receipt_summary: Path | None = None) -> PublicTelemetry:
+    ledger = study.ledger
+    directory = study.journal
     events = sorted(sealed_events(directory, observed), key=lambda event: (event.at, event.code))
     terminal = next((event.at for event in events if event.code == "closed"), None)
 
@@ -115,10 +214,10 @@ def observe(root: Path, receipt_summary: Path | None = None) -> PublicTelemetry:
     return PublicTelemetry(
         observed_at=observed, state="closed" if terminal else "open", events=events[-100:],
         resources=PublicResources(
-            elapsed_seconds=max(0, int(((terminal or observed) - started).total_seconds())),
+            elapsed_seconds=max(0, int(((terminal or observed) - study.started).total_seconds())),
             requests=sum(path.is_file() for path in (ledger / "reservations").glob("*.json")),
-            remaining_requests=max(0, plan.spec.attempts - committed_attempts),
-            remaining_usd=max(0, float(plan.spec.max_usd - committed_usd)),
+            remaining_requests=max(0, study.budget.attempts - committed_attempts),
+            remaining_usd=max(0, float(study.budget.usd - committed_usd)),
             ledger_usd=float(settled),
             receipt_usd=float(estimate) if estimate is not None else None,
         ),
@@ -127,11 +226,16 @@ def observe(root: Path, receipt_summary: Path | None = None) -> PublicTelemetry:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("root", type=Path)
+    parser.add_argument("root", type=Path, help="Study root, or the project runs directory with --watch")
     parser.add_argument("url", help="HTTPS application origin")
     parser.add_argument("--receipt-summary", type=Path, help="Optional campaign-local aggregated receipt report")
-    parser.add_argument("--once", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--once", action="store_true")
+    mode.add_argument("--watch", action="store_true", help="Follow successive live RSI campaigns")
     args = parser.parse_args()
+    if args.watch and args.receipt_summary:
+        parser.error("A receipt summary belongs to one specific study")
+    root = args.root.resolve(strict=True)
     origin = urlsplit(args.url)
     if (origin.scheme != "https" or not origin.hostname or origin.username or origin.password
             or origin.path not in ("", "/") or origin.query or origin.fragment):
@@ -140,21 +244,26 @@ def main() -> None:
     if len(token) < 32:
         parser.error("Set PCG_OBSERVATORY_PUBLISH_TOKEN")
     with httpx.Client(timeout=8, follow_redirects=False, trust_env=False) as client:
+        endpoint = f"{args.url.rstrip('/')}/api/observatory/live"
+        headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+        current = None
         while True:
             try:
-                snapshot = observe(args.root.resolve(), args.receipt_summary)
-                result = client.put(f"{args.url.rstrip('/')}/api/observatory/live",
-                                    headers={"Authorization": f"Bearer {token}",
-                                             "Content-Type": "application/json"},
-                                    content=snapshot.model_dump_json())
-                result.raise_for_status()
-                if args.once or snapshot.state == "closed":
-                    return
-            except (OSError, ValueError, KeyError, httpx.HTTPError):
+                if args.watch:
+                    update = next_publication(root, current, datetime.now(timezone.utc))
+                else:
+                    update = root, observe(root, args.receipt_summary)
+                if update is not None:
+                    study_root, snapshot = update
+                    client.put(endpoint, headers=headers, content=snapshot.model_dump_json()).raise_for_status()
+                    current = study_root if snapshot.state == "open" else None
+                    if args.once or (not args.watch and snapshot.state == "closed"):
+                        return
+            except (OSError, ValueError, KeyError, TypeError, httpx.HTTPError):
                 if args.once:
                     raise SystemExit("No telemetry published")
                 print("Telemetry update skipped", flush=True)
-            time.sleep(15)
+            time.sleep(POLL_SECONDS)
 
 
 if __name__ == "__main__":

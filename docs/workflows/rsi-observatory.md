@@ -36,6 +36,23 @@ Event timestamps reflect sealed record publication. A missing or failed snapshot
 can be retried by the observer independently. The Live view marks an open snapshot
 stale after 60 seconds or on connection failure.
 
+### Follow successive RSI campaigns
+
+Run the same publisher with `--watch` and point it at the project's
+`runs` directory:
+
+```sh
+uv run python -m tools.publish_rsi_observatory --watch /absolute/path/to/runs https://your-pcg-origin
+```
+
+The watcher looks for authorized RSI campaign grants under `runs/rsi-*/`.
+It follows a campaign with a provider reservation written within the past
+15 minutes and a current dispatch window. Once connected, it keeps that
+campaign while it records recent work. It publishes the terminal snapshot
+before moving on, and waits when there is no eligible campaign. Old or
+cancelled grants are skipped. The watcher reads the native records only.
+Historical replay continues to open by default.
+
 Railway stores the latest validated public snapshot in the serving process.
 Use one replica and one worker for the Live view. A restart clears the snapshot
 until the next publication. Replay is available across restarts. The service
