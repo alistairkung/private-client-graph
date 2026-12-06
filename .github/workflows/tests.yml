@@ -112,7 +112,44 @@ jobs:
       - name: Check application types
         run: uv run --extra rsi-sdk mypy benchmark_v3 private_client_graph/application private_client_graph/api private_client_graph/persistence private_client_graph/research private_client_graph/pipeline private_client_graph/extraction private_client_graph/resolution.py private_client_graph/extract.py private_client_graph/workbench private_client_graph/rsi/sdk_coding.py private_client_graph/rsi/sdk_workspace.py --follow-imports=silent
 
+  web_build:
+    name: web-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    outputs:
+      sha256: ${{ steps.archive.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install web dependencies
+        run: npm ci --prefix web
+      - name: Test and build web application
+        working-directory: web
+        run: |
+          npm test
+          npm run build
+          npm run test:research
+          npm run build:research
+      - name: Archive web build
+        id: archive
+        run: |
+          archive="$RUNNER_TEMP/web-build.tar"
+          tar -cf "$archive" web/dist web/research-dist
+          sha256sum "$archive" | awk '{print "sha256=" $1}' >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-build-${{ github.sha }}
+          path: ${{ runner.temp }}/web-build.tar
+          if-no-files-found: error
+          retention-days: 30
+          overwrite: true
+
   browser_e2e:
+    needs: web_build
     name: browser-e2e (${{ matrix.suite }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -173,13 +210,19 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - name: Install web dependencies
         run: npm ci --prefix web
-      - name: Test and build web application
-        working-directory: web
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-build-${{ github.sha }}
+          path: ${{ runner.temp }}/web-build
+      - name: Verify and extract same-run web build
+        env:
+          BUILD_SHA256: ${{ needs.web_build.outputs.sha256 }}
         run: |
-          npm test
-          npm run build
-          npm run test:research
-          npm run build:research
+          archive="$RUNNER_TEMP/web-build/web-build.tar"
+          printf '%s  %s\n' "$BUILD_SHA256" "$archive" | sha256sum --check --strict
+          tar -xf "$archive"
+          test -f web/dist/index.html
+          test -f web/research-dist/index.html
       - name: Install browser
         working-directory: web
         run: npx playwright install --with-deps chromium
@@ -261,17 +304,19 @@ jobs:
   tests:
     name: tests
     if: always()
-    needs: [python, python_types, browser_e2e, docker_smoke]
+    needs: [python, python_types, web_build, browser_e2e, docker_smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
       - name: Verify all required test jobs passed
         env:
+          WEB_RESULT: ${{ needs.web_build.result }}
           TYPES_RESULT: ${{ needs.python_types.result }}
           PYTHON_RESULT: ${{ needs.python.result }}
           BROWSER_E2E_RESULT: ${{ needs.browser_e2e.result }}
           DOCKER_SMOKE_RESULT: ${{ needs.docker_smoke.result }}
         run: |
+          test "$WEB_RESULT" = success
           test "$TYPES_RESULT" = success
           test "$PYTHON_RESULT" = success
           test "$BROWSER_E2E_RESULT" = success
