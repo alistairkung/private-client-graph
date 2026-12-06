@@ -295,10 +295,14 @@ class Journal:
             except SharedIntegrityStop as error:
                 put_record(stopped, {'kind': 'integrity', 'reason': str(error),
                                      'request_digest': value_digest(request), 'halt_digest': error.commitment})
+                if funds and wallet_hold is not None:
+                    funds.release_unsent(wallet_hold, checksum(stopped.read_bytes()))
                 raise
             except (Cancelled, BudgetExceeded) as error:
                 put_record(stopped, {'kind': 'cancelled' if isinstance(error, Cancelled) else 'limits',
                                      'reason': str(error), 'request_digest': value_digest(request)})
+                if funds and wallet_hold is not None:
+                    funds.release_unsent(wallet_hold, checksum(stopped.read_bytes()))
                 raise
             write_json_once(start_path, start)
         started = time.perf_counter()

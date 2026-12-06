@@ -8,6 +8,7 @@ from pydantic import Field, TypeAdapter, model_validator
 from private_client_graph.research.retained_inputs import value_digest
 
 from .case import cancel_case, case_result, case_status, continue_case, preflight_case, submit_case, verify_case
+from ..provider_funding import funds_for
 from .contracts import CaseCriterion, CaseRequest, CaseResult, Contract, Key
 from .providers import CaseProvider, OpenRouter
 from .qualification import criteria_results
@@ -95,6 +96,8 @@ def continue_batch(root: Path, identity: str, provider: CaseProvider, *,
         path = directory / 'result.json'
         if path.exists():
             return BatchResult.model_validate(read_record(path))
+        if authority:
+            funds_for(root)
         outcomes: list[CaseResult] = []
         for index in range(plan.request.max_cases):
             child = directory / f'child-{index:04}.json'

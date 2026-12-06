@@ -17,7 +17,7 @@ from typing import Any, Literal
 import httpx
 from pydantic import Field
 
-from private_client_graph.research.artifacts import Bundle, checksum, dependency_versions, write_json_once
+from private_client_graph.research.artifacts import BudgetExceeded, Bundle, checksum, dependency_versions, write_json_once
 from private_client_graph.research.benchmark_v4 import configured_custody, load_workload
 from private_client_graph.research.evidence_stage import (
     DerivationVersion, EvidenceContract, JUDGE_CONTEXT_LIMIT, PAIR_EVIDENCE_CONTRACT, ReliabilityPolicy,
@@ -690,8 +690,16 @@ def _dispatch(directory: Path, plan: Plan, authority: str, item: AssessmentReque
         inputs = JUDGE_CONTEXT_LIMIT if plan.derivation_version else plan.max_input_tokens
         hold = (funds.reserve('deepseek', plan.request_sha256[item.id],
                               plan.pricing.maximum_context_usd(inputs, plan.max_output_tokens, 1)) if funds else None)
-        if not reserve_external_attempt(plan.ledger_root, authorization=authority, attempt_id=item.id,
-                                        unique_evidence=plan.reliability_policy is not None):
+        try:
+            reserved = reserve_external_attempt(plan.ledger_root, authorization=authority, attempt_id=item.id,
+                                                unique_evidence=plan.reliability_policy is not None)
+        except BudgetExceeded as error:
+            if funds and hold is not None:
+                funds.release_unsent(hold, str(error))
+            raise
+        if not reserved:
+            if funds and hold is not None:
+                funds.release_unsent(hold, 'The native semantic judgment was already reserved')
             return None
         receipt = _invoke(plan, item, api_key, http_client)
         _save_receipt(directory, plan, authority, item, receipt)

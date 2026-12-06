@@ -110,8 +110,6 @@ def main(argv=None):
         policy = WalletPolicy.model_validate(_yaml(path)) if path else None
         with rolling_funding(args.root, policy, openrouter=os.environ.get('OPENROUTER_API_KEY', ''),
                              deepseek=os.environ.get('DEEPSEEK_API_KEY', '')):
-            if policy and args.action in ('submit', 'interactive', 'evaluation-submit'):
-                funds_for(args.root)
             answer = _dispatch(args)
     except (OSError, ValueError) as error:
         parser.exit(2, f'Benchmark v5: {error}\n')
@@ -175,6 +173,8 @@ def _dispatch(args):
     authority = _authority(args, plan.digest)
     submit = submit_batch if batch else submit_case
     identity = submit(root, plan, request_key=args.request_key or uuid4().hex, authority=authority)
+    if authority:
+        funds_for(root)
     if authority and (request['template'].get('visibility') if batch else request.get('visibility')) == 'untouched':
         args.owner_reference = authority.approval_reference
     return _launch(args, identity)
@@ -219,9 +219,11 @@ def _evaluation(args):
                                   approval_reference=args.approval_reference)
     else:
         authority = None
-    return {'run_id': submit_evaluation(args.root, plan, request_key=args.request_key or uuid4().hex,
-                                       comparison=args.comparison, authority=authority,
-                                       owner_reference=args.owner_reference)}
+    identity = submit_evaluation(args.root, plan, request_key=args.request_key or uuid4().hex,
+                                 comparison=args.comparison, authority=authority, owner_reference=args.owner_reference)
+    if authority:
+        funds_for(args.root)
+    return {'run_id': identity}
 
 
 def _authority(args, digest):

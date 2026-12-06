@@ -17,6 +17,7 @@ from private_client_graph.research.artifacts import BudgetExceeded, checksum
 from private_client_graph.research.fixtures import ROOT
 from private_client_graph.research.retained_inputs import value_digest
 
+from ..provider_funding import funds_for
 from .contracts import (Admission, CaseRequest, CaseResult, Contract, Disposition, DisputeReview, Key, MatterPlan,
                         ObjectiveOutcome, PanelDiagnostics, Qualification, QualificationDiagnostic, Reference)
 from .evidence_resources import CaseOpenRouter, native_evidence_route
@@ -173,8 +174,11 @@ def continue_case(root: Path, identity: str, provider: CaseProvider, *,
     with locked(directory / '.case.lock'):
         if (directory / 'result.json').exists():
             return case_result(root, identity, owner_reference=owner_reference)
-        if isinstance(provider, OpenRouter) and not read_record(directory / 'submission.json')['authority']:
+        authority = read_record(directory / 'submission.json')['authority']
+        if isinstance(provider, OpenRouter) and not authority:
             raise ValueError('Authorized live execution is required before dispatch')
+        if authority:
+            funds_for(root)
         if type(provider) is OpenRouter and native_evidence_route(plan.request.qualification.adjudicator):
             provider = CaseOpenRouter(provider._api_key)
         journal = Journal(directory, plan.request.limits, provider, staged_completion=_staged_completion(directory))

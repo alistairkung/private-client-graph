@@ -930,8 +930,16 @@ def _reason(study: Study, directory: Path, packet: Packet, reason: CaseProvider,
         except (CapacityError, FinancialCapacityExceeded):
             settle_capacity(study.root, key, Budget())
             raise
-    reserved = reserve_external_attempt(study.root, authorization=authorization, attempt_id=key)
+    try:
+        reserved = reserve_external_attempt(study.root, authorization=authorization, attempt_id=key)
+    except BudgetExceeded as error:
+        if funds and wallet_hold is not None:
+            funds.release_unsent(wallet_hold, str(error))
+        settle_capacity(study.root, key, Budget())
+        raise
     if not reserved:
+        if funds and wallet_hold is not None:
+            funds.release_unsent(wallet_hold, 'The native operation was already reserved')
         if reply.exists():
             response = ProviderResponse.model_validate(read_record(reply))
             _settle_reason_response(study, authorization, key, packet, response)
@@ -939,7 +947,14 @@ def _reason(study: Study, directory: Path, packet: Packet, reason: CaseProvider,
         settle_capacity(study.root, key, bound)
         return packet, None
 
-    study.check_dispatch()
+    try:
+        study.check_dispatch()
+    except (CapacityError, JournalIntegrityError) as error:
+        if funds and wallet_hold is not None:
+            funds.release_unsent(wallet_hold, str(error))
+            finish_external_attempt(study.root, authorization=authorization, attempt_id=key, outcome='failed',
+                                    error_type=type(error).__name__)
+        raise
     try:
         response = reason(packet)
     except RouteObservationError as error:

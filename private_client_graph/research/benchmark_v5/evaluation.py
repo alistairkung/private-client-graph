@@ -57,6 +57,7 @@ from .fixed_development import FixedDevelopmentCase
 from .protected_rsi import BaselineRecovery, load_rsi_graph_observations, protected_pair, read_rsi_publication
 from .snapshot import Snapshot, inspect_snapshot, load_cases, require_unexposed_snapshot, verify_snapshot
 from .storage import JournalIntegrityError, LiveAuthority, locked, private_root, put_record, read_record
+from ..provider_funding import funds_for
 from .upstream import load_upstream, seal_parallel_parent, verify_parallel_publication
 
 
@@ -358,6 +359,7 @@ def continue_evaluation(root: Path, identity: str, provider: Provider | None = N
         require_unexposed_snapshot(root, snapshot)
         live = plan.request.execution_mode == 'live'
         if live:
+            funds_for(root)
             bundle.authorization_id = 'v5-authorized'
             recover_reservations(bundle)
         start_path = bundle.path / 'v5-start.json'

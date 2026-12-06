@@ -7,7 +7,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import os
-from typing import Literal, TypeVar, TYPE_CHECKING
+from typing import Literal, TYPE_CHECKING
 from uuid import uuid4
 
 import httpx
@@ -23,7 +23,6 @@ if TYPE_CHECKING:
 
 
 ProviderName = Literal['openrouter', 'deepseek']
-Response = TypeVar('Response', bound=BaseModel)
 
 
 class FinancialCapacityExceeded(BudgetExceeded):
@@ -65,9 +64,19 @@ def read_provider_headroom(provider: ProviderName, key: str, *, management_key: 
             if balance['is_available'] is not True:
                 return Decimal(0)
             return _money(next(row['total_balance'] for row in balance['balance_infos'] if row['currency'] == 'USD'))
-        wallet = account('https://openrouter.ai/api/v1/credits', management_key or key)['data']
+        key_endpoint = 'https://openrouter.ai/api/v1/key'
+        key_status = account(key_endpoint)['data']
+        if management_key and management_key != key:
+            reader = account(key_endpoint, management_key)['data']
+            if _openrouter_owner(reader) != _openrouter_owner(key_status):
+                raise FinancialCapacityExceeded('OpenRouter accounting and serving credentials identify different accounts')
+        try:
+            wallet = account('https://openrouter.ai/api/v1/credits', management_key or key)['data']
+        except httpx.HTTPStatusError as error:
+            if not management_key and error.response.status_code in (401, 403):
+                raise FinancialCapacityExceeded('OpenRouter credits require OPENROUTER_MANAGEMENT_API_KEY') from None
+            raise
         capacity = _money(wallet['total_credits']) - _money(wallet['total_usage'])
-        key_status = account('https://openrouter.ai/api/v1/key')['data']
         expiry = key_status['expires_at']
         if expiry and datetime.fromisoformat(expiry) <= datetime.now(timezone.utc):
             return Decimal(0)
@@ -79,6 +88,15 @@ def read_provider_headroom(provider: ProviderName, key: str, *, management_key: 
         if isinstance(effective, dict) and effective.get('remaining_usd') is not None:
             capacity = min(capacity, _money(effective['remaining_usd']))
         return capacity
+
+
+def _openrouter_owner(row: dict) -> tuple[str, str, str]:
+    organization, workspace = row['organization_id'], row['workspace_id']
+    if organization:
+        return 'organization', organization, workspace or ''
+    if workspace or not row.get('creator_user_id'):
+        raise FinancialCapacityExceeded('OpenRouter credential account identity is unavailable')
+    return 'personal', row['creator_user_id'], ''
 
 
 class RollingFunds:
@@ -93,15 +111,6 @@ class RollingFunds:
         self.keys = {'openrouter': openrouter, 'deepseek': deepseek}
         self.headroom = headroom
         self.check_dispatch = check_dispatch
-
-    def call(self, provider: ProviderName, request_digest: str, maximum: Decimal, dispatch: Callable[[], Response],
-             verified_charge: Callable[[Response], Decimal | None]) -> Response:
-        hold = self.reserve(provider, request_digest, maximum)
-        response = dispatch()
-        charge = verified_charge(response)
-        if charge is not None:
-            self.settle(hold, charge, evidence_sha256=value_digest(response.model_dump(mode='json')))
-        return response
 
     def reserve(self, provider: ProviderName, request_digest: str, maximum: Decimal,
                 *, check: Callable[[], None] = lambda: None) -> Path:
@@ -122,6 +131,8 @@ class RollingFunds:
         with task_lock(account):
             try:
                 observed = self.headroom(provider, key)
+            except FinancialCapacityExceeded:
+                raise
             except (httpx.HTTPError, ValueError, ArithmeticError, KeyError, TypeError, StopIteration) as error:
                 raise FinancialCapacityExceeded(f'{provider} wallet or key headroom could not be verified') from error
             if not observed.is_finite():
@@ -156,6 +167,9 @@ class RollingFunds:
                                        'maximum_usd': str(maximum)})
                 holds.append(path)
             return holds
+
+    def release_unsent(self, hold: Path, reason: str) -> None:
+        self.settle(hold, Decimal(0), evidence_sha256=value_digest({'outcome': 'undispatched', 'reason': reason}))
 
     def settle(self, hold: Path, charge: Decimal, *, evidence_sha256: str) -> None:
         if len(evidence_sha256) != 64 or any(char not in '0123456789abcdef' for char in evidence_sha256):

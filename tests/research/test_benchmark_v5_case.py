@@ -1026,3 +1026,34 @@ def test_live_authority_violation_blocks_reservations_across_the_shared_task(tmp
     assert 'Shared execution authority stopped' in stopped.reason and stopped.attempts == 0
     assert verify_case(tmp_path, first) == initial
     assert verify_case(tmp_path, second) == stopped
+
+
+def test_native_case_without_bound_wallet_does_not_become_terminal(tmp_path, monkeypatch):
+    from decimal import Decimal
+
+    from private_client_graph.research.benchmark_v5.storage import LiveAuthority
+    from private_client_graph.research.live_accounting import initialize_task
+    from private_client_graph.research.provider_funding import (
+        FinancialCapacityExceeded, WalletPolicy, funds_for, rolling_funding,
+    )
+
+    root = tmp_path / 'study'
+    root.mkdir(mode=0o700)
+    initialize_task(root, 'Wallet continuation fixture')
+    wallet = WalletPolicy(directory=tmp_path / 'account', openrouter_protected_usd=Decimal('1'),
+                          deepseek_protected_usd=Decimal('1'))
+    plan = preflight_case(request())
+    authority = LiveAuthority(plan_digest=plan.digest, task_cap=25, approval_reference='fixture')
+    identity = submit_case(root, plan, request_key='wallet-scope-fixture', authority=authority)
+    monkeypatch.setattr('private_client_graph.research.provider_funding.read_provider_headroom',
+                        lambda *_, **__: Decimal('100'))
+    with rolling_funding(root, wallet, openrouter='fixture', deepseek=''):
+        assert funds_for(root) is not None
+    with pytest.raises(FinancialCapacityExceeded, match='previously bound'):
+        continue_case(root, identity, lambda _: pytest.fail('The Case attempted dispatch without its wallet'))
+    case = root / 'v5-cases' / identity
+    assert not (case / 'result.json').exists() and not (case / 'execution-start.json').exists()
+    with rolling_funding(root, wallet, openrouter='fixture', deepseek=''):
+        result = continue_case(root, identity, DocumentaryProvider())
+    assert result.disposition == 'admitted'
+    assert verify_case(root, identity) == result
