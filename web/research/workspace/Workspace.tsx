@@ -272,8 +272,11 @@ export function Workspace({
     />
   );
   const activeProgressRun = activeRun && ["running", "stopping"].includes(activeRun.lifecycle) ? activeRun : undefined;
-  const activeProgressId = activeId && workspace?.run_ids.includes(activeId) ? activeId : activeProgressRun?.id;
-  const liveStatus = executionProgress?.plan.id === activeProgressId ? executionProgress : undefined;
+  const liveStatus = executionProgress && executionProgress.plan.id === activeId &&
+    ["running", "stopping"].includes(executionProgress.state) ? executionProgress : undefined;
+  const awaitingActive = activeId && workspace?.run_ids.includes(activeId) &&
+    (!activeRun || activeRun.lifecycle === "frozen" || !!liveStatus);
+  const activeProgressId = activeProgressRun?.id ?? (awaitingActive ? activeId : undefined);
   const candidate = progressRun ?? run;
   const completedAssessment = candidate && assessments.reads.get(candidate.id);
   const awaitingRetainedRun = trackedRunId && !progressRun && workspace?.run_ids.includes(trackedRunId) &&
