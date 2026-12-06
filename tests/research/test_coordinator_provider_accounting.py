@@ -101,13 +101,18 @@ def reject_for_rate_limit(retry_after, message, generation_id=None, metadata=Non
 
 
 @pytest.mark.parametrize('interrupted', [False, True])
-def test_transient_429_recovers_inside_the_same_authorized_case(tmp_path, monkeypatch, interrupted):
+@pytest.mark.parametrize(('hint', 'metadata', 'wait_seconds'), [
+    ('2', None, 2),
+    (None, {'limit_source': 'upstream_provider_shared_pool'}, 15),
+])
+def test_transient_429_recovers_inside_the_same_authorized_case(tmp_path, monkeypatch, interrupted,
+                                                               hint, metadata, wait_seconds):
     root = tmp_path / 'study'
     plan = approval(root, provider_limits={'deepseek': 35, 'openrouter': 16}, max_usd=51)
     key = 'case-first'
     case, identity = _reserve_case(root, plan, key)
     waits = []
-    provider = ThrottledCase()
+    provider = ThrottledCase(retry_after=hint, metadata=metadata)
     if interrupted:
         def lose_process(_delay):
             raise KeyboardInterrupt
@@ -121,7 +126,7 @@ def test_transient_429_recovers_inside_the_same_authorized_case(tmp_path, monkey
     result = continue_case(root, identity, provider)
     assert result.disposition == 'admitted'
     assert result.attempts == provider.calls
-    assert len(waits) == 1 and 1.9 <= waits[0] <= 3.1
+    assert len(waits) == 1 and wait_seconds - 0.2 <= waits[0] <= wait_seconds + 1
     ledger = study_ledger(root)
     first = read_record(ledger / 'reservations' / f'v5-{identity}-design.json')
     retry = read_record(ledger / 'reservations' / f'v5-{identity}-rate-retry-design.json')

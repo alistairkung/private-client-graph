@@ -19,12 +19,24 @@ _ERROR_TYPES = frozenset({
 })
 _NO_ENDPOINT = ('no endpoints found', 'no endpoints support', 'no available providers')
 _LIMIT_SOURCES = frozenset({'openrouter_free_tier_per_minute', 'openrouter_free_tier_daily',
-                            'openrouter_in_flight_budget'})
+                            'openrouter_in_flight_budget', 'upstream_provider_shared_pool'})
 _PROVIDER_NAMES = frozenset({'deepinfra', 'openai', 'anthropic', 'google ai studio'})
 _NON_TRANSIENT_LIMIT = re.compile(r'quota|bill(?:ing|ed)|spend|credits?|balance|payment|daily|monthly|'
                                   r'insufficient|hard.limit|permission|access.denied|rate.limit.*(?:day|month)')
 _CASE_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions'
 MAX_RATE_LIMIT_DELAY = 60
+
+
+def rate_limit_retry_delay(diagnostic: dict) -> int | None:
+    if diagnostic.get('rate_limit_rejection') != 'eligible_with_retry_after':
+        return None
+    delay = diagnostic.get('retry_after_seconds')
+    if delay is not None:
+        return delay if delay <= MAX_RATE_LIMIT_DELAY else None
+    # OpenRouter identifies this upstream capacity rejection even without a reset header.
+    if not diagnostic.get('retry_after_present') and diagnostic.get('limit_source') == 'upstream_provider_shared_pool':
+        return 15
+    return None
 
 
 def http_error_diagnostics(error: httpx2.HTTPStatusError, *, observed_at: float) -> dict:

@@ -18,7 +18,7 @@ from private_client_graph.research.live_accounting import read_task, task_lock, 
 from private_client_graph.research.retained_inputs import value_digest
 
 from .contracts import Contract, Key, Limits, ModelRoute
-from .provider_errors import MAX_RATE_LIMIT_DELAY, http_error_diagnostics
+from .provider_errors import MAX_RATE_LIMIT_DELAY, http_error_diagnostics, rate_limit_retry_delay
 from .providers import (CaseProvider, OpenRouter, Packet, ProviderResponse, RouteObservationError,
                         _verify_observation, context_routes, input_wire_bytes, packet_wire_input, resolve_route, wire_limit)
 
@@ -312,10 +312,8 @@ class Journal:
             diagnostics = http_error_diagnostics(error, observed_at=observed_at)
             record = {'response': None, 'failure': f'Provider HTTP {status}', 'authorization_failure': status in {401, 403},
                       'provider_error': diagnostics}
-            delay = diagnostics.get('retry_after_seconds')
-            if (packet.stage in {'design', 'reflect'}
-                    and diagnostics.get('rate_limit_rejection') == 'eligible_with_retry_after'
-                    and delay is not None and delay <= MAX_RATE_LIMIT_DELAY):
+            delay = rate_limit_retry_delay(diagnostics)
+            if packet.stage in {'design', 'reflect'} and delay is not None:
                 record['retry_not_before'] = observed_at + max(1, delay) + uniform(0, 1)
         except Exception as error:
             record = {'response': None, 'failure': type(error).__name__}
