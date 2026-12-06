@@ -61,7 +61,7 @@
 .obs-intervention p { font-size: .88rem; color: var(--obs-muted); }
 .obs-disposition { background: #e8eee1; color: #335244; font-weight: 700; font-size: .73rem; padding: .24rem .46rem; border-radius: .3rem; }
 .obs-disposition[data-disposition="Untested"], .obs-disposition[data-disposition="Inconclusive"] { background: #f4e9cf; color: #634516; }
-.obs-disposition[data-disposition="Disconfirmed"] { background: #f4e0da; color: #7c302a; }
+.obs-disposition[data-disposition="Disconfirmed"], .obs-disposition[data-disposition="Refuted"] { background: #f4e0da; color: #7c302a; }
 .obs-pair { margin-top: .75rem; border-top: 1px solid var(--obs-line); padding-top: .6rem; }
 .obs-pair strong { font-size: .85rem; }
 .obs-pair > div { display: flex; align-items: end; gap: .85rem; font-size: 1.38rem; font-variant-numeric: tabular-nums; }

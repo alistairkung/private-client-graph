@@ -1,3 +1,5 @@
+import { advisoryReadinessCampaigns } from "./advisoryReadiness";
+
 export const roles = {
   coordinator: "Coordinator",
   analyst: "Research Analyst",
@@ -20,7 +22,7 @@ export type ResearchEvent = {
   to?: Role;
 };
 
-export type Disposition = "Draft only" | "Untested" | "Disconfirmed" | "Inconclusive" |
+export type Disposition = "Draft only" | "Untested" | "Refuted" | "Disconfirmed" | "Inconclusive" |
   "Supported" | "Completed feasibility pair" | "Awaiting outcome";
 
 export type Intervention = {
@@ -91,6 +93,7 @@ export const campaigns: Campaign[] = [
         detail: "No candidate was admitted, so no paired treatment score exists. The baseline remained incumbent." },
     ],
   },
+  ...advisoryReadinessCampaigns,
   {
     id: "paired-prompt", title: "The prompt change that lost relationships",
     era: "Completed paired experiment · December 2026",
