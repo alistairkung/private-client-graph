@@ -25,6 +25,8 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
     await expect(second).toHaveAttribute("aria-pressed", "true");
     await expect(evaluation.getByText(`Run ${secondNumber}`, { exact: true })).toBeVisible();
     await expect(page.getByRole("region", { name: `Run ${secondNumber} details` })).toBeVisible();
+    await page.getByRole("link", { name: "Skip to research results" }).press("Enter");
+    await expect(page.getByRole("main", { name: "Research results" })).toBeFocused();
     await page.reload();
     await expect(second).toHaveAttribute("aria-pressed", "true");
     await page.getByLabel("Compare with verified Run").selectOption({ index: 1 });

@@ -1,5 +1,6 @@
 import { Icon } from "../Icon";
 import { useLocale, type Locale } from "../locale";
+import "../../styles/fonts.css";
 import "./public-header.css";
 
 export function PublicHeader({ currentPage }: { currentPage?: "research" }) {
