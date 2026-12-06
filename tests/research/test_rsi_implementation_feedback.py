@@ -64,6 +64,7 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
                                     for name, case in owner.test_authority.acceptance.items()}))
     manifest.chmod(0o600)
     campaign = CampaignPolicy(root=root, research_feedback=True, implementation_recoveries=1,
+        application_test_edits=advisory,
         team=TeamAllowance(direction=2, analysis=3, design=6 if collaboration else 3,
                            selection=8 if collaboration and not premature_selection else 3, recovery=2),
         collaboration=CollaborationAllowance(coding_usd=3, investigations_per_round=1 if advisory else 2,
@@ -153,6 +154,9 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
             assert round_number or request.recovery_feedback or role_mode == 'clarify'
             complete({'content': 'Implemented the bounded fixture change.'}, request.intervention)
             edits[_APPLICATION] = f'VALUE = {round_number + 1}\n'.encode()
+            if advisory:
+                assert request.application_test_edits
+                edits['tests/development/test_evidence.py'] = b'def test_supports_evidence(): pass\n'
         return CodingRun([], [], ['fixture-session'], requests, rfi=blocked)
 
     monkeypatch.setattr(implementation, 'run_opencode', worker)
@@ -277,6 +281,9 @@ def test_live_shape_rfi_uses_native_role_receipts_and_protected_rounds(tmp_path,
             return call('decide_research', decision='select', proposal_id='p', interpretation='Select the controlled proposal.',
                         rationale='It is feasible.', alternatives_considered='Retain the baseline.', evidence=['comparison'])
         if 'submit_implementation_review' in names:
+            if advisory:
+                assert 'tests/development/test_evidence.py' in payload['sealed_diff']
+                assert 'Candidate tests do not replace trusted regression or independent acceptance.' in data['messages'][0]['content']
             return call('submit_implementation_review', verdict='faithful', rationale='The fixture preserves the commitment.',
                         discrepancies=[])
         return call('interpret_experiment', decision='retain', interpretation='Retain the incumbent.',
