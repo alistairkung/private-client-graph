@@ -305,6 +305,9 @@ def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, exe
             return
         if outcome == 'owner_cancelled':
             status = execute(root, 'cancel')
+            assert status['terminal'] is None
+            assert read_record(directory.parents[1] / 'cancel.json') == {'reason': 'owner_cancelled'}
+            status = execute(root, 'resume')
             assert status['terminal']['reason'] == 'owner_cancelled'
             assert execute(root, 'verify')['status']['terminal'] == status['terminal']
             assert events.count('parent') == 8 and 'child' not in events
