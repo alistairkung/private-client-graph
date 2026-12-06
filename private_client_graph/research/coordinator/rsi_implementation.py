@@ -20,9 +20,12 @@ from private_client_graph.research.live_accounting import (
 from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.research.provider_funding import funds_for
+from private_client_graph.rsi import openrouter_coding
 from private_client_graph.rsi.coding_progress import EnforcedCodingProgress
-from private_client_graph.rsi.contracts import CodingProfile, Digest, ImplementationRequest, ImplementationResult, ImplementationRfi, RfiDecision
-from private_client_graph.rsi.deepseek_relay import DeepSeekRelay, CodingContextOverflow, constrained_request, response_usage
+from private_client_graph.rsi.contracts import (
+    CodingProfile, Digest, FRONTIER_CODING_MODEL, ImplementationRequest, ImplementationResult, ImplementationRfi, RfiDecision,
+)
+from private_client_graph.rsi.deepseek_relay import ProviderRelay, CodingContextOverflow, constrained_request, response_usage
 from private_client_graph.rsi.execution import Admission
 from private_client_graph.rsi.git_store import _changes, git
 from private_client_graph.rsi.implementation import implement
@@ -49,6 +52,7 @@ class ImplementationTransport:
     client: httpx.Client
     api_key: str
     acceptance: Callable[[Intervention], dict[str, AcceptanceScenario]] | None = None
+    openrouter_key: str = ''
 
 
 @dataclass(frozen=True)
@@ -169,6 +173,8 @@ def coding_status(root: Path, directory: Path, plan: StudyPlan, key: str) -> dic
               'requests': {'limit': job.grant.attempts, 'reserved': len(attempts), **settled,
                            'unsettled': len(attempts) - sum(settled.values()),
                            'remaining': job.grant.attempts - len(attempts)}}
+    if _frontier_model(job.grant.request):
+        status['model'] = _frontier_model(job.grant.request)
     if job.dollar_hold is not None and (job.path / 'request.json').exists():
         charge, _ = _verified_reservations(root, job)
         status['financial_authority'] = {'hold_usd': str(job.dollar_hold),
@@ -233,9 +239,11 @@ def _launch(root: Path, job: ImplementationJob, transport: ImplementationTranspo
             invocation_cap=grant.attempts, approval_reference=authority.approval_reference)
         put_record(job.path / 'authority.json', {'authorization': binding['authorization']})
     authorization, _ = _verified_authority(root, job)
-    relay = DeepSeekRelay(transport.client, transport.api_key,
-                         _ImplementationLedger(root, job.path, authorization, check_dispatch, grant.request.coding_profile,
-                                               dollar_hold=job.dollar_hold), funds=funds_for(root))
+    model = _frontier_model(grant.request)
+    credential = transport.openrouter_key if model else transport.api_key
+    ledger = _ImplementationLedger(root, job.path, authorization, check_dispatch, grant.request.coding_profile,
+                                   rate=_coding_rate(grant.request), dollar_hold=job.dollar_hold)
+    relay = ProviderRelay(transport.client, credential, ledger, funds=funds_for(root), coding_model=model)
     put_record(job.path / 'request.json', job.request_record)
 
     latest_attempt: str | None = None
@@ -258,9 +266,12 @@ def _launch(root: Path, job: ImplementationJob, transport: ImplementationTranspo
 
 
 def _settle(root: Path, job: ImplementationJob) -> RsiImplementationOutcome:
-    outcome = _verified_outcome(root, job)
-    settle_capacity(root, job.key, _outcome_charge(outcome))
-    put_record(job.path / 'result.json', outcome.model_dump(mode='json'))
+    # A sandbox can exit before its owner-side HTTP worker has joined. Wait for
+    # that worker's receipt before freezing the immutable operation settlement.
+    with locked(job.path / '.relay.lock'):
+        outcome = _verified_outcome(root, job)
+        settle_capacity(root, job.key, _outcome_charge(outcome))
+        put_record(job.path / 'result.json', outcome.model_dump(mode='json'))
     return outcome
 
 
@@ -309,7 +320,7 @@ def _verified_outcome(root: Path, job: ImplementationJob) -> RsiImplementationOu
     admission = _verified_seal(job.grant, job.path, completed, job.commitment) if seal.exists() else None
     return RsiImplementationOutcome(state='sealed' if admission else 'interrupted', implementation=admission,
         reserved_attempts=charge.attempts,
-        maximum_reserved_usd=(min(job.hold.usd, charge.attempts * _coding_rate(job).reserve_usd)),
+        maximum_reserved_usd=(min(job.hold.usd, charge.attempts * _coding_rate(job.grant.request).reserve_usd)),
         settled_usd=charge.usd if job.dollar_hold is not None else None)
 
 
@@ -323,8 +334,13 @@ def verified_coding_charge(root: Path, directory: Path, plan: StudyPlan, key: st
     return charge
 
 
-def _coding_rate(job: ImplementationJob) -> Allowance:
-    return allowance('coding', job.grant.request.coding_profile, expanded_context=job.grant.request.expanded_context)
+def _frontier_model(request: ImplementationRequest) -> str | None:
+    return FRONTIER_CODING_MODEL if request.model == f'rsi/{FRONTIER_CODING_MODEL}' else None
+
+
+def _coding_rate(request: ImplementationRequest) -> Allowance:
+    return allowance('coding', request.coding_profile, expanded_context=request.expanded_context,
+                     coding_model=_frontier_model(request))
 
 
 def _verified_reservations(root: Path, job: ImplementationJob) -> tuple[Budget, dict[str, dict]]:
@@ -334,7 +350,7 @@ def _verified_reservations(root: Path, job: ImplementationJob) -> tuple[Budget, 
         raise JournalIntegrityError('RSI coding reservations exceed the approved invocation')
     completed = {}
     reserved_ids = set()
-    rate = _coding_rate(job)
+    rate = _coding_rate(job.grant.request)
     usd = Decimal(0)
     # The in-flight check uses the same chronology and conservative tariff as replay.
     reservations = sorted(((read_record(path), path) for path in paths),
@@ -352,11 +368,12 @@ def _verified_reservations(root: Path, job: ImplementationJob) -> tuple[Budget, 
         finished = invocation / 'attempts' / f'{attempt}.finished.json'
         if finished.exists():
             receipt = read_record(finished)
-            packet = _verify_completion(job.path, invocation, reservation, receipt, job.grant.request)
-            if packet is not None:
+            verified = _verify_completion(job.path, invocation, reservation, receipt, job.grant.request, rate)
+            if verified is not None:
+                packet, charge = verified
                 completed[attempt] = packet
                 if job.dollar_hold is not None:
-                    amount = _receipt_charge(TokenUsage.model_validate(receipt['usage']))
+                    amount = charge if charge is not None else _receipt_charge(TokenUsage.model_validate(receipt['usage']), rate=rate)
         usd += amount
     local_ids = {path.name.split('.', 1)[0] for path in (invocation / 'attempts').glob('*.json')}
     if local_ids - reserved_ids:
@@ -381,7 +398,7 @@ def _verified_authority(root: Path, job: ImplementationJob) -> tuple[str, Path]:
 
 
 def _verify_completion(job: Path, invocation: Path, reservation: dict, finished: dict,
-                       request: ImplementationRequest) -> dict | None:
+                       request: ImplementationRequest, rate: Allowance) -> tuple[dict, Decimal | None] | None:
     attempt = reservation['attempt_id']
     started = read_record(invocation / 'attempts' / f'{attempt}.started.json')
     identity = ('attempt_id', 'authorization', 'task_id')
@@ -397,10 +414,16 @@ def _verify_completion(job: Path, invocation: Path, reservation: dict, finished:
     if (response['stream'] is not True or finished.get('artifact_sha256') != checksum(payload)
             or reservation.get('request_sha256') != value_digest(packet)
             or not packet.get('stream') or constrained_request('coding', packet, request.coding_profile,
-                                                                expanded_context=request.expanded_context) != packet
-            or finished.get('usage') != response_usage(payload, stream=True, model=packet['model']).model_dump()):
+                                                                expanded_context=request.expanded_context,
+                                                                coding_model=_frontier_model(request)) != packet):
         raise JournalIntegrityError('RSI provider completion differs from its retained request or response')
-    return packet
+    if _frontier_model(request):
+        usage, charge = openrouter_coding.routed_usage(payload, rate, packet['max_tokens'])
+    else:
+        usage, charge = response_usage(payload, stream=True, model=packet['model']), None
+    if finished.get('usage') != usage.model_dump():
+        raise JournalIntegrityError('RSI usage differs from its sealed provider response')
+    return packet, charge
 
 
 def _retain_seal(job: ImplementationJob, result: ImplementationResult) -> None:
@@ -577,7 +600,7 @@ def _verify_coding_exchanges(outcome: ImplementationResult, requests: list[dict]
             native.research_note = row.get('research_note', '')
         if request.expanded_context and row.get('context_overflow') and not row['permitted']:
             body = native.prepare(row['body']) if native else row['body']
-            _verify_overflow(row, body, profile)
+            _verify_overflow(row, body, profile, _frontier_model(request))
             if native:
                 native.remaining += 1
             continue
@@ -614,7 +637,8 @@ def _verify_coding_exchanges(outcome: ImplementationResult, requests: list[dict]
             body = progress.prepare(row['body']) if progress is not None else row['body']
         if row['permitted']:
             coding[row['attempt']] = constrained_request('coding', body, profile,
-                                                           expanded_context=request.expanded_context)
+                                                           expanded_context=request.expanded_context,
+                                                           coding_model=_frontier_model(request))
     if request.harness == 'deep-agents' and any(
             row.get('sdk_phase') != ('coding' if row['body'].get('tools') else 'compact')
             for row in requests if row['permitted']):
@@ -629,9 +653,9 @@ def _verify_coding_exchanges(outcome: ImplementationResult, requests: list[dict]
         raise JournalIntegrityError('Passing RSI implementation lacks verified coding exchanges')
 
 
-def _verify_overflow(row: dict, body: dict, profile: CodingProfile | None) -> None:
+def _verify_overflow(row: dict, body: dict, profile: CodingProfile | None, model: str | None) -> None:
     try:
-        constrained_request('coding', body, profile, expanded_context=True)
+        constrained_request('coding', body, profile, expanded_context=True, coding_model=model)
     except CodingContextOverflow as error:
         if str(error) != row['denial'] or 'attempt' in row:
             raise JournalIntegrityError('The coding overflow differs from its retained request') from error
@@ -639,8 +663,8 @@ def _verify_overflow(row: dict, body: dict, profile: CodingProfile | None) -> No
         raise JournalIntegrityError('Retained coding overflow fits its transport envelope')
 
 
-def _receipt_charge(usage: TokenUsage | None) -> Decimal:
-    rate = allowance('coding', 'native-v1', expanded_context=True)
+def _receipt_charge(usage: TokenUsage | None, *, rate: Allowance | None = None) -> Decimal:
+    rate = rate or allowance('coding', 'native-v1', expanded_context=True)
     if usage is None or usage.input_tokens is None or usage.output_tokens is None:
         return rate.reserve_usd
     if usage.input_tokens > rate.input_limit or usage.output_tokens > rate.output_limit:
@@ -655,6 +679,7 @@ class _ImplementationLedger:
     authorization: str
     check_dispatch: Callable[[], None]
     coding_profile: CodingProfile | None
+    rate: Allowance
     dollar_hold: Decimal | None = None
     spent: Decimal = Decimal(0)
 
@@ -667,9 +692,9 @@ class _ImplementationLedger:
 
     def reserve(self, phase: Phase, request: dict) -> str:
         self.check_dispatch()
-        if phase != 'coding' or (self.root / 'stop.json').exists():
+        if phase != 'coding' or any((self.root / name).exists() for name in ('stop.json', 'result.json')):
             raise BudgetExceeded('The approved RSI implementation is closed')
-        if self.dollar_hold is not None and self.spent + _receipt_charge(None) > self.dollar_hold:
+        if self.dollar_hold is not None and self.spent + self.rate.reserve_usd > self.dollar_hold:
             raise BudgetExceeded('The remaining coding dollars cannot protect another request')
         attempt = uuid4().hex
         if not reserve_external_attempt(self.study, authorization=self.authorization, attempt_id=attempt,
@@ -684,7 +709,14 @@ class _ImplementationLedger:
         finish_external_attempt(self.study, authorization=self.authorization, attempt_id=attempt,
                                 outcome=outcome, usage=usage, artifact_sha256=response_sha256)
         if self.dollar_hold is not None:
-            self.spent += _receipt_charge(usage if outcome == 'completed' else None)
+            if self.rate.model == FRONTIER_CODING_MODEL and outcome == 'completed':
+                receipts = self.root / 'receipts'
+                payload = read_record(receipts / f'{attempt}.response.json')['body'].encode()
+                request = read_record(receipts / f'{attempt}.request.json')
+                _, charge = openrouter_coding.routed_usage(payload, self.rate, request['max_tokens'])
+            else:
+                charge = _receipt_charge(usage if outcome == 'completed' else None, rate=self.rate)
+            self.spent += charge
 
     def stop(self, reason: str) -> None:
         put_record(self.root / 'stop.json', {'reason': reason})

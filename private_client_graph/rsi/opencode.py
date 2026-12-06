@@ -15,7 +15,7 @@ from private_client_graph.research.artifacts import BudgetExceeded
 from .coding_progress import CodingProgress, EnforcedCodingProgress
 from .contracts import (
     ArchitectureFinding, CODING_COMPACTION_RESERVE, CODING_CONTEXT, CODING_CONTEXT_INPUT, CODING_OUTPUT,
-    EXPANDED_CODING_OUTPUT, EXPANDED_OPENCODE_INPUT, EXPANDED_OPENCODE_RESERVE,
+    EXPANDED_CODING_OUTPUT, EXPANDED_OPENCODE_INPUT, EXPANDED_OPENCODE_RESERVE, FRONTIER_CODING_MODEL,
     CodingProfile, ImplementationRequest, ImplementationRfi, ProcessResult,
 )
 from .opencode_delivery import enforce_tools
@@ -223,14 +223,19 @@ def _configuration(port: int, provider: str, model: str, profile: CodingProfile 
             verification = dict.fromkeys(('bash', 'edit', 'write', 'apply_patch', 'task', 'skill',
                                           'lsp', 'code_search', 'webfetch', 'websearch'), 'deny')
     legacy_permissions = provider == 'rsi' and profile != 'native-v1'
+    sdk = '@openrouter/ai-sdk-provider' if model == FRONTIER_CODING_MODEL else '@ai-sdk/openai-compatible'
+    endpoint: dict[str, Any] = {'baseURL': f'http://127.0.0.1:{port}/v1', 'apiKey': 'no-credential'}
+    if model == FRONTIER_CODING_MODEL:
+        # The owner relay delivers only complete, verified responses and controls the phase deadline.
+        endpoint['headerTimeout'] = False
     return {'enabled_providers': [provider], 'share': 'disabled', 'autoupdate': False,
             'agent': {'title': {'disable': True}, 'summary': {'disable': True}},
             'permission': {'*': 'allow', 'webfetch': 'deny', 'websearch': 'deny',
                            'external_directory': 'deny', **({'task': 'deny', 'skill': 'deny'} if provider == 'rsi' else {}),
                            **({'todowrite': 'deny', 'write': 'deny'} if legacy_permissions else {}),
                            **verification},
-            'provider': {provider: {'npm': '@ai-sdk/openai-compatible', 'name': 'Fixture',
-                'options': {'baseURL': f'http://127.0.0.1:{port}/v1', 'apiKey': 'no-credential'},
+            'provider': {provider: {'npm': sdk, 'name': 'RSI relay' if model == FRONTIER_CODING_MODEL else 'Fixture',
+                'options': endpoint,
                 'models': {model: {'name': model, 'tool_call': True,
                                    'limit': limits}}}}, **options}
 
@@ -368,8 +373,9 @@ def _serve(stdin, messages: Pipe, model: str, fixtures: list[dict], limit: int,
                 else:
                     body = progress.prepare(original) if progress is not None else original
                 if expanded:
-                    candidate = {**body, 'model': 'deepseek-v4-pro'}
-                    constrained_request('coding', candidate, 'native-v1', expanded_context=True)
+                    frontier = model if model == FRONTIER_CODING_MODEL else None
+                    candidate = {**body, 'model': frontier or 'deepseek-v4-pro'}
+                    constrained_request('coding', candidate, 'native-v1', expanded_context=True, coding_model=frontier)
                 if live is not None:
                     attempt, payload = live(body, messages.deadline)
                 else:

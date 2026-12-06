@@ -9,7 +9,9 @@ from private_client_graph.research.benchmark_v5.providers import CaseProvider, P
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, put_record, read_record
 from private_client_graph.research.retained_inputs import value_digest
 
-from .authority import Budget, StudyPlan, available, coding_recovery_available, provider_available
+from .authority import (
+    Budget, StudyPlan, available, coding_recovery_available, provider_available, rsi_protection, study_implementation_budget,
+)
 from .context import brief
 from .contracts import CloseRound, RoundPlan, RoundRef
 from .deepseek_reasoning import with_previous_tool
@@ -126,7 +128,11 @@ def dispatch_team_turn(study: 'Study', reason: CaseProvider, cycle: int, slot: i
     packet = team_packet(study.plan, team, history, application, previous, turn, study.root)
     hold = experiment_budget(study.plan) + reasoning_budget(study.plan, team.protected_calls())
     hold += investigation_budget(study.plan, team.investigation_limit - team.investigations)
-    outcome = role_turn(study, turn, reason, packet, hold, team_decoder(study.root, study.plan, team, history, application))
+    policy = study.plan.spec.rsi_study
+    assert policy is not None
+    outcome = role_turn(study, turn, reason, packet, hold,
+                        team_decoder(study.root, study.plan, team, history, application),
+                        coding=study_implementation_budget(policy))
     outcome = {**outcome, 'team_phase': team.phase}
     team.consume(outcome)
     return outcome
@@ -367,8 +373,10 @@ def evaluated_cycle(plan: RoundPlan, comparison: dict, interpretation: dict, inc
 def _can_complete(study: 'Study', budget: Budget, seconds: int) -> bool:
     providers = provider_available(study.root, study.plan)
     remaining = (study.deadline - datetime.now(timezone.utc)).total_seconds()
+    policy = study.plan.spec.rsi_study
+    assert policy is not None
     return (remaining > seconds and budget.fits(available(study.root, study.plan)) and providers is not None
-            and study.plan.provider_capacity(deepseek=budget).fits(providers))
+            and rsi_protection(study.plan, budget, study_implementation_budget(policy)).fits(providers))
 
 
 def failed_cycle(round_id: str, incumbent: str, base: Path | None = None) -> dict:
