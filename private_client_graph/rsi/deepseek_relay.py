@@ -11,9 +11,11 @@ import httpx
 
 from private_client_graph.research.artifacts import BudgetExceeded, write_json_once
 from private_client_graph.research.provider import TokenUsage
+from private_client_graph.research.provider_funding import RollingFunds
+from private_client_graph.research.retained_inputs import value_digest
 
 from .contracts import CodingProfile
-from .live_authority import Phase, allowance
+from .live_authority import Allowance, Phase, allowance
 
 URL = 'https://api.deepseek.com/chat/completions'
 _FRAMING = 4096
@@ -51,12 +53,13 @@ class CodingContextOverflow(BudgetExceeded):
 
 
 class DeepSeekRelay:
-    def __init__(self, client: httpx.Client, api_key: str, ledger: RelayLedger):
+    def __init__(self, client: httpx.Client, api_key: str, ledger: RelayLedger, funds: RollingFunds | None = None):
         if not api_key.strip():
             raise ValueError('The trusted DeepSeek credential is missing')
         self.client = client
         self._authorization = {'Authorization': f'Bearer {api_key}'}
         self.ledger = ledger
+        self.funds = funds
 
     def send(self, phase: Phase, packet: dict, *, deadline: float) -> RelayResponse:
         with self.ledger.serial_dispatch():
@@ -64,11 +67,30 @@ class DeepSeekRelay:
                 raise BudgetExceeded('Phase deadline reached')
             body = constrained_request(phase, packet, self.ledger.coding_profile,
                                        expanded_context=getattr(self.ledger, 'expanded_context', False))
-            attempt = self.ledger.reserve(phase, body)
-            payload = self._receive(phase, attempt, body, deadline)
+            limits = allowance(phase, self.ledger.coding_profile,
+                               expanded_context=getattr(self.ledger, 'expanded_context', False))
+
+            def check() -> None:
+                if monotonic() >= deadline:
+                    raise BudgetExceeded('Phase deadline reached before the provider dispatch')
+
+            try:
+                hold = (self.funds.reserve('deepseek', value_digest([str(self.ledger.root), phase, body]),
+                                           limits.reserve_usd, check=check) if self.funds else None)
+            except BudgetExceeded as error:
+                self.ledger.stop(str(error))
+                raise
+            try:
+                attempt = self.ledger.reserve(phase, body)
+            except ValueError as error:
+                if self.funds and hold is not None:
+                    self.funds.release_unsent(hold, str(error))
+                raise
+            payload = self._receive(phase, attempt, body, deadline, hold, limits)
             return RelayResponse(attempt, payload)
 
-    def _receive(self, phase: Phase, attempt: str, body: dict, deadline: float) -> bytes:
+    def _receive(self, phase: Phase, attempt: str, body: dict, deadline: float,
+                 hold: Path | None, limits: Allowance) -> bytes:
         try:
             payload = self._post(body, deadline)
             usage = response_usage(payload, stream=body['stream'], model=body['model'])
@@ -84,11 +106,13 @@ class DeepSeekRelay:
                         {'body': payload.decode(), 'stream': body['stream']})
         self.ledger.finish(phase, attempt, outcome='completed', usage=usage,
                            response_sha256=sha256(payload).hexdigest())
-        limits = allowance(phase, self.ledger.coding_profile, expanded_context=getattr(self.ledger, 'expanded_context', False))
         assert usage.input_tokens is not None and usage.output_tokens is not None
         if usage.input_tokens > limits.input_limit or usage.output_tokens > limits.output_limit:
             self.ledger.stop('Reported usage exceeded the reserved token envelope')
             raise BudgetExceeded('Reported usage exceeded the reserved token envelope')
+        if hold is not None and self.funds:
+            if 0 <= (usage.cached_tokens or 0) <= usage.input_tokens:
+                self.funds.settle(hold, limits.usd(usage), evidence_sha256=sha256(payload).hexdigest())
         return payload
 
     def _post(self, body: dict, deadline: float) -> bytes:

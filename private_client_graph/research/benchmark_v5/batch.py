@@ -8,6 +8,7 @@ from pydantic import Field, TypeAdapter, model_validator
 from private_client_graph.research.retained_inputs import value_digest
 
 from .case import cancel_case, case_result, case_status, continue_case, preflight_case, submit_case, verify_case
+from ..provider_funding import funds_for
 from .contracts import CaseCriterion, CaseRequest, CaseResult, Contract, Key
 from .providers import CaseProvider, OpenRouter
 from .qualification import criteria_results
@@ -79,6 +80,8 @@ def submit_batch(root: Path, plan: BatchPlan, *, request_key: str,
     directory = _directory(root, identity)
     directory.mkdir(parents=True, mode=0o700, exist_ok=True)
     with locked(directory / '.batch.lock'):
+        if authority and not (directory / 'submission.json').exists():
+            funds_for(root)
         put_record(directory / 'submission.json', {'plan': plan.model_dump(mode='json'),
                    'authority': authority.model_dump(mode='json') if authority else None})
     return identity
@@ -95,6 +98,8 @@ def continue_batch(root: Path, identity: str, provider: CaseProvider, *,
         path = directory / 'result.json'
         if path.exists():
             return BatchResult.model_validate(read_record(path))
+        if authority:
+            funds_for(root)
         outcomes: list[CaseResult] = []
         for index in range(plan.request.max_cases):
             child = directory / f'child-{index:04}.json'

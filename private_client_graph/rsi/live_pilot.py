@@ -6,6 +6,7 @@ import json
 from dotenv import dotenv_values
 import httpx
 
+from private_client_graph.research.provider_funding import WalletPolicy, funds_for, rolling_funding
 from private_client_graph.research.artifacts import write_json_once
 from private_client_graph.research.retained_inputs import value_digest
 
@@ -69,7 +70,7 @@ def prepare(repository: Path, custody: Path, snapshot: str, request: Implementat
 
 
 def run(repository: Path, custody: Path, root: Path, plan: LivePlan, request: ImplementationRequest,
-        approval: Approval, credential_file: Path) -> None:
+        approval: Approval, credential_file: Path, funding: WalletPolicy | None = None) -> None:
     from .evaluation_v5 import LiveArm, compare, evaluate, verify
 
     root = private_root(root)
@@ -86,8 +87,9 @@ def run(repository: Path, custody: Path, root: Path, plan: LivePlan, request: Im
     registry = root / 'registry'
     artifacts = root / 'evaluation'
     baseline = register_baseline(repository, registry, BASELINE, _TREE, f'sha256:{IMAGE}')
-    with httpx.Client(transport=httpx.HTTPTransport(retries=0, trust_env=False), trust_env=False) as client:
-        relay = DeepSeekRelay(client, key, ledger)
+    with (rolling_funding(ledger.root, funding, openrouter='', deepseek=key),
+          httpx.Client(transport=httpx.HTTPTransport(retries=0, trust_env=False), trust_env=False) as client):
+        relay = DeepSeekRelay(client, key, ledger, funds=funds_for(ledger.root))
         ledger.begin('coding')
 
         def coding(body, deadline):
@@ -141,6 +143,7 @@ def main() -> None:
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--approval', type=Path)
     parser.add_argument('--credential-file', type=Path)
+    parser.add_argument('--rolling-funding', type=Path)
     args = parser.parse_args()
     request = _request(args.intervention_file.read_text())
     plan = prepare(args.repository, args.custody, args.snapshot, request)
@@ -153,7 +156,10 @@ def main() -> None:
     approval = Approval.model_validate_json(args.approval.read_bytes())
     if approval.plan_sha256 != plan.digest:
         raise ValueError('The approval does not match the freshly verified plan')
-    run(args.repository, args.custody, args.output, plan, request, approval, args.credential_file)
+    funding = WalletPolicy.model_validate_json(args.rolling_funding.read_bytes()) if args.rolling_funding else None
+    if funding and funding.directory.is_relative_to(args.repository.resolve()):
+        raise ValueError('Provider funding custody must stay outside the candidate checkout')
+    run(args.repository, args.custody, args.output, plan, request, approval, args.credential_file, funding)
 
 
 if __name__ == '__main__':

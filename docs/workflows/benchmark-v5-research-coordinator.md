@@ -60,6 +60,8 @@ scientific policy.
 | Extended, with a retained commissioning rationale | 242 | 107.016192 | 4 hours |
 
 These are full-path contingency reservations. The shared study ledger releases
+Read [Research provider funding](research-provider-funding.md) before checking
+account balances for a future Research Coordinator grant.
 unused capacity when each Case settles. The Coordinator can select the
 extended envelope before submitting a justified commission and continue a
 submitted Case using its exact native plan. Serial commissioning protects the

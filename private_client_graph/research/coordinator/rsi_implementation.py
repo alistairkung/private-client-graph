@@ -19,6 +19,7 @@ from private_client_graph.research.live_accounting import (
 )
 from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.retained_inputs import value_digest
+from private_client_graph.research.provider_funding import funds_for
 from private_client_graph.rsi.coding_progress import EnforcedCodingProgress
 from private_client_graph.rsi.contracts import CodingProfile, Digest, ImplementationRequest, ImplementationResult, ImplementationRfi, RfiDecision
 from private_client_graph.rsi.deepseek_relay import DeepSeekRelay, CodingContextOverflow, constrained_request, response_usage
@@ -234,7 +235,7 @@ def _launch(root: Path, job: ImplementationJob, transport: ImplementationTranspo
     authorization, _ = _verified_authority(root, job)
     relay = DeepSeekRelay(transport.client, transport.api_key,
                          _ImplementationLedger(root, job.path, authorization, check_dispatch, grant.request.coding_profile,
-                                               dollar_hold=job.dollar_hold))
+                                               dollar_hold=job.dollar_hold), funds=funds_for(root))
     put_record(job.path / 'request.json', job.request_record)
 
     latest_attempt: str | None = None

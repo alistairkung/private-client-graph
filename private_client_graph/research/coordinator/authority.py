@@ -29,6 +29,7 @@ from private_client_graph.research.live_accounting import (
     benchmark_stage_grant, initialize_task, is_graph_attempt, read_task, task_lock, task_state,
 )
 from private_client_graph.research.retained_inputs import value_digest
+from private_client_graph.research.provider_funding import WalletPolicy
 from private_client_graph.rsi.contracts import CODING_CALLS, LEGACY_CODING_SECONDS, CodingProfile
 from private_client_graph.rsi.live_authority import allowance, runtime_commitments
 
@@ -127,6 +128,7 @@ class StudySpec(Contract):
     rsi_study: RsiStudyPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
     provider_limits: ProviderLimits | None = Field(default=None, exclude_if=lambda value: value is None)
     staged_case_capacity: bool = Field(default=False, exclude_if=lambda value: not value)
+    rolling_funding: WalletPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
     permitted_designs: tuple[Design, ...] = REGISTERED_DESIGNS
     rsi_runner: Literal['native', 'langgraph'] = Field(default='native', exclude_if=lambda value: value == 'native')
     arh_runner: Literal['native', 'langgraph'] = Field(default='native', exclude_if=lambda value: value == 'native')
@@ -539,6 +541,13 @@ def verify_study_inputs(root: Path, plan: StudyPlan):
     standalone = plan.spec.standalone_execution
     if standalone and standalone.continuation:
         standalone.continuation.check_root(root)
+    if plan.spec.rolling_funding:
+        plan.spec.rolling_funding.check_directory(root.resolve())
+        if plan.spec.provider_limits is None:
+            raise ValueError('Rolling funding requires owner-authorized provider ceilings')
+        candidate_policy = plan.spec.rsi_study or plan.spec.rsi_implementation
+        if candidate_policy and plan.spec.rolling_funding.directory.is_relative_to(candidate_policy.repository.resolve()):
+            raise ValueError('Provider funding custody must stay outside the candidate checkout')
     if plan.spec.coding_only_root:
         from .rsi_implementation import check_implementation_inputs
 
