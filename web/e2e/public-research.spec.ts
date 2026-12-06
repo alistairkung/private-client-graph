@@ -9,6 +9,9 @@ test("the landing page opens only the approved read-only Workbench", async ({ pa
   expect(snapshot.workspace.name).toBe("PCG — Architecture Evaluation Showcase");
   expect(snapshot.programme).toHaveLength(12);
   expect(snapshot.runs.length).toBeGreaterThan(0);
+  const baseline = snapshot.runs.find((run: { agent_design: { name: string } }) =>
+    run.agent_design.name === "Hackathon Baseline");
+  expect(snapshot.workspace.run_numbers[baseline.id]).toBe(6);
   for (const run of snapshot.runs) {
     expect(run.observations).toHaveLength(35);
     expect(run).not.toHaveProperty("provenance");
@@ -17,12 +20,23 @@ test("the landing page opens only the approved read-only Workbench", async ({ pa
   await page.goto("/");
   await page.locator(".landing-research").getByRole("link").click();
   await expect(page).toHaveURL(/\/research-results$/);
-  await expect(page.getByRole("heading", { name: "PCG Evaluation", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: snapshot.workspace.name })).toBeVisible();
+  const evaluation = page.getByRole("region", { name: "PCG Evaluation" });
+  await expect(evaluation).toBeVisible();
+  await expect(evaluation).toHaveCSS("border-radius", "16px");
+  const workbenchFonts = await page.evaluate(async () => {
+    await document.fonts.ready;
+    return [...document.fonts].filter(font => font.family === "Public Sans" && font.status === "loaded")
+      .map(font => font.weight).sort();
+  });
+  expect(workbenchFonts).toEqual(["400", "600"]);
   await expect(page.getByRole("heading", { name: "Run history & performance" })).toBeVisible();
+  await expect(page.getByRole("tablist", { name: "Performance metrics" })).toHaveCSS("border-radius", "22px");
   await expect(page.getByText("Cases & evidence", { exact: true })).toBeVisible();
+  await expect(page.locator(".case-evidence-disclosure")).toHaveCSS("border-radius", "16px");
   await expect(page.getByLabel("Compare with verified Run")).toBeVisible();
   await expect(page.getByRole("button", { name: /Next run|Refresh status|Review additional judging/ })).toHaveCount(0);
-  await expect(page.locator(".workbench-run-bar, .public-header")).toHaveCount(0);
+  await expect(page.locator(".experiment-sidebar, .workbench-run-bar, .public-header")).toHaveCount(0);
   expect((await request.post(showcase)).status()).toBe(405);
   expect((await request.get(`${showcase}/evaluations/00000000000000000000000000000000`)).status()).toBe(404);
   expect((await request.get("/api/research-results")).status()).toBe(410);

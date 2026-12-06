@@ -17,16 +17,15 @@ import {
   getWorkspace,
 } from "./api";
 import { DraftEditor } from "./DraftEditor";
-import { RunChart } from "./RunChart";
-import { RunInspection } from "./RunInspection";
 import { RunExecution } from "./RunExecution";
 import { readActiveRun, reconcileRuns, runsToRead } from "./workspace-snapshots";
 import { WorkbenchRunActivity } from "./WorkbenchRunActivity";
 import { WorkbenchRunBar } from "./WorkbenchRunBar";
-import { hasPublishedEvaluationWarnings, hasUnifiedEvaluation, runStatusLabel, scorePublication, type GraphScope } from "./benchmark-metrics";
+import { hasPublishedEvaluationWarnings, hasUnifiedEvaluation, runStatusLabel, type GraphScope } from "./benchmark-metrics";
 import { useRetainedAssessments } from "./use-retained-assessments";
 import { WorkbenchFrame } from "./WorkbenchFrame";
 import { BenchmarkRunSummary } from "./BenchmarkRunSummary";
+import { WorkbenchResults, workbenchRunNumber } from "./WorkbenchResults";
 
 export function Workspace({
   id,
@@ -135,7 +134,6 @@ export function Workspace({
   const run =
     runs.find((item) => item.id === (selected ?? defaultRunId)) ??
     (selected ? undefined : runs.at(-1));
-  const resultsRun = run && (run.benchmark_v4 || run.benchmark) ? run : undefined;
   const activeId = availability?.active_run_id;
   const activeRun = runs.find(item => item.id === activeId)
     ?? runs.find(item => ["running", "stopping"].includes(item.lifecycle));
@@ -211,8 +209,7 @@ export function Workspace({
     refresh();
     changed();
   }
-  const runNumber = (runId: string) =>
-    workspace ? workspace.run_numbers?.[runId] ?? workspace.run_ids.indexOf(runId) + 1 : 0;
+  const runNumber = (runId: string) => workspace ? workbenchRunNumber(workspace, runId) : 0;
   const renderExecution = (executionRun: RunDetail, compact = false) => workspace && editCapabilities && (
     <RunExecution
       key={executionRun.id}
@@ -328,48 +325,16 @@ export function Workspace({
           )}
           {draftEditor}
           {executionControls.map(item => renderExecution(item))}
-          {workspace.run_ids.length > 0 && (
-            <RunChart
-              workspace={workspace}
-              runs={runs}
-              assessments={assessments}
-              selected={run?.id ?? null}
-              select={selectEvaluation}
-              selectInPlace={selectRunInPlace}
-              resultsFirst
-              scope={{ value: graphScope, select: setGraphScope }}
-              overview={resultsRun ? { run: resultsRun, number: runNumber(resultsRun.id) } : undefined}
-              collapseHistory={workspace.read_only_import && !!run?.benchmark}
-            />
-          )}
-          {selected && !run && !failures.has(selected) && (
-            <p role="status">Loading selected Run…</p>
-          )}
-          {historicalReplayUnavailable && (
-            <p role="status">Exact historical retrieval replay is unavailable. <a href="#architecture-baseline=1">View the sealed canonical results</a>.</p>
-          )}
-          {run && (
-            <div
-              ref={evaluation}
-              tabIndex={-1}
-              className="selected-evaluation"
-              role="region"
-              aria-label="Selected Run evaluation"
-            >
-              <RunInspection
-                key={`inspection-${run.id}`}
-                workspace={workspace}
-                run={run}
-                number={runNumber(run.id)}
-                runs={runs}
-                graphScope={graphScope}
-                canCompare={item => {
-                  const read = assessments.reads.get(item.id);
-                  return scorePublication(item, read?.summary?.state, read?.error) === "published";
-                }}
-              />
-            </div>
-          )}
+          <WorkbenchResults workspace={workspace} runs={runs} run={run} assessments={assessments}
+            select={selectEvaluation} selectInPlace={selectRunInPlace} scope={{ value: graphScope, select: setGraphScope }}
+            collapseHistory={workspace.read_only_import && !!run?.benchmark} inspectionRef={evaluation}
+            inspectionNotice={<>
+              {selected && !run && !failures.has(selected) && <p role="status">Loading selected Run…</p>}
+              {historicalReplayUnavailable && (
+                <p role="status">Exact historical retrieval replay is unavailable. <a href="#architecture-baseline=1">View the sealed canonical results</a>.</p>
+              )}
+            </>}
+          />
           {delayed && (
             <p role="status">
               Refresh delayed. {runs.length ? "Showing the last verified results." : "Run results could not be read."}{" "}

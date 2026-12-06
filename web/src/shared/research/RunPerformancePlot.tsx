@@ -8,7 +8,7 @@ export type PlotTick = { at: number; label: string };
 export type PlotPoint = { run: PerformanceRun; number: number; x: number };
 
 export function RunPerformancePlot({
-  title, description, note, message, loading = false, points, ticks, axis, selected, select, inspect, tooltipId, tactile, showCost = false, t,
+  title, description, note, message, loading = false, points, ticks, axis, selected, select, runSlots, inspect, tooltipId, tactile, showCost = false, t,
 }: {
   title?: string;
   description?: string;
@@ -20,6 +20,7 @@ export function RunPerformancePlot({
   axis: string;
   selected: string | null;
   select: (id: string) => void;
+  runSlots?: number;
   inspect?: (id: string | null) => void;
   tooltipId?: string;
   tactile?: boolean;
@@ -32,6 +33,7 @@ export function RunPerformancePlot({
   const [focused, setFocused] = useState<string | null>(null);
   const hasDesigns = !!title && points.some(({ run }) => run.designName);
   const inspected = points.find(({ run }) => run.id === (hovered ?? focused ?? selected))?.run;
+  const pointWidth = runSlots ? `min(44px, calc(100% / ${runSlots}))` : undefined;
   const showValues = title && points.length <= 3 && points.every((point, index) =>
     points.slice(index + 1).every(other => Math.abs(point.x - other.x) >= 0.24),
   );
@@ -57,7 +59,7 @@ export function RunPerformancePlot({
               <button
                 type="button"
                 className={`chart-point ${run.resolver ? "resolved" : "baseline"} ${run.scoreState === "provisional" ? "provisional" : ""}`}
-                style={position}
+                style={{ ...position, width: pointWidth }}
                 data-agent-design={run.designId}
                 data-score-range={!!range || undefined}
                 aria-label={pointLabel(run, number, score, t)}

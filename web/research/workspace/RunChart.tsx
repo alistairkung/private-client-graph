@@ -56,10 +56,10 @@ export function RunChart(props: RunChartProps) {
   const completedRuns = runs.filter(run => run.benchmark_v4?.state === "complete");
   const overviewRead = overview && assessments.reads.get(overview.run.id);
   const actions: EvaluationAction[] = [];
-  if (!props.published && overview?.run.benchmark_v4?.state === "complete") {
+  if (overview?.run.benchmark_v4?.state === "complete") {
     actions.push({ label: "Refresh evaluation", activate: () => assessments.refresh(overview.run.id), disabled: overviewRead?.loading });
   }
-  if (!props.published && metric && completedRuns.some(run => run.id !== overview?.run.id && needsAssessmentRefresh(assessments.reads.get(run.id)))) {
+  if (metric && completedRuns.some(run => run.id !== overview?.run.id && needsAssessmentRefresh(assessments.reads.get(run.id)))) {
     actions.push({ label: "Refresh evidence scores", activate: assessments.refreshAll,
       disabled: completedRuns.some(run => assessments.reads.get(run.id)?.loading) });
   }

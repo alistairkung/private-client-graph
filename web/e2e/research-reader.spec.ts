@@ -4,6 +4,8 @@ for (const reducedMotion of ["reduce", "no-preference"] as const) {
   test(`published Evidence opens a highlighted Source under ${reducedMotion}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion });
     await page.goto("/research-results");
+    await page.getByRole("figure", { name: "Combined Graph F1", exact: true })
+      .getByRole("button", { name: /Hackathon Baseline, Combined Graph F1/ }).click();
     const disclosure = page.getByText("Cases & evidence", { exact: true });
     await disclosure.focus();
     await disclosure.press("Space");

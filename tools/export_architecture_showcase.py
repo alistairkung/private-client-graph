@@ -67,7 +67,7 @@ def build_snapshot(root: Path) -> dict:
     snapshot = {
         'schema_version': 1,
         'workspace': {'id': workspace.id, 'name': workspace.name, 'read_only_import': True,
-                      'run_ids': list(verified), 'run_numbers': {key: i for i, key in enumerate(verified, 1)}},
+                      'run_ids': list(verified), 'run_numbers': {key: workspace.run_numbers[key] for key in verified}},
         'programme': [{'name': design.name, 'state': statuses.get(design.id, 'pending')}
                       for design in catalogue],
         'runs': [public_run(run) for run in verified.values()],

@@ -118,7 +118,8 @@ export function RunPerformanceChart({
       latencyTicks ? (run.pipelineSeconds ?? 0) / latencyTicks.max :
         costTicks ? (run.cost.total ?? 0) / costTicks.max : 0.05 + 0.9 * (run.cost.total ?? 0) / costs.max,
   }));
-  const plotProps = { ticks, axis, selected, select, t };
+  const runSlots = tab === "run" ? experiment.runIds.length + 1 : undefined;
+  const plotProps = { ticks, axis, selected, select, runSlots, t };
   const empty = t("No Runs are eligible for this chart yet. Inspect their status below.");
   const activeMetrics = supportingMetric ? [supportingMetric] : comparison
     ? [comparison.graph, ...(comparison.adjusted ? [comparison.adjusted] : [])]
@@ -261,7 +262,7 @@ function ComparisonResults({ series, showSharedQualifier, showCost, plotProps, r
   series: ComparisonSeries[];
   showSharedQualifier: boolean;
   showCost: boolean;
-  plotProps: Pick<ComponentProps<typeof RunPerformancePlot>, "ticks" | "axis" | "selected" | "select" | "t">;
+  plotProps: Pick<ComponentProps<typeof RunPerformancePlot>, "ticks" | "axis" | "selected" | "select" | "runSlots" | "t">;
   rows: PerformanceTableRun[];
   costNote: ReactNode;
   compactScores?: boolean;
