@@ -1,5 +1,21 @@
 import { inspectMissingRelationship, openApprovedQuotation } from "../research-e2e/evidence-explorer";
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
+
+async function authorizeAndObserve(page: Page, control: Locator, state: "stopped" | "complete") {
+  const id = new URLSearchParams(new URL(page.url()).hash.slice(1)).get("plan");
+  if (!id) throw new Error("Expected a frozen plan in the browser URL");
+  const path = `/api/research/v1/plans/${encodeURIComponent(id)}`;
+
+  // Let the real worker finish within the test budget, then check that its state renders.
+  const terminalStatus = page.waitForResponse(async (response) =>
+    response.ok() &&
+    response.request().method() === "GET" &&
+    new URL(response.url()).pathname === path &&
+    (await response.json()).state === state,
+  );
+  await Promise.all([terminalStatus, control.click()]);
+  await expect(page.getByRole("heading", { name: `Execution · ${state}`, exact: true })).toBeVisible();
+}
 
 test("failed freeze and start commands can be retried and unused runs can be removed", async ({ page }) => {
   await page.goto("/#new=1");
@@ -89,10 +105,7 @@ test("explicit approval, checkpoint, continuation and exact Evidence with substi
   });
   await consent.focus();
   await page.keyboard.press("Space");
-  await approve.click();
-  await expect(
-    page.getByRole("heading", { name: "Execution · stopped", exact: true }),
-  ).toBeVisible();
+  await authorizeAndObserve(page, approve, "stopped");
   await page.reload();
   await expect(
     page.getByRole("heading", { name: "Execution · stopped", exact: true }),
@@ -106,10 +119,7 @@ test("explicit approval, checkpoint, continuation and exact Evidence with substi
     fullPage: true,
   });
   await consent.check();
-  await page.getByRole("button", { name: "Authorize and continue" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Execution · complete", exact: true }),
-  ).toBeVisible();
+  await authorizeAndObserve(page, page.getByRole("button", { name: "Authorize and continue" }), "complete");
   await expect(page.getByRole("heading", { name: "PCG Evaluation" })).toBeVisible();
   const observation = page.getByRole("combobox", { name: "Observation", exact: true });
   await observation.click();

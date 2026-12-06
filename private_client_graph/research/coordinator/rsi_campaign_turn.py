@@ -1,6 +1,7 @@
 """Use the native metered reasoning journal for campaign role turns."""
 
 from collections.abc import Callable
+import json
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -19,6 +20,13 @@ if TYPE_CHECKING:
 
 Decode = Callable[[Packet, ProviderResponse], dict]
 
+# Legacy cycles own slots 0–99. Implementation Review starts at 40 and interpretation at 60.
+# Extended ordinary research and RFIs use separate ranges above all 12 legacy cycles.
+_TURNS_PER_CYCLE = 100
+_INLINE_RESEARCH_SLOTS = 30
+_EXTENDED_RESEARCH_START = 100
+_RFI_START = 200
+
 
 def typed_tool(name: str, contract: type[Contract], description: str) -> dict:
     schema = contract.model_json_schema()
@@ -35,14 +43,26 @@ def typed_response(packet: Packet, response: ProviderResponse, contract: type[Co
 
 
 def turn_path(directory: Path, cycle: int, slot: int) -> Path:
-    return directory / 'turns' / f'{cycle * 100 + slot:06d}'
+    return directory / 'turns' / f'{cycle * _TURNS_PER_CYCLE + slot:06d}'
+
+
+def research_turn_path(directory: Path, cycle: int, slot: int) -> Path:
+    """Keep legacy role identities and place extended research outside review slots."""
+    if slot < _INLINE_RESEARCH_SLOTS:
+        return turn_path(directory, cycle, slot)
+    return turn_path(directory, _EXTENDED_RESEARCH_START + cycle * 2, slot - _INLINE_RESEARCH_SLOTS)
+
+
+def rfi_turn_path(directory: Path, cycle: int, slot: int) -> Path:
+    return turn_path(directory, _RFI_START + cycle * 3, slot)
 
 
 def role_outcome(packet: Packet, response: ProviderResponse | None, decode: Decode) -> dict:
     if response is None:
         return {'status': 'provider_attempt_unavailable', 'reason': 'The request remains charged.'}
     try:
-        return {'status': 'accepted', **decode(packet, response)}
+        # Role observations can contain typed tuples. Replay compares the saved JSON form.
+        return json.loads(json.dumps({'status': 'accepted', **decode(packet, response)}))
     except ToolValidationError as error:
         return error.rejection()
 

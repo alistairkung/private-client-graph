@@ -9,7 +9,9 @@ from pydantic import Field, model_validator
 from private_client_graph.research.benchmark_v5.contracts import Contract, Key, Text
 from private_client_graph.research.benchmark_v5.protected_rsi import BaselineRecovery
 from private_client_graph.rsi.contracts import (
-    CODING_CALLS, NATIVE_CODING_CALLS, CodingHarness, CodingProfile, Commit, Digest, Disposition, ImplementationRequest,
+    CODING_CALLS, EXPANDED_CODING_CALLS, EXPANDED_CODING_SECONDS, LEGACY_CODING_SECONDS,
+    NATIVE_CODING_CALLS, NATIVE_CODING_SECONDS, CodingHarness, CodingProfile, Commit, Digest, Disposition,
+    ArchitectureFinding, ImplementationRequest, ImplementationRfi,
 )
 from private_client_graph.rsi.execution import Observation
 from private_client_graph.rsi.live_authority import allowance
@@ -43,6 +45,12 @@ class RsiAdmissionRequest(Contract):
     phase: RsiPhase
 
 
+class ArchitectureReport(Contract):
+    finding: ArchitectureFinding
+    provider_attempt: str = Field(pattern=r'^[a-f0-9]{32}$')
+    response_sha256: Digest
+
+
 class ImplementationAdmission(Contract):
     phase: Literal['implementation'] = 'implementation'
     commitment: Digest
@@ -54,6 +62,8 @@ class ImplementationAdmission(Contract):
     trusted_tests: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
     context_feedback: str | None = Field(default=None, exclude_if=lambda value: value is None)
     blocker: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    rfi: ImplementationRfi | None = Field(default=None, exclude_if=lambda value: value is None)
+    architecture_report: ArchitectureReport | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ProvisioningAdmission(Contract):
@@ -89,7 +99,7 @@ class RsiImplementationGrant(Contract):
     parent_tree: Commit
     image: Digest
     request: ImplementationRequest
-    attempts: int = Field(gt=0, le=NATIVE_CODING_CALLS)
+    attempts: int = Field(gt=0, le=EXPANDED_CODING_CALLS)
     test_authority: TestAuthority | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
@@ -101,7 +111,7 @@ class RsiImplementationGrant(Contract):
             raise ValueError('Live RSI requires one authorized native coding session')
         if self.request.coding_request_limit is not None and self.request.coding_request_limit != self.attempts:
             raise ValueError('Coding progress must use the same request ceiling as the implementation grant')
-        if self.attempts > allowance('coding', self.request.coding_profile).calls:
+        if self.attempts > allowance('coding', self.request.coding_profile, expanded_context=self.request.expanded_context).calls:
             raise ValueError('The implementation attempt ceiling exceeds its coding profile')
         if self.test_authority is not None:
             if (self.request.edit_scope == 'retry_pilot') != (self.test_authority.acceptance == 'retry_pilot'):
@@ -126,6 +136,7 @@ class RsiImplementationOutcome(Contract):
     implementation: ImplementationAdmission | None
     reserved_attempts: int
     maximum_reserved_usd: Decimal
+    settled_usd: Decimal | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 HACKATHON_BASELINE = '718b66243a584b9af931bc4846e289cab2a708ae'
@@ -152,11 +163,11 @@ class UntestedRound(Contract):
 
 
 class TeamAllowance(Contract):
-    direction: int = Field(ge=0, le=3)
-    analysis: int = Field(ge=0, le=6)
-    design: int = Field(ge=1, le=6)
-    selection: int = Field(ge=1, le=5)
-    recovery: int | None = Field(default=None, ge=1, le=3, exclude_if=lambda value: value is None)
+    direction: int = Field(ge=0, le=15)
+    analysis: int = Field(ge=0, le=30)
+    design: int = Field(ge=1, le=30)
+    selection: int = Field(ge=1, le=25)
+    recovery: int | None = Field(default=None, ge=1, le=15, exclude_if=lambda value: value is None)
 
     def calls(self, phase: str) -> int:
         return getattr(self, phase)
@@ -164,6 +175,12 @@ class TeamAllowance(Contract):
     @property
     def total(self) -> int:
         return self.direction + self.analysis + self.design + self.selection + (self.recovery or 0)
+
+
+    @property
+    def extended(self) -> bool:
+        return (self.direction > 3 or self.analysis > 6 or self.design > 6 or self.selection > 5
+                or (self.recovery or 0) > 3)
 
 
 class DecisionContinuation(Contract):
@@ -178,6 +195,8 @@ class DecisionContinuation(Contract):
 
     @model_validator(mode='after')
     def protected_completion(self):
+        if self.team and self.team.extended:
+            raise ValueError('Extended research allowances require a fresh RFI campaign')
         if self.team and (not self.progress_profile or self.team.total != self.reasoning_calls):
             raise ValueError('The research team requires a progress-aware grant with a fixed sum of role allowances')
         if self.resume_team_proposal:
@@ -230,6 +249,21 @@ class CampaignContinuation(Contract):
     rejected_selection: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
+class CollaborationAllowance(Contract):
+    coding_usd: Decimal = Field(gt=0, max_digits=12, decimal_places=8)
+    investigations_per_round: int = Field(default=3, ge=1, le=12)
+    investigation_requests: int = Field(default=30, ge=1, le=100)
+    investigation_seconds: int = Field(default=900, ge=60, le=3600)
+    investigation_usd: Decimal = Field(default=Decimal('2'), gt=0, max_digits=12, decimal_places=8)
+
+    @model_validator(mode='after')
+    def fund_one_request(self):
+        ceiling = allowance('coding', 'native-v1', expanded_context=True).reserve_usd
+        if min(self.coding_usd, self.investigation_usd) < ceiling:
+            raise ValueError('Every coding allowance must fund one peak-rate request')
+        return self
+
+
 class CampaignPolicy(Contract):
     """Standing bounds for unattended fixed-development research."""
     root: Path
@@ -237,11 +271,19 @@ class CampaignPolicy(Contract):
     implementation_recoveries: int = Field(ge=0, le=12)
     review_requests: int = Field(ge=2, le=3)
     interpretation_requests: int = Field(ge=2, le=4)
+    research_feedback: bool = Field(default=False, exclude_if=lambda value: not value)
+    collaboration: CollaborationAllowance | None = Field(default=None, exclude_if=lambda value: value is None)
     capability_envelope: Literal['sealed-runtime-v1'] = 'sealed-runtime-v1'
     continuation: CampaignContinuation | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def completion_opportunities(self):
+        if self.collaboration and not self.research_feedback:
+            raise ValueError('Collaborative research requires autonomous RFIs')
+        if self.team.extended and not self.research_feedback:
+            raise ValueError('Extended research allowances require a fresh RFI campaign')
+        if self.research_feedback and self.continuation:
+            raise ValueError('Implementation RFIs require a fresh research campaign')
         if not self.root.is_absolute():
             raise ValueError('Bind the campaign to one absolute owner-side execution root')
         if (self.team.direction < 2 or self.team.analysis < 3 or self.team.design < 3
@@ -299,10 +341,10 @@ class RsiStudyPolicy(Contract):
     regression_tests: int = Field(ge=1)
     standing: StandingRequirements
     stopping_condition: Text | None = None
-    implementation_attempts: int = Field(gt=0, le=CODING_CALLS)
+    implementation_attempts: int = Field(gt=0, le=EXPANDED_CODING_CALLS)
     coding_profile: CodingProfile | None = Field(default=None, exclude_if=lambda value: value is None)
     coding_harness: CodingHarness = Field(default='opencode', exclude_if=lambda value: value == 'opencode')
-    implementation_seconds: int = Field(default=120, ge=1, le=600)
+    implementation_seconds: int = Field(default=120, ge=1, le=EXPANDED_CODING_SECONDS)
     graph_calls_per_case: int = Field(default=4, ge=1, le=12)
     fixed_snapshot: Digest | None = None
     fixture: bool = False
@@ -312,11 +354,18 @@ class RsiStudyPolicy(Contract):
     def validate_custody(self):
         if not self.repository.is_absolute():
             raise ValueError('RSI requires an absolute owner-side candidate repository')
+        if (self.implementation_attempts > CODING_CALLS or self.implementation_seconds > LEGACY_CODING_SECONDS):
+            if not (self.live and self.live.campaign and self.live.campaign.research_feedback
+                    and self.coding_profile == 'native-v1'):
+                raise ValueError('Extended implementation allowances require a fresh native-v1 RFI campaign')
         if self.coding_harness == 'deep-agents' and self.coding_profile != 'native-v1':
             raise ValueError('Deep Agents requires the native-v1 accounting envelope')
         if self.coding_profile == 'progress-v2' and self.implementation_attempts < 4:
             raise ValueError('Progress v2 needs four protected coding request opportunities')
-        if self.implementation_attempts > allowance('coding', self.coding_profile).calls:
+        if self.collaboration is None and self.implementation_seconds > NATIVE_CODING_SECONDS:
+            raise ValueError('The expanded coding window requires collaborative research')
+        if self.implementation_attempts > allowance('coding', self.coding_profile,
+                                                    expanded_context=self.collaboration is not None).calls:
             raise ValueError('The implementation attempt ceiling exceeds its coding profile')
         if self.baseline != HACKATHON_BASELINE and not self.fixture:
             raise ValueError('A genuine RSI study must start at the sealed Hackathon Baseline')
@@ -325,6 +374,10 @@ class RsiStudyPolicy(Contract):
         if self.live is not None and (self.fixture or self.mode != 'fixed'):
             raise ValueError('Live fixed authority requires the genuine sealed fixed-benchmark study')
         return self
+
+    @property
+    def collaboration(self) -> CollaborationAllowance | None:
+        return self.live.campaign.collaboration if self.live and self.live.campaign else None
 
 
 class _InterventionCommitments(Contract):

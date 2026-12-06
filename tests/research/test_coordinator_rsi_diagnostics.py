@@ -16,6 +16,7 @@ from private_client_graph.research.benchmark_v5.storage import JournalIntegrityE
 from private_client_graph.research.coordinator import rsi_diagnostics
 from private_client_graph.research.coordinator.context import InspectRound, inspect_round
 from private_client_graph.research.coordinator.deepseek_reasoning import DIRECT_ROUTE, _body
+from private_client_graph.research.coordinator.rsi_campaign_turn import role_outcome
 from private_client_graph.research.coordinator.rsi_diagnostics import (
     DevelopmentFailureRequest, development_failure_packet, development_failure_result,
 )
@@ -98,6 +99,16 @@ def test_development_failure_packet_projects_one_case_without_traces(development
     assert (packet.route.model, packet.route.provider) == (study.plan.route.model, study.plan.route.provider)
     assert packet.route.reservation < study.plan.route.reservation
     assert input_fits(packet, *packet_wire_input(packet))
+
+
+def test_case_failure_evidence_matches_its_retained_role_observation(development):
+    study, _, _, _ = development
+    packet = development_failure_packet(study, DevelopmentFailureRequest(case_id='one'))
+    observation = {'comparator': rsi_diagnostics.case_failure_evidence(_scored_case('one'))}
+    result = role_outcome(packet, ProviderResponse(output={}), lambda *_: {'result': {'observation': observation}})
+
+    assert result['result']['observation']['comparator']['proof_gaps'][0]['edge'] == list(EDGE)
+    assert json.loads(json.dumps(result)) == result
 
 
 def test_direct_analysis_wire_advertises_the_existing_analysis_bounds(development):

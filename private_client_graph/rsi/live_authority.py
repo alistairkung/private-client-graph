@@ -17,8 +17,8 @@ from private_client_graph.research.live_accounting import (
 from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.retained_inputs import value_digest
 
+from .contracts import EXPANDED_CODING_CALLS, EXPANDED_CODING_INPUT, EXPANDED_CODING_OUTPUT
 from .contracts import CODING_CALLS, CODING_OUTPUT, CODING_RELAY_INPUT, NATIVE_CODING_CALLS, CodingProfile, Commit, Contract, Digest
-from .implementation import private_root
 
 Phase = Literal['coding', 'parent', 'candidate']
 BASELINE = '718b66243a584b9af931bc4846e289cab2a708ae'
@@ -55,8 +55,14 @@ class Allowance(Contract):
         return self.usd(TokenUsage(input_tokens=self.input_limit, output_tokens=self.output_limit))
 
 
-def allowance(phase: Phase, coding_profile: CodingProfile | None = None) -> Allowance:
+def allowance(phase: Phase, coding_profile: CodingProfile | None = None, *, expanded_context: bool = False) -> Allowance:
     if phase == 'coding':
+        if expanded_context:
+            if coding_profile != 'native-v1':
+                raise ValueError('Expanded context requires native-v1 coding')
+            return Allowance(model='deepseek-v4-pro', calls=EXPANDED_CODING_CALLS, input_limit=EXPANDED_CODING_INPUT,
+                             output_limit=EXPANDED_CODING_OUTPUT, input_rate=Decimal('1.32'),
+                             output_rate=Decimal('3.96'), cached_rate=Decimal('0.044'))
         calls = NATIVE_CODING_CALLS if coding_profile == 'native-v1' else CODING_CALLS if coding_profile else 12
         return Allowance(model='deepseek-v4-pro', calls=calls,
                          input_limit=CODING_RELAY_INPUT if coding_profile else INPUT_LIMIT,
@@ -107,6 +113,8 @@ class LiveLedger:
     coding_profile = None
 
     def __init__(self, root: Path, plan: LivePlan):
+        from .implementation import private_root
+
         self.root = private_root(root)
         recorded = LivePlan.model_validate_json((self.root / 'plan.json').read_bytes())
         approval = Approval.model_validate_json((self.root / 'approval.json').read_bytes())
@@ -120,6 +128,8 @@ class LiveLedger:
         """Record a prior, explicit owner decision before creating any call authority."""
         if approval.plan_sha256 != plan.digest or not approval.owner_reference.strip():
             raise ValueError('Explicit owner approval of this exact plan is required')
+        from .implementation import private_root
+
         root = private_root(root)
         write_json_once(root / 'plan.json', plan.model_dump(mode='json'))
         write_json_once(root / 'approval.json', approval.model_dump(mode='json'))

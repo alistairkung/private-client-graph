@@ -35,6 +35,7 @@ def evidence_catalogue(history: dict) -> dict[str, tuple[str, str]]:
         'comparison': ('summary', ''), **patch,
         **{f'case-{key}': ('case', key) for key in history['cases']},
         **{f'round-{key}': ('round', key) for key in history['rounds']},
+        **{f'rfi-{key}': ('rfi', key) for key in history.get('implementation_rfis', {})},
         **{f'code-{index}': ('code', path) for index, path in enumerate(history['incumbent_paths'])},
         **{f'candidate-code-{index}': ('candidate_code', path)
            for index, path in enumerate(history['candidate_paths'])},
@@ -48,6 +49,8 @@ def read_evidence(owner: StudyPlan, history: dict, section: str, reference: str)
         return history['cases'][reference]
     if section == 'round':
         return history['rounds'][reference]
+    if section == 'rfi':
+        return history['implementation_rfis'][reference]
     policy = owner.spec.rsi_study
     assert policy
     if section == 'patch':
@@ -89,6 +92,27 @@ def campaign_history(base: Path, owner: StudyPlan, completed: list[dict]) -> dic
                'incumbent': incumbent, 'latest_round': latest['round'] if latest else None,
                'comparator': measurements(left), 'treatment': measurements(right) if right else None,
                'prior_rounds': completed}
+    from .rsi_rfi import latest_exchange
+
+    findings = {}
+    for row in completed:
+        if exchange := latest_exchange(base, row['round']):
+            request, resolution = exchange
+            findings[row['round']] = {'finding': request['finding'], 'decision': resolution,
+                                      'commitment': request['commitment'], 'scientific_disposition': row['hypothesis_disposition']}
+    if findings:
+        summary['implementation_rfis'] = {key: {'constraint': row['finding']['constraint'],
+                                                'disposition': row['decision']['disposition']} for key, row in findings.items()}
+    if policy.collaboration:
+        prior_findings = []
+        for cycle in range(len(completed)):
+            selection = read_record(base / 'campaign' / f'{cycle:03d}' / 'selection.json')
+            for exchanges in selection['architecture_findings'].values():
+                for exchange in exchanges:
+                    if report := exchange['finding']:
+                        prior_findings.append({'round': completed[cycle]['round'], 'state': exchange['state'],
+                            'constraint': report['constraint'][:600]})
+        summary['prior_architecture_findings'] = prior_findings[-8:]
     candidate = latest['candidate'] if latest else policy.baseline
     incumbent_paths = _application_paths(policy.repository, incumbent)
     return {'campaign': True, 'summary': summary, 'references': references, 'incumbent': incumbent,
@@ -96,7 +120,7 @@ def campaign_history(base: Path, owner: StudyPlan, completed: list[dict]) -> dic
             'incumbent_paths': incumbent_paths,
             'candidate_paths': incumbent_paths if candidate == incumbent else _application_paths(policy.repository, candidate),
             'completed_round': latest['round'] if latest else None, 'rounds': past,
-            'cases': cases, 'checkpoint_reads': []}
+            'cases': cases, 'checkpoint_reads': [], 'implementation_rfis': findings}
 
 
 def _application_paths(repository: Path, revision: str) -> tuple[str, ...]:

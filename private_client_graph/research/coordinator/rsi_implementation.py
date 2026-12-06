@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from decimal import Decimal
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 import re
@@ -19,11 +20,13 @@ from private_client_graph.research.live_accounting import (
 from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.rsi.coding_progress import EnforcedCodingProgress
-from private_client_graph.rsi.contracts import CodingProfile, Digest, ImplementationRequest, ImplementationResult
-from private_client_graph.rsi.deepseek_relay import DeepSeekRelay, constrained_request, response_usage
+from private_client_graph.rsi.contracts import CodingProfile, Digest, ImplementationRequest, ImplementationResult, ImplementationRfi, RfiDecision
+from private_client_graph.rsi.deepseek_relay import DeepSeekRelay, CodingContextOverflow, constrained_request, response_usage
 from private_client_graph.rsi.execution import Admission
 from private_client_graph.rsi.git_store import _changes, git
 from private_client_graph.rsi.implementation import implement
+from private_client_graph.rsi.live_authority import Allowance, allowance
+from private_client_graph.rsi.rfi import reported_architecture_findings, reported_rfis
 from private_client_graph.rsi.opencode import NativeCodingAuthority, coding_progress
 from private_client_graph.rsi.opencode_delivery import enforce_tools
 from private_client_graph.rsi.live_authority import Phase, runtime_commitments
@@ -34,7 +37,10 @@ from private_client_graph.rsi.test_authority import AcceptanceScenario, TrustedT
 from .authority import (
     REPOSITORY, RSI_IMPLEMENTATION, Budget, ProviderLimits, StudyPlan, implementation_budget, open_grant, reserve_capacity, settle_capacity,
 )
-from .rsi_contracts import ImplementationAdmission, Intervention, RsiImplementationGrant, RsiImplementationOutcome
+from .rsi_contracts import ArchitectureReport, ImplementationAdmission, Intervention, RsiImplementationGrant, RsiImplementationOutcome
+
+
+RfiHandler = Callable[[ImplementationRfi, str], RfiDecision | None]
 
 
 @dataclass(frozen=True, repr=False)
@@ -61,16 +67,33 @@ class ImplementationJob:
             return value_digest([self.plan.digest, self.key])
         return value_digest([self.plan.digest, self.key, self.grant.model_dump(mode='json')])
 
-    def budget(self, attempts: int) -> Budget:
-        return implementation_budget(attempts, self.grant.request.coding_profile)
+    @property
+    def dollar_hold(self) -> Decimal | None:
+        study = self.plan.spec.rsi_study
+        terms = study.collaboration if study else None
+        if terms is None:
+            return None
+        return terms.investigation_usd if self.grant.request.investigation else terms.coding_usd
+
+    @property
+    def hold(self) -> Budget:
+        if self.dollar_hold is not None:
+            return Budget(attempts=self.grant.attempts, usd=self.dollar_hold)
+        return implementation_budget(self.grant.attempts, self.grant.request.coding_profile)
+
+    @property
+    def kind(self) -> Literal['rsi_implementation', 'rsi_investigation']:
+        return 'rsi_investigation' if self.grant.request.investigation else 'rsi_implementation'
 
     @property
     def purpose(self) -> str:
-        return f'Coordinator RSI implementation {self.commitment}'
+        name = 'investigation' if self.grant.request.investigation else 'implementation'
+        return f'Coordinator RSI {name} {self.commitment}'
 
     @property
     def request_record(self) -> dict:
-        return {'stage': 'implementation', 'commitment': self.commitment}
+        stage = 'investigation' if self.grant.request.investigation else 'implementation'
+        return {'stage': stage, 'commitment': self.commitment}
 
 
 def implementation_job(directory: Path, plan: StudyPlan, key: str = RSI_IMPLEMENTATION) -> ImplementationJob:
@@ -79,22 +102,25 @@ def implementation_job(directory: Path, plan: StudyPlan, key: str = RSI_IMPLEMEN
         if grant is None or 'rsi_live_implementation' not in plan.operations:
             raise ValueError('The owner grant does not authorize live RSI implementation')
     else:
-        if plan.spec.rsi_study is None or not key.startswith(f'{RSI_IMPLEMENTATION}-'):
-            raise ValueError('The owner grant does not authorize a study intervention')
+        if plan.spec.rsi_study is None or not key.startswith((f'{RSI_IMPLEMENTATION}-', 'rsi-investigation-')):
+            raise ValueError('The owner grant does not authorize this RSI operation')
         grant = RsiImplementationGrant.model_validate(read_record(directory / key / 'grant.json'))
+        if grant.request.investigation != key.startswith('rsi-investigation-'):
+            raise JournalIntegrityError('Architecture inquiry and treatment authority are distinct')
     return ImplementationJob(directory, plan, key, grant)
 
 
 def dispatch_implementation(root: Path, directory: Path, plan: StudyPlan, transport: ImplementationTransport,
                             *, protected: Budget, check_dispatch: Callable[[], None],
                             key: str = RSI_IMPLEMENTATION,
-                            protected_providers: ProviderLimits | None = None) -> RsiImplementationOutcome:
+                            protected_providers: ProviderLimits | None = None,
+                            research_feedback: RfiHandler | None = None) -> RsiImplementationOutcome:
     job = implementation_job(directory, plan, key)
     with locked(directory / '.rsi-implementation.lock'):
         if (job.path / 'result.json').exists():
             return verify_implementation(root, directory, plan, key=key)
         if not (job.path / 'request.json').exists():
-            _launch(root, job, transport, protected, check_dispatch, protected_providers)
+            _launch(root, job, transport, protected, check_dispatch, protected_providers, research_feedback)
         return _settle(root, job)
 
 
@@ -113,7 +139,7 @@ def verify_implementation(root: Path, directory: Path, plan: StudyPlan, *,
                           key: str = RSI_IMPLEMENTATION) -> RsiImplementationOutcome:
     job = implementation_job(directory, plan, key)
     outcome = _verified_outcome(root, job)
-    charge = job.budget(outcome.reserved_attempts).model_dump(mode='json')
+    charge = _outcome_charge(outcome).model_dump(mode='json')
     if (read_record(directory / 'settled' / f'{job.key}.json') != charge
             or read_record(job.path / 'result.json') != outcome.model_dump(mode='json')):
         raise JournalIntegrityError('RSI implementation result or settlement differs from its reservations')
@@ -142,6 +168,11 @@ def coding_status(root: Path, directory: Path, plan: StudyPlan, key: str) -> dic
               'requests': {'limit': job.grant.attempts, 'reserved': len(attempts), **settled,
                            'unsettled': len(attempts) - sum(settled.values()),
                            'remaining': job.grant.attempts - len(attempts)}}
+    if job.dollar_hold is not None and (job.path / 'request.json').exists():
+        charge, _ = _verified_reservations(root, job)
+        status['financial_authority'] = {'hold_usd': str(job.dollar_hold),
+            'charged_or_in_flight_usd': str(charge.usd),
+            'remaining_usd': str(job.dollar_hold - charge.usd)}
     if job.grant.request.harness == 'deep-agents':
         status['harness'] = 'deep-agents'
         seal = job.path / 'seal.json'
@@ -188,36 +219,46 @@ def _coding_progress_status(job: ImplementationJob, attempts: list[dict]) -> dic
 
 def _launch(root: Path, job: ImplementationJob, transport: ImplementationTransport,
             protected: Budget, check_dispatch: Callable[[], None],
-            protected_providers: ProviderLimits | None) -> None:
+            protected_providers: ProviderLimits | None, research_feedback: RfiHandler | None) -> None:
     check_dispatch()
     if (job.directory / 'terminal.json').exists():
         raise ValueError('This RSI implementation can no longer be dispatched')
     grant = job.grant
     check_implementation_inputs(grant, job.plan)
-    authority = reserve_capacity(root, job.key, job.commitment, job.budget(grant.attempts),
-                                 protected=protected, kind='rsi_implementation', protected_providers=protected_providers)
+    authority = reserve_capacity(root, job.key, job.commitment, job.hold,
+                                 protected=protected, kind=job.kind, protected_providers=protected_providers)
     if not (job.path / 'authority.json').exists():
         binding = authorize_external_invocation(root, purpose=job.purpose, task_cap=authority.task_cap,
             invocation_cap=grant.attempts, approval_reference=authority.approval_reference)
         put_record(job.path / 'authority.json', {'authorization': binding['authorization']})
     authorization, _ = _verified_authority(root, job)
     relay = DeepSeekRelay(transport.client, transport.api_key,
-                         _ImplementationLedger(root, job.path, authorization, check_dispatch, grant.request.coding_profile))
+                         _ImplementationLedger(root, job.path, authorization, check_dispatch, grant.request.coding_profile,
+                                               dollar_hold=job.dollar_hold))
     put_record(job.path / 'request.json', job.request_record)
 
+    latest_attempt: str | None = None
+
     def complete(body: dict, deadline: float) -> tuple[str, bytes]:
+        nonlocal latest_attempt
         reply = relay.send('coding', body, deadline=deadline)
+        latest_attempt = reply.attempt
         return reply.attempt, reply.payload
+
+    def ask(rfi: ImplementationRfi) -> RfiDecision | None:
+        if latest_attempt is None or research_feedback is None:
+            raise JournalIntegrityError('An implementation RFI requires a settled coding response')
+        return research_feedback(rfi, latest_attempt)
 
     check_dispatch()
     result = implement(grant.repository, job.path / 'implementation', f'sha256:{grant.image}', grant.request, [],
-                       live=complete)
+                       live=complete, ask_research=ask if research_feedback is not None else None)
     _retain_seal(job, result)
 
 
 def _settle(root: Path, job: ImplementationJob) -> RsiImplementationOutcome:
     outcome = _verified_outcome(root, job)
-    settle_capacity(root, job.key, job.budget(outcome.reserved_attempts))
+    settle_capacity(root, job.key, _outcome_charge(outcome))
     put_record(job.path / 'result.json', outcome.model_dump(mode='json'))
     return outcome
 
@@ -225,7 +266,7 @@ def _settle(root: Path, job: ImplementationJob) -> RsiImplementationOutcome:
 def check_implementation_inputs(grant: RsiImplementationGrant, plan: StudyPlan) -> None:
     if plan.rsi_runtime != runtime_commitments():
         raise ValueError('The approved RSI runtime differs from the active implementation code')
-    if grant.test_authority is None:
+    if grant.test_authority is None and not grant.request.investigation:
         raise ValueError('Native RSI implementation requires precommitted trusted test authority')
     if grant.request.harness == 'deep-agents':
         try:
@@ -246,7 +287,8 @@ def check_implementation_inputs(grant: RsiImplementationGrant, plan: StudyPlan) 
         git_directory = Path(git(repository, 'rev-parse', '--path-format=absolute', '--git-common-dir').decode().strip())
         tree = git(repository, 'rev-parse', f'{grant.request.parent}^{{tree}}').decode().strip()
         remotes = git(repository, 'remote')
-        check_baseline(repository, grant.test_authority)
+        if grant.test_authority is not None:
+            check_baseline(repository, grant.test_authority)
     except CalledProcessError:
         raise ValueError('The owner-approved candidate checkout or parent is unavailable') from None
     if checkout != location or git_directory != location / '.git' or (location / '.git').is_symlink() or remotes:
@@ -256,42 +298,69 @@ def check_implementation_inputs(grant: RsiImplementationGrant, plan: StudyPlan) 
 
 
 def _verified_outcome(root: Path, job: ImplementationJob) -> RsiImplementationOutcome:
-    expected = {'grant': job.plan.digest, 'digest': job.commitment, 'kind': 'rsi_implementation',
-                'bound': job.budget(job.grant.attempts).model_dump(mode='json')}
+    expected = {'grant': job.plan.digest, 'digest': job.commitment, 'kind': job.kind,
+                'bound': job.hold.model_dump(mode='json')}
     hold = read_record(job.directory / 'capacity' / f'{job.key}.json')
     if read_record(job.path / 'request.json') != job.request_record or any(hold.get(k) != v for k, v in expected.items()):
         raise JournalIntegrityError('RSI implementation request differs from the shared grant commitment')
-    attempts, completed = _verified_reservations(root, job)
+    charge, completed = _verified_reservations(root, job)
     seal = job.path / 'seal.json'
     admission = _verified_seal(job.grant, job.path, completed, job.commitment) if seal.exists() else None
     return RsiImplementationOutcome(state='sealed' if admission else 'interrupted', implementation=admission,
-        reserved_attempts=attempts, maximum_reserved_usd=job.budget(attempts).usd)
+        reserved_attempts=charge.attempts,
+        maximum_reserved_usd=(min(job.hold.usd, charge.attempts * _coding_rate(job).reserve_usd)),
+        settled_usd=charge.usd if job.dollar_hold is not None else None)
 
 
-def _verified_reservations(root: Path, job: ImplementationJob) -> tuple[int, dict[str, dict]]:
+def _outcome_charge(outcome: RsiImplementationOutcome) -> Budget:
+    usd = outcome.settled_usd if outcome.settled_usd is not None else outcome.maximum_reserved_usd
+    return Budget(attempts=outcome.reserved_attempts, usd=usd)
+
+
+def verified_coding_charge(root: Path, directory: Path, plan: StudyPlan, key: str) -> Budget:
+    charge, _ = _verified_reservations(root, implementation_job(directory, plan, key))
+    return charge
+
+
+def _coding_rate(job: ImplementationJob) -> Allowance:
+    return allowance('coding', job.grant.request.coding_profile, expanded_context=job.grant.request.expanded_context)
+
+
+def _verified_reservations(root: Path, job: ImplementationJob) -> tuple[Budget, dict[str, dict]]:
     authorization, invocation = _verified_authority(root, job)
     paths = tuple((job.directory.parent / 'reservations').glob(f'{authorization}-*.json'))
     if len(paths) > job.grant.attempts:
         raise JournalIntegrityError('RSI coding reservations exceed the approved invocation')
     completed = {}
     reserved_ids = set()
-    for path in paths:
-        reservation = read_record(path)
+    rate = _coding_rate(job)
+    usd = Decimal(0)
+    # The in-flight check uses the same chronology and conservative tariff as replay.
+    reservations = sorted(((read_record(path), path) for path in paths),
+                          key=lambda item: (item[0]['created_at'], item[0]['attempt_id']))
+    for reservation, path in reservations:
         attempt = reservation['attempt_id']
         if (not isinstance(attempt, str) or re.fullmatch(r'[0-9a-f]{32}', attempt) is None
                 or path.name != f'{authorization}-{attempt}.json' or reservation['authorization'] != authorization
                 or reservation['purpose'] != job.purpose):
             raise JournalIntegrityError('RSI reservation differs from the authorized invocation')
         reserved_ids.add(attempt)
+        amount = rate.reserve_usd
+        if job.dollar_hold is not None and usd + amount > job.dollar_hold:
+            raise JournalIntegrityError('A coding dispatch could not have fit its conservative hold')
         finished = invocation / 'attempts' / f'{attempt}.finished.json'
         if finished.exists():
-            packet = _verify_completion(job.path, invocation, reservation, read_record(finished), job.grant.request.coding_profile)
+            receipt = read_record(finished)
+            packet = _verify_completion(job.path, invocation, reservation, receipt, job.grant.request)
             if packet is not None:
                 completed[attempt] = packet
+                if job.dollar_hold is not None:
+                    amount = _receipt_charge(TokenUsage.model_validate(receipt['usage']))
+        usd += amount
     local_ids = {path.name.split('.', 1)[0] for path in (invocation / 'attempts').glob('*.json')}
     if local_ids - reserved_ids:
         raise JournalIntegrityError('An RSI coding receipt has no shared reservation')
-    return len(paths), completed
+    return Budget(attempts=len(paths), usd=usd), completed
 
 
 def _verified_authority(root: Path, job: ImplementationJob) -> tuple[str, Path]:
@@ -311,7 +380,7 @@ def _verified_authority(root: Path, job: ImplementationJob) -> tuple[str, Path]:
 
 
 def _verify_completion(job: Path, invocation: Path, reservation: dict, finished: dict,
-                       profile: CodingProfile | None) -> dict | None:
+                       request: ImplementationRequest) -> dict | None:
     attempt = reservation['attempt_id']
     started = read_record(invocation / 'attempts' / f'{attempt}.started.json')
     identity = ('attempt_id', 'authorization', 'task_id')
@@ -326,7 +395,8 @@ def _verify_completion(job: Path, invocation: Path, reservation: dict, finished:
     payload = response['body'].encode()
     if (response['stream'] is not True or finished.get('artifact_sha256') != checksum(payload)
             or reservation.get('request_sha256') != value_digest(packet)
-            or not packet.get('stream') or constrained_request('coding', packet, profile) != packet
+            or not packet.get('stream') or constrained_request('coding', packet, request.coding_profile,
+                                                                expanded_context=request.expanded_context) != packet
             or finished.get('usage') != response_usage(payload, stream=True, model=packet['model']).model_dump()):
         raise JournalIntegrityError('RSI provider completion differs from its retained request or response')
     return packet
@@ -335,9 +405,9 @@ def _verify_completion(job: Path, invocation: Path, reservation: dict, finished:
 def _retain_seal(job: ImplementationJob, result: ImplementationResult) -> None:
     grant = job.grant
     authority = grant.test_authority
-    assert authority is not None
     seal = {'attempt': result.attempt}
     if _eligible_for_trusted_tests(result):
+        assert authority is not None
         commitment = job.commitment
         target = _test_target(grant.repository, result)
         tests = run_trusted_tests(grant.repository, authority, commitment, target)
@@ -368,6 +438,10 @@ def _verified_seal(grant: RsiImplementationGrant, job: Path, completed: dict[str
     request = read_record(receipts / 'request.json')
     outcome = ImplementationResult.model_validate(read_record(receipts / 'result.json'))
     repository = grant.repository
+    if grant.request.investigation:
+        return _verified_investigation_report(grant, job, completed, commitment, seal, receipts, outcome, request)
+    if outcome.architecture_finding is not None or outcome.disposition == 'findings_reported':
+        raise JournalIntegrityError('Architecture findings cannot serve as candidate admission')
     candidate = git(repository, 'rev-parse', f'refs/rsi/attempts/{attempt}').decode().strip()
     parents = git(repository, 'rev-list', '--parents', '-n', '1', candidate).decode().split()
     changes = _changes(repository, grant.request.parent, candidate)
@@ -394,8 +468,48 @@ def _verified_seal(grant: RsiImplementationGrant, job: Path, completed: dict[str
         commitment=value_digest([request, outcome.model_dump(mode='json'), trusted_tests]),
         candidate=candidate, parent=outcome.parent, tree=target.tree, disposition=disposition,
         development_disposition=outcome.disposition, trusted_tests=trusted_tests,
-        context_feedback=_context_feedback(grant, exchanges), blocker=outcome.blocker,
+        context_feedback=_context_feedback(grant, exchanges), blocker=outcome.blocker, rfi=outcome.rfi,
     )
+
+
+def _verified_investigation_report(grant: RsiImplementationGrant, job: Path, completed: dict[str, dict],
+                                   commitment: Digest, seal: dict, receipts: Path, result: ImplementationResult,
+                                   request: dict) -> ImplementationAdmission:
+    parent = grant.request.parent
+    if (set(seal) != {'attempt'} or result.attempt != seal['attempt'] or result.parent != parent
+            or result.candidate != parent or result.changed_files or result.tests is not None
+            or result.image != grant.image or result.substituted_calls or result.expenditure_usd is not None
+            or request != grant.request.model_dump(mode='json')):
+        raise JournalIntegrityError('Read-only architecture report differs from its sealed scope')
+    receipt_dir = job / 'receipts'
+    reportable = result.disposition == 'findings_reported'
+    _verify_coding_exchanges(result, read_record(receipts / 'coding.json')['requests'], completed,
+                             require_complete=reportable or result.rfi is not None,
+                             request=grant.request, receipt_dir=receipt_dir)
+    report = _architecture_report(grant, result, completed, receipt_dir) if reportable else None
+    if result.rfi is not None and not any(
+            result.rfi in reported_rfis(read_record(receipt_dir / f'{attempt}.response.json')['body'], grant.request.harness)
+            for attempt in completed):
+        raise JournalIntegrityError('Architecture observations must be bound to the verified worker response')
+    return ImplementationAdmission(commitment=value_digest([request, result.model_dump(mode='json'), commitment]),
+                                   candidate=parent, parent=parent, tree=grant.parent_tree,
+                                   disposition=result.disposition, rfi=result.rfi, architecture_report=report)
+
+
+def _architecture_report(grant: RsiImplementationGrant, result: ImplementationResult,
+                         completed: dict[str, dict], receipt_dir: Path) -> ArchitectureReport:
+    finding = result.architecture_finding
+    if finding is None or result.rfi is not None:
+        raise JournalIntegrityError('Architecture result is missing its distinct advisory finding')
+    harness = grant.request.harness
+    candidates = tuple(reversed(completed))
+    if harness == 'opencode':
+        candidates = candidates[:1]
+    for attempt in candidates:
+        body = read_record(receipt_dir / f'{attempt}.response.json')['body']
+        if finding in reported_architecture_findings(body, harness):
+            return ArchitectureReport(finding=finding, provider_attempt=attempt, response_sha256=checksum(body.encode()))
+    raise JournalIntegrityError('Architecture finding does not match a verified worker response')
 
 
 def _context_feedback(grant: RsiImplementationGrant, exchanges: list[dict]) -> str | None:
@@ -457,7 +571,16 @@ def _verify_coding_exchanges(outcome: ImplementationResult, requests: list[dict]
     progress = coding_progress(request) if request.harness == 'opencode' else None
     coding = {}
     for row in requests:
-        if isinstance(progress, NativeCodingAuthority) and not row['permitted']:
+        native = progress if isinstance(progress, NativeCodingAuthority) else None
+        if native and request.expanded_context:
+            native.research_note = row.get('research_note', '')
+        if request.expanded_context and row.get('context_overflow') and not row['permitted']:
+            body = native.prepare(row['body']) if native else row['body']
+            _verify_overflow(row, body, profile)
+            if native:
+                native.remaining += 1
+            continue
+        if native and not row['permitted']:
             break
         if isinstance(progress, EnforcedCodingProgress):
             if not row['permitted']:
@@ -489,7 +612,8 @@ def _verify_coding_exchanges(outcome: ImplementationResult, requests: list[dict]
         else:
             body = progress.prepare(row['body']) if progress is not None else row['body']
         if row['permitted']:
-            coding[row['attempt']] = constrained_request('coding', body, profile)
+            coding[row['attempt']] = constrained_request('coding', body, profile,
+                                                           expanded_context=request.expanded_context)
     if request.harness == 'deep-agents' and any(
             row.get('sdk_phase') != ('coding' if row['body'].get('tools') else 'compact')
             for row in requests if row['permitted']):
@@ -500,17 +624,42 @@ def _verify_coding_exchanges(outcome: ImplementationResult, requests: list[dict]
             or any(completed.get(key) != packet for key, packet in coding.items())):
         raise JournalIntegrityError('RSI coding exchanges differ from authorized delivery')
     if require_complete and (len(outcome.sessions) != 1 or not coding or coding != completed
-                             or any(not row['permitted'] for row in requests)):
+                             or any(not row['permitted'] and not row.get('context_overflow') for row in requests)):
         raise JournalIntegrityError('Passing RSI implementation lacks verified coding exchanges')
 
 
-@dataclass(frozen=True)
+def _verify_overflow(row: dict, body: dict, profile: CodingProfile | None) -> None:
+    try:
+        constrained_request('coding', body, profile, expanded_context=True)
+    except CodingContextOverflow as error:
+        if str(error) != row['denial'] or 'attempt' in row:
+            raise JournalIntegrityError('The coding overflow differs from its retained request') from error
+    else:
+        raise JournalIntegrityError('Retained coding overflow fits its transport envelope')
+
+
+def _receipt_charge(usage: TokenUsage | None) -> Decimal:
+    rate = allowance('coding', 'native-v1', expanded_context=True)
+    if usage is None or usage.input_tokens is None or usage.output_tokens is None:
+        return rate.reserve_usd
+    if usage.input_tokens > rate.input_limit or usage.output_tokens > rate.output_limit:
+        raise JournalIntegrityError('Provider usage exceeds its frozen coding envelope')
+    return rate.usd(usage)
+
+
+@dataclass
 class _ImplementationLedger:
     study: Path
     root: Path
     authorization: str
     check_dispatch: Callable[[], None]
     coding_profile: CodingProfile | None
+    dollar_hold: Decimal | None = None
+    spent: Decimal = Decimal(0)
+
+    @property
+    def expanded_context(self) -> bool:
+        return self.dollar_hold is not None
 
     def serial_dispatch(self):
         return locked(self.root / '.relay.lock')
@@ -519,6 +668,8 @@ class _ImplementationLedger:
         self.check_dispatch()
         if phase != 'coding' or (self.root / 'stop.json').exists():
             raise BudgetExceeded('The approved RSI implementation is closed')
+        if self.dollar_hold is not None and self.spent + _receipt_charge(None) > self.dollar_hold:
+            raise BudgetExceeded('The remaining coding dollars cannot protect another request')
         attempt = uuid4().hex
         if not reserve_external_attempt(self.study, authorization=self.authorization, attempt_id=attempt,
                                         request_sha256=value_digest(request)):
@@ -531,6 +682,8 @@ class _ImplementationLedger:
                usage: TokenUsage | None = None, response_sha256: str | None = None) -> None:
         finish_external_attempt(self.study, authorization=self.authorization, attempt_id=attempt,
                                 outcome=outcome, usage=usage, artifact_sha256=response_sha256)
+        if self.dollar_hold is not None:
+            self.spent += _receipt_charge(usage if outcome == 'completed' else None)
 
     def stop(self, reason: str) -> None:
         put_record(self.root / 'stop.json', {'reason': reason})

@@ -1,5 +1,6 @@
 """LangGraph nodes for unattended, fixed-development experiments."""
 
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
@@ -19,8 +20,11 @@ from .rsi_campaign import (
 from .rsi_campaign_continuation import select_retained
 from .rsi_campaign_evidence import campaign_history
 from .rsi_campaign_replay import replay_interpretation, replay_team_progress
+from .rsi_campaign_turn import research_turn_path
+from .rsi_collaboration import complete_investigation, investigation_key
 from .rsi_implementation import verify_implementation
 from .rsi_rounds import job_key
+from .rsi_rfi import handler as rfi_handler, protected_rfi_budget, resolve_pending, unresolved_for_round
 from .rsi_workflow_state import WorkflowBuilder, WorkflowState
 from .study import Study
 from .workflow_recovery import add_nodes, normal_edge
@@ -99,15 +103,23 @@ def _campaign_route(state: WorkflowState) -> str:
 
 def _next_role(state: WorkflowState) -> str:
     role = state.get('role')
-    return END if state.get('recovery_phase') or role == END else _ROLES[state['role']]
+    return END if state.get('recovery_phase') or role == END else _ROLES.get(state['role'], state['role'])
 
 
 def _research_team(campaign: '_Campaign'):
     team = StateGraph(WorkflowState)
-    add_nodes(team, {node: partial(campaign.role_turn, role) for role, node in _ROLES.items()})
+    nodes: dict[str, Callable[[WorkflowState], WorkflowState]] = {
+        node: partial(campaign.role_turn, role) for role, node in _ROLES.items()
+    }
     team.add_edge(START, _ROLES['direction'])
-    for node in _ROLES.values():
-        team.add_conditional_edges(node, _next_role, [*_ROLES.values(), END])
+    policy = campaign.study.plan.spec.rsi_study
+    targets = [*_ROLES.values(), END]
+    if policy and policy.collaboration:
+        nodes['architecture_investigation'] = campaign.investigate
+        targets.append('architecture_investigation')
+    add_nodes(team, nodes)
+    for node in nodes:
+        team.add_conditional_edges(node, _next_role, targets)
     return team.compile(name='RSI research team')
 
 
@@ -143,14 +155,32 @@ class _Campaign:
         history = campaign_history(self.base, self.study.plan, self._completed()[:cycle])
         application = brief(self.study)
         team, previous, slot = replay_team_progress(self.study.root, self.study.plan, self.base, cycle, history, set())
+        if self._pending_inquiry(cycle, slot, previous):
+            return {'role': 'architecture_investigation', 'turn': slot, 'mode': 'explore'}
         if team.can_dispatch and not team.completed and team.phase == role:
             self.study.check_dispatch()
             previous = dispatch_team_turn(self.study, self.reason, cycle, slot, team, history, application, previous)
             slot += 1
+        if self._pending_inquiry(cycle, slot, previous):
+            return {'role': 'architecture_investigation', 'turn': slot, 'mode': 'explore'}
         if team.can_dispatch and not team.completed:
             return {'role': team.phase, 'turn': slot, 'mode': team.mode}
         put_record(path / 'selection.json', team_selection(team, previous, slot))
         return {'role': END, 'turn': slot, 'mode': 'verify'}
+
+    def _pending_inquiry(self, cycle: int, slot: int, previous: dict) -> bool:
+        if previous.get('tool') != 'investigate_intervention' or previous['status'] != 'accepted':
+            return False
+        key = investigation_key(research_turn_path(self.base, cycle, slot - 1))
+        return not (self.base / key / 'result.json').exists()
+
+    def investigate(self, state: WorkflowState) -> WorkflowState:
+        cycle = state['cycle']
+        history = campaign_history(self.base, self.study.plan, self._completed()[:cycle])
+        team, previous, slot = replay_team_progress(self.study.root, self.study.plan, self.base, cycle, history, set())
+        if self._pending_inquiry(cycle, slot, previous):
+            complete_investigation(self.study, cycle, slot - 1, team, previous['result'])
+        return {'role': 'selection', 'turn': slot, 'mode': 'decide'}
 
     def retained_selection(self, state: WorkflowState) -> WorkflowState:
         self.study.check_dispatch()
@@ -183,12 +213,24 @@ class _Campaign:
         plan, _ = self._round(state)
         key = job_key(plan.round_id, recovery=recovery)
         if not (self.base / key / 'result.json').exists():
-            implementation_attempt(self.study, plan, recovery=recovery)
+            campaign = self.live.campaign
+            assert campaign
+            if campaign.research_feedback:
+                cycle = state['cycle']
+                implementation_attempt(self.study, plan, recovery=recovery,
+                    research_feedback=rfi_handler(self.study, self.reason, cycle, plan, recovery=recovery),
+                    feedback_budget=protected_rfi_budget(self.study.plan, self.base, cycle))
+            else:
+                implementation_attempt(self.study, plan, recovery=recovery)
         return {'mode': 'verify'}
 
     def review(self, state: WorkflowState, *, recovery: bool) -> WorkflowState:
         self.study.check_dispatch()
         plan, _ = self._round(state)
+        campaign = self.live.campaign
+        assert campaign
+        if campaign.research_feedback:
+            resolve_pending(self.study, self.reason, state['cycle'], plan)
         result = self._implementation(plan, recovery)
         admitted, _ = review_attempt(self.study, self.reason, state['cycle'], plan, result, recovery=recovery)
         failure = 'close_untested' if recovery else 'coding_recovery'
@@ -230,9 +272,11 @@ class _Campaign:
         self.study.check_dispatch()
         plan, directory = self._round(state)
         if not (directory / 'closed.json').exists():
-            self.study.close_round(CloseRound(round_id=plan.round_id,
-                rationale='Implementation or independent review did not pass within the authorized recovery allowance.'))
-        put_record(self._cycle(state) / 'result.json', failed_cycle(plan.round_id, self._prior_incumbent(state)))
+            rationale = ('The intervention remains untested after a retained implementation RFI.'
+                         if unresolved_for_round(self.base, plan.round_id) else
+                         'Implementation or independent review did not pass within the authorized recovery allowance.')
+            self.study.close_round(CloseRound(round_id=plan.round_id, rationale=rationale))
+        put_record(self._cycle(state) / 'result.json', failed_cycle(plan.round_id, self._prior_incumbent(state), self.base))
         return {'mode': 'close'}
 
     def close(self, state: WorkflowState) -> WorkflowState:

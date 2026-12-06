@@ -14,9 +14,11 @@ from .rsi_campaign import (
 )
 from .rsi_campaign_evidence import campaign_history
 from .rsi_campaign_review import replay_review
-from .rsi_campaign_turn import replay_turn, turn_path
+from .rsi_campaign_turn import replay_turn, research_turn_path, turn_path
+from .rsi_collaboration import investigation_key, retained_investigation
 from .rsi_contracts import ImplementationAdmission
 from .rsi_rounds import job_key
+from .rsi_rfi import replay_rfis
 from .rsi_team import TeamState
 
 
@@ -68,6 +70,7 @@ def verify_campaign(root: Path, owner: StudyPlan, rounds: dict, promotions: list
         round_dir = base / 'rounds' / plan.round_id
         if (round_dir / 'plan.json').exists() and read_record(round_dir / 'plan.json')['plan'] != selection['plan']:
             raise JournalIntegrityError('Campaign commitment differs from the selected proposal')
+        replay_rfis(root, owner, base, cycle, plan, used_turns)
         _reviews(root, owner, base, cycle, plan, used_turns)
         result = rounds.get(plan.round_id)
         if not (path / 'result.json').exists():
@@ -92,11 +95,18 @@ def verify_campaign(root: Path, owner: StudyPlan, rounds: dict, promotions: list
         else:
             if result.get('hypothesis_disposition') != 'untested':
                 raise JournalIntegrityError('An operational failure cannot settle a scientific hypothesis')
-            expected = failed_cycle(plan.round_id, incumbent)
+            expected = failed_cycle(plan.round_id, incumbent, base)
+            closure = round_dir / 'closed.json'
+            if closure.exists() and read_record(closure).get('implementation_status') != expected['state']:
+                raise JournalIntegrityError('Campaign closure differs from its operational or RFI disposition')
         if expected != read_record(path / 'result.json'):
             raise JournalIntegrityError('Campaign cycle differs from canonical experimental replay')
         completed.append(expected)
     retained_turns = {path.parent for path in (base / 'turns').glob('*/outcome.json')}
+    inquiry_jobs = {path.parent.name for path in base.glob('rsi-investigation-*/grant.json')}
+    if not inquiry_jobs <= {investigation_key(turn) for turn in used_turns
+                            if read_record(turn / 'outcome.json').get('tool') == 'investigate_intervention'}:
+        raise JournalIntegrityError('Campaign contains an architecture inquiry outside its verified research turns')
     retained_rounds = {path.parent.name for path in (base / 'rounds').glob('*/plan.json')}
     if retained_turns != used_turns or not retained_rounds <= round_ids:
         raise JournalIntegrityError('Campaign contains unbound role turns or scientific rounds')
@@ -128,11 +138,12 @@ def replay_team_progress(root: Path, owner: StudyPlan, base: Path, cycle: int, h
     policy = owner.spec.rsi_study
     assert policy and policy.live and policy.live.campaign
     application = read_record(base / 'brief.json')
-    team = TeamState(policy.live.campaign.team, transport_recovery=True)
+    team = TeamState(policy.live.campaign.team, transport_recovery=True,
+                     investigation_limit=policy.collaboration.investigations_per_round if policy.collaboration else 0)
     previous: dict = {}
     index = 0
     while team.can_dispatch and not team.completed:
-        turn = turn_path(base, cycle, index)
+        turn = research_turn_path(base, cycle, index)
         if not (turn / 'outcome.json').exists():
             break
         packet = team_packet(owner, team, history, application, previous, turn, root)
@@ -140,6 +151,13 @@ def replay_team_progress(root: Path, owner: StudyPlan, base: Path, cycle: int, h
         used_turns.add(turn)
         previous = {**previous, 'team_phase': team.phase}
         team.consume(previous)
+        if previous.get('tool') == 'investigate_intervention' and previous['status'] == 'accepted':
+            inquiry = previous['result']
+            report = retained_investigation(root, base, owner, turn, inquiry)
+            if report is not None:
+                team.architecture.setdefault(inquiry['proposal_digest'], []).append(report)
+            elif (research_turn_path(base, cycle, index + 1) / 'request.json').exists():
+                raise JournalIntegrityError('Research continued without settling its architecture investigation')
         index += 1
     return team, previous, index
 
