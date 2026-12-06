@@ -15,7 +15,7 @@ from deepagents.backends.sandbox import BaseSandbox
 
 from .contracts import ImplementationRequest
 from .sandbox import Sandbox
-from .scope import application_path, retry_edit_path, SOURCED_PROMPT
+from .scope import SOURCED_PROMPT, application_edit_path, development_test_path, retry_edit_path
 
 _ROOT = PurePosixPath('/work/repo')
 _LIMIT = 24_000
@@ -36,6 +36,13 @@ target = pathlib.Path(sys.argv[1])
 target.parent.mkdir(parents=True, exist_ok=True)
 with target.open('xb') as stream:
     stream.write(base64.b64decode(sys.argv[2], validate=True))
+'''
+_REMOVE_TEST = '''
+import pathlib, sys
+target = pathlib.Path(sys.argv[1])
+if target.is_symlink() or not target.is_file():
+    sys.exit(1)
+target.unlink()
 '''
 
 
@@ -64,7 +71,7 @@ class _DockerCommands(BaseSandbox):
 
 
 class SdkWorkspace(BackendProtocol):
-    """Expose files, with no shell or deletion capability registered for the model."""
+    """Expose files and scoped development-test removal without model shell access."""
 
     def __init__(self, sandbox: Sandbox, request: ImplementationRequest, deadline: float):
         self._sandbox = sandbox
@@ -128,6 +135,17 @@ class SdkWorkspace(BackendProtocol):
                 return WriteResult(error='The file could not be created. Use edit_file for existing files.')
             return WriteResult(path=file_path)
 
+    def remove_development_test(self, file_path: str) -> str:
+        with self.lock:
+            target = self._write_target(file_path)
+            if (not self._request.application_test_edits or target is None
+                    or not development_test_path(target.relative_to(_ROOT).as_posix())):
+                return 'Only authorized application development tests can be removed.'
+            outcome = self._sandbox.run('python', '-I', '-c', _REMOVE_TEST, str(target), deadline=self._deadline)
+            if outcome.exit_code != 0:
+                return 'The development test is not an existing regular file.'
+            return f'Removed the development test {file_path}.'
+
     def _write_target(self, path: str) -> PurePosixPath | None:
         if self._request.investigation:
             return None
@@ -135,7 +153,7 @@ class SdkWorkspace(BackendProtocol):
         if target is None or target == _ROOT:
             return None
         relative = target.relative_to(_ROOT).as_posix()
-        if not application_path(relative):
+        if not application_edit_path(self._request, relative):
             return None
         if self._request.edit_scope == 'sourced_prompt_append':
             return target if relative == SOURCED_PROMPT else None

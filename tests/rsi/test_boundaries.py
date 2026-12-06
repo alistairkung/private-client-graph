@@ -261,6 +261,43 @@ def test_coding_progress_reserves_an_edit_then_restores_offline_tools(tmp_path):
 
 
 @pytest.mark.skipif('PCG_RSI_TEST_IMAGE' not in os.environ, reason='Requires the pinned RSI Docker image')
+def test_open_code_removes_only_authorized_application_tests(tmp_path):
+    from private_client_graph.rsi.opencode import _stream, run_opencode
+
+    _repository(tmp_path)
+    (tmp_path / 'tests').mkdir()
+    for name in ('test_extraction.py', 'test_domain_contract.py'):
+        (tmp_path / 'tests' / name).write_text('def test_example():\n    assert True\n')
+    git(tmp_path, 'add', 'tests')
+    git(tmp_path, 'commit', '--quiet', '-m', 'Development and contract tests')
+    parent = git(tmp_path, 'rev-parse', 'HEAD').decode().strip()
+    request = ImplementationRequest(parent=parent, model='rsi/deepseek-v4-pro', coding_profile='native-v1',
+        coding_request_limit=8, intervention='Remove the obsolete development test.',
+        acceptance=('Retain the protected domain-contract test.',), application_test_edits=True,
+        resources=Resources(seconds=50, substituted_calls=0))
+    allowed = 'rm -- /work/repo/tests/test_extraction.py'
+    protected = 'rm -- /work/repo/tests/test_domain_contract.py'
+    commands = [protected, f'{allowed} && {protected}', allowed]
+    image = resolve_image(os.environ['PCG_RSI_TEST_IMAGE'])
+    deadline = monotonic() + request.resources.seconds
+
+    with isolated(tmp_path, parent, image) as sandbox:
+        def substitute(body, _):
+            if not commands:
+                return 'finish', _stream({'content': 'Finished.'}, body['model'], 3).encode()
+            assert sandbox.run('test', '-f', 'tests/test_extraction.py', deadline=deadline).exit_code == 0
+            command = commands.pop(0)
+            message = {'tool_calls': [{'name': 'bash', 'arguments': {
+                'command': command, 'description': 'Remove an obsolete application test'}}]}
+            return f'fixture-{len(commands)}', _stream(message, body['model'], len(commands)).encode()
+
+        run = run_opencode(sandbox, request, [], deadline, live=substitute)
+        assert run.succeeded
+        assert sandbox.run('test', '!', '-e', 'tests/test_extraction.py', deadline=deadline).exit_code == 0
+        assert sandbox.run('test', '-f', 'tests/test_domain_contract.py', deadline=deadline).exit_code == 0
+
+
+@pytest.mark.skipif('PCG_RSI_TEST_IMAGE' not in os.environ, reason='Requires the pinned RSI Docker image')
 def test_open_code_blocks_unadvertised_reads_and_shell_in_protected_edit_phase(tmp_path):
     from private_client_graph.rsi.opencode import _INSPECT_DIFF, _stream, run_opencode
 

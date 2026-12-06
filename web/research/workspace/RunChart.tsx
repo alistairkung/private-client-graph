@@ -42,6 +42,8 @@ type RunChartProps = {
   selectInPlace?: (id: string) => void;
   resultsFirst?: boolean;
   collapseHistory?: boolean;
+  published?: boolean;
+  publicationStatus?: ReactNode;
   overview?: { run: RunDetail; number: number };
   scope: EvaluationScope;
   assessments: ReturnType<typeof useRetainedAssessments>;
@@ -62,7 +64,8 @@ export function RunChart(props: RunChartProps) {
       disabled: completedRuns.some(run => assessments.reads.get(run.id)?.loading) });
   }
   const scores = runs.map(run => performanceRun(run, assessments.reads.get(run.id)));
-  const hasEvidence = (key: string) => scores.some(run => run.awaitingEvidence || run.measures?.[key]?.value != null);
+  const hasEvidence = (key: string) => scores.some(run =>
+    run.awaitingEvidence || run.measures?.[key]?.value != null || run.measures?.[key]?.range);
   return <>
     {overview && (
       <PCGEvaluation
@@ -81,6 +84,7 @@ export function RunChart(props: RunChartProps) {
           runs={scores}
           selected={selected}
           select={props.selectInPlace ?? select}
+          footer={props.publicationStatus}
           comparison={{
             graph: metric,
             adjusted: hasEvidence("evidence_adjusted") ? {
@@ -99,7 +103,8 @@ export function RunChart(props: RunChartProps) {
           verifiedScores(workspace, scores, selected)}
         {runHistory(
           <RunPerformanceChart experiment={experiment} runs={scores}
-            selected={selected} select={select} />,
+            selected={selected} select={select} footer={props.publicationStatus}
+            emptyHistory={props.published ? "The first verified evaluation is pending." : undefined} />,
           props.collapseHistory,
         )}
       </>
@@ -165,8 +170,10 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
     const published = publication === "published";
     const evaluationAllowsCost = !unified || summary?.state === "complete" ||
       (versioned && (summary?.state === "complete_with_failures" || summary?.state === "pending"));
-    const costReady = published && complete && evaluationAllowsCost;
+    const includesAdditionalJudging = !!summary?.supplements_assessment_sha256;
+    const costReady = published && complete && evaluationAllowsCost && !includesAdditionalJudging;
     const partial = complete && !cost ? run.partial_pipeline_cost : undefined;
+    const measuredSeconds = run.pipeline_usage?.full_pipeline_seconds;
     return {
       id: run.id,
       lifecycle: runStatusLabel(run, summary?.state),
@@ -188,7 +195,9 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
       coverageLabel: "valid graphs / planned inputs",
       scoreState: publication === "loading" ? "pending" : !published || state === "unmeasured" ? "unavailable" : state,
       coverage: { scored: score?.valid_graphs ?? 0, planned: run.observations.length },
-      cost: (published ? cost : null) ?? { total: null, currency: null },
+      cost: (published && !includesAdditionalJudging ? cost : null) ?? { total: null, currency: null },
+      pipelineSeconds: costReady && measuredSeconds != null && Number.isFinite(measuredSeconds) && measuredSeconds >= 0
+        ? measuredSeconds : undefined,
       costBasis: reference ? "reference_rate_estimate" : frozenCost ? "verified_provider_estimate" : undefined,
       fullPipelineCost: true,
       incompleteCost: partial ? {
@@ -204,7 +213,8 @@ function performanceRun(run: RunDetail, assessment?: AssessmentRead): Performanc
         f1_by_run: published && (quality ? state !== "unmeasured" : complete),
         f1_vs_cost: costReady && cost !== null,
         f1_reasons: complete ? [] : ["Benchmark v4 coverage is incomplete."],
-        cost_reasons: !costReady ? ["Cost points require a complete evaluation."]
+        cost_reasons: includesAdditionalJudging ? ["The verified pipeline cost excludes the additional judging assessment."]
+          : !costReady ? ["Cost points require a complete evaluation."]
           : !cost ? ["F1 vs Cost needs complete provider token usage and pricing for the full pipeline."] : [],
       },
     };
@@ -309,7 +319,7 @@ function graphMeasures(run: RunDetail, assessment?: SemanticRunSummary): Perform
 }
 
 function assessmentMeasures(assessment: SemanticRunSummary | null | undefined, versioned: boolean): PerformanceRun["measures"] {
-  if (!assessment || (versioned && (assessment.state === "exact_only" || assessment.state === "pending"))) return undefined;
+  if (!assessment || (versioned && assessment.state === "exact_only")) return undefined;
   const { graph_f1: graph, evidence_adjusted_f1: adjusted, target_summary: targets } = assessment;
   const qualifier = {
     exact_only: "Exact-only",
@@ -317,19 +327,29 @@ function assessmentMeasures(assessment: SemanticRunSummary | null | undefined, v
     complete: "Exact and equivalent",
     complete_with_failures: "Evidence equivalence finished with failures",
   }[assessment.state];
-  const support = targets.evidence_support;
-  const completion = targets.proof_completion;
-  const coverage = targets.multi_source_evidence_coverage;
-  return {
+  const bound = versioned ? assessment.score_bounds?.evidence_adjusted_f1 : undefined;
+  const range = bound?.determinate === false && bound.lower != null && bound.upper != null
+    ? { lower: bound.lower, upper: bound.upper } : undefined;
+  const adjustedMeasure = {
     ...(graph && adjusted && {
       evidence_adjusted: {
-        value: versioned && assessment.score_bounds?.evidence_adjusted_f1?.determinate === false ? null : adjusted.f1,
+        value: bound?.determinate === false ? null : adjusted.f1,
+        range,
+        state: assessment.state === "pending" ? "pending"
+          : assessment.state === "complete_with_failures" ? "complete with warnings" : undefined,
         label: `${evidenceMetricLabels.evidence_adjusted} · ${graph.inputs} qualified Conditions`,
         coverage: { scored: graph.valid_graphs, planned: graph.inputs },
         coverageLabel: "valid graphs",
         qualifier,
       },
     }),
+  };
+  if (versioned && assessment.state === "pending") return range ? adjustedMeasure : undefined;
+  const support = targets.evidence_support;
+  const completion = targets.proof_completion;
+  const coverage = targets.multi_source_evidence_coverage;
+  return {
+    ...adjustedMeasure,
     evidence_support: {
       value: versioned && assessment.score_bounds?.evidence_support?.determinate === false ? null : support.rate,
       label: evidenceMetricLabels.evidence_support,

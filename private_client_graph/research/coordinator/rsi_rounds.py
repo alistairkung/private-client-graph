@@ -181,6 +181,7 @@ def prepare_implementation(directory: Path, policy: RsiStudyPolicy, plan: RoundP
         retry = policy.live.retry_untested_round if policy.live else None
         request = ImplementationRequest(parent=parent, intervention=intervention.specification,
             allowed_paths=retry.allowed_paths if retry else (),
+            application_test_edits=policy.allows_application_test_edits,
             acceptance=intervention.acceptance, model='rsi/deepseek-v4-pro',
             resources=CodingResources(seconds=policy.implementation_seconds, substituted_calls=0),
             harness=policy.coding_harness,
@@ -215,6 +216,7 @@ def verify_intervention_grant(path: Path, policy: RsiStudyPolicy, plan: RoundPla
             or grant.request.coding_profile != policy.coding_profile or grant.request.harness != policy.coding_harness
             or grant.request.expanded_context != (policy.collaboration is not None) or grant.request.investigation
             or grant.request.allowed_paths != allowed_paths or grant.request.edit_scope != edit_scope
+            or grant.request.application_test_edits != policy.allows_application_test_edits
             or grant.request.recovery_feedback != feedback
             or grant.request.research_feedback != bool(policy.live and policy.live.campaign and policy.live.campaign.research_feedback)
             or authority is None or authority.baseline != policy.baseline

@@ -187,7 +187,6 @@
   border-bottom: 0;
 }
 .condition-graph-first .condition-graph .condition-valid-empty { margin: 0.75rem; }
-.condition-graph-first .prediction-unavailable { align-self: start; }
 
 .comparison-inspector {
   display: grid;

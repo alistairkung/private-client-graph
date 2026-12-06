@@ -1,10 +1,32 @@
 # Reproduce the public research publication
 
-The public Research Results interface and landing summary read the single packaged
-`research-results.v1.json` artifact through `/api/research-results`. Its download
-endpoint serves identical bytes. This read path imports no research, provider,
-scoring, database or Workbench code. Missing or corrupt publication data returns
-503; there is no live or private fallback.
+## Architecture Evaluation Showcase
+
+The public Workbench at `/research-results` reads `architecture-showcase.v1.json`
+from the application package. It serves the approved Showcase through GET
+endpoints under `/api/research-results/showcase`. The independent local Workbench
+continues to own experiment custody and execution.
+
+Run the offline export from the Workbench runtime with its retained artifacts and
+frozen Benchmark v4 custody mounted. Use the same artifact-root path as the Run's
+execution binding. Review the result before packaging it for deployment.
+
+```sh
+python tools/export_architecture_showcase.py /artifacts /publication/architecture-showcase.v1.json
+```
+
+Copy the reviewed file to `private_client_graph/published/architecture-showcase.v1.json`
+for the application build. Re-export after additional Runs and canonical Evidence
+assessments settle. The exporter verifies both, then atomically replaces the
+snapshot. Only the configured Showcase, verified evaluations and approved
+synthetic inspection data enter the snapshot. The public read path needs no
+Workbench mounts, provider credentials or execution authority. Missing or
+corrupted snapshots report 503.
+
+## Archived resolver publication
+
+The former public artifact remains available for offline reproduction. Its HTTP
+download and data endpoints now return 410.
 
 The offline publisher is deliberately scoped to the retained final held-out
 Experiment `83b5778e74ba5e6e882d334fd4f87f09`:

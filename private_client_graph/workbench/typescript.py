@@ -8,6 +8,7 @@ from .execution_contracts import Capabilities, Command, FrozenPlan, Preview, Pro
 from .contracts import Comparison, ExperimentDetail, HistoryPage
 from .case_catalog import CaseMetadata
 from .execution_state import ExecutionAvailability
+from .judging_recovery import AdditionalJudgingApproval, AdditionalJudgingReview, AdditionalJudgingStart
 from .run_inspection import RunDetail, RunObservation
 from .run_evaluation_contracts import RunEvaluation, RunComparison
 from .semantic_evidence_api import SemanticComparison, SemanticEvidenceReport
@@ -55,7 +56,7 @@ def render() -> str:
                   DraftUpdate, CopyRunDraft, FreezeRun, RunConfiguration, RunDraft,
                   WorkspaceDetail, WorkspaceHistory, LegacyHistoryRecord, LegacyStudyDetail, RunAuthorization,
                   SemanticComparison, SemanticEvidenceReport, ArchitectureBaseline, ArchitectureLeaderboard, HybridStudy,
-                  BenchmarkCostResult):
+                  BenchmarkCostResult, AdditionalJudgingApproval, AdditionalJudgingReview, AdditionalJudgingStart):
         schema = model.model_json_schema(mode='serialization')
         definitions.update(schema.pop('$defs', {}))
         definitions[model.__name__] = schema

@@ -7,7 +7,7 @@ import { CasePicker } from "./CasePicker";
 import { ReviewDialog } from "./ReviewDialog";
 import { ReviewSummary } from "./ReviewSummary";
 import {
-  benchmarkConfiguration, compatibleExtractionRuns, fixtureConfiguration, usesLocalEmbeddingRetrieval, retainedOriginLabel, usesCompleteness, usesReflectorOrigin, usesRetainedWorkers,
+  benchmarkConfiguration, compatibleExtractionRuns, DEFAULT_JUDGE_ATTEMPTS, fixtureConfiguration, usesLocalEmbeddingRetrieval, retainedOriginLabel, usesCompleteness, usesReflectorOrigin, usesRetainedWorkers,
 } from "./run-configuration";
 import { AgentDesignSelect } from "./AgentDesignSelect";
 
@@ -118,11 +118,11 @@ export function NewRunHome({
     ? benchmarkReady ? {
       ...benchmarkConfiguration(design, benchmark, capabilities, origin),
       ...(completeness ? { completeness_mode: completenessMode } : {}),
-      ...(localEmbeddings ? { evaluation_mode: "semantic" as const, judge_attempt_limit: judgeAttempts } : {}),
+      ...(localEmbeddings ? { evaluation_mode: "semantic" as const, judge_attempt_limit: judgeAttempts ?? DEFAULT_JUDGE_ATTEMPTS } : {}),
     } : null
     : caseIds.length ? fixtureConfiguration(caseIds) : null;
   const pendingBenchmark = benchmarkLoading && capabilities.live_enabled && inputOrigin === undefined;
-  const canReview = !!configuration && !pendingBenchmark && (!usingBenchmark || !localEmbeddings || judgeAttempts != null) && (creating ? !!name.trim() : workspace?.read_only_import === false);
+  const canReview = !!configuration && !pendingBenchmark && (creating ? !!name.trim() : workspace?.read_only_import === false);
 
   useEffect(() => {
     mounted.current = true;
@@ -255,7 +255,7 @@ export function NewRunHome({
             </label>}
             {usingBenchmark && localEmbeddings && <label>
               Maximum semantic judgment attempts
-              <input type="number" min={0} max={10000} value={judgeAttempts ?? ""}
+              <input type="number" min={0} max={10000} value={judgeAttempts ?? DEFAULT_JUDGE_ATTEMPTS}
                 onChange={event => setJudgeAttempts(event.target.value === "" ? undefined : Number(event.target.value))} />
             </label>}
             {usingBenchmark && completeness && <label>

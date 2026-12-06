@@ -46,6 +46,44 @@ def _call(name, **arguments):
     return {'tool_calls': [{'name': name, 'arguments': arguments}]}
 
 
+def test_sdk_application_test_removal_leaves_protected_tests_intact(tmp_path, monkeypatch):
+    request = _request(tmp_path)
+    retired = tmp_path / 'tests/test_extraction.py'
+    protected = tmp_path / 'tests/test_domain_contract.py'
+    retired.parent.mkdir()
+    retired.write_text('def test_old_extraction(): pass\n')
+    protected.write_text('def test_public_domain_contract(): pass\n')
+    git(tmp_path, 'add', 'tests')
+    git(tmp_path, 'commit', '--quiet', '-m', 'test-scope fixture')
+    request = ImplementationRequest.model_validate({**request.model_dump(), 'allowed_paths': (),
+        'parent': git(tmp_path, 'rev-parse', 'HEAD').decode().strip(), 'application_test_edits': True})
+    actions = iter([
+        _call('remove_development_test', file_path='/workspace/tests/test_domain_contract.py'),
+        _call('remove_development_test', file_path='/workspace/tests/test_extraction.py'),
+        _call('write_file', file_path='/workspace/tests/development/test_evidence.py', content='def test_evidence(): pass\n'),
+        _call('verify_workspace'),
+        {'content': 'Replaced the development test.'},
+    ])
+    monkeypatch.setattr(socket.socket, 'connect', lambda *_: pytest.fail('Unexpected provider connection'))
+
+    request_number = 0
+
+    def substitute(body, _):
+        nonlocal request_number
+        request_number += 1
+        packet = constrained_request('coding', body, request.coding_profile)
+        assert any(item['function']['name'] == 'remove_development_test' for item in packet['tools'])
+        return f'fixture-{request_number}', _stream(next(actions), 'deepseek-v4-pro', request_number).encode()
+
+    deadline = monotonic() + request.resources.seconds
+    with isolated(tmp_path, request.parent, resolve_image(os.environ['PCG_RSI_TEST_IMAGE'])) as sandbox:
+        result = sdk_coding.run_deep_agents(sandbox, request, [], deadline, substitute)
+        assert sandbox.run('test', '!', '-e', 'tests/test_extraction.py', deadline=deadline).exit_code == 0, result.events
+        assert sandbox.run('test', '-f', 'tests/test_domain_contract.py', deadline=deadline).exit_code == 0
+        assert sandbox.run('test', '-f', 'tests/development/test_evidence.py', deadline=deadline).exit_code == 0
+    assert result.succeeded
+
+
 @pytest.mark.parametrize('expanded', [False, True])
 def test_sdk_compacts_then_verifies_a_scoped_edit_without_synthetic_tools(tmp_path, monkeypatch, expanded):
     request = _request(tmp_path)

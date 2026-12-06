@@ -1,17 +1,19 @@
 import type { CSSProperties } from "react";
 import type { Coverage } from "../shared/contracts";
 
-export function RunProgress({ coverage, delayed, lifecycle = "running", compact = false, phase = "inputs", checks }: {
+export function RunProgress({ coverage, delayed, lifecycle = "running", compact = false, phase = "inputs", checks, inputs }: {
   coverage?: Coverage;
   delayed: boolean;
   lifecycle?: string;
   compact?: boolean;
   phase?: "inputs" | "evidence";
   checks?: { planned: number; completed: number };
+  inputs?: { planned: number; completed: number };
 }) {
   const judging = phase === "evidence";
-  const planned = judging ? checks?.planned ?? 0 : coverage?.planned ?? 0;
-  const processed = Math.max(0, Math.min(planned, judging ? checks?.completed ?? 0 : planned - (coverage?.pending ?? 0)));
+  const planned = judging ? checks?.planned ?? 0 : inputs?.planned ?? coverage?.planned ?? 0;
+  const completed = judging ? checks?.completed ?? 0 : inputs?.completed ?? planned - (coverage?.pending ?? 0);
+  const processed = Math.max(0, Math.min(planned, completed));
   const measured = planned > 0;
   const label = judging ? "Evidence checks finished" : "Benchmark inputs processed";
   const unit = judging ? "evidence checks finished" : "inputs processed";

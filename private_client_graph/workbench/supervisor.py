@@ -15,7 +15,7 @@ from private_client_graph.research.runner import validate_execution, validate_en
 from private_client_graph.research.retained_graph_plan import RetainedGraphPlan
 from private_client_graph.research.run_plan import RunPlan
 from .evidence import digest_text
-from .execution_contracts import Command, LiveApproval, RunStatus
+from .execution_contracts import Command, FrozenPlan, LiveApproval, RunStatus
 from .planning import open_executable, live_budget, require_live
 from .approval import authorize, recover_unified_approval
 from .run_lifecycle import latest_event as latest_event
@@ -58,8 +58,8 @@ def status(root: Path, identity: str) -> RunStatus:
         return _status(root, identity)
 
 
-def _status(root: Path, identity: str) -> RunStatus:
-    bundle, plan = open_executable(root, identity)
+def _status(root: Path, identity: str, executable: tuple[Bundle, FrozenPlan] | None = None) -> RunStatus:
+    bundle, plan = executable or open_executable(root, identity)
     latest = _reconciled_event(bundle)
     active = _active_plan(root)
     if latest['state'] in ('running', 'stopping') and active != identity:
@@ -191,10 +191,10 @@ def _original_approval(bundle: Bundle, origin: str) -> str:
 
 def stop(root: Path, identity: str, command: Command) -> RunStatus:
     with command_lock(root):
-        bundle, plan = open_executable(root, identity)
+        bundle, plan = _stoppable_run(root, identity)
         if plan.digest != command.plan_digest:
             raise ValueError('Command does not match the frozen plan digest')
-        current = _status(root, identity)
+        current = _status(root, identity, (bundle, plan))
         if current.state == 'stopping':
             return current
         if current.state != 'running':
@@ -202,7 +202,18 @@ def stop(root: Path, identity: str, command: Command) -> RunStatus:
         invocation = latest_event(bundle)['invocation']
         write_json_once(bundle.path / 'stops' / f'{invocation}.json', command.model_dump())
         event(bundle, 'stopping', 'Stopping after the current attempt.', invocation)
-        return _status(root, identity)
+        return _status(root, identity, (bundle, plan))
+
+
+def _stoppable_run(root: Path, identity: str) -> tuple[Bundle, FrozenPlan]:
+    if _active_plan(root) == identity and len(identity) == 32 and all(c in '0123456789abcdef' for c in identity):
+        bundle = Bundle.open(root / identity)
+        invocation = latest_event(bundle)['invocation']
+        request = json.loads((bundle.path / 'commands' / f'{invocation}.json').read_text())
+        if 'additional_judging' in request:
+            # Stopping judgment-only work needs no authority to execute the old graphs.
+            return bundle, FrozenPlan.model_validate_json((bundle.path / 'execution.json').read_text())
+    return open_executable(root, identity)
 
 
 def reconcile(root: Path) -> None:

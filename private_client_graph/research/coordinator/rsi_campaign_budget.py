@@ -90,4 +90,12 @@ def verify_candidate_custody(root: Path, policy: RsiStudyPolicy) -> None:
     refs = git(repo, 'for-each-ref', '--format=%(objectname)').decode().splitlines()
     if set(refs) != {policy.baseline} or git(repo, 'rev-parse', 'HEAD').decode().strip() != policy.baseline:
         raise ValueError('A fresh campaign candidate checkout may reference only the sealed starting architecture')
+    if policy.starting_architecture:
+        alternates = repo / '.git/objects/info/alternates'
+        if (alternates.exists() or alternates.is_symlink()
+                or git(repo, 'rev-parse', '--is-shallow-repository').strip() != b'false'
+                or git(repo, 'rev-list', '--parents', '-n', '1', policy.baseline).decode().split() != [policy.baseline]):
+            raise ValueError('An owner-sealed starting architecture must be a self-contained root commit')
+        if git(repo, 'fsck', '--full', '--no-reflogs', '--unreachable', '--no-progress').strip():
+            raise ValueError('The starting architecture checkout contains unreachable Git objects')
     check_baseline(repo, live_acceptance(policy))

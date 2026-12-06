@@ -42,9 +42,8 @@ def _planned_run(configuration: RunConfiguration, root: Path, *, run_id: str = '
     configuration = RunConfiguration.model_validate(configuration.model_dump(mode='python'))
     if configuration.agent_design_version is not None:
         raise ValueError('New Reflector Runs require the current contract')
-    if (configuration.agent_design_id in LOCAL_EMBEDDING_DESIGNS
-            and (configuration.judge_attempt_limit is None or configuration.evaluation_mode == 'exact_only')):
-        raise ValueError('Choose an explicit judge attempt allowance and canonical semantic evaluation for local embedding retrieval')
+    if configuration.agent_design_id in LOCAL_EMBEDDING_DESIGNS and configuration.evaluation_mode == 'exact_only':
+        raise ValueError('Choose canonical semantic evaluation for local embedding retrieval')
     budget = require_live(root) if configuration.execution_mode == 'live' else None
     settings = ModelSettings(model=configuration.model, temperature=configuration.temperature,
                              timeout_seconds=configuration.timeout_seconds)

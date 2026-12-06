@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { RunExecution } from "./RunExecution";
-import type { ExecutionAvailability, FrozenPlan, RunDetail } from "../shared/contracts";
+import type { ExecutionAvailability, FrozenPlan, RunDetail, SemanticRunSummary } from "../shared/contracts";
 import * as api from "./api";
-vi.mock("./api", () => ({ authorizeRun: vi.fn(), controlRun: vi.fn() }));
+vi.mock("./api", () => ({
+  authorizeRun: vi.fn(), controlRun: vi.fn(), reviewAdditionalJudging: vi.fn(), authorizeAdditionalJudging: vi.fn(),
+}));
 vi.mock("../configuration/PlanSummary", () => ({
   PlanSummary: () => <p>Frozen server preview</p>,
 }));
@@ -31,6 +33,33 @@ const availability: ExecutionAvailability = {
   },
 };
 beforeEach(() => vi.resetAllMocks());
+
+it("reviews the remaining judgments before authorizing the retained assessment", async () => {
+  const summary = {
+    state: "pending",
+    evaluation_hold: { required_attempts: 81, approved_attempts: 5 },
+  } as SemanticRunSummary;
+  vi.mocked(api.reviewAdditionalJudging).mockResolvedValue({
+    remaining_attempts: 81, maximum_usd: "112.96910592", plan_digest: "reviewed-digest",
+  });
+  vi.mocked(api.authorizeAdditionalJudging).mockResolvedValue({
+    invocation_id: "additional",
+  });
+  const refresh = vi.fn();
+  render(<RunExecution number={3} run={{ ...run, lifecycle: "stopped" }} availability={availability}
+    assessment={{ summary }} refresh={refresh} />);
+  expect(screen.queryByRole("button", { name: "Review continuation" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Review additional judging" }));
+  await screen.findByRole("dialog", { name: "Review additional judging" });
+  expect(screen.getByText("81")).toBeVisible();
+  expect(screen.getByText("$112.96910592")).toBeVisible();
+  expect(api.authorizeAdditionalJudging).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Authorize and run judging" }));
+  await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
+  expect(api.authorizeAdditionalJudging).toHaveBeenCalledWith("experiment", "run", {
+    approved: true, plan_digest: "reviewed-digest", request_id: expect.any(String),
+  });
+});
 it("requires explicit approval, authorizes without dispatch and uses that invocation for a separate start", async () => {
   vi.mocked(api.authorizeRun).mockResolvedValue({
     authorized: true,
