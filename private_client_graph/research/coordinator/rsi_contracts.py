@@ -273,6 +273,7 @@ class CampaignPolicy(Contract):
     review_requests: int = Field(ge=2, le=3)
     interpretation_requests: int = Field(ge=2, le=4)
     research_feedback: bool = Field(default=False, exclude_if=lambda value: not value)
+    application_test_edits: bool = Field(default=False, exclude_if=lambda value: not value)
     collaboration: CollaborationAllowance | None = Field(default=None, exclude_if=lambda value: value is None)
     capability_envelope: Literal['sealed-runtime-v1'] = 'sealed-runtime-v1'
     continuation: CampaignContinuation | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -285,6 +286,8 @@ class CampaignPolicy(Contract):
             raise ValueError('Extended research allowances require a fresh RFI campaign')
         if self.research_feedback and self.continuation:
             raise ValueError('Implementation RFIs require a fresh research campaign')
+        if self.application_test_edits and self.continuation:
+            raise ValueError('Application development test authority requires a fresh campaign')
         if not self.root.is_absolute():
             raise ValueError('Bind the campaign to one absolute owner-side execution root')
         if (self.team.direction < 2 or self.team.analysis < 3 or self.team.design < 3
@@ -338,6 +341,7 @@ class RsiStudyPolicy(Contract):
     repository: Path
     baseline: Commit = HACKATHON_BASELINE
     baseline_tree: Commit
+    starting_architecture: Literal['owner-sealed-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     image: Digest
     regression_tests: int = Field(ge=1)
     standing: StandingRequirements
@@ -361,6 +365,8 @@ class RsiStudyPolicy(Contract):
                 raise ValueError('Extended implementation allowances require a fresh native-v1 RFI campaign')
         if self.coding_harness == 'deep-agents' and self.coding_profile != 'native-v1':
             raise ValueError('Deep Agents requires the native-v1 accounting envelope')
+        if self.allows_application_test_edits and self.coding_profile != 'native-v1':
+            raise ValueError('Application development test authority requires native-v1 coding')
         if self.coding_profile == 'progress-v2' and self.implementation_attempts < 4:
             raise ValueError('Progress v2 needs four protected coding request opportunities')
         if self.collaboration is None and self.implementation_seconds > NATIVE_CODING_SECONDS:
@@ -368,8 +374,11 @@ class RsiStudyPolicy(Contract):
         if self.implementation_attempts > allowance('coding', self.coding_profile,
                                                     expanded_context=self.collaboration is not None).calls:
             raise ValueError('The implementation attempt ceiling exceeds its coding profile')
-        if self.baseline != HACKATHON_BASELINE and not self.fixture:
-            raise ValueError('A genuine RSI study must start at the sealed Hackathon Baseline')
+        if self.baseline != HACKATHON_BASELINE and not (self.fixture or self.starting_architecture):
+            raise ValueError('A genuine RSI study must start at the sealed Hackathon Baseline or an owner-authorized seal')
+        if self.starting_architecture and (self.fixture or not self.live or not self.live.campaign
+                or self.live.baseline_recovery or self.live.campaign.continuation):
+            raise ValueError('An owner-sealed starting architecture requires a fresh fixed-development campaign')
         if (self.mode == 'fixed') != bool(self.fixed_snapshot):
             raise ValueError('Only fixed mode requires one owner-pinned development snapshot')
         if self.live is not None and (self.fixture or self.mode != 'fixed'):
@@ -379,6 +388,10 @@ class RsiStudyPolicy(Contract):
     @property
     def collaboration(self) -> CollaborationAllowance | None:
         return self.live.campaign.collaboration if self.live and self.live.campaign else None
+
+    @property
+    def allows_application_test_edits(self) -> bool:
+        return bool(self.live and self.live.campaign and self.live.campaign.application_test_edits)
 
 
 class _InterventionCommitments(Contract):

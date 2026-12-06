@@ -22,7 +22,10 @@ from .opencode_delivery import enforce_tools
 from .deepseek_relay import CodingContextOverflow, constrained_request
 from .rfi import AskResearch, parse_architecture_finding, parse_rfi
 from .sandbox import OutputLimit, Pipe, Sandbox, write_input
-from .scope import ENTRY, SOURCED_PROMPT, application_path, native_edit_permissions
+from .scope import (
+    APPLICATION_TEST_GUIDANCE, ENTRY, SOURCED_PROMPT, application_edit_path, development_test_path,
+    native_edit_permissions,
+)
 
 
 LiveCompletion = Callable[[dict, float], tuple[str, bytes]]
@@ -80,9 +83,11 @@ def run_opencode(sandbox: Sandbox, request: ImplementationRequest, fixtures: lis
     observe_workspace = None
     if isinstance(progress, EnforcedCodingProgress):
         observe_workspace = lambda: _workspace_revision(sandbox, request, deadline)
+    removals = _development_test_removals(sandbox, deadline) if request.application_test_edits else ()
     with _substitute(sandbox, model, fixtures, request.resources.substituted_calls,
                      run.requests, deadline, live, stop, progress=progress, observe_workspace=observe_workspace) as port:
-        env = {'OPENCODE_CONFIG_CONTENT': json.dumps(_configuration(port, provider, model, request.coding_profile, request))}
+        config = _configuration(port, provider, model, request.coding_profile, request, removals=removals)
+        env = {'OPENCODE_CONFIG_CONTENT': json.dumps(config)}
         before = 0
         session = None
         unanswered = None
@@ -174,7 +179,7 @@ def _workspace_revision(sandbox: Sandbox, request: ImplementationRequest, deadli
     else:
         allowed = request.allowed_paths
     paths = sorted(row[3:] for row in status.output.split('\0') if row and
-                   (row[3:] in allowed if allowed else application_path(row[3:])))
+                   (row[3:] in allowed if allowed else application_edit_path(request, row[3:])))
     if not paths:
         return None
     digest = sandbox.run('python', '-I', '-c', _HASH_WORKSPACE, *paths, deadline=deadline)
@@ -184,8 +189,16 @@ def _workspace_revision(sandbox: Sandbox, request: ImplementationRequest, deadli
     return revision or None
 
 
+def _development_test_removals(sandbox: Sandbox, deadline: float) -> tuple[str, ...]:
+    files = sandbox.run('git', '-c', 'safe.directory=/seed', '--git-dir=/seed/.git', 'ls-tree',
+                        '-rz', '--name-only', 'HEAD', '--', 'tests', deadline=deadline)
+    if files.exit_code != 0:
+        raise ValueError('The sealed development test paths could not be read')
+    return tuple(f'rm -- /work/repo/{path}' for path in files.output.split('\0') if development_test_path(path))
+
+
 def _configuration(port: int, provider: str, model: str, profile: CodingProfile | None = None,
-                   request: ImplementationRequest | None = None) -> dict:
+                   request: ImplementationRequest | None = None, *, removals: tuple[str, ...] = ()) -> dict:
     limits = {'context': 32768, 'output': 4096}
     options: dict[str, Any] = {}
     if profile == 'native-v1':
@@ -198,12 +211,13 @@ def _configuration(port: int, provider: str, model: str, profile: CodingProfile 
     elif profile:
         limits = {'context': CODING_CONTEXT, 'input': CODING_CONTEXT_INPUT, 'output': CODING_OUTPUT}
         options['compaction'] = {'auto': True, 'prune': True, 'reserved': CODING_COMPACTION_RESERVE}
-    verification = {}
+    verification: dict[str, str | dict[str, str]] = {}
     if profile == 'progress-v2':
         verification = {'bash': {'*': 'deny', _INSPECT_DIFF: 'allow'}}
     if profile == 'native-v1':
         assert request is not None
-        verification = {'bash': {'*': 'deny', _INSPECT_DIFF: 'allow', 'git status --short': 'allow'},
+        verification = {'bash': {'*': 'deny', _INSPECT_DIFF: 'allow', 'git status --short': 'allow',
+                                 **dict.fromkeys(removals, 'allow')},
                         'edit': native_edit_permissions(request)}
         if request.investigation:
             verification = dict.fromkeys(('bash', 'edit', 'write', 'apply_patch', 'task', 'skill',
@@ -230,6 +244,11 @@ def _prompt(request: ImplementationRequest) -> str:
                  'Preserve all existing prompt text and every other file and code statement.']
     elif request.allowed_paths:
         scope = ['Permitted files', *request.allowed_paths]
+    elif request.application_test_edits:
+        scope = ['You may refactor the candidate application within the committed treatment scope.',
+                 APPLICATION_TEST_GUIDANCE,
+                 'For an authorized tracked test removal use rm -- /work/repo/<test path> as a standalone command.',
+                 'Preserve protected semantics, authorization, accounting, research infrastructure, and runtime declarations.']
     else:
         scope = ['You may refactor the candidate application and add or revise development tests.',
                  'Preserve protected semantics, authorization, accounting, research infrastructure, and runtime declarations.']
