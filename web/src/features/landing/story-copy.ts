@@ -1,7 +1,7 @@
 import { useLocale } from "../../shared/locale";
 const en = {
-  title: "It begins with your documents",
-  vision: "Product vision · Illustrative document formats.",
+  title: "An unfamiliar Matter. A clearer picture.",
+  vision: "Illustrative document formats for meeting preparation.",
   attendance: "Attendance notes",
   email: "Emails",
   timesheet: "Time sheets",
@@ -57,8 +57,8 @@ const en = {
   choose: "Select a relationship to inspect its Evidence.",
 };
 const zh: typeof en = {
-  title: "从您的文件开始",
-  vision: "产品愿景 · 文件格式示意。",
+  title: "陌生的事务，也能看清脉络。",
+  vision: "会前准备所涉文件的格式示意。",
   attendance: "会谈记录",
   email: "电子邮件",
   timesheet: "工时表",

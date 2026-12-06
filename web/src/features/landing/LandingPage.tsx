@@ -34,11 +34,8 @@ function LandingContent() {
     return () => controller.abort();
   }, [attempt]);
   useEffect(() => {
-    document.title =
-      locale === "en"
-        ? "Build the structure. Keep the Evidence. | Private Client Graph"
-        : "追溯每项关系的来源 | Private Client Graph";
-  }, [locale]);
+    document.title = `${copy.headline.replace("\n", " ")} | Private Client Graph`;
+  }, [copy.headline]);
   return (
     <div className="landing">
       <a className="landing-skip" href="#landing-main">
@@ -50,21 +47,35 @@ function LandingContent() {
           <h1>{copy.headline}</h1>
           <div>
             <p className="landing-intro">{copy.intro}</p>
-            <p>{copy.description}</p>
-            <a className="landing-action" href="#explore-example">
+            <a
+              className="landing-action"
+              href="#explore-example"
+              aria-describedby="landing-boundary"
+            >
               {copy.explore}
               <Icon name="arrow" />
             </a>
           </div>
         </section>
-        <div className="landing-boundary">
+        <div id="landing-boundary" className="landing-boundary">
           <span aria-hidden="true" />
           {copy.boundary}
         </div>
         <section
+          className="landing-handover"
+          aria-labelledby="landing-handover-title"
+        >
+          <h2 id="landing-handover-title">{copy.handover}</h2>
+          <div>
+            <p>{copy.handoverRecords}</p>
+            <p>{copy.handoverContinuity}</p>
+          </div>
+        </section>
+        <section
           id="explore-example"
           className="landing-example-shell"
           aria-label={copy.curated}
+          tabIndex={-1}
         >
           {example ? (
             <DocumentStory state={example.state} />
@@ -89,30 +100,32 @@ function LandingContent() {
           <div>
             <h2>{copy.acceptance}</h2>
             <p>{copy.acceptanceBody}</p>
-            <a href="/app" className="landing-action landing-action-light">
-              {copy.enter}
-              <Icon name="arrow" />
-            </a>
           </div>
-          <div className="landing-decision-thread">
-            {[
-              { title: copy.read, text: copy.readText },
-              { title: copy.inspect, text: copy.inspectText },
-              { title: copy.decide, text: copy.decideText },
-            ].map((item, index) => (
-              <div key={item.title}>
-                <span>{index + 1}</span>
-                <h3>{item.title}</h3>
-                <p>{item.text}</p>
-              </div>
+          <ul className="landing-benefits" role="list">
+            {copy.benefits.map(({ title, text }) => (
+              <li key={title}>
+                <h3>{title}</h3>
+                <p>{text}</p>
+              </li>
             ))}
-            <p>{copy.acceptanceNote}</p>
-          </div>
+          </ul>
         </section>
         <section className="landing-research">
           <h2>{copy.researchTitle}</h2>
           <div>
             <p>{copy.researchBody}</p>
+            <div className="landing-research-comparison">
+              <p>{copy.researchComparison}</p>
+              <dl>
+                {copy.researchFindings.map(({ label, change }) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{change}</dd>
+                  </div>
+                ))}
+              </dl>
+              <p>{copy.researchNote}</p>
+            </div>
             <a
               className="landing-text-link"
               href={publicDestination("/research-results")}
@@ -120,13 +133,12 @@ function LandingContent() {
               {copy.researchLink}
               <Icon name="arrow" />
             </a>
-            <p className="landing-research-boundary">{copy.researchNote}</p>
           </div>
         </section>
         <section className="landing-close">
           <h2>{copy.closing}</h2>
           <a className="landing-action" href={publicDestination("/app")}>
-            {copy.fullDemo}
+            {copy.openPrototype}
             <Icon name="arrow" />
           </a>
         </section>
