@@ -105,6 +105,7 @@ class ImplementationRequest(Contract):
     acceptance: tuple[Text, ...] = Field(min_length=1, max_length=12)
     allowed_paths: tuple[str, ...] = Field(default=(), max_length=32, exclude_if=lambda paths: not paths)
     edit_scope: Literal['retry_pilot', 'sourced_prompt_append'] | None = Field(default=None, exclude_if=lambda scope: scope is None)
+    application_test_edits: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
     harness: CodingHarness = 'opencode'
     model: str = Field(default='fixture/deepseek-v4-pro', pattern=r'^(fixture/[a-z0-9.-]{1,60}|rsi/deepseek-v4-pro)$')
     resources: CodingResources
@@ -140,6 +141,8 @@ class ImplementationRequest(Contract):
             raise ValueError('Architecture investigation requires the expanded read-only profile')
         if self.edit_scope and self.allowed_paths:
             raise ValueError('Choose either the intervention edit scope or exact allowed paths')
+        if self.application_test_edits and (self.edit_scope or self.allowed_paths or self.investigation):
+            raise ValueError('Application test edits require the ordinary implementation scope')
         return self
 
     @field_validator('allowed_paths')

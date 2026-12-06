@@ -340,6 +340,10 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
         from .rsi_campaign_evidence import role_instructions
 
         prompt = role_instructions(phase, advisory_readiness=advisory_readiness)
+        if phase in ('design', 'selection') and policy.allows_application_test_edits:
+            prompt += (' Describe the production treatment scope. Related application development test changes are '
+                       'available by default. State any explicit requirement to keep tests fixed. Independent '
+                       'regression and acceptance are outside the treatment scope.')
         if history.get('implementation_rfis'):
             prompt += (' Retained implementation RFIs are research observations. Inspect them when relevant. '
                        'An RFI is not an evaluated scientific result. A material revision needs a fresh round ID, '

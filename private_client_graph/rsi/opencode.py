@@ -22,7 +22,7 @@ from .opencode_delivery import enforce_tools
 from .deepseek_relay import CodingContextOverflow, constrained_request
 from .rfi import AskResearch, parse_architecture_finding, parse_rfi
 from .sandbox import OutputLimit, Pipe, Sandbox, write_input
-from .scope import ENTRY, SOURCED_PROMPT, application_path, native_edit_permissions
+from .scope import APPLICATION_TEST_GUIDANCE, ENTRY, SOURCED_PROMPT, application_edit_path, native_edit_permissions
 
 
 LiveCompletion = Callable[[dict, float], tuple[str, bytes]]
@@ -174,7 +174,7 @@ def _workspace_revision(sandbox: Sandbox, request: ImplementationRequest, deadli
     else:
         allowed = request.allowed_paths
     paths = sorted(row[3:] for row in status.output.split('\0') if row and
-                   (row[3:] in allowed if allowed else application_path(row[3:])))
+                   (row[3:] in allowed if allowed else application_edit_path(request, row[3:])))
     if not paths:
         return None
     digest = sandbox.run('python', '-I', '-c', _HASH_WORKSPACE, *paths, deadline=deadline)
@@ -230,6 +230,10 @@ def _prompt(request: ImplementationRequest) -> str:
                  'Preserve all existing prompt text and every other file and code statement.']
     elif request.allowed_paths:
         scope = ['Permitted files', *request.allowed_paths]
+    elif request.application_test_edits:
+        scope = ['You may refactor the candidate application within the committed treatment scope.',
+                 APPLICATION_TEST_GUIDANCE,
+                 'Preserve protected semantics, authorization, accounting, research infrastructure, and runtime declarations.']
     else:
         scope = ['You may refactor the candidate application and add or revise development tests.',
                  'Preserve protected semantics, authorization, accounting, research infrastructure, and runtime declarations.']

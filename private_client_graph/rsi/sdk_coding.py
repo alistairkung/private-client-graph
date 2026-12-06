@@ -33,6 +33,7 @@ from .deepseek_relay import URL, CodingContextOverflow, constrained_request
 from .opencode import CodingRun, LiveCompletion, _stream, _workspace_revision
 from .rfi import AskResearch
 from .sandbox import Sandbox
+from .scope import APPLICATION_TEST_GUIDANCE
 from .sdk_workspace import SdkWorkspace
 
 _SUMMARY_TRIGGER = 9_000
@@ -42,6 +43,7 @@ _EXPANDED_SUMMARY_KEEP = 6_000
 _HISTORY_PAGE_BYTES = 10_000
 _READS = {'ls', 'glob', 'grep', 'read_file'}
 _WRITES = {'edit_file', 'write_file'}
+_REMOVE_TEST = 'remove_development_test'
 SDK_TOOLS = _READS | _WRITES | {'write_todos', 'verify_workspace', 'report_blocker', 'request_information'}
 
 
@@ -158,7 +160,7 @@ class _Session:
     def _model_policy(self):
         @wrap_model_call
         def offer_tools(request, handler):
-            permitted = _READS | {'request_information', 'report_blocker'} if self.request.investigation else SDK_TOOLS
+            permitted = _READS | {'request_information', 'report_blocker'} if self.request.investigation else self.tools_allowed
             tools = [item for item in request.tools if getattr(item, 'name', None) in permitted]
             return handler(request.override(tools=tools))
         return offer_tools
@@ -181,7 +183,7 @@ class _Session:
                     'part': {'tool': call['name'], 'callID': call['id'],
                              'state': {'input': call['args'], 'status': getattr(result, 'status', 'success')}},
                 })
-                if call['name'] in _WRITES:
+                if call['name'] in _WRITES | {_REMOVE_TEST}:
                     self.revision = _workspace_revision(self.sandbox, self.request, self.deadline)
                     self.run.events.append({'type': 'workspace', 'timestamp': time_ns() // 1_000_000,
                                             'revision': self.revision})
@@ -196,11 +198,15 @@ class _Session:
             return 'The blocker has been recorded. Finish the attempt.'
         if self.request.investigation and name not in _READS | {'request_information', 'report_blocker'}:
             return 'Architecture investigation has read-only workspace authority.'
-        if name not in SDK_TOOLS:
+        if name not in self.tools_allowed:
             return 'Use the listed file, planning or verification tools, or report a concrete blocker.'
-        if name in _WRITES and not call['args'].get('file_path', '').startswith('/workspace/'):
+        if name in _WRITES | {_REMOVE_TEST} and not call['args'].get('file_path', '').startswith('/workspace/'):
             return 'Use an allowed file path under /workspace/.'
         return None
+
+    @property
+    def tools_allowed(self) -> set[str]:
+        return SDK_TOOLS | {_REMOVE_TEST} if self.request.application_test_edits else SDK_TOOLS
 
     def _tools(self):
         @tool
@@ -235,7 +241,14 @@ class _Session:
                 self.run.architecture_finding = rfi
             return 'The architecture finding is recorded.'
 
+        @tool
+        def remove_development_test(file_path: str) -> str:
+            """Remove an allowed obsolete development test only when justified by the frozen intervention."""
+            return self.workspace.remove_development_test(file_path.removeprefix('/workspace/'))
+
         tools = [verify_workspace, report_blocker]
+        if self.request.application_test_edits:
+            tools.append(remove_development_test)
         if self.request.investigation:
             tools.append(report_architecture)
         elif self.request.research_feedback:
@@ -251,7 +264,7 @@ class _Session:
             raise BudgetExceeded('Coding request or deadline authority is exhausted')
         body = _text_packet(http_request.content)
         tools = body.get('tools', [])
-        if any(item.get('function', {}).get('name') not in SDK_TOOLS for item in tools):
+        if any(item.get('function', {}).get('name') not in self.tools_allowed for item in tools):
             raise ValueError('The SDK attempted to advertise an unapproved coding tool')
         phase = 'coding' if tools else 'compact'
         if tools:
@@ -324,10 +337,12 @@ def _brief(request: ImplementationRequest) -> str:
         feedback += ('Raise an RFI promptly when code contradicts an acceptance condition or invalidates an '
                      'architectural assumption. Retain the selected milestone plan in your native todos. ')
     recovery = f'\nTrusted feedback from the prior attempt: {request.recovery_feedback}' if request.recovery_feedback else ''
+    test_guidance = f'{APPLICATION_TEST_GUIDANCE} ' if request.application_test_edits else ''
     return (f'Frozen implementation objective for Git parent {request.parent}:\n{request.intervention}\n\n'
             f'Frozen acceptance criteria:\n{criteria}\n\nModification scope: {scope}.{recovery}\n'
             'Use paths under /workspace/ for application files. Implement a '
             'faithful change. Use verify_workspace to inspect the tracked workspace difference. '
+            f'{test_guidance}'
             f'{feedback}'
             'Independent admission and Evaluation happen outside this coding session.')
 
