@@ -44,3 +44,18 @@ test("substituted publication shows live updates separately from historical repl
   await userEvent.click(screen.getByRole("link", { name: "Historical replay" }));
   await waitFor(() => expect(screen.getByText("Recorded campaign")).toBeVisible());
 });
+
+test.each([
+  ["advisory-readiness-opencode", "0.5167", "Untested",
+    "Round limit reached with the second treatment untested"],
+  ["advisory-readiness-deep-agents", "0.8640", "Draft only",
+    "Rolling wallet blocks the next request before commitment"],
+])("archive link %s shows the paired result and its own second-cycle stop", (id, result, disposition, stop) => {
+  openObservatory(`/rsi-observatory#${id}`);
+  expect(screen.getByText("Recorded campaign", { exact: true })).toBeVisible();
+  expect(screen.getByText("Refuted", { exact: true })).toBeVisible();
+  expect(screen.getByText(result, { exact: true })).toBeVisible();
+  expect(screen.getByText(disposition, { exact: true })).toBeVisible();
+  expect(screen.getAllByText(stop, { exact: true }).length).toBeGreaterThan(0);
+  expect(screen.queryByText("Receiving live updates", { exact: true })).toBeNull();
+});

@@ -264,12 +264,19 @@ def execute_team_turn(study: 'Study', directory: Path, reason: CaseProvider, pre
         return {'status': 'rejected', 'team_phase': team.phase, 'reason': str(error)[:1200]}
 
 
+def _uses_advisory_readiness(plan: StudyPlan) -> bool:
+    policy = plan.spec.rsi_study
+    collaboration = policy.collaboration if policy else None
+    return collaboration is not None and collaboration.architecture_readiness == 'advisory-v1'
+
+
 def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: dict, previous: dict) -> Packet:
     from .agent import _VERIFIED_CAPABILITIES
     from private_client_graph.rsi.live_authority import IMAGE
 
     policy = plan.spec.rsi_study
     assert policy and policy.live
+    advisory_readiness = _uses_advisory_readiness(plan)
     phase = team.phase
     inventory = catalogue(history, application)
     progress = team.progress.get(phase, Progress())
@@ -332,7 +339,7 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
     if 'campaign' in history:
         from .rsi_campaign_evidence import role_instructions
 
-        prompt = role_instructions(phase)
+        prompt = role_instructions(phase, advisory_readiness=advisory_readiness)
         if history.get('implementation_rfis'):
             prompt += (' Retained implementation RFIs are research observations. Inspect them when relevant. '
                        'An RFI is not an evaluated scientific result. A material revision needs a fresh round ID, '
@@ -357,7 +364,17 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
                    'treatment minus comparator for increase and comparator minus treatment for decrease. '
                    'An Evidence guardrail always uses treatment minus comparator. Removal and unavailability '
                    'guardrails count events. The Coordinator must confirm the revised proposal unchanged or decline.')
-    if team.investigation_limit:
+    if team.investigation_limit and advisory_readiness:
+        prompt += (
+            ' Prefer small, tractable, falsifiable interventions. Select straightforward, well-defined comparisons '
+            'without requiring an inquiry. Use read-only inquiries and specialist handoffs when they can change '
+            'the specification or research decision. Weigh findings and objections as evidence and resolve '
+            'contradictions in the hypothesis, treatment or acceptance before selecting. A scientifically valid intervention '
+            'may proceed with unresolved architectural uncertainty or when no inquiry authority remains. '
+            'Record any material uncertainty in the decision rationale. The coding agent can use an RFI to '
+            'surface a blocker; changes to the scientific treatment require a new commitment.'
+        )
+    elif team.investigation_limit:
         prompt += (
             ' Develop the intervention specification collaboratively. Use read-only coding investigations for '
             'architecture evidence and feasibility. Resolve material contradictions with targeted specialist '
@@ -530,7 +547,7 @@ def _team_result(plan: StudyPlan, team: TeamState, history: dict, application: d
             return {'team_decline': True, **result}
         chosen = _selected(team, action.proposal_id)
         digest = value_digest(chosen)
-        if team.investigation_limit:
+        if team.investigation_limit and not _uses_advisory_readiness(plan):
             reports = team.architecture.get(digest, [])
             if not reports or reports[-1]['state'] != 'ready':
                 raise ToolValidationError(name, field='proposal_id', code='architecture_readiness_required',

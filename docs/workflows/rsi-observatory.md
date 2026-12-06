@@ -8,6 +8,13 @@ inquiry replay uses the matched collaborative OpenCode arm. The prompt-change
 replay uses the settled 34-Condition Round 2 comparison. The two exact-scoring
 pairs use the [feasibility closure record](../design/rsi-integration-readiness.md#standalone-feasibility-closure).
 
+The completed advisory-readiness campaigns have stable replay links.
+[OpenCode](https://rsi-observatory-production.up.railway.app/rsi-observatory#advisory-readiness-opencode) records a refuted paired
+Evaluation and an independently rejected second implementation.
+[Deep Agents](https://rsi-observatory-production.up.railway.app/rsi-observatory#advisory-readiness-deep-agents) records its own
+refuted paired Evaluation and a wallet stop before the second commitment.
+The archive presents each treatment against its own comparator.
+
 The full campaign accounting archive and evaluation records remain local.
 The receipt estimate values reported provider usage. Conservative ledger charges
 include settlement at authority bounds when applicable. Remaining execution
