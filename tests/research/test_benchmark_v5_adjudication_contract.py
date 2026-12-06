@@ -113,3 +113,15 @@ def test_paired_wire_rejects_invalid_associations_without_an_extra_dispatch(tmp_
 def test_paired_wire_requires_the_native_evidence_route():
     with pytest.raises(ValueError, match='require the committed native Evidence adjudicator'):
         preflight_case(request(qualification={'adjudication_contract': _CONTRACT}))
+
+
+@pytest.mark.parametrize('role', ['designer', 'author', 'reviewer'])
+def test_paired_wire_requires_independent_adjudicator(role):
+    profile = {'adjudication_contract': _CONTRACT, 'adjudicator': _ROUTE}
+    if role == 'reviewer':
+        profile['seats'] = [{'id': 'r1', 'route': _ROUTE}]
+        profile['threshold'] = 1
+    else:
+        profile[role] = _ROUTE
+    with pytest.raises(ValueError, match='native Evidence adjudicator to be independent'):
+        preflight_case(request(qualification=profile))

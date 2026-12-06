@@ -152,6 +152,8 @@ def _verified_parent(history: Path, identity: str, reviewer: str) -> _Parent:
     profile = request.qualification
     if request.visibility != 'development':
         raise ValueError('Only a development Case is eligible for diagnostic continuation')
+    if profile.adjudication_contract:
+        raise ValueError('The legacy reviewer diagnostic continuation requires the original adjudication contract')
     result = verify_case(history, identity)
     panel = result.panels[0] if len(result.panels) == 1 else None
     routes = {seat.id: seat.route for seat in profile.seats}

@@ -39,8 +39,10 @@ The Case runner projects the pairs into the canonical reference and applies the
 existing qualification checks for exact quotes, inspected Sources, distinct
 routes and complete Multi-Source proof. Invalid pairs fail validation before
 they can produce a reference. The existing length-based escalation and attempt
-ceilings apply. Archived grants replay from their original runtime, including
-their original provider response schema and qualification decisions.
+ceilings apply. The native adjudicator must be independent of the designer,
+author and review seats. Legacy reviewer diagnostic continuations require
+their original adjudication contract. Archived grants replay from their
+original runtime and retain their original qualification decisions.
 
 ## Preflight and verification
 

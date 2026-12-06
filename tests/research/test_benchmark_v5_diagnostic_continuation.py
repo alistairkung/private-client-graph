@@ -17,9 +17,16 @@ def action(tool, **fields):
 
 @pytest.fixture
 def parent(tmp_path):
+    return _make_parent(tmp_path)
+
+
+def _make_parent(tmp_path, *, paired=False):
     root = tmp_path / 'history'
+    profile = preferred_qualification().model_copy(update={
+        'max_sources': 1, 'adjudication_contract': 'pcg-v5-passage-contributions-v1' if paired else None,
+    })
     plan = preflight_case(request(
-        qualification=preferred_qualification().model_copy(update={'max_sources': 1}),
+        qualification=profile,
         limits={'repairs': 0, 'tool_execution': {'stages': ['review'], 'model_turns': 1}},
     ))
     identity = submit_case(root, plan, request_key='parent')
@@ -41,6 +48,12 @@ def parent(tmp_path):
     outcome = continue_case(root, identity, provider)
     assert outcome.disposition == 'diagnostic_only'
     return root, identity
+
+
+def test_legacy_diagnostic_rejects_paired_adjudication_before_authorization(tmp_path):
+    history, identity = _make_parent(tmp_path, paired=True)
+    with pytest.raises(ValueError, match='requires the original adjudication contract'):
+        prepare(history, identity, 'r1')
 
 
 def test_diagnostic_continuation_reuses_only_the_seed_and_keeps_parent_unchanged(tmp_path, parent):

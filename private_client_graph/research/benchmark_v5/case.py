@@ -59,8 +59,8 @@ class CasePlan(Contract):
 
 def preflight_case(request: CaseRequest) -> CasePlan:
     _check_coordination(request)
-    if request.qualification.adjudication_contract and not native_evidence_route(request.qualification.adjudicator):
-        raise ValueError('Paired passage contributions require the committed native Evidence adjudicator')
+    if request.qualification.adjudication_contract and not _independent_evidence(request.qualification):
+        raise ValueError('Paired passage contributions require the committed native Evidence adjudicator to be independent')
     if request.qualification.citation_selection:
         tool_policy = request.limits.tool_execution
         if tool_policy is None or 'review' not in tool_policy.stages:
@@ -112,9 +112,7 @@ def _check_coordination(request: CaseRequest) -> None:
         raise ValueError('Reflection execution requires native construction tools')
     profile = request.qualification
     limits = request.limits
-    if (request.visibility != 'development' or not native_evidence_route(profile.adjudicator)
-            or profile.adjudicator.family in {profile.designer.family, profile.author.family,
-                                              *(seat.route.family for seat in profile.seats)}):
+    if request.visibility != 'development' or not _independent_evidence(profile):
         raise ValueError('Objective coordination requires a development Case and independent native Evidence route')
     if limits.native_construction and requires_cross_family_panel(profile.designer):
         seats_by_family = Counter(seat.route.family for seat in profile.seats)
@@ -126,6 +124,11 @@ def _check_coordination(request: CaseRequest) -> None:
         if correction and {'utility', 'coordinate', 'extension', 'reflect', 'audit_construction',
                            'verify_construction'}.intersection(correction.stages):
             raise ValueError('Objective roles use their own bounded action contract')
+
+
+def _independent_evidence(profile: Qualification) -> bool:
+    construction_and_review = {profile.designer.family, profile.author.family, *(seat.route.family for seat in profile.seats)}
+    return native_evidence_route(profile.adjudicator) and profile.adjudicator.family not in construction_and_review
 
 
 def submit_case(root: Path, plan: CasePlan, *, request_key: str,
