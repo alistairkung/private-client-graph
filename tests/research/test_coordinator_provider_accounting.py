@@ -69,30 +69,33 @@ def _reserve_case(root, plan, key):
 
 class ThrottledCase(MeteredCase):
     def __init__(self, *, retry_after='2', message='Temporarily rate limited', reject=1, generation_id=None,
-                 lose_retry_response=False):
+                 lose_retry_response=False, metadata=None):
         super().__init__()
         self.retry_after = retry_after
         self.message = message
         self.reject = reject
         self.generation_id = generation_id
         self.lose_retry_response = lose_retry_response
+        self.metadata = metadata
 
     def __call__(self, packet):
         if self.calls < self.reject:
             self.calls += 1
-            reject_for_rate_limit(self.retry_after, self.message, self.generation_id)
+            reject_for_rate_limit(self.retry_after, self.message, self.generation_id, self.metadata)
         if self.lose_retry_response and self.calls == 1:
             self.calls += 1
             raise KeyboardInterrupt
         return super().__call__(packet)
 
 
-def reject_for_rate_limit(retry_after, message, generation_id=None):
+def reject_for_rate_limit(retry_after, message, generation_id=None, metadata=None):
     request = httpx2.Request('POST', 'https://openrouter.ai/api/v1/chat/completions')
     headers = {'Retry-After': retry_after} if retry_after is not None else {}
     body = {'error': {'code': 429, 'message': message}}
     if generation_id:
         body['id'] = generation_id
+    if metadata is not None:
+        body['error']['metadata'] = metadata
     response = httpx2.Response(429, request=request, headers=headers, json=body)
     response.raise_for_status()
 
@@ -168,6 +171,23 @@ def test_cancel_during_rate_limit_wait_prevents_retry_dispatch(tmp_path, monkeyp
     result = continue_case(root, identity, provider)
     assert result.disposition == 'cancelled'
     assert result.attempts == provider.calls == 1
+    assert verify_case(root, identity) == result
+
+
+@pytest.mark.parametrize('raw', ['Account quota exhausted', {'status': 'ambiguous'}])
+def test_upstream_error_metadata_can_preclude_a_429_retry(tmp_path, monkeypatch, raw):
+    root = tmp_path / 'study'
+    plan = approval(root, provider_limits={'deepseek': 35, 'openrouter': 16}, max_usd=51)
+    _, identity = _reserve_case(root, plan, 'case-first')
+    waits = []
+    monkeypatch.setattr(storage.time, 'sleep', waits.append)
+    provider = ThrottledCase(metadata={'raw': raw})
+    result = continue_case(root, identity, provider)
+    assert result.reason == 'Provider HTTP 429'
+    assert result.attempts == provider.calls == 1
+    assert waits == []
+    receipt = root / 'v5-cases' / identity / 'attempts' / 'design.result.json'
+    assert 'raw' not in read_record(receipt)['provider_error']
     assert verify_case(root, identity) == result
 
 

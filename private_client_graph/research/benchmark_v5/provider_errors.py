@@ -87,8 +87,15 @@ def _rate_limit_fields(error: httpx2.HTTPStatusError, body: dict) -> dict:
             or isinstance(identity, str) and identity.startswith(('gen-', 'chatcmpl-'))):
         return {}
     # Use the provider text only to rule out recovery. It may contain customer data.
-    details = json.dumps(payload, ensure_ascii=False).casefold()
-    return {'rate_limit_rejection': ('blocked' if _NON_TRANSIENT_LIMIT.search(details) else 'eligible_with_retry_after')}
+    details = [payload.get('message')]
+    metadata = payload.get('metadata')
+    if isinstance(metadata, dict):
+        raw = metadata.get('raw')
+        if raw is not None and not isinstance(raw, str):
+            return {}
+        details.extend(metadata.get(key) for key in ('raw', 'error_type', 'provider_code', 'limit_source', 'reason'))
+    blocked = any(isinstance(value, str) and _NON_TRANSIENT_LIMIT.search(value.casefold()) for value in details)
+    return {'rate_limit_rejection': 'blocked' if blocked else 'eligible_with_retry_after'}
 
 
 def _public_id(value: object, pattern: re.Pattern[str], secret: str) -> TypeGuard[str]:
