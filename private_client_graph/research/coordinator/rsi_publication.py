@@ -240,7 +240,7 @@ def _publication(campaign: Campaign, replay: dict, round_id: str, entry: dict, p
     body = '\n\n'.join((marker, commitment, _outcome_text(campaign, replay, round_id, entry, privacy),
                         f'[Observatory campaign replay]({observatory})')) + '\n'
     return Publication(campaign.repository, campaign.application, campaign.policy['baseline'], head, base,
-                       candidate, entry['lineage']['comparator'], title, body, marker, round_id, disclosure, lineage['parent'])
+                       candidate, entry['lineage']['comparator'], title, body, marker, round_id, disclosure, entry['lineage']['parent'])
 
 
 
