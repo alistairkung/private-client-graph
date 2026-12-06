@@ -21,6 +21,13 @@ def authorize(bundle: Bundle, plan: FrozenPlan, approval: LiveApproval, origin: 
     from .replay_gate import require_replay_control
     replay_gate_digest = require_replay_control(bundle, approval.request_id)
     grant_details = benchmark_stage_grant(bundle.plan)
+    from private_client_graph.research.rolling_funding import funding_for
+
+    funding = funding_for(bundle)
+    if funding is not None:
+        if not grant_details:
+            raise ValueError('Rolling funding requires a versioned Benchmark v4 allowance')
+        grant_details['rolling_funding_sha256'] = funding[1]
     versioned = bool(grant_details)
     if versioned:
         if (grant_details['graph_usd_ceiling'] != plan.preview.graph_maximum_usd

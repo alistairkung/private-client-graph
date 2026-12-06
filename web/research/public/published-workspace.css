@@ -1,0 +1,16 @@
+.published-masthead {
+  background: #fff;
+}
+
+.published-masthead h1 {
+  color: #173f31;
+  font: 600 clamp(2.25rem, 4vw, 3.6rem)/1.12 "Public Sans", "Segoe UI", sans-serif;
+  letter-spacing: -0.03em;
+  margin: 0 5%;
+  padding-block: clamp(20px, 3vw, 40px) clamp(16px, 2vw, 24px);
+  text-wrap: balance;
+}
+
+@media (max-width: 1000px) {
+  .published-masthead h1 { margin-inline: 4%; }
+}

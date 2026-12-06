@@ -505,7 +505,8 @@ def frozen_rates(plan: Plan) -> tuple[Decimal, Decimal]:
 
 def execute(directory: Path, *, approved_digest: str, approval_reference: str,
             verified_rates: tuple[Decimal, Decimal], api_key: str,
-            http_client: httpx.Client | None = None) -> None:
+            http_client: httpx.Client | None = None,
+            should_stop: Callable[[], bool] = lambda: False) -> bool:
     """Reserve once per frozen item, even across crashes or concurrent starts."""
     directory = directory.resolve()
     plan, digest, task = open_plan(directory)
@@ -519,7 +520,7 @@ def execute(directory: Path, *, approved_digest: str, approval_reference: str,
     if approved_digest != digest or not approval_reference.strip():
         raise ValueError('The frozen plan needs its exact approved digest and approval reference')
     if not plan.payable:
-        return
+        return True
     if not api_key.strip():
         raise ValueError('The approved plan needs a DeepSeek key')
     if (verified_rates != frozen_rates(plan) or upper_cost(plan, verified_rates) > plan.max_usd
@@ -544,13 +545,13 @@ def execute(directory: Path, *, approved_digest: str, approval_reference: str,
         with dispatch_session(plan, digest, task) as faults:
             _verify_pending_slots(plan, reservations, task)
             authority = _execution_authority(task, plan, digest, approval_reference.strip())
-            _dispatch_remaining(plan, reservations, faults,
-                                lambda item: _dispatch(directory, plan, authority, item, api_key.strip(), http_client))
+            return _dispatch_remaining(plan, reservations, faults,
+                lambda item: _dispatch(directory, plan, authority, item, api_key.strip(), http_client), should_stop)
 
 
 def execute_for_run(run: Bundle, directory: Path, *, api_key: str, should_stop: Callable[[], bool],
                     snapshot_inputs: AssessmentInputs | None = None, judge: Judge | None = None,
-                    http_client: httpx.Client | None = None) -> bool:
+                    http_client: httpx.Client | None = None, wait_for_inspection: bool = False) -> bool:
     """Execute the frozen assessment against the Workbench invocation's original ledger."""
     plan, digest, task = open_plan(directory)
     if not plan.run_plan_sha256 or _bound_run(plan).path != run.path:
@@ -573,7 +574,9 @@ def execute_for_run(run: Bundle, directory: Path, *, api_key: str, should_stop: 
             raise ValueError('Protected RSI Evidence requires an authorized judge transport')
     if dependency_versions() != plan.dependencies or (plan.payable and judge is None and not api_key.strip()):
         raise ValueError('Judge credentials or transport environment are unavailable')
-    with (run.execution_lock() if plan.derivation_version else nullcontext()), task_lock(directory):
+    with (run.execution_lock(wait=wait_for_inspection) if plan.derivation_version else nullcontext()), task_lock(directory):
+        if should_stop():
+            return False
         verified_inputs: AssessmentInputs | None
         if plan.inputs.population is None:
             custody = configured_custody()

@@ -188,8 +188,10 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
   await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");
 
   await design.selectOption("dense-hybrid-reconciliation");
-  await expect(page.getByRole("button", { name: "Review run" })).toBeDisabled();
-  await page.getByRole("spinbutton", { name: "Maximum semantic judgment attempts" }).fill("12");
+  const judgmentAttempts = page.getByRole("spinbutton", { name: "Maximum semantic judgment attempts" });
+  await expect(judgmentAttempts).toHaveValue("192");
+  await expect(page.getByRole("button", { name: "Review run" })).toBeEnabled();
+  await judgmentAttempts.fill("12");
   const [densePreview] = await Promise.all([
     page.waitForRequest(request => new URL(request.url()).pathname === "/api/research/v2/preview"),
     page.getByRole("button", { name: "Review run" }).click(),
@@ -201,15 +203,15 @@ test("Agent Design selection keeps the frozen scope and filters verified extract
   await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");
 
   await design.selectOption("lexical-dense-hybrid-reconciliation");
-  await expect(page.getByRole("button", { name: "Review run" })).toBeDisabled();
-  await page.getByRole("spinbutton", { name: "Maximum semantic judgment attempts" }).fill("32");
+  await expect(judgmentAttempts).toHaveValue("192");
+  await expect(page.getByRole("button", { name: "Review run" })).toBeEnabled();
   const [combinedPreview] = await Promise.all([
     page.waitForRequest(request => new URL(request.url()).pathname === "/api/research/v2/preview"),
     page.getByRole("button", { name: "Review run" }).click(),
   ]);
   expect(combinedPreview.postDataJSON()).toMatchObject({
     agent_design_id: "lexical-dense-hybrid-reconciliation", retained_run_id: discoveryOrigin,
-    evaluation_mode: "semantic", judge_attempt_limit: 32,
+    evaluation_mode: "semantic", judge_attempt_limit: 192,
   });
   await expect(page.getByRole("alert")).toContainText("No private workload in this browser fixture.");
 

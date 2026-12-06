@@ -64,6 +64,7 @@
   place-items: center;
 }
 .research-visual .chart-point span {
+  pointer-events: none;
   width: 13px;
   height: 13px;
   background: #173e38;
@@ -356,10 +357,21 @@
   border-radius: 50%;
   background: #eef1e9;
   visibility: hidden;
+  pointer-events: none;
 }
 .run-chart-comparison .chart-point[aria-pressed="true"]::before,
 .run-chart-comparison .chart-point:hover::before { visibility: visible; }
 .run-chart-comparison .chart-point span { position: relative; width: 10px; height: 10px; }
+.chart-score-range {
+  position: absolute;
+  width: 12px;
+  min-height: 2px;
+  transform: translateX(-50%);
+  background: linear-gradient(currentColor, currentColor) center / 2px 100% no-repeat;
+  border-block: 2px solid currentColor;
+  pointer-events: none;
+}
+.run-chart-comparison .chart-point[data-score-range] > span { opacity: 0; }
 .run-chart-comparison .chart-point-value {
   position: absolute;
   transform: translate(-50%, -50%);
@@ -432,6 +444,8 @@
 .performance-cost-exclusions ul { margin: 0; }
 
 @container performance-chart (width < 600px) {
+  .comparison-legend[data-compact] > [data-design-entry]:not([data-selected]) { display: none; }
+  .exact-run-scores .performance-run-table button { min-block-size: 44px; inline-size: 100%; }
   .run-chart-comparison .performance-metric-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
   .run-chart-comparison .performance-metric-tabs button { padding-inline: 3px; }
   .run-chart-comparison .comparison-plots[data-paired] { grid-template-columns: 1fr; gap: 16px; }

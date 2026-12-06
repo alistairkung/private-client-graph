@@ -9,3 +9,9 @@ export const metric = (value: number | null) =>
 export function percentMetric(value: number | null) {
   return value === null ? "Unavailable" : `${(value * 100).toFixed(2)}%`;
 }
+
+export type ScoreRange = { lower: number; upper: number };
+
+export function percentScore(value: number | null, range?: ScoreRange) {
+  return range ? `${percentMetric(range.lower)}–${percentMetric(range.upper)}` : percentMetric(value);
+}

@@ -12,6 +12,9 @@
 .continuous-workspace.sidebar-collapsed {
   margin-inline-start: var(--experiment-sidebar-rail-width);
 }
+.continuous-workspace.sidebarless {
+  margin-inline: auto;
+}
 .experiment-sidebar {
   position: fixed;
   inset-block: 0;

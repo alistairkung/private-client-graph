@@ -882,7 +882,8 @@ def _full_evidence_fixture(template):
 
 
 @pytest.mark.parametrize('judge_mode', ['exact', 'equivalent', 'invalid', 'legacy_limit', 'failed', 'interrupt', 'over_limit',
-                                      'parallel', 'budget', 'dense', 'lexical_dense'])
+                                      'parallel', 'budget', 'rolling', 'rolling_stops', 'rolling_unpriced',
+                                      'dense', 'lexical_dense'])
 def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
         tmp_path, monkeypatch, workload, judge_mode, capsys):
     from private_client_graph.research import benchmark_v4_operations, provider
@@ -932,6 +933,13 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
         })
         draft = RunDraft(configuration=configuration)
     workspace = create_experiment(tmp_path, CreateExperiment(request_id='new', name='Unified'), initial_draft=draft)
+    if judge_mode.startswith('rolling'):
+        from private_client_graph.research.rolling_funding import Funding
+
+        funding = Funding(experiment_id=workspace.id, task_id=live_budget(tmp_path).task_id,
+            observed_balance_usd='14', protected_usd='12',
+            maximum_usd='0.40' if judge_mode == 'rolling_stops' else '2')
+        (tmp_path / 'experiments' / workspace.id / 'rolling-funding.json').write_text(funding.model_dump_json())
     events, launches, extraction_calls, judge_calls = [], [], [], []
 
     def capture_launch(root, bundle, identity, invocation, lock):
@@ -975,8 +983,9 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
             payload = {'relationships': [row.model_dump() for row in result.relationships[offset::2]], 'findings': []}
         else:
             payload = result.model_dump()
-        return ModelResponse(payload=payload, returned_model=request.settings.model,
-            usage=provider.TokenUsage(input_tokens=100, cached_tokens=0, output_tokens=20))
+        usage = (provider.TokenUsage() if judge_mode == 'rolling_unpriced' and len(extraction_calls) == 1
+                else provider.TokenUsage(input_tokens=100, cached_tokens=0, output_tokens=20))
+        return ModelResponse(payload=payload, returned_model=request.settings.model, usage=usage)
 
     def judge(_system, user, **_):
         packet = json.loads(user)
@@ -1148,7 +1157,8 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
                 from private_client_graph.workbench.run_planning import preview_run
 
                 preview_timing = {}
-                preview_run(configuration, tmp_path, retrieval_profile=preview_timing)
+                default = configuration.model_copy(update={'judge_attempt_limit': None})
+                assert preview_run(default, tmp_path, retrieval_profile=preview_timing).evidence_call_maximum == 192
                 assert preview_timing['phase'] == 'preview' and preview_timing['matrix_builds'] == 35
             frozen = create_and_approve(f'dense-{arm}', revision)
             bundle = Bundle.open(tmp_path / frozen.id)
@@ -1256,6 +1266,28 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
     result = report_run(tmp_path, first.id)
     detail = read_run(tmp_path, workspace.id, first.id)
     assert len(extraction_calls) == len(detail.attempts) == discovery_attempts
+    if judge_mode.startswith('rolling'):
+        from decimal import Decimal
+
+        from private_client_graph.research.rolling_funding import _retained_charge
+
+        assert first.preview.maximum_cost_usd > 200
+        bundle = Bundle.open(tmp_path / first.id)
+        settlements = list((bundle.task_ledger / 'rolling-settlements').glob('*.json'))
+        if judge_mode == 'rolling_stops':
+            assert detail.lifecycle == 'stopped'
+            assert 'Rolling USD ceiling' in detail.execution_message
+            assert len(settlements) == 35
+            assert not judge_calls
+            return
+        if judge_mode == 'rolling_unpriced':
+            assert len(settlements) == 37
+            unpriced = next(row for row in bundle.attempts() if row['request'].get('stage') != 'evidence_equivalence')
+            shared = bundle.task_ledger / 'reservations' / f"{bundle.manifest['experiment_id']}-{unpriced['attempt_id']}.json"
+            reservation = json.loads(shared.read_text())
+            assert _retained_charge(bundle, reservation) == Decimal(reservation['funding_maximum_usd'])
+        else:
+            assert len(settlements) == 38
     if judge_mode == 'budget':
         assert first.preview.evidence_call_maximum == 1
         assert result['evaluator']['prompt_sha256'] == 'cc36c5937a6a77dfe17d7b28e4f05771998e25f69bd4733e407e72959c1a5f1b'
@@ -1267,20 +1299,48 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
         assert 'requires 3' in result['evaluation_hold']['reason']
         assert result['score_bounds']['proof_completion']['determinate'] is False
         assert live_budget(tmp_path).used == discovery_attempts
-        from decimal import Decimal
-        from private_client_graph.research.semantic_evidence.store import entry, initialize, task_root
+        from fastapi import FastAPI
+        from fastapi.testclient import TestClient
+        from private_client_graph.workbench import judging_recovery
+        monkeypatch.setenv('PCG_RESEARCH_ARTIFACTS', str(tmp_path))
+        from private_client_graph.workbench.execution_api import mount_execution
+        from private_client_graph.workbench.workspace_execution import mount_workspace_commands
 
-        initialize(tmp_path)
-        directory = entry(tmp_path, first.id, supplementary=True, reliability=True)
-        directory.parent.mkdir(mode=0o700)
-        rates = Decimal('1.32'), Decimal('3.96')
-        digest = assessment.prepare_overflow(tmp_path / first.id, directory, task_root=task_root(tmp_path),
-                                             task_call_ceiling=3, max_usd=Decimal('4.18404096'), rates=rates)
-        assessment.execute(directory, approved_digest=digest, approval_reference='fixture approval',
-                           verified_rates=rates, api_key='substituted-provider')
+        monkeypatch.setattr(judging_recovery, '_launch_worker', capture_launch)
+        app = FastAPI()
+        mount_execution(app, tmp_path)
+        mount_workspace_commands(app, tmp_path)
+        client = TestClient(app, base_url='http://localhost')
+        path = f'/api/research/v2/experiments/{workspace.id}/runs/{first.id}/additional-judging'
+        headers = {'origin': 'http://localhost'}
+        reviewed = client.post(f'{path}/review', json={}, headers=headers)
+        assert reviewed.status_code == 200, reviewed.text
+        review = reviewed.json()
+        assert review['remaining_attempts'] == 3
+        assert review['maximum_usd'] == '4.18404096'
+        assert not judge_calls and not launches
+        approval = {'approved': True, 'request_id': 'reviewed-additional', 'plan_digest': review['plan_digest']}
+        assert client.post(f'{path}/authorize-and-start', json=approval).status_code == 403
+        assert client.post(f'{path}/authorize-and-start',
+                           json={**approval, 'plan_digest': '0' * 64}, headers=headers).status_code == 409
+        assert not launches
+        for _ in range(2):
+            response = client.post(f'{path}/authorize-and-start', json=approval, headers=headers)
+            assert response.status_code == 200, response.text
+        assert len(launches) == 1
+        stopped = client.post(f'{path.removesuffix("/additional-judging")}/stop',
+                              json={'request_id': 'pause-judging', 'plan_digest': first.digest}, headers=headers)
+        assert stopped.status_code == 200, stopped.text
+        run_launched()
+        assert not judge_calls
+        resumed = client.post(f'{path}/authorize-and-start',
+                              json={**approval, 'request_id': 'resume-judging'}, headers=headers)
+        assert resumed.status_code == 200, resumed.text
+        run_launched()
         assert len(extraction_calls) == discovery_attempts and len(judge_calls) == 3
         assert live_budget(tmp_path).used == discovery_attempts
         assert report_run(tmp_path, first.id)['state'] == 'complete'
+        assert read_run(tmp_path, workspace.id, first.id).lifecycle == 'complete'
         return
     assert len(judge_calls) == {'exact': 0, 'over_limit': 2, 'legacy_limit': 2}.get(judge_mode, 3)
     assert live_budget(tmp_path).used == discovery_attempts + len(judge_calls)
@@ -1323,11 +1383,16 @@ def test_workbench_authorization_runs_the_final_graph_and_evidence_pipeline(
         assert result['graph_f1']['f1'] == result['evidence_adjusted_f1']['f1'] == 1
         expected_judge_cost = len(judge_calls) * (200 * 1.32 + 40 * 3.96) / 1_000_000
         expected_agent_cost = discovery_attempts * (100 * .30 + 20 * 1.20) / 1_000_000
-        assert detail.pipeline_usage.full_pipeline.estimated_cost == pytest.approx(expected_agent_cost + expected_judge_cost)
         from private_client_graph.research.summary import summarize
         operations = summarize(Bundle.open(tmp_path / first.id))['operations']
         assert operations['valid_attempts'] == operations['paid_attempts'] == discovery_attempts + len(judge_calls)
-        assert operations['estimated_spend'] == pytest.approx(expected_agent_cost + expected_judge_cost)
+        if judge_mode == 'rolling_unpriced':
+            assert detail.pipeline_usage.full_pipeline.estimated_cost is None
+            assert detail.pipeline_usage.full_pipeline.unpriced_attempts == 1
+            assert operations['estimated_spend'] is None
+        else:
+            assert detail.pipeline_usage.full_pipeline.estimated_cost == pytest.approx(expected_agent_cost + expected_judge_cost)
+            assert operations['estimated_spend'] == pytest.approx(expected_agent_cost + expected_judge_cost)
     if parallel:
         usage = detail.pipeline_usage
         assert len(detail.observations) == 35

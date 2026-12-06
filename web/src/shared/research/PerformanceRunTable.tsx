@@ -1,4 +1,4 @@
-import { percentMetric } from "./presentation";
+import { percentScore, type ScoreRange } from "./presentation";
 import type { PerformanceRun } from "./RunPerformanceChart";
 import { ScoreLoading } from "./ScoreLoading";
 
@@ -8,7 +8,7 @@ export type PerformanceTableRun = {
   costIssue: string;
 };
 
-type RunScore = { key: string; value: number | null; basis?: string; qualifier?: string; loading: boolean };
+type RunScore = { key: string; value: number | null; range?: ScoreRange; basis?: string; qualifier?: string; loading: boolean };
 type RunRow = PerformanceTableRun & { scores: RunScore[] };
 
 export function PerformanceRunTable({
@@ -42,15 +42,16 @@ export function PerformanceRunTable({
                   <span>
                     {run.displayName ?? `Run ${number}`}
                     <small>{run.designName ?? (run.resolver ? "Generative resolver" : "No resolver")}</small>
+                    {run.model && <small>{run.model}</small>}
                     {run.recorded && <small>Recorded demonstration</small>}
                     {run.scoreState === "provisional" && <small>Provisional</small>}
                   </span>
                 </button>
               </th>
-              {scores.map(({ key, value, basis, qualifier, loading }) => {
-                const available = value !== null && Number.isFinite(value);
+              {scores.map(({ key, value, range, basis, qualifier, loading }) => {
+                const available = range || (value !== null && Number.isFinite(value));
                 return <td key={key}>
-                  {loading && !available ? <ScoreLoading /> : percentMetric(available ? value : null)}
+                  {loading && !available ? <ScoreLoading /> : percentScore(available ? value : null, range)}
                   {available && basis && <small>{basis}</small>}
                   {available && qualifier && <small>{qualifier}</small>}
                 </td>;

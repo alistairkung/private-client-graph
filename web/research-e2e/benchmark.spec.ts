@@ -59,7 +59,7 @@ test("read-only import exposes protocol metrics, proof, unavailable and empty gr
   await (await openSamples(page)).getByRole("button", { name: /^F1/ }).click();
   await page.getByRole("group", { name: "Comparison view" }).getByRole("button", { name: "Graphs" }).click();
   await expect(
-    page.getByText("Prediction unavailable", { exact: true }).first(),
+    page.getByRole("heading", { name: "Predicted graph unavailable", exact: true }),
   ).toBeVisible();
   await expect(expected).toBeVisible();
   await expect(proof).toHaveCount(0);

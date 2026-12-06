@@ -356,6 +356,9 @@ def _reserve(bundle: 'Bundle', entries: list[tuple[Path, dict]]) -> bool:
         elif isinstance(bundle.plan, RunPlan) and bundle.plan.is_retrieved_reconciliation:
             for record in graph_pending:
                 _verify_reconciliation_slot(bundle.plan, record)
+        from .rolling_funding import reserve_funding
+
+        reserve_funding(bundle, authority, records, [record for _, _, record in pending])
         # Shared records spend the slots, even if publication or dispatch is interrupted.
         authorized = [(path, shared, {**record, 'authorization': authority['authorization']})
                       for path, shared, record in pending]

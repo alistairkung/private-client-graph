@@ -1,6 +1,6 @@
 import { useId, useState, type ComponentProps, type ReactNode } from "react";
 import { LayoutGroup, motion, useReducedMotion } from "motion/react";
-import { metric, researchText, type ResearchText } from "./presentation";
+import { metric, researchText, type ResearchText, type ScoreRange } from "./presentation";
 import { RunPerformancePlot, type PlotPoint, type PlotTick } from "./RunPerformancePlot";
 import { PerformanceRunTable, type PerformanceTableRun } from "./PerformanceRunTable";
 import { IncompleteRunCosts, type IncompleteCost } from "./IncompleteRunCosts";
@@ -17,6 +17,8 @@ type Comparison = {
 
 type PerformanceMeasure = {
   value: number | null;
+  range?: ScoreRange;
+  state?: string;
   label: string;
   coverage?: PerformanceRun["coverage"];
   coverageLabel?: string;
@@ -36,6 +38,7 @@ export type PerformanceRun = {
   model: string | null;
   recorded: boolean;
   f1: number | null;
+  scoreRange?: ScoreRange;
   metricLabel?: string;
   measures?: Record<string, PerformanceMeasure>;
   awaitingGraph?: boolean;
@@ -46,6 +49,7 @@ export type PerformanceRun = {
   scoreBasis?: string;
   coverage: { scored: number; planned: number };
   cost: { total: number | null; currency: string | null };
+  pipelineSeconds?: number;
   costBasis?: "verified_provider_estimate" | "reference_rate_estimate";
   fullPipelineCost?: boolean;
   incompleteCost?: IncompleteCost;
@@ -58,7 +62,7 @@ export type PerformanceRun = {
   };
 };
 export type PerformanceExperiment = { name: string; runIds: string[]; runNumbers?: Record<string, number> };
-type ChartView = "run" | "cost";
+type ChartView = "run" | "cost" | "latency";
 type ComparisonSeries = {
   definition: MetricDefinition;
   scores: PerformanceRun[];
@@ -68,7 +72,7 @@ type ComparisonSeries = {
 };
 
 export function RunPerformanceChart({
-  experiment, runs, selected, select, tactile = false, showRunIdentifiers = false, comparison, t = researchText,
+  experiment, runs, selected, select, tactile = false, showRunIdentifiers = false, comparison, footer, emptyHistory, t = researchText,
 }: {
   experiment: PerformanceExperiment;
   runs: PerformanceRun[];
@@ -77,6 +81,8 @@ export function RunPerformanceChart({
   tactile?: boolean;
   showRunIdentifiers?: boolean;
   comparison?: Comparison;
+  footer?: ReactNode;
+  emptyHistory?: string;
   t?: ResearchText;
 }) {
   const [tab, setTab] = useState<ChartView>("run");
@@ -96,19 +102,29 @@ export function RunPerformanceChart({
   const legacyEligible = legacyCandidates.filter(run => !costs.incompatible(run));
   const positionForRun = (id: string) => (experiment.runIds.indexOf(id) + 1) / (experiment.runIds.length + 1);
   const runNumber = (id: string) => experiment.runNumbers?.[id] ?? experiment.runIds.indexOf(id) + 1;
+  const runCount = experiment.runIds.length;
+  const firstRunId = experiment.runIds[0];
+  const lastRunId = experiment.runIds.at(-1);
+  const retainedRange = comparison && firstRunId && lastRunId && firstRunId !== lastRunId
+    ? `${runNumber(firstRunId)}–${runNumber(lastRunId)}` : undefined;
   const costTicks = comparison && tab === "cost" ? costAxisTicks(costs.max) : undefined;
-  const ticks = costTicks?.ticks ?? (tab === "run" ? runTicks(experiment.runIds, comparison ? 5 : Infinity, positionForRun, runNumber) : []);
+  const latencyTicks = tab === "latency" ? costAxisTicks(Math.max(1, ...visible.map(run => run.pipelineSeconds ?? 0))) : undefined;
+  const ticks = (latencyTicks ?? costTicks)?.ticks ?? (tab === "run" ? runTicks(experiment.runIds, comparison ? 5 : Infinity, positionForRun, runNumber) : []);
   const axis = tab === "run"
     ? t("Run number within this experiment")
+    : tab === "latency"
+      ? "Full pipeline time (seconds)"
     : comparison
       ? `Estimated full pipeline cost (${costs.currency})`
       : legacyCostAxis(legacyEligible, costs.currency, costs.max, t);
   const points = (items: PerformanceRun[]): PlotPoint[] => items.map(run => ({
     run, number: runNumber(run.id),
     x: tab === "run" ? positionForRun(run.id) :
-      costTicks ? (run.cost.total ?? 0) / costTicks.max : 0.05 + 0.9 * (run.cost.total ?? 0) / costs.max,
+      latencyTicks ? (run.pipelineSeconds ?? 0) / latencyTicks.max :
+        costTicks ? (run.cost.total ?? 0) / costTicks.max : 0.05 + 0.9 * (run.cost.total ?? 0) / costs.max,
   }));
-  const plotProps = { ticks, axis, selected, select, t };
+  const runSlots = tab === "run" ? experiment.runIds.length + 1 : undefined;
+  const plotProps = { ticks, axis, selected, select, runSlots, t };
   const empty = t("No Runs are eligible for this chart yet. Inspect their status below.");
   const activeMetrics = supportingMetric ? [supportingMetric] : comparison
     ? [comparison.graph, ...(comparison.adjusted ? [comparison.adjusted] : [])]
@@ -119,11 +135,13 @@ export function RunPerformanceChart({
     const eligible = scores.filter(run => isEligible(run, tab) && !costs.incompatible(run));
     return {
       definition, scores, points: points(eligible),
-      pending: scores.map(run => run.f1 === null && !!(graph ? run.awaitingGraph : run.awaitingEvidence)),
+      pending: scores.map(run => run.f1 === null && !run.scoreRange && !!(graph ? run.awaitingGraph : run.awaitingEvidence)),
       empty: graph ? empty : `No ${definition.label} scores are available to plot.`,
     };
   });
   const agentDesigns = new Map(visible.flatMap(run => run.designId ? [[run.designId, run] as const] : []));
+  const selectedDesign = visible.find(run => run.id === selected)?.designId;
+  const compactLegend = agentDesigns.size > 4 && selectedDesign !== undefined;
   const plottedRuns = comparison ? series.flatMap(item => item.points.map(point => point.run)) : legacyEligible;
   const references = tab === "cost" && plottedRuns.some(run => run.costBasis === "reference_rate_estimate");
   const scopesDiffer = new Set(runs.map(run => run.scopeIdentity).filter(Boolean)).size > 1;
@@ -132,6 +150,7 @@ export function RunPerformanceChart({
     { key: "run", label: comparison ? "By Run" : t("F1 by Run") },
     { key: "cost", label: comparison ? "Vs Cost" : t("F1 vs Cost") },
   ];
+  if (comparison && runs.some(run => run.pipelineSeconds != null)) axisTabs.push({ key: "latency", label: "Vs Latency" });
   const metricTabs = comparison ? [{ key: "f1", label: "F1 scores" }, ...comparison.supporting] : [];
   const metricTabId = `${chartId}-metric`;
   const metricPanelId = `${metricTabId}-panel`;
@@ -153,7 +172,10 @@ export function RunPerformanceChart({
       <section className={`research-visual run-chart${comparison ? " run-chart-comparison" : ""}`} data-tactile={tactile || undefined} aria-label={t("Run history and performance")}>
         <div className="section-heading">
           <h2>{t("Run history & performance")}</h2>
-          <span>{t(experiment.runIds.length === 1 ? "{count} Run retained" : "{count} Runs retained", { count: experiment.runIds.length })}</span>
+          <span>
+            {t(runCount === 1 ? "{count} Run retained" : "{count} Runs retained", { count: runCount })}
+            {retainedRange && <> · {t("Runs {range}", { range: retainedRange })}</>}
+          </span>
         </div>
         {scopesDiffer && <p className="scope-notice">
           {t("These Runs use different benchmark scopes. Inspect scope differences before comparing outcomes.")}
@@ -174,9 +196,10 @@ export function RunPerformanceChart({
             {!comparison && inputFilter}
             {comparison ? (
               visible.length ? <>
-                <div className="comparison-legend" aria-label={agentDesigns.size ? "Agent Designs" : "Resolver configurations"}>
+                <div className="comparison-legend" aria-label={agentDesigns.size ? "Agent Designs" : "Resolver configurations"}
+                  data-compact={compactLegend || undefined}>
                   {agentDesigns.size ? [...agentDesigns].map(([id, run]) =>
-                    <span key={id}><i className={`performance-marker${run.resolver ? "" : " baseline"}`}
+                    <span key={id} data-design-entry data-selected={selectedDesign === id || undefined}><i className={`performance-marker${run.resolver ? "" : " baseline"}`}
                       data-agent-design={id} aria-hidden="true" />{run.designName}</span>
                   ) : <>
                     <span><i className="performance-marker baseline" aria-hidden="true" />{t("No resolver")}</span>
@@ -205,7 +228,7 @@ export function RunPerformanceChart({
                   <span>◇ {t("No resolver")}　● {t("Generative resolver")}　○ {t("Provisional")}</span>
                 </div>
                 {references && <CostNote t={t} />}
-                {!runs.length ? <p className="chart-empty">{t("Run your first configuration to begin comparing results.")}</p> : <>
+                {!runs.length ? <p className="chart-empty">{emptyHistory ?? t("Run your first configuration to begin comparing results.")}</p> : <>
                   <RunPerformancePlot
                     {...plotProps}
                     points={points(legacyEligible)}
@@ -240,6 +263,7 @@ export function RunPerformanceChart({
             )}
           </div>
         </div>
+        {footer}
       </section>
     </LayoutGroup>
   );
@@ -249,7 +273,7 @@ function ComparisonResults({ series, showSharedQualifier, showCost, plotProps, r
   series: ComparisonSeries[];
   showSharedQualifier: boolean;
   showCost: boolean;
-  plotProps: Pick<ComponentProps<typeof RunPerformancePlot>, "ticks" | "axis" | "selected" | "select" | "t">;
+  plotProps: Pick<ComponentProps<typeof RunPerformancePlot>, "ticks" | "axis" | "selected" | "select" | "runSlots" | "t">;
   rows: PerformanceTableRun[];
   costNote: ReactNode;
   compactScores?: boolean;
@@ -265,6 +289,7 @@ function ComparisonResults({ series, showSharedQualifier, showCost, plotProps, r
           return {
             key: definition.key,
             value: score.f1,
+            range: score.scoreRange,
             basis: score.scoreBasis,
             qualifier: sharedQualifier ? undefined : score.scoreQualifier,
             loading: pending[index],
@@ -277,6 +302,7 @@ function ComparisonResults({ series, showSharedQualifier, showCost, plotProps, r
   );
   return (
     <>
+      {compactScores && <details className="exact-run-scores"><summary>Exact run scores</summary>{table}</details>}
       <div className="comparison-plots" data-paired={series.length > 1 || undefined}>
         {series.map(({ definition, points, pending, empty }) => {
           const loading = !points.length && pending.some(Boolean);
@@ -295,13 +321,13 @@ function ComparisonResults({ series, showSharedQualifier, showCost, plotProps, r
       </div>
       {costNote}
       {showCost && <IncompleteRunCosts rows={rows} />}
-      {compactScores ? <details className="exact-run-scores"><summary>Exact run scores</summary>{table}</details> : table}
+      {!compactScores && table}
     </>
   );
 }
 
 function commonQualifier(scores: PerformanceRun[]) {
-  const qualifiers = new Set(scores.filter(run => run.f1 !== null).map(run => run.scoreQualifier));
+  const qualifiers = new Set(scores.filter(run => run.f1 !== null || run.scoreRange).map(run => run.scoreQualifier));
   return qualifiers.size === 1 ? qualifiers.values().next().value : undefined;
 }
 
@@ -401,17 +427,19 @@ function withMetric(run: PerformanceRun, key: string): PerformanceRun {
   return {
     ...run,
     f1: measure?.value ?? null,
+    scoreRange: measure?.range,
     metricLabel: measure?.label,
     coverage: measure?.coverage ?? { scored: 0, planned: 0 },
     coverageLabel: measure?.coverageLabel,
     scoreQualifier: measure?.qualifier,
     scoreBasis: measure?.basis,
-    scoreState: measure ? run.scoreState : "unavailable",
+    scoreState: measure ? measure.state ?? run.scoreState : "unavailable",
   };
 }
 
 function isEligible(run: PerformanceRun, tab: ChartView) {
-  if (run.f1 === null || !Number.isFinite(run.f1)) return false;
+  if (!run.scoreRange && (run.f1 === null || !Number.isFinite(run.f1))) return false;
+  if (tab === "latency") return run.eligibility.f1_by_run && run.pipelineSeconds != null;
   return tab === "run" ? run.eligibility.f1_by_run : run.eligibility.f1_vs_cost && hasCost(run);
 }
 

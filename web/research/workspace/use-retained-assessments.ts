@@ -19,11 +19,13 @@ export function useRetainedAssessments(runs: RunDetail[]) {
   const lifecycles = useRef(new Map<string, string>());
   lifecycles.current = new Map(readable.map(run => [run.id, run.lifecycle]));
   const inFlight = useRef(new Map<string, AbortController>());
+  const requestedLifecycles = useRef(new Map<string, string | undefined>());
   const refresh = useCallback((id: string) => {
     inFlight.current.get(id)?.abort();
     const controller = new AbortController();
     const startedAtLifecycle = lifecycles.current.get(id);
     inFlight.current.set(id, controller);
+    requestedLifecycles.current.set(id, startedAtLifecycle);
     function update(read: AssessmentRead) {
       setReads(previous => {
         const retained = previous.get(id);
@@ -50,13 +52,27 @@ export function useRetainedAssessments(runs: RunDetail[]) {
   }, [completed, refresh]);
 
   useEffect(() => {
-    refreshAll();
+    const requested = requestedLifecycles.current;
+    for (const id of requested.keys()) {
+      if (lifecycles.current.has(id)) continue;
+      inFlight.current.get(id)?.abort();
+      inFlight.current.delete(id);
+      requested.delete(id);
+    }
+    for (const [id, current] of lifecycles.current) {
+      if (current !== requested.get(id)) refresh(id);
+    }
+  }, [completed, lifecycle, refresh]);
+
+  useEffect(() => {
     const requests = inFlight.current;
+    const requested = requestedLifecycles.current;
     return () => {
       requests.forEach(controller => controller.abort());
       requests.clear();
+      requested.clear();
     };
-  }, [refreshAll, lifecycle]);
+  }, []);
 
   useEffect(() => {
     if (!active) return;

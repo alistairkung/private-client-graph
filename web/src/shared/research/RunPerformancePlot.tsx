@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { motion, useReducedMotion } from "motion/react";
-import { metric, percentMetric, type ResearchText } from "./presentation";
+import { metric, percentScore, type ResearchText } from "./presentation";
 import type { PerformanceRun } from "./RunPerformanceChart";
 import { ScoreLoading } from "./ScoreLoading";
 
@@ -8,7 +8,7 @@ export type PlotTick = { at: number; label: string };
 export type PlotPoint = { run: PerformanceRun; number: number; x: number };
 
 export function RunPerformancePlot({
-  title, description, note, message, loading = false, points, ticks, axis, selected, select, inspect, tooltipId, tactile, showCost = false, t,
+  title, description, note, message, loading = false, points, ticks, axis, selected, select, runSlots, inspect, tooltipId, tactile, showCost = false, t,
 }: {
   title?: string;
   description?: string;
@@ -20,6 +20,7 @@ export function RunPerformancePlot({
   axis: string;
   selected: string | null;
   select: (id: string) => void;
+  runSlots?: number;
   inspect?: (id: string | null) => void;
   tooltipId?: string;
   tactile?: boolean;
@@ -32,6 +33,7 @@ export function RunPerformancePlot({
   const [focused, setFocused] = useState<string | null>(null);
   const hasDesigns = !!title && points.some(({ run }) => run.designName);
   const inspected = points.find(({ run }) => run.id === (hovered ?? focused ?? selected))?.run;
+  const pointWidth = runSlots ? `min(44px, calc(100% / ${runSlots}))` : undefined;
   const showValues = title && points.length <= 3 && points.every((point, index) =>
     points.slice(index + 1).every(other => Math.abs(point.x - other.x) >= 0.24),
   );
@@ -45,16 +47,21 @@ export function RunPerformancePlot({
         ))}
         {points.map(({ run, number, x }, index) => {
           const pressed = selected === run.id;
-          const position = { left: `${x * 100}%`, top: `${(1 - (run.f1 ?? 0)) * 100}%` };
-          const score = title ? percentMetric(run.f1) : metric(run.f1);
+          const range = run.scoreRange;
+          const center = range ? (range.lower + range.upper) / 2 : run.f1 ?? 0;
+          const position = { left: `${x * 100}%`, top: `${(1 - center) * 100}%` };
+          const score = title ? percentScore(run.f1, range) : metric(run.f1);
           const descriptionId = run.designDescription ? `${headingId}-design-${index}` : undefined;
           return (
             <div key={run.id}>
+              {range && <span className="chart-score-range" aria-hidden="true"
+                style={{ left: position.left, top: `${(1 - range.upper) * 100}%`, height: `${(range.upper - range.lower) * 100}%` }} />}
               <button
                 type="button"
                 className={`chart-point ${run.resolver ? "resolved" : "baseline"} ${run.scoreState === "provisional" ? "provisional" : ""}`}
-                style={position}
+                style={{ ...position, width: pointWidth }}
                 data-agent-design={run.designId}
+                data-score-range={!!range || undefined}
                 aria-label={pointLabel(run, number, score, t)}
                 aria-pressed={pressed}
                 aria-describedby={descriptionId ?? tooltipId}
@@ -89,7 +96,7 @@ export function RunPerformancePlot({
               </button>
               {showValues && <span
                 className="chart-point-value"
-                data-below={(run.f1 ?? 0) >= 0.8 || undefined}
+                data-below={center >= 0.8 || undefined}
                 style={position}
                 aria-hidden="true"
               >{score}</span>}
@@ -107,7 +114,7 @@ export function RunPerformancePlot({
         {inspected?.designName && <>
           <strong>{inspected.designName}</strong>
           <span>{inspected.designDescription}</span>
-          <span>{title} {percentMetric(inspected.f1)}</span>
+          <span>{title} {percentScore(inspected.f1, inspected.scoreRange)}</span>
           {showCost && inspected.cost.total !== null && <span>{inspected.cost.currency} {inspected.cost.total.toLocaleString("en", {
             minimumFractionDigits: 4, maximumFractionDigits: 8,
           })}</span>}

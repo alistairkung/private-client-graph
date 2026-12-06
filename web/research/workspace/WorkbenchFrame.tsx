@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import "../../src/styles/fonts.css";
 import "./workbench-results-first.css";
 import "./rounded-workbench.css";
 
