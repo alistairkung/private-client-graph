@@ -247,8 +247,9 @@ pruning opportunity and qualified trust Evidence before dispatching the exact
 Reflector child. Numeric band boundaries are explicit in the continuation
 grant. Measured zero, an unavailable observation and unknown opportunity remain
 separate in replay. A failed prerequisite closes the round inconclusive. The
-frozen roster remains in place. `verify` recomputes the gate from the canonical
-parent report and returns it in `parent_gates`.
+frozen roster remains in place. When the gate passes, the frozen Reflector
+matrix stops at its first unavailable Condition. `verify` recomputes the gate
+from the canonical parent report and returns it in `parent_gates`.
 
 ## Authority, cancellation and replay
 

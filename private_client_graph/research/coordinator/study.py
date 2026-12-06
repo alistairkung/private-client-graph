@@ -775,6 +775,7 @@ class Study:
         request = EvaluationRequest(snapshot=snapshot, design=design.id, design_version=design.version,
                                     execution_mode='live', max_usd=arm_budget.usd, task_cap=self.plan.spec.attempts,
                                     seconds=plan.run_seconds, judge_calls=judgments, reuse_from=donors,
+                                    stop_on_unavailable=parent is not None and self.prospective_continuation is not None,
                                     upstream_run_id=parent if requires_parent else None)
         native = preflight_evaluation(self.root, request)
         key = self._operation_key(plan.round_id, label)
@@ -1604,7 +1605,9 @@ def _verify_prospective_parent_gate(root: Path, directory: Path, grant: StudyPla
         raise JournalIntegrityError('The retained parent gate differs from canonical Evaluation replay')
     if 'treatment' in arms:
         child = arms['treatment']
-        if not gate['allowed'] or child.snapshot != snapshot or child.operations['upstream_run_id'] != parent.run_id:
+        binding = EvaluationPlan.model_validate(read_record(root / child.run_id / 'v5-binding.json'))
+        if (not gate['allowed'] or child.snapshot != snapshot or child.operations['upstream_run_id'] != parent.run_id
+                or not binding.request.stop_on_unavailable):
             raise JournalIntegrityError('The Reflector child differs from its authorized exact parent gate')
     if not gate['allowed'] and (directory / 'closed.json').is_file():
         closure = read_record(directory / 'closed.json')

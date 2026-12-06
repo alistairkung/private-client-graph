@@ -41,7 +41,7 @@ def parent_gate(root: Path, snapshot: str, parent: dict, cohorts: dict[str, list
             or not set(observations) <= set(cases)):
         raise JournalIntegrityError('Parent gate needs the original four distinct enrollments and their sealed snapshot')
     reasons = []
-    if parent['graph_state'] != 'complete' or parent['state'] == 'cancelled':
+    if parent['graph_state'] != 'complete' or parent['state'] != 'complete':
         reasons.append('The sealed parent did not complete.')
     rows = {}
     for name in COHORTS:

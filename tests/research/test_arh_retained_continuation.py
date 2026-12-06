@@ -183,7 +183,7 @@ def _fixture_archive(tmp_path, execute, monkeypatch, checkpoint, checkpoint_repl
     return identity, eligibility
 
 
-def _substitute_continuation(monkeypatch, permit, excess_control=False):
+def _substitute_continuation(monkeypatch, permit, excess_control=False, unavailable_child=False):
     events = []
     generations = count(1)
     controls = {COHORTS[2]: 'Oak', COHORTS[3]: 'Yew'}
@@ -235,6 +235,8 @@ def _substitute_continuation(monkeypatch, permit, excess_control=False):
             message = {'role': 'assistant', 'content': '', 'tool_calls': action.tool_calls}
         else:
             events.append('child')
+            if unavailable_child:
+                raise httpx2.ConnectError('Substituted unavailable Reflector Condition', request=request)
             message = {'role': 'assistant', 'content': json.dumps({'decisions': []})}
         return httpx2.Response(200, request=request, json={'id': f'gen-fixture-{next(generations)}',
             'model': body['model'], 'object': 'chat.completion', 'created': 1,
@@ -247,9 +249,9 @@ def _substitute_continuation(monkeypatch, permit, excess_control=False):
     return events
 
 
-@pytest.mark.parametrize('outcome', ['allow', 'zero', 'excess_control', 'altered_parent'])
+@pytest.mark.parametrize('outcome', ['allow', 'zero', 'excess_control', 'altered_parent', 'unavailable_child'])
 def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, execute, monkeypatch, outcome):
-    permit = outcome in ('allow', 'altered_parent')
+    permit = outcome in ('allow', 'altered_parent', 'unavailable_child')
     excess_control = outcome == 'excess_control'
     checkpoint, checkpoint_replay, spec = _checkpoint(tmp_path, execute, monkeypatch)
     identity, eligibility = _fixture_archive(tmp_path, execute, monkeypatch, checkpoint, checkpoint_replay, spec)
@@ -267,7 +269,7 @@ def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, exe
     assert not archive_path.exists()
     frozen = _authorize(execute, root, request)
     assert frozen['admitted_round'] == checkpoint_replay['precommitment']['plan']
-    events = _substitute_continuation(monkeypatch, permit, excess_control)
+    events = _substitute_continuation(monkeypatch, permit, excess_control, unavailable_child=outcome == 'unavailable_child')
     interruptions = []
     run_arm = study.Study._run_arm
 
@@ -300,7 +302,8 @@ def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, exe
     assert events[:3] == [*COHORTS[2:], COHORTS[1]]
     gate = read_record(directory / 'parent-gate.json')
     assert gate['allowed'] is permit
-    assert events.count('parent') == 8 and events.count('child') == (4 if permit else 0)
+    expected_children = 1 if outcome == 'unavailable_child' else 4 if permit else 0
+    assert events.count('parent') == 8 and events.count('child') == expected_children
     assert gate['histories'][COHORTS[0]]['opportunity_state'] == ('positive' if permit or excess_control else 'zero')
     assert gate['histories'][COHORTS[2]]['opportunity_state'] == ('positive' if excess_control else 'zero')
     assert (directory / 'treatment-run.json').exists() is permit
@@ -312,6 +315,10 @@ def test_actual_cli_imports_and_recovers_before_sealed_parent_gate(tmp_path, exe
     if permit:
         result = replay['rounds'][_ROUND]
         assert result['comparison']['right']['operations']['upstream_run_id'] == gate['parent']
+        if outcome == 'unavailable_child':
+            assert result['verdict'] == 'inconclusive'
+            assert [row['outcome'] for row in result['comparison']['right']['cases']] == [
+                'provider_error', 'unattempted', 'unattempted', 'unattempted']
 
 
 def test_retained_runtime_uses_the_real_provider_free_checkpoint_cli(tmp_path, execute, monkeypatch):
@@ -324,6 +331,8 @@ def test_retained_runtime_uses_the_real_provider_free_checkpoint_cli(tmp_path, e
     subprocess.run(['git', 'checkout', '--detach', revision], cwd=archive, check=True, capture_output=True)
     runtime = RetainedRuntime(checkout=archive, revision=revision)
     assert runtime.verify('private_client_graph.research.coordinator', checkpoint) == replay
-    previous = subprocess.check_output(['git', 'rev-parse', 'HEAD^'], cwd=repo, text=True).strip()
+    subprocess.run(['git', '-c', 'user.name=Replay Fixture', '-c', 'user.email=replay@example.invalid',
+                    '-c', 'commit.gpgsign=false', 'commit', '--allow-empty', '-m', 'Wrong archive revision'],
+                   cwd=archive, check=True, capture_output=True)
     with pytest.raises(JournalIntegrityError, match='checkout differs'):
-        runtime.model_copy(update={'revision': previous}).verify('private_client_graph.research.coordinator', checkpoint)
+        runtime.verify('private_client_graph.research.coordinator', checkpoint)
