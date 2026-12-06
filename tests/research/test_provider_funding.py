@@ -186,7 +186,7 @@ def test_rsi_known_native_refusal_releases_wallet_exposure(tmp_path, integrity):
         raise refusal('The native phase allowance is closed')
 
     ledger = SimpleNamespace(root=tmp_path / 'rsi-ledger', coding_profile=None, serial_dispatch=nullcontext,
-                             reserve=reject, stop=lambda _: None)
+                             reserve=reject, stop=lambda _: pytest.fail('A native admission refusal closed the relay'))
     with httpx.Client(transport=httpx.MockTransport(lambda _: pytest.fail('RSI tried a paid call'))) as client:
         relay = DeepSeekRelay(client, 'direct', ledger, scope)
         with pytest.raises(refusal, match='native phase'):

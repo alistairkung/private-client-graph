@@ -74,16 +74,17 @@ class DeepSeekRelay:
                 if monotonic() >= deadline:
                     raise BudgetExceeded('Phase deadline reached before the provider dispatch')
 
-            hold = None
             try:
                 hold = (self.funds.reserve('deepseek', value_digest([str(self.ledger.root), phase, body]),
                                            limits.reserve_usd, check=check) if self.funds else None)
+            except BudgetExceeded as error:
+                self.ledger.stop(str(error))
+                raise
+            try:
                 attempt = self.ledger.reserve(phase, body)
             except ValueError as error:
                 if self.funds and hold is not None:
                     self.funds.release_unsent(hold, str(error))
-                if isinstance(error, BudgetExceeded):
-                    self.ledger.stop(str(error))
                 raise
             payload = self._receive(phase, attempt, body, deadline, hold, limits)
             return RelayResponse(attempt, payload)
