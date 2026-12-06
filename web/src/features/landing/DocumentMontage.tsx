@@ -150,6 +150,8 @@ export function DocumentMontage({
   });
   const source = state.sources[0];
   const excerpts = source ? canonicalSourceExcerpts(state, source.id) : [];
+  // Clear the note text before graph labels lift from its measured name positions.
+  const attendanceTextOpacity = useTransform(progress, [0.31, 0.39], [1, 0]);
   const titleOpacity = useTransform(progress, [0, 0.35, 0.48], [1, 1, 0]);
   return (
     <article
@@ -180,35 +182,40 @@ export function DocumentMontage({
           paperProgress={paperProgress}
           reduced={reduced}
         >
-          <div className="landing-story-document-title">
-            <DocumentIcon kind="attendance" />
-            <h3>{copy.attendanceTitle}</h3>
-          </div>
-          <p className="landing-story-document-detail">{copy.excerpts}</p>
-          {excerpts.map((text) => (
-            <p key={text}>
-              {sourceEntitySpans(
-                text,
-                state.entities.map((item) => item.name),
-              ).map((part, index) => {
-                const entity = part.entity
-                  ? state.entities.find((item) => item.name === part.text)
-                  : undefined;
-                return entity ? (
-                  <span
-                    key={index}
-                    className="landing-story-source-name"
-                    data-entity-name={entity.name}
-                    data-source-entity-id={entity.id}
-                  >
-                    {part.text}
-                  </span>
-                ) : (
-                  part.text
-                );
-              })}
-            </p>
-          ))}
+          <motion.div
+            className="landing-story-attendance-text"
+            style={reduced ? undefined : { opacity: attendanceTextOpacity }}
+          >
+            <div className="landing-story-document-title">
+              <DocumentIcon kind="attendance" />
+              <h3>{copy.attendanceTitle}</h3>
+            </div>
+            <p className="landing-story-document-detail">{copy.excerpts}</p>
+            {excerpts.map((text) => (
+              <p key={text}>
+                {sourceEntitySpans(
+                  text,
+                  state.entities.map((item) => item.name),
+                ).map((part, index) => {
+                  const entity = part.entity
+                    ? state.entities.find((item) => item.name === part.text)
+                    : undefined;
+                  return entity ? (
+                    <span
+                      key={index}
+                      className="landing-story-source-name"
+                      data-entity-name={entity.name}
+                      data-source-entity-id={entity.id}
+                    >
+                      {part.text}
+                    </span>
+                  ) : (
+                    part.text
+                  );
+                })}
+              </p>
+            ))}
+          </motion.div>
         </DocumentSheet>
         <DocumentSheet
           kind="email"

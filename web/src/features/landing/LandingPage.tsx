@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useLocale } from "../../shared/locale";
 import { Icon } from "../../shared/Icon";
 import { PublicHeader } from "../../shared/public/PublicHeader";
-import { useLandingCopy } from "./copy";
+import { useLandingCopy, type EditorialPoint } from "./copy";
 import {
   getPublicExample,
   publicDestination,
@@ -34,8 +34,12 @@ function LandingContent() {
     return () => controller.abort();
   }, [attempt]);
   useEffect(() => {
-    document.title = `${copy.headline.replace("\n", " ")} | Private Client Graph`;
-  }, [copy.headline]);
+    const headline = copy.headline.replace("\n", locale === "en" ? " " : "");
+    document.title = `${headline} | Private Client Graph`;
+    document
+      .querySelector('meta[name="description"]')
+      ?.setAttribute("content", copy.intro);
+  }, [copy.headline, copy.intro, locale]);
   return (
     <div className="landing">
       <a className="landing-skip" href="#landing-main">
@@ -44,8 +48,10 @@ function LandingContent() {
       <PublicHeader />
       <main id="landing-main">
         <section className="landing-opening">
-          <h1>{copy.headline}</h1>
-          <div>
+          <div className="landing-headline">
+            <h1>{copy.headline}</h1>
+          </div>
+          <div className="landing-opening-copy">
             <p className="landing-intro">{copy.intro}</p>
             <a
               className="landing-action"
@@ -66,10 +72,8 @@ function LandingContent() {
           aria-labelledby="landing-handover-title"
         >
           <h2 id="landing-handover-title">{copy.handover}</h2>
-          <div>
-            <p>{copy.handoverRecords}</p>
-            <p>{copy.handoverContinuity}</p>
-          </div>
+          <p className="landing-handover-intro">{copy.handoverIntro}</p>
+          <EditorialPoints points={copy.challenges} />
         </section>
         <section
           id="explore-example"
@@ -97,44 +101,14 @@ function LandingContent() {
           )}
         </section>
         <section className="landing-acceptance">
-          <div>
-            <h2>{copy.acceptance}</h2>
+          <h2>{copy.benefitsTitle}</h2>
+          <EditorialPoints points={copy.benefits} />
+          <div className="landing-decision">
+            <h3>{copy.acceptance}</h3>
             <p>{copy.acceptanceBody}</p>
           </div>
-          <ul className="landing-benefits" role="list">
-            {copy.benefits.map(({ title, text }) => (
-              <li key={title}>
-                <h3>{title}</h3>
-                <p>{text}</p>
-              </li>
-            ))}
-          </ul>
         </section>
-        <section className="landing-research">
-          <h2>{copy.researchTitle}</h2>
-          <div>
-            <p>{copy.researchBody}</p>
-            <div className="landing-research-comparison">
-              <p>{copy.researchComparison}</p>
-              <dl>
-                {copy.researchFindings.map(({ label, change }) => (
-                  <div key={label}>
-                    <dt>{label}</dt>
-                    <dd>{change}</dd>
-                  </div>
-                ))}
-              </dl>
-              <p>{copy.researchNote}</p>
-            </div>
-            <a
-              className="landing-text-link"
-              href={publicDestination("/research-results")}
-            >
-              {copy.researchLink}
-              <Icon name="arrow" />
-            </a>
-          </div>
-        </section>
+        <ResearchSummary />
         <section className="landing-close">
           <h2>{copy.closing}</h2>
           <a className="landing-action" href={publicDestination("/app")}>
@@ -152,5 +126,52 @@ function LandingContent() {
         <a href={publicDestination("/research-results")}>{copy.research}</a>
       </footer>
     </div>
+  );
+}
+
+function EditorialPoints({ points }: { points: EditorialPoint[] }) {
+  return (
+    <ul className="landing-editorial-points" role="list">
+      {points.map(({ icon, title, text }) => (
+        <li key={title}>
+          <Icon name={icon} />
+          <div>
+            <h3>{title}</h3>
+            <p>{text}</p>
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ResearchSummary() {
+  const copy = useLandingCopy();
+  return (
+    <section className="landing-research">
+      <h2>{copy.researchTitle}</h2>
+      <div className="landing-research-intro">
+        <h3>{copy.researchMethod}</h3>
+        <p>{copy.researchBody}</p>
+      </div>
+      <dl className="landing-research-stats">
+        {copy.researchFindings.map(({ label, value, unit }) => (
+          <div key={label}>
+            <dt>{label}</dt>
+            <dd>
+              {value}
+              {unit && <> <span>{unit}</span></>}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      <p className="landing-research-comparison">
+        {copy.researchComparison} {copy.researchNote}
+      </p>
+      <a className="landing-action" href={publicDestination("/research-results")}>
+        {copy.researchLink}
+        <Icon name="arrow" />
+      </a>
+    </section>
   );
 }
