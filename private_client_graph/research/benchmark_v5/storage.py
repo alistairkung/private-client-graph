@@ -315,7 +315,9 @@ class Journal:
                       'provider_error': diagnostics}
             delay = rate_limit_retry_delay(diagnostics)
             # Tool-managed corrections have a tighter per-stage allowance.
-            if (slot == 'design' or packet.stage == 'reflect') and delay is not None:
+            initial_design = slot == 'design'
+            native_reflection = packet.stage == 'reflect' and self.limits.native_construction
+            if (initial_design or native_reflection) and delay is not None:
                 record['retry_not_before'] = observed_at + max(1, delay) + uniform(0, 1)
         except Exception as error:
             record = {'response': None, 'failure': type(error).__name__}
@@ -400,9 +402,7 @@ class Journal:
         if not grant_path.is_file():
             return
         grant = read_record(grant_path)
-        delegation = grant['plan']['spec'].get('overnight')
-        if ((coordinator / 'cancel.json').is_file()
-                or delegation and (Path(delegation['root']) / 'cancel.json').is_file()):
+        if (coordinator / 'cancel.json').is_file():
             raise BudgetExceeded('Study cancelled before Case retry dispatch')
         deadline = grant.get('dispatch_deadline')
         if deadline and time.time() >= datetime.fromisoformat(deadline).timestamp():
