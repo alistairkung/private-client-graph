@@ -156,7 +156,7 @@ def test_case_evidence_disclosure_follows_verified_turn_order_without_mtime(tmp_
     from private_client_graph.research.coordinator.rsi_publication import _used_private_observations
     from private_client_graph.research.coordinator.rsi_campaign_turn import research_turn_path
 
-    campaign = SimpleNamespace(journal=tmp_path)
+    campaign = SimpleNamespace(journal=tmp_path, policy={'live': {'campaign': {}}})
     replay = {'campaign': {'selections': [{'turns': 1}, {'turns': 1}]}}
     for cycle, evidence in enumerate(('comparison', 'case-v4_a0')):
         turn = research_turn_path(tmp_path, cycle, 0)

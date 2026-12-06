@@ -247,6 +247,8 @@ def _publication(campaign: Campaign, replay: dict, round_id: str, entry: dict, p
 
 
 def _used_private_observations(campaign: Campaign, replay: dict, cycle: int) -> bool:
+    if campaign.policy['live']['campaign'].get('continuation'):
+        return True
     for index, selection in enumerate(replay['campaign']['selections'][:cycle + 1]):
         for turn in range(selection['turns']):
             path = research_turn_path(campaign.journal, index, turn) / 'outcome.json'
