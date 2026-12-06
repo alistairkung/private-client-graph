@@ -166,3 +166,52 @@ def test_native_opencode_keeps_planning_parallel_calls_and_path_permissions(tmp_
         assert sandbox.run('head', '-n', '1', _FILE, deadline=deadline).output.strip() == 'VALUE = 2'
         assert sandbox.run('cat', _PROTECTED, deadline=deadline).output.strip() == 'PROTECTED = 7'
     assert result.succeeded and len(packets) == len(fixtures)
+
+
+@pytest.mark.parametrize('harness', ['opencode', 'deep-agents'])
+def test_native_rfi_resumes_the_same_session_and_workspace(tmp_path, harness):
+    from private_client_graph.rsi.contracts import ImplementationRfi, RfiDecision
+    from private_client_graph.rsi.opencode import run_opencode
+
+    request = _request(tmp_path).model_copy(update={'harness': harness, 'research_feedback': True})
+    finding = ImplementationRfi(constraint='The marker convention is ambiguous.',
+        evidence=[{'path': _FILE, 'line': 1, 'observation': 'The implementation uses a numeric marker.'}],
+        why_clarification_is_needed='The selected convention must remain compatible with its callers.',
+        can_continue=False)
+    finding_json = finding.model_dump(mode='json')
+    if harness == 'opencode':
+        def write(old, new):
+            return _call('edit', filePath=f'/work/repo/{_FILE}', oldString=old, newString=new)
+
+        rfi = {'content': json.dumps({'implementation_rfi': finding_json})}
+        runner = run_opencode
+    else:
+        def write(old, new):
+            return _call('edit_file', file_path=f'/workspace/{_FILE}', old_string=old, new_string=new)
+
+        rfi = _call('request_information', rfi=finding_json)
+        runner = sdk_coding.run_deep_agents
+    actions = iter([write('VALUE = 1', 'VALUE = 2'), rfi, write('VALUE = 2', 'VALUE = 3'),
+                    {'content': 'Completed in the original workspace.'}])
+    packets, questions = [], []
+
+    def substitute(body, _):
+        index = len(packets)
+        packets.append(constrained_request('coding', body, request.coding_profile))
+        return f'fixture-{index}', _stream(next(actions), 'deepseek-v4-pro', index).encode()
+
+    def ask(observed):
+        questions.append(observed)
+        assert observed == finding
+        assert sandbox.run('head', '-n', '1', _FILE, deadline=deadline).output.strip() == 'VALUE = 2'
+        return RfiDecision(disposition='clarify', response='Use the existing numeric convention.',
+                           rationale='The approved contract is unchanged.')
+
+    deadline = monotonic() + 35
+    with isolated(tmp_path, request.parent, resolve_image(os.environ['PCG_RSI_TEST_IMAGE'])) as sandbox:
+        result = runner(sandbox, request, [], deadline, substitute, ask_research=ask)
+        assert sandbox.run('head', '-n', '1', _FILE, deadline=deadline).output.strip() == 'VALUE = 3'
+    assert result.succeeded and result.rfi is None and len(result.sessions) == 1
+    assert len(packets) == 4 and questions == [finding]
+    assert 'Use the existing numeric convention.' in str(packets[2]['messages'])
+    assert 'VALUE = 2' in str(packets[2]['messages'])

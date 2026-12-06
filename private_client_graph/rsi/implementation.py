@@ -12,6 +12,7 @@ from private_client_graph.research.benchmark_v5.storage import JournalIntegrityE
 from .contracts import Disposition, ImplementationRequest, ImplementationResult
 from .git_store import seal, snapshot
 from .opencode import CodingRun, LiveCompletion, run_opencode
+from .rfi import AskResearch
 from .sandbox import OutputLimit, isolated, resolve_image
 from .scope import scope_problems
 
@@ -19,7 +20,8 @@ _RUNTIME_FILES = {'.python-version', 'pyproject.toml', 'uv.lock'}
 
 
 def implement(repository: Path, root: Path, image: str, request: ImplementationRequest,
-              fixtures: list[dict], *, live: LiveCompletion | None = None) -> ImplementationResult:
+              fixtures: list[dict], *, live: LiveCompletion | None = None,
+              ask_research: AskResearch | None = None) -> ImplementationResult:
     """Run the selected coding harness, then seal and test the isolated result."""
     if (live is None) != request.model.startswith('fixture/'):
         raise ValueError('The selected model requires its matching authorized transport')
@@ -33,7 +35,7 @@ def implement(repository: Path, root: Path, image: str, request: ImplementationR
     if live is None:
         write_json_once(receipts / 'fixture.json', fixtures)
     deadline = monotonic() + request.resources.seconds
-    coding, files, unsafe, limitations = _develop(repository, image, request, fixtures, deadline, live)
+    coding, files, unsafe, limitations = _develop(repository, image, request, fixtures, deadline, live, ask_research)
     commit, changes = seal(repository, request.parent, attempt, files)
     changed_paths = {change.path for change in changes}
     unpermitted = scope_problems(repository, request, commit, changes)
@@ -51,6 +53,8 @@ def implement(repository: Path, root: Path, image: str, request: ImplementationR
         disposition = 'infrastructure_failed'
     elif monotonic() >= deadline or any(row.timed_out or row.exit_code in (124, 137) for row in coding.commands):
         disposition = 'timed_out'
+    elif coding.rfi is not None:
+        disposition = 'specification_unresolved'
     elif not coding.succeeded or any(not row['permitted'] for row in coding.requests):
         disposition = 'harness_failed'
     elif request.coding_profile is not None and not changes:
@@ -71,7 +75,7 @@ def implement(repository: Path, root: Path, image: str, request: ImplementationR
         'commands': [row.model_dump(mode='json') for row in coding.commands], 'requests': coding.requests})
     usage = tuple(event['part'] for event in coding.events if event.get('type') == 'step_finish')
     result = ImplementationResult(parent=request.parent, candidate=commit, attempt=attempt, disposition=disposition,
-                                  summary=coding.summary, blocker=coding.blocker, changed_files=changes,
+                                  summary=coding.summary, blocker=coding.blocker, rfi=coding.rfi, changed_files=changes,
                                   tests=tests, image=image[7:],
                                   events=tuple(coding.events), sessions=tuple(coding.sessions),
                                   limitations=tuple(limitations), harness_usage=usage,
@@ -92,7 +96,7 @@ def private_root(root: Path) -> Path:
 
 
 def _develop(repository: Path, image: str, request: ImplementationRequest,
-             fixtures: list[dict], deadline: float, live: LiveCompletion | None
+             fixtures: list[dict], deadline: float, live: LiveCompletion | None, ask_research: AskResearch | None
              ) -> tuple[CodingRun, dict[str, tuple[str, bytes]] | None, tuple[str, ...], list[str]]:
     coding = CodingRun([], [], [], [])
     files = None
@@ -101,12 +105,13 @@ def _develop(repository: Path, image: str, request: ImplementationRequest,
     try:
         with isolated(repository, request.parent, image) as sandbox:
             try:
+                feedback = {'ask_research': ask_research} if ask_research is not None else {}
                 if request.harness == 'deep-agents':
                     from .sdk_coding import run_deep_agents
 
-                    coding = run_deep_agents(sandbox, request, fixtures, deadline, live)
+                    coding = run_deep_agents(sandbox, request, fixtures, deadline, live, **feedback)
                 else:
-                    coding = run_opencode(sandbox, request, fixtures, deadline, live)
+                    coding = run_opencode(sandbox, request, fixtures, deadline, live, **feedback)
             except JournalIntegrityError:
                 raise
             except (OSError, ValueError, OutputLimit) as error:

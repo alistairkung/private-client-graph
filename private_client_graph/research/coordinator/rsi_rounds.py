@@ -19,7 +19,7 @@ from private_client_graph.research.benchmark_v5.snapshot import Snapshot, load_c
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, put_record, read_record
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.research.semantic_evidence.assessment import Judge
-from private_client_graph.rsi.contracts import OWNER_LIMITED_PROFILES, ImplementationRequest, Resources
+from private_client_graph.rsi.contracts import OWNER_LIMITED_PROFILES, CodingResources, ImplementationRequest
 from private_client_graph.rsi.execution import Admission, Completion, Observation, execute
 from private_client_graph.rsi.git_store import git
 from private_client_graph.rsi.test_authority import TestAuthority
@@ -182,8 +182,9 @@ def prepare_implementation(directory: Path, policy: RsiStudyPolicy, plan: RoundP
         request = ImplementationRequest(parent=parent, intervention=intervention.specification,
             allowed_paths=retry.allowed_paths if retry else (),
             acceptance=intervention.acceptance, model='rsi/deepseek-v4-pro',
-            resources=Resources(seconds=policy.implementation_seconds, substituted_calls=0),
+            resources=CodingResources(seconds=policy.implementation_seconds, substituted_calls=0),
             harness=policy.coding_harness,
+            research_feedback=bool(policy.live and policy.live.campaign and policy.live.campaign.research_feedback),
             coding_profile=policy.coding_profile,
             coding_request_limit=policy.implementation_attempts if policy.coding_profile in OWNER_LIMITED_PROFILES else None,
             recovery_feedback=read_record(round_dir / 'coding-recovery.json')['feedback'] if recovery else None,
@@ -213,6 +214,7 @@ def verify_intervention_grant(path: Path, policy: RsiStudyPolicy, plan: RoundPla
             or grant.request.coding_profile != policy.coding_profile or grant.request.harness != policy.coding_harness
             or grant.request.allowed_paths != allowed_paths or grant.request.edit_scope != edit_scope
             or grant.request.recovery_feedback != feedback
+            or grant.request.research_feedback != bool(policy.live and policy.live.campaign and policy.live.campaign.research_feedback)
             or authority is None or authority.baseline != policy.baseline
             or authority.baseline_tree != policy.baseline_tree or authority.regression_tests != policy.regression_tests
             or authority.acceptance == 'retry_pilot'

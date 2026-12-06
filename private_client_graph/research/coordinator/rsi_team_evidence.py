@@ -112,6 +112,7 @@ def visible_handles(team: 'TeamState', history: dict) -> set[str]:
     shown = {'comparison'} if 'campaign' in history else {'comparison', 'candidate-patch'}
     visible = {*shown, *inherited_cases, *team.evidence, *handoff_handles(team.analysis)}
     visible.update(f'round-{key}' for key in history['rounds'] if key != history['completed_round'])
+    visible.update(f'rfi-{key}' for key in history.get('implementation_rfis', {}))
     if team.phase == 'analysis':
         visible.update(f'case-{key}' for key in history['cases'])
     if team.phase == 'selection' and team.design:

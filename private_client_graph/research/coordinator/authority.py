@@ -127,6 +127,10 @@ class StudySpec(Contract):
             or self.rsi_study or self.rsi_recorded or self.rsi_implementation or self.rsi_runner == 'langgraph'
         ):
             raise ValueError('The ARH LangGraph runner requires a standalone precommitment or retained execution grant')
+        policy = self.rsi_study
+        if policy and policy.live and policy.live.campaign and policy.live.campaign.research_feedback:
+            if self.rsi_runner != 'langgraph' or policy.coding_profile != 'native-v1':
+                raise ValueError('Implementation RFIs require a native-v1 LangGraph campaign')
         if self.rsi_study and self.rsi_study.coding_harness == 'deep-agents' and self.rsi_runner != 'langgraph':
             raise ValueError('Deep Agents research requires the LangGraph runner')
         if self.coding_only_root and (self.rsi_implementation is None or self.rsi_study or self.rsi_recorded

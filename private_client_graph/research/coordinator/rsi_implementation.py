@@ -19,7 +19,7 @@ from private_client_graph.research.live_accounting import (
 from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.rsi.coding_progress import EnforcedCodingProgress
-from private_client_graph.rsi.contracts import CodingProfile, Digest, ImplementationRequest, ImplementationResult
+from private_client_graph.rsi.contracts import CodingProfile, Digest, ImplementationRequest, ImplementationResult, ImplementationRfi, RfiDecision
 from private_client_graph.rsi.deepseek_relay import DeepSeekRelay, constrained_request, response_usage
 from private_client_graph.rsi.execution import Admission
 from private_client_graph.rsi.git_store import _changes, git
@@ -35,6 +35,9 @@ from .authority import (
     REPOSITORY, RSI_IMPLEMENTATION, Budget, ProviderLimits, StudyPlan, implementation_budget, open_grant, reserve_capacity, settle_capacity,
 )
 from .rsi_contracts import ImplementationAdmission, Intervention, RsiImplementationGrant, RsiImplementationOutcome
+
+
+RfiHandler = Callable[[ImplementationRfi, str], RfiDecision | None]
 
 
 @dataclass(frozen=True, repr=False)
@@ -88,13 +91,14 @@ def implementation_job(directory: Path, plan: StudyPlan, key: str = RSI_IMPLEMEN
 def dispatch_implementation(root: Path, directory: Path, plan: StudyPlan, transport: ImplementationTransport,
                             *, protected: Budget, check_dispatch: Callable[[], None],
                             key: str = RSI_IMPLEMENTATION,
-                            protected_providers: ProviderLimits | None = None) -> RsiImplementationOutcome:
+                            protected_providers: ProviderLimits | None = None,
+                            research_feedback: RfiHandler | None = None) -> RsiImplementationOutcome:
     job = implementation_job(directory, plan, key)
     with locked(directory / '.rsi-implementation.lock'):
         if (job.path / 'result.json').exists():
             return verify_implementation(root, directory, plan, key=key)
         if not (job.path / 'request.json').exists():
-            _launch(root, job, transport, protected, check_dispatch, protected_providers)
+            _launch(root, job, transport, protected, check_dispatch, protected_providers, research_feedback)
         return _settle(root, job)
 
 
@@ -188,7 +192,7 @@ def _coding_progress_status(job: ImplementationJob, attempts: list[dict]) -> dic
 
 def _launch(root: Path, job: ImplementationJob, transport: ImplementationTransport,
             protected: Budget, check_dispatch: Callable[[], None],
-            protected_providers: ProviderLimits | None) -> None:
+            protected_providers: ProviderLimits | None, research_feedback: RfiHandler | None) -> None:
     check_dispatch()
     if (job.directory / 'terminal.json').exists():
         raise ValueError('This RSI implementation can no longer be dispatched')
@@ -205,13 +209,22 @@ def _launch(root: Path, job: ImplementationJob, transport: ImplementationTranspo
                          _ImplementationLedger(root, job.path, authorization, check_dispatch, grant.request.coding_profile))
     put_record(job.path / 'request.json', job.request_record)
 
+    latest_attempt: str | None = None
+
     def complete(body: dict, deadline: float) -> tuple[str, bytes]:
+        nonlocal latest_attempt
         reply = relay.send('coding', body, deadline=deadline)
+        latest_attempt = reply.attempt
         return reply.attempt, reply.payload
+
+    def ask(rfi: ImplementationRfi) -> RfiDecision | None:
+        if latest_attempt is None or research_feedback is None:
+            raise JournalIntegrityError('An implementation RFI requires a settled coding response')
+        return research_feedback(rfi, latest_attempt)
 
     check_dispatch()
     result = implement(grant.repository, job.path / 'implementation', f'sha256:{grant.image}', grant.request, [],
-                       live=complete)
+                       live=complete, ask_research=ask if research_feedback is not None else None)
     _retain_seal(job, result)
 
 
@@ -394,7 +407,7 @@ def _verified_seal(grant: RsiImplementationGrant, job: Path, completed: dict[str
         commitment=value_digest([request, outcome.model_dump(mode='json'), trusted_tests]),
         candidate=candidate, parent=outcome.parent, tree=target.tree, disposition=disposition,
         development_disposition=outcome.disposition, trusted_tests=trusted_tests,
-        context_feedback=_context_feedback(grant, exchanges), blocker=outcome.blocker,
+        context_feedback=_context_feedback(grant, exchanges), blocker=outcome.blocker, rfi=outcome.rfi,
     )
 
 
