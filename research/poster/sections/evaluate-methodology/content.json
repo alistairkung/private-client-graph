@@ -1,0 +1,32 @@
+{
+  "page_mm": [793, 239],
+  "title": "Evaluate & Improve",
+  "subtitle": "Human-led evaluation-driven development",
+  "proof": {
+    "heading": "Beyond graph correctness",
+    "text": "Graph F1 credits a correct edge regardless of its documentary Evidence. Evidence-Adjusted F1 penalizes incomplete proof.",
+    "caption": "Benchmark v4 · Condition B1 · Illustrative attachments for one correctly recovered edge",
+    "file": "multi-source-proof.svg",
+    "alt": "Two B1 Source excerpts joined by DP-7316 prove that Kellan Hugh Sorrel is Leonie Tess Rindle’s parent. Missing and partial evidence both incur one incomplete-proof count; full evidence incurs none. Evidence-Adjusted F1 equals twice TP divided by twice TP plus FP plus FN plus alpha times U, where alpha is 71 divided by 113."
+  },
+  "qualification": {
+    "heading": "Constructing trustworthy ground truth",
+    "text": "V4 used two blind readings with documentary reconciliation. The later Benchmark v5 design adds a five-seat vote before independent Evidence adjudication.",
+    "caption": "Benchmark v5 · Five-seat development profile · Deterministic admission follows adjudication",
+    "file": "multi-agent-case-generation.svg",
+    "alt": "Benchmark v5 development profile. Matter Designer, Source Authors, frozen Sources, five parallel blind reviewers, at least three affirmative votes per relationship, independent Evidence Adjudicator and qualified ground truth.",
+    "key": "multi-agent-case-generation-key.svg",
+    "key_alt": "Agent key for Matter Designer, Source Authors, Blind Reviewers and Evidence Adjudicator. The panel uses Parallelization and the workflow uses Multi-Agent Collaboration."
+  },
+  "population": {
+    "heading": "Benchmark v4 population",
+    "file": "benchmark-population.svg",
+    "alt": "The qualified development cohort has 19 independent histories, 34 qualified Conditions, 113 expected relationship instances, 71 formal proof targets and 30 Multi-Source targets. Matched arms A and B reuse the same frozen roster. The 65-Source U8 challenge is separate from formal proof scoring."
+  },
+  "method": {
+    "heading": "Our evaluation-driven research process",
+    "caption": "Matched comparisons use a frozen benchmark and reuse upstream outputs where required. Reflection informs later coverage. We measure Graph and Evidence quality, cost and latency.",
+    "file": "methodology-loop.svg",
+    "alt": "Researchers define success, build the evaluation and run a baseline, implement an architectural intervention, and compare with control. Reflection feeds later interventions and targeted adversarial tests for future versions."
+  }
+}

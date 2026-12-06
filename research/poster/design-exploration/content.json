@@ -1,0 +1,163 @@
+{
+  "title": "Private Client Graph",
+  "subtitle": "Evidence-grounded relationship extraction for private-client advisory",
+  "byline": "[Author names]  ·  [Institution]",
+  "course": "FTEC5660 · Research poster",
+  "status": "Design exploration · Draft copy",
+  "abstract": "Private-client advisers need to trace family and trust relationships back to the documents that support them. PCG links proposed relationships to exact Source passages, keeping professional review explicit.",
+  "findings": {
+    "title": "Headline findings",
+    "items": [
+      {
+        "value": "70.4%",
+        "title": "Proof Completion",
+        "context": "Full-context Hybrid versus 48.6% for the Hackathon Baseline."
+      },
+      {
+        "value": "≈13%",
+        "title": "Fewer reconciliation input tokens",
+        "context": "Dense RAG and lexical–dense fusion versus full-context Hybrid."
+      },
+      {
+        "value": "15 of 87",
+        "title": "Exact U8 citation matches",
+        "context": "Revised Dense versus 6 of 87 for Standard on one synthetic Matter."
+      }
+    ]
+  },
+  "sections": {
+    "motivation": {
+      "title": "From Sources to review",
+      "text": "Advisers inspect a proposed graph beside the exact passages that support it before accepting a Matter Proposal.",
+      "images": [
+        {
+          "src": "../../../docs/artifacts/ui-consolidation/practitioner-evidence-desktop.png",
+          "alt": "PCG practitioner workspace showing the synthetic Evergreen graph next to highlighted Source Evidence.",
+          "caption": "Practitioner workspace with synthetic Evergreen Sources."
+        }
+      ]
+    },
+    "architecture": {
+      "title": "From Hackathon Baseline to Dense RAG",
+      "images": [
+        {
+          "src": "../diagrams/architecture/pcg-architecture.svg",
+          "alt": "Unified PCG architecture showing single-pass extraction and Dense RAG with independent collection agents and Hybrid Reconciliation.",
+          "caption": "Parallelization and Multi-Agent Collaboration support Discovery. Knowledge Retrieval adds documentary context for Reconciliation."
+        }
+      ]
+    },
+    "method": {
+      "title": "Human-directed evaluation-driven development",
+      "images": [
+        {
+          "src": "../diagrams/methodology/methodology-loop.svg",
+          "alt": "Human-directed evaluation-driven loop from objectives and the qualified benchmark through architecture comparison, Reflection and adversarial testing.",
+          "caption": "Researchers use Reflection to design adversarial tests and decide which intervention to evaluate next."
+        }
+      ]
+    },
+    "population": {
+      "title": "Benchmark v4 population",
+      "images": [
+        {
+          "src": "../diagrams/methodology/benchmark-population.svg",
+          "alt": "Benchmark v4 population with independent histories, Conditions, expected relationships, proof targets, multi-Source targets, and matched arms.",
+          "caption": "The matched arms reuse the same development Conditions. U8 is a separate challenge Matter."
+        }
+      ]
+    },
+    "proof": {
+      "title": "A correct edge still needs proof",
+      "images": [
+        {
+          "src": "../diagrams/methodology/multi-source-proof.svg",
+          "alt": "Verified Benchmark v4 parentage example showing no Evidence, partial proof, complete proof and the Evidence-Adjusted F1 equation.",
+          "caption": "Benchmark v4, Condition B1. Complete proof links the two Sources."
+        }
+      ]
+    },
+    "cases": {
+      "title": "Independent qualification",
+      "images": [
+        {
+          "src": "../diagrams/methodology/multi-agent-case-generation.svg",
+          "alt": "Benchmark v5 Case generation, blind panel, majority vote and Evidence Adjudication."
+        },
+        {
+          "src": "../diagrams/methodology/multi-agent-case-generation-key.svg",
+          "alt": "Key for the Benchmark v5 Case generation agent icons."
+        }
+      ]
+    },
+    "quality": {
+      "title": "Graph quality and documentary proof",
+      "text": "Hybrid improved Proof Completion. The Baseline led delivered Graph F1.",
+      "images": [
+        {
+          "src": "../quantitative/collaboration/decomposition.svg",
+          "alt": "Matched architecture-family chart comparing delivered Graph F1, Evidence-Adjusted F1 and Proof Completion.",
+          "caption": "Benchmark v4. Quality means give equal weight to the two matched arms."
+        }
+      ]
+    },
+    "operations": {
+      "title": "Cost and latency",
+      "images": [
+        {
+          "src": "../quantitative/retrieval/reconciliation_savings.svg",
+          "alt": "Matched reconciliation input-token savings and modelled cached and uncached provider cost."
+        },
+        {
+          "src": "../quantitative/retrieval/local_and_pipeline_clock.svg",
+          "alt": "Measured local retrieval time and reconstructed graph pipeline duration."
+        }
+      ],
+      "textAfter": "Reconciliation cost uses reference tariffs and retained usage. Pipeline duration is reconstructed from historical stages."
+    },
+    "u8": {
+      "title": "Live validation on the 65-Source U8 Matter",
+      "images": [
+        {
+          "src": "../quantitative/live-u8/citation_and_elapsed.svg",
+          "alt": "Observed U8 comparison of exact citation matches and time to private result for Standard and revised Dense RAG.",
+          "caption": "Both arms recovered all six reference relationships in the revised packet. Original Dense failed before graph delivery. Practitioner review remains unmeasured."
+        }
+      ]
+    },
+    "authoring": {
+      "title": "Autonomous Benchmark Authoring",
+      "images": [
+        {
+          "src": "../diagrams/methodology/autonomous-benchmark-authoring.svg",
+          "alt": "Goal-driven Benchmark Authoring harness, independent qualification and coverage feedback.",
+          "caption": "Two of 16 commissioned Cases were admitted across nine development cohorts. Both admissions came from standalone runs."
+        }
+      ]
+    },
+    "rsi": {
+      "title": "Recursive Self-Improvement",
+      "images": [
+        {
+          "src": "../diagrams/methodology/autonomous-architecture-research.svg",
+          "alt": "RSI research team, isolated development and evaluation harnesses with experimental feedback.",
+          "caption": "Agents direct the experiments within a human-defined mandate. The retained paired comparison refuted the intervention."
+        }
+      ]
+    },
+    "future": {
+      "title": "Shared evaluation, separate research loops",
+      "text": "Proposed future state. Authoring addresses gaps in evaluation coverage. RSI proposes architecture changes. Protected Evaluation compares candidates on frozen snapshots, with independent human approval for improvements.",
+      "images": [
+        {
+          "src": "../diagrams/methodology/integrated-future-state.svg",
+          "alt": "Proposed cooperation between Autonomous Benchmark Authoring and RSI through protected Canonical Evaluation and independent human approval."
+        }
+      ]
+    }
+  },
+  "comparison": {
+    "title": "From human-directed evaluation to recursive self-improvement",
+    "context": "Both loops compare architectures on a frozen benchmark."
+  }
+}

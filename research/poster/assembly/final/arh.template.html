@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>III — Autonomous Research Harness</title>
+<link rel="stylesheet" href="../../design-exploration/tokens.css">
+<link rel="stylesheet" href="layout.css">
+<style>
+@page { size: 793mm 45mm; margin: 0; }
+:root { --proof-height: 45mm; }
+.authoring h1 { margin-block-end: .4mm; }
+.authoring header h2 { font-size: 18pt; margin-block-end: .2mm; }
+.authoring header p { line-height: 1.08; }
+.authoring section p { margin-block-start: .5mm; }
+.authoring .study-outcomes h2 { font-size: 18pt; }
+.authoring .study-outcomes strong { color: var(--forest); }
+.authoring .graph-result { display: flex; align-items: baseline; gap: 2mm; }
+.authoring .graph-gain { font-size: 28pt; line-height: 1; letter-spacing: -.025em; }
+</style>
+</head>
+<body>
+<main class="authoring">
+  <header data-region="Research hypothesis">
+    <h1>Autonomous Research Harness (ARH)</h1>
+    <h2>Agent-generated hypothesis</h2>
+    <p>Reflection may be particularly effective at removing false relationships arising from misleading documentary references.</p>
+  </header>
+  <figure data-region="Research loop">
+    <img src="../../assembly/final/authoring.svg"
+         alt="The owner sets the mandate. The Research Coordinator commissions multi-agent Case Generation with Independent Qualification, followed by Paired Evaluation. Reflection feeds back to the Coordinator.">
+  </figure>
+  <section class="study-outcomes" data-region="Completed live study">
+    <h2>Completed live study</h2>
+    <p class="graph-result"><strong class="graph-gain">$gain pp</strong><span>Graph F1 · <strong>Both verdicts $verdict</strong></span></p>
+    <p><strong>$parent_f1 → $reflector_f1</strong> · $false_positives_removed false positives removed · $supported_edges_removed supported edges removed</p>
+    <p><strong>$qualified_histories</strong> independently qualified histories · <strong>$formal_evidence_targets</strong> formal Evidence targets</p>
+    <p>Only $scored_histories_per_arm/$qualified_histories histories scored. Controls had zero pruning opportunities.</p>
+  </section>
+</main>
+</body>
+</html>

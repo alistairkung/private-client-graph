@@ -1,0 +1,77 @@
+{
+  "page": [841, 1189],
+  "concepts": {
+    "research-led": {
+      "title": "Results-led broadside",
+      "regions": {
+        "masthead": [26, 24, 789, 114],
+        "findings": [26, 148, 789, 69],
+        "quality": [26, 231, 406, 228],
+        "operations": [451, 231, 364, 228],
+        "comparison": [26, 467, 789, 20],
+        "method": [26, 489, 406, 134],
+        "rsi": [451, 489, 364, 140],
+        "proof": [26, 636, 284, 171],
+        "population": [329, 636, 247, 171],
+        "cases": [595, 636, 220, 171],
+        "motivation": [26, 821, 295, 153],
+        "u8": [340, 821, 475, 153],
+        "architecture": [26, 988, 240, 170],
+        "authoring": [285, 988, 245, 170],
+        "future": [549, 988, 266, 170],
+        "footer": [26, 1169, 789, 10]
+      },
+      "imageHeights": {
+        "quality": [161],
+        "operations": [86, 97],
+        "architecture": [68],
+        "method": [101],
+        "proof": [136],
+        "population": [61],
+        "cases": [132, 132],
+        "motivation": [94],
+        "u8": [106],
+        "authoring": [89],
+        "rsi": [101],
+        "future": [78]
+      }
+    },
+    "flow-led": {
+      "title": "Flow-led research narrative",
+      "content": "flow-content.json",
+      "regions": {
+        "masthead": [24, 18, 793, 90],
+        "findings": [24, 115, 793, 62],
+        "build": [24, 187, 793, 23],
+        "architecture": [24, 213, 793, 156],
+        "evaluate": [24, 375, 793, 23],
+        "method": [24, 403, 321, 107],
+        "proof": [363, 403, 245, 107],
+        "cases": [626, 403, 191, 107],
+        "results": [24, 520, 793, 21],
+        "quality": [24, 547, 430, 229],
+        "cost": [474, 547, 343, 158],
+        "latency": [474, 711, 343, 154],
+        "u8": [24, 783, 430, 82],
+        "automate": [24, 875, 793, 23],
+        "bottlenecks": [24, 903, 793, 37],
+        "authoring": [24, 943, 350, 142],
+        "rsi": [394, 943, 423, 142],
+        "future": [24, 1094, 793, 75],
+        "footer": [24, 1174, 793, 9]
+      },
+      "imageHeights": {
+        "architecture": [143],
+        "method": [64],
+        "proof": [70],
+        "cases": [76, 76],
+        "quality": [189],
+        "cost": [143],
+        "latency": [140],
+        "authoring": [93],
+        "rsi": [102],
+        "future": [64]
+      }
+    }
+  }
+}

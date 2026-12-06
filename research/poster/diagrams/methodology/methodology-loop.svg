@@ -1,0 +1,66 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 136 1200 399" width="1200" height="399" role="img" aria-labelledby="figure-title figure-description">
+  <title id="figure-title">How we improve evidence-grounded graphs</title>
+  <desc id="figure-description">Human-directed eval-driven development. Researchers define success, qualify and freeze the benchmark, and run a baseline before changing the architecture. They compare the candidate with its control on the same benchmark and reflect on the result. They turn adversarial hypotheses into targeted evaluations for later benchmark versions.</desc>
+  <rect y="136" width="1200" height="399" fill="#ffffff" />
+  <defs>
+    <marker id="flow-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#465b70" />
+    </marker>
+    <marker id="benchmark-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#295b98" />
+    </marker>
+    <marker id="architecture-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#5f4788" />
+    </marker>
+    <marker id="evidence-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#0c5f59" />
+    </marker>
+  </defs>
+  <g id="evaluation-driven-sequence">
+    <rect x="48" y="152" width="261" height="131" rx="14" fill="#eff5fc" />
+    <text x="64" y="186" font-family="Arial, Liberation Sans, sans-serif" font-size="23" font-weight="700" fill="#295b98" text-anchor="start">Define success</text>
+    <text x="64" y="220" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="400" fill="#465b70" text-anchor="start">Accurate relationships</text>
+    <text x="64" y="245" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="400" fill="#465b70" text-anchor="start">Sufficient documentary proof</text>
+    <rect x="329" y="152" width="261" height="131" rx="14" fill="#eff5fc" />
+    <text x="345" y="186" font-family="Arial, Liberation Sans, sans-serif" font-size="23" font-weight="700" fill="#295b98" text-anchor="start">Build the evaluation</text>
+    <text x="345" y="220" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="400" fill="#465b70" text-anchor="start">Independently qualify Cases</text>
+    <text x="345" y="245" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="400" fill="#465b70" text-anchor="start">Freeze the benchmark</text>
+    <text x="345" y="270" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="400" fill="#465b70" text-anchor="start">Run the baseline</text>
+    <rect x="610" y="152" width="261" height="131" rx="14" fill="#f4f0f9" />
+    <text x="626" y="186" font-family="Arial, Liberation Sans, sans-serif" font-size="23" font-weight="700" fill="#5f4788" text-anchor="start">Change architecture</text>
+    <text x="626" y="220" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="400" fill="#465b70" text-anchor="start">Plan and implement</text>
+    <text x="626" y="245" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="400" fill="#465b70" text-anchor="start">one candidate</text>
+    <rect x="891" y="152" width="261" height="131" rx="14" fill="#0c5f59" />
+    <text x="907" y="186" font-family="Arial, Liberation Sans, sans-serif" font-size="23" font-weight="700" fill="#ffffff" text-anchor="start">Compare with control</text>
+    <text x="907" y="220" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="400" fill="#ffffff" text-anchor="start">Graph and Evidence quality</text>
+    <text x="907" y="245" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="400" fill="#ffffff" text-anchor="start">Cost and latency</text>
+    <path d="M309 221 H329" fill="none" stroke="#465b70" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#flow-arrow)" />
+    <path d="M590 221 H610" fill="none" stroke="#465b70" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#flow-arrow)" />
+    <path d="M871 221 H891" fill="none" stroke="#465b70" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#flow-arrow)" />
+  </g>
+  <g id="adversarial-testing">
+    <rect x="423" y="335" width="552" height="110" rx="15" fill="none" stroke="#295b98" stroke-width="2.5" stroke-dasharray="1 6" stroke-linecap="round" />
+    <rect x="492" y="320" width="192" height="29" rx="0" fill="#ffffff" />
+    <text x="504" y="342" font-family="Arial, Liberation Sans, sans-serif" font-size="20" font-weight="700" fill="#295b98" text-anchor="start">Adversarial testing</text>
+    <g id="targeted-evals">
+      <rect x="442" y="354" width="182" height="74" rx="14" fill="#eff5fc" />
+      <text x="533" y="386" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="700" fill="#295b98" text-anchor="middle">Build targeted evals</text>
+      <text x="533" y="410" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="400" fill="#465b70" text-anchor="middle">For a later version</text>
+    </g>
+    <g id="reflection">
+      <rect x="645" y="354" width="310" height="74" rx="14" fill="#edf7f3" stroke="#0c5f59" stroke-width="1.5" />
+      <text x="800" y="385" font-family="Arial, Liberation Sans, sans-serif" font-size="29" font-weight="700" fill="#0c5f59" text-anchor="middle">Reflection</text>
+      <text x="800" y="411" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="400" fill="#465b70" text-anchor="middle">Form adversarial hypotheses</text>
+    </g>
+    <path d="M645 391 H624" fill="none" stroke="#295b98" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#benchmark-arrow)" />
+  </g>
+  <g id="comparison-feedback">
+    <path d="M1022 283 V372 Q1022 391 1003 391 H955" fill="none" stroke="#0c5f59" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#evidence-arrow)" />
+    <path d="M742 354 V283" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#architecture-arrow)" />
+    <path d="M475 354 V283" fill="none" stroke="#295b98" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#benchmark-arrow)" />
+    <text x="765" y="321" font-family="Arial, Liberation Sans, sans-serif" font-size="19" font-weight="700" fill="#5f4788" text-anchor="start">Next intervention</text>
+  </g>
+  <text x="600" y="479" font-family="Arial, Liberation Sans, sans-serif" font-size="25" font-weight="700" fill="#0c5f59" text-anchor="middle">Evaluator–optimizer at research scale</text>
+  <text x="600" y="510" font-family="Arial, Liberation Sans, sans-serif" font-size="22" font-weight="400" fill="#465b70" text-anchor="middle">Each matched comparison uses the same frozen benchmark.</text>
+</svg>

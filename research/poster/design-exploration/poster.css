@@ -1,0 +1,285 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { font: 400 var(--body-size)/var(--body-leading) var(--font); color: var(--ink); }
+h1, h2, h3, p, figure { margin: 0; }
+h1, h2, h3, strong, dt { font-weight: 600; }
+
+.poster {
+  position: relative;
+  width: var(--page-width);
+  height: var(--page-height);
+  background: var(--paper);
+  isolation: isolate;
+}
+
+.region {
+  position: absolute;
+  inset: var(--y) auto auto var(--x);
+  width: var(--w);
+  height: var(--h);
+}
+
+.masthead {
+  display: grid;
+  grid-template-columns: 2.05fr 1fr;
+  align-content: center;
+  align-items: end;
+  column-gap: 20mm;
+  border-block-start: 1.8mm solid var(--forest);
+  padding-block: var(--space-m);
+}
+
+.course {
+  margin-block-end: var(--space-m);
+  color: var(--action);
+  font-size: 19pt;
+  font-weight: 600;
+}
+
+.masthead h1 {
+  color: var(--forest);
+  font-size: var(--title-size);
+  letter-spacing: -.04em;
+  line-height: .99;
+}
+
+.subtitle {
+  max-width: 1050pt;
+  margin-block-start: var(--space-s);
+  font-size: var(--subtitle-size);
+  letter-spacing: -.02em;
+  line-height: 1.12;
+}
+
+.byline {
+  margin-block-start: var(--space-m);
+  color: var(--muted);
+  font-size: 20pt;
+}
+
+.abstract {
+  padding-inline-start: var(--space-m);
+  border-inline-start: .35mm solid var(--rule);
+  font-size: 27pt;
+  line-height: 1.29;
+}
+
+.findings { padding: 6mm 11mm; background: var(--forest); color: var(--chalk); }
+.findings h2 { font-size: 20pt; letter-spacing: -.01em; }
+.findings dl {
+  display: grid;
+  grid-template-columns: .98fr 1.05fr 1fr;
+  gap: 10mm;
+  margin: 2mm 0 0;
+}
+.findings dt { line-height: 1.04; }
+.findings .value {
+  display: inline-block;
+  margin-inline-end: 3mm;
+  color: var(--evidence);
+  font-size: var(--stat-size);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.035em;
+}
+.findings .finding-label { display: block; margin-block-start: 1.3mm; font-size: 23pt; }
+.findings dd {
+  max-width: 48ch;
+  margin: 2mm 0 0;
+  color: var(--soft-chalk);
+  font-size: 19pt;
+  line-height: 1.18;
+}
+.findings dl > div + div { border-inline-start: .25mm solid #729183; padding-inline-start: 10mm; }
+
+.story-region {
+  border-block-start: .38mm solid var(--rule);
+  padding-block-start: var(--space-s);
+}
+
+.story-region :is(h2, h3) {
+  color: var(--forest);
+  font-size: var(--section-size);
+  line-height: 1.045;
+  letter-spacing: -.029em;
+}
+
+.story-region .intro {
+  margin-block-start: var(--space-xs);
+  max-width: 74ch;
+}
+
+.story-region .figures { margin-block-start: var(--space-s); }
+.story-region img {
+  display: block;
+  width: 100%;
+  height: var(--image-height);
+  object-fit: contain;
+  object-position: left center;
+}
+
+figcaption, .closing {
+  margin-block-start: var(--space-xs);
+  color: var(--muted);
+  font-size: var(--caption-size);
+  line-height: var(--caption-leading);
+}
+
+.operations .figures { display: grid; gap: var(--space-xs); }
+.cases .figures { display: grid; grid-template-columns: 1fr 1.17fr; gap: 3mm; align-items: start; }
+.cases h2, .population h2, .authoring h2, .rsi h2, .future h2 { font-size: 29pt; }
+.quality .intro, .motivation .intro { font-size: 23pt; }
+
+.comparison {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8mm;
+  color: var(--forest);
+}
+
+.comparison h2 { font-size: 34pt; line-height: 1.1; letter-spacing: -.03em; }
+.comparison p { color: var(--muted); font-size: 19pt; }
+.research-led .method h2, .research-led .rsi h2 { font-size: 29pt; }
+
+.future {
+  background: var(--chalk);
+  border-block-start-color: var(--action);
+  padding: 6mm;
+}
+
+.future .intro { font-size: 22pt; }
+.future img { margin-inline: auto; }
+
+.flow-led .masthead {
+  background: var(--forest);
+  border: 0;
+  color: var(--chalk);
+  padding-inline: 13mm;
+  grid-template-columns: 2.12fr 1fr;
+}
+
+.flow-led .masthead h1 { color: var(--chalk); font-size: 107pt; }
+.flow-led .masthead .course, .flow-led .masthead .byline { color: var(--soft-chalk); }
+.flow-led .masthead .course { margin-block-end: 3mm; }
+.flow-led .masthead .subtitle { font-size: 32pt; }
+.flow-led .masthead .byline { margin-block-start: 3mm; }
+.flow-led .masthead .abstract { border-color: #729183; font-size: 23pt; }
+
+.flow-led .findings {
+  padding-block: 4mm;
+  background: var(--frame);
+  color: var(--forest);
+}
+
+.flow-led .findings .value { color: var(--forest); font-size: 64pt; }
+.flow-led .findings dd { max-width: none; color: var(--ink); font-size: 18pt; }
+.flow-led .findings dl > div + div { border-inline-start-color: var(--rule); }
+
+.flow-led .act {
+  display: flex;
+  align-items: baseline;
+  gap: 12mm;
+  border-block-start: .8mm solid var(--action);
+  padding-block-start: 1.3mm;
+  color: var(--forest);
+}
+
+.flow-led .act h2 { font-size: 54pt; letter-spacing: -.035em; line-height: 1; }
+.flow-led .act h2 span { margin-inline-end: 6mm; color: var(--action); font-size: 46pt; }
+.flow-led .act p { color: var(--muted); font-size: 24pt; }
+.flow-led .evaluate p { color: var(--action); font-size: 29pt; font-weight: 600; }
+.flow-led .story-region { border-block-start: 0; padding-block-start: 0; }
+.flow-led .story-region h3 { font-size: 27pt; }
+.flow-led .story-region .intro { font-size: 20pt; }
+.flow-led .story-region .figures { margin-block-start: 2mm; }
+
+.flow-led .architecture .figures { width: 534mm; }
+.flow-led .architecture .intro {
+  position: absolute;
+  right: 0;
+  top: 44mm;
+  width: 235mm;
+  font-size: 24pt;
+  line-height: 1.36;
+}
+
+.flow-led .results {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  border-block-start: .65mm solid var(--rule);
+  padding-block-start: 2mm;
+}
+
+.flow-led .results h3 { font-size: 39pt; }
+.flow-led .results .intro { color: var(--muted); font-size: 19pt; }
+.flow-led .quality h3 { font-size: 33pt; }
+.flow-led .cost h3, .flow-led .latency h3 { font-size: 28pt; }
+.flow-led .quality img, .flow-led .cost img, .flow-led .latency img { object-position: center; }
+.flow-led .cases .intro { color: var(--muted); font-size: 18pt; }
+.flow-led .cases .figures { grid-template-columns: max-content max-content; gap: 7mm; }
+.flow-led .cases img { width: auto; }
+.flow-led .method .closing, .flow-led .quality figcaption { font-size: 18pt; }
+
+.observations {
+  display: grid;
+  gap: 3mm;
+  margin: 4mm 0 0;
+  font-size: 21pt;
+  line-height: 1.22;
+}
+
+.observations dd { margin: 0; }
+.outcomes .observations > div { display: grid; grid-template-columns: 39mm 1fr; gap: 3mm; }
+.observations dt { color: var(--action); }
+.comparison-table {
+  width: 100%;
+  margin-block-start: 4mm;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 23pt;
+  line-height: 1.22;
+  font-variant-numeric: tabular-nums;
+}
+
+.comparison-table :is(th, td) { border-block-end: .28mm solid var(--rule); padding: 1.6mm 2.4mm; }
+.comparison-table thead { background: var(--frame); color: var(--forest); }
+.comparison-table tbody th { font-weight: 400; }
+.comparison-table :is(th, td):not(:first-child) { white-space: nowrap; }
+.flow-led .comparison-table { margin-block-start: 2.5mm; font-size: 21pt; }
+.flow-led .comparison-table :is(th, td) { padding-block: 1.1mm; }
+.flow-led .u8 .closing { font-size: 17pt; }
+
+.flow-led .bottlenecks {
+  border-block-end: .45mm solid var(--rule);
+}
+.flow-led .bottlenecks h3 { font-size: 24pt; }
+.bottlenecks .observations { grid-template-columns: 350mm 1fr; column-gap: 20mm; margin-top: 1mm; }
+.flow-led .bottlenecks .observations { font-size: 19pt; }
+.bottlenecks .observations dt { margin-block-end: .7mm; }
+.flow-led .bottlenecks .closing { margin-block-start: 2mm; font-size: 17pt; }
+.flow-led .authoring h3 { font-size: 31pt; }
+.flow-led .rsi h3 { font-size: 40pt; }
+.flow-led .rsi img, .flow-led .authoring img { object-position: left center; }
+.flow-led .rsi figcaption, .flow-led .authoring figcaption { font-size: 18pt; }
+
+.flow-led .future { padding: 7mm 13mm 6mm; background: var(--forest); color: var(--chalk); }
+.flow-led .future h3 { width: 350mm; color: var(--chalk); font-size: 40pt; }
+.flow-led .future .intro { width: 350mm; margin-block-start: 3mm; font-size: 22pt; }
+.flow-led .future .figures { position: absolute; top: 5.5mm; right: 14mm; width: 380mm; margin: 0; }
+.flow-led .future img { object-position: center; }
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-s);
+  border-block-start: .35mm solid var(--rule);
+  color: var(--muted);
+  padding-block-start: 2.5mm;
+  font-size: var(--small-size);
+}
+
+@media print {
+  html, body { width: var(--page-width); height: var(--page-height); }
+  * { print-color-adjust: exact; }
+}

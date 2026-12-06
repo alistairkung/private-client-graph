@@ -1,0 +1,75 @@
+{
+  "page_mm": [
+    841,
+    1189
+  ],
+  "content_width_mm": 793,
+  "left_margin_mm": 24,
+  "first_top_mm": 18,
+  "last_bottom_mm": 1183,
+  "modules": [
+    {
+      "name": "Masthead",
+      "proof": "masthead.pdf",
+      "height_mm": 65,
+      "gap_after_mm": 0,
+      "check_text": "Alistair Chi Chuen Kung"
+    },
+    {
+      "name": "Benchmark v4 documentary gains",
+      "proof": "documentary-gains.pdf",
+      "height_mm": 44,
+      "gap_after_mm": 7,
+      "check_text": "Documentary quality across Benchmark v4"
+    },
+    {
+      "name": "I · Build",
+      "height_mm": 269,
+      "gap_after_mm": 6,
+      "check_text": "The challenge of client continuity",
+      "proof": "build.pdf"
+    },
+    {
+      "name": "II.A · Methodology",
+      "height_mm": 217,
+      "gap_after_mm": 4,
+      "check_text": "Adversarial Testing",
+      "proof": "methodology.pdf"
+    },
+    {
+      "name": "II.B · Results",
+      "height_mm": 216,
+      "gap_after_mm": 3,
+      "check_text": "Quality across agentic design patterns",
+      "proof": "results.pdf"
+    },
+    {
+      "name": "III · Automate",
+      "proof": "rsi.pdf",
+      "height_mm": 131,
+      "gap_after_mm": 2,
+      "check_text": "Completed native RSI trials"
+    },
+    {
+      "name": "III · Autonomous Research Harness",
+      "proof": "arh.pdf",
+      "height_mm": 45,
+      "gap_after_mm": 5,
+      "check_text": "Autonomous Research Harness (ARH)"
+    },
+    {
+      "name": "III · Proposed integration",
+      "proof": "integration.pdf",
+      "height_mm": 49,
+      "gap_after_mm": 4,
+      "check_text": "Towards an Agent-Driven Development Lifecycle"
+    },
+    {
+      "name": "Key Learnings",
+      "proof": "key-learnings.pdf",
+      "height_mm": 98,
+      "gap_after_mm": 0,
+      "check_text": "Autonomy needs proportionate guardrails"
+    }
+  ]
+}

@@ -1,0 +1,195 @@
+{
+  "title": "Private Client Graph",
+  "subtitle": "From agentic FinTech to evaluation-driven research",
+  "byline": "[Author names] · [Institution]",
+  "course": "FTEC5660 · Research poster",
+  "status": "Design exploration · Provisional copy and byline",
+  "abstract": "Private-client advisers need to trace family and trust relationships to documentary Evidence. We built an agentic FinTech application, then used controlled evaluation to test how architecture changes affected the graph and its proof.",
+  "findings": {
+    "title": "Better documentary proof changed the research target",
+    "items": [
+      {
+        "value": "70.4%",
+        "title": "Proof Completion",
+        "context": "Full-context Hybrid versus 48.6% for the Hackathon Baseline."
+      },
+      {
+        "value": "≈13%",
+        "title": "Fewer reconciliation input tokens",
+        "context": "Dense RAG and lexical–dense RRF versus full-context Hybrid."
+      },
+      {
+        "value": "6 → 15",
+        "title": "Exact U8 citation matches",
+        "context": "Standard to revised Dense, out of 87 references on one synthetic Matter."
+      }
+    ]
+  },
+  "acts": {
+    "build": {
+      "number": "I",
+      "title": "Build",
+      "context": "An agentic FinTech application"
+    },
+    "evaluate": {
+      "number": "II",
+      "title": "Evaluate & Improve",
+      "context": "Human-led development"
+    },
+    "automate": {
+      "number": "III",
+      "title": "Automate",
+      "context": "Two bottlenecks in the human-led research cycle"
+    }
+  },
+  "sections": {
+    "architecture": {
+      "title": "From Hackathon Baseline to Dense RAG",
+      "text": "The Hackathon Baseline proposed a relationship graph in one pass. The later architecture separates Discovery and Evidence collection through Parallelization and Multi-Agent Collaboration. Knowledge Retrieval supplies Source context for reconciliation. In the synthetic practitioner workflow, advisers inspect the passages behind a proposal before accepting it.",
+      "images": [
+        {
+          "src": "../diagrams/architecture/pcg-architecture.svg",
+          "alt": "Single-pass Hackathon Baseline and Dense RAG with parallel Discovery and Hybrid Reconciliation, followed by practitioner review."
+        }
+      ]
+    },
+    "proof": {
+      "title": "A correct edge still needs proof",
+      "text": "Evidence-Adjusted F1 reduces credit when a correct relationship lacks a complete approved proof route.",
+      "images": [
+        {
+          "src": "../diagrams/methodology/multi-source-proof.svg",
+          "alt": "Benchmark v4 Condition B1 compares no Evidence, partial proof and complete multi-Source proof, and gives the Evidence-Adjusted F1 formula."
+        }
+      ]
+    },
+    "method": {
+      "title": "A frozen benchmark for each comparison",
+      "images": [
+        {
+          "src": "../diagrams/methodology/methodology-loop.svg",
+          "alt": "Human-directed evaluation-driven development from objectives through controlled comparison, Reflection and adversarial testing."
+        }
+      ],
+      "textAfter": "Benchmark v4 · 19 histories, 34 qualified Conditions per arm and 71 formal proof targets. Both arms reuse the same development cohort."
+    },
+    "cases": {
+      "title": "Independent Case qualification",
+      "text": "Benchmark v5",
+      "images": [
+        {
+          "src": "../diagrams/methodology/multi-agent-case-generation.svg",
+          "alt": "Benchmark v5 Case generation with blind reviewers, majority vote and Evidence Adjudication."
+        },
+        {
+          "src": "../diagrams/methodology/multi-agent-case-generation-key.svg",
+          "alt": "Compact key for the Case generation and qualification diagram."
+        }
+      ]
+    },
+    "quality": {
+      "title": "Architecture-family quality",
+      "images": [
+        {
+          "src": "../quantitative/architecture/quality_wide.svg",
+          "alt": "Delivered Graph F1 and Evidence-Adjusted F1 by Agent Design, grouped by family. Caps show unresolved semantic credit.",
+          "caption": "The single-pass baseline led Graph F1. Dense led Evidence-Adjusted F1 among the common designs and failed Q8. Pruning reduced graph delivery. Hybrid Evidence Completeness had a zero lower bound on proof gain."
+        }
+      ]
+    },
+    "u8": {
+      "title": "Live 65-Source U8 comparison",
+      "table": {
+        "headers": [
+          "Revised live packet",
+          "Standard",
+          "Dense RAG"
+        ],
+        "rows": [
+          [
+            "Reference relationships recovered",
+            "6 / 6",
+            "6 / 6"
+          ],
+          [
+            "Exact reference citations matched",
+            "6 / 87",
+            "15 / 87"
+          ],
+          [
+            "Time to private result",
+            "2.25 s",
+            "22.56 s"
+          ]
+        ]
+      },
+      "textAfter": "Original Dense failed before graph delivery. Practitioner utility remains unmeasured."
+    },
+    "bottlenecks": {
+      "title": "Where the human-led loop slowed",
+      "items": [
+        {
+          "label": "Construct trustworthy ground truth",
+          "text": "Qualify realistic Cases and defensible Source Evidence."
+        },
+        {
+          "label": "Find effective interventions",
+          "text": "Choose what to change, how to test it and when to retain the incumbent."
+        }
+      ],
+      "textAfter": "Both systems use Goal Setting and Monitoring, Planning, Tool Use (Function Calling) and Multi-Agent Collaboration with independent evaluation."
+    },
+    "authoring": {
+      "title": "Autonomous Benchmark Authoring",
+      "images": [
+        {
+          "src": "../diagrams/methodology/autonomous-benchmark-authoring.svg",
+          "alt": "Goal-driven authoring with independent qualification and coverage feedback.",
+          "caption": "Benchmark v5 admitted two of 16 commissioned Cases across nine development cohorts. One admitted Case met its numerical criteria, while realism and utility concerns left its objective incomplete."
+        }
+      ]
+    },
+    "rsi": {
+      "title": "Recursive Self-Improvement",
+      "images": [
+        {
+          "src": "../diagrams/methodology/autonomous-architecture-research.svg",
+          "alt": "Recursive Self-Improvement research team, development sandbox, independent execution harness and protected Canonical Evaluation.",
+          "caption": "On the protected fixed development roster, the only paired candidate lost 4.96 points on Graph F1 and 5.09 on Evidence-Adjusted F1. The incumbent was retained."
+        }
+      ]
+    },
+    "future": {
+      "title": "Two research loops. One protected evaluator.",
+      "text": "Proposed integration. Authoring expands qualified benchmarks. RSI proposes changes for comparison on frozen snapshots. Independent humans approve improvements.",
+      "images": [
+        {
+          "src": "../diagrams/methodology/integrated-future-state.svg",
+          "alt": "Proposed integrated future state with protected Canonical Evaluation and independently human-approved PCG improvements."
+        }
+      ]
+    },
+    "results": {
+      "title": "Experimental results",
+      "text": "Benchmark v4 · Quality on the qualified cohort. Cost and duration per 35-slot operational arm."
+    },
+    "cost": {
+      "title": "Evidence-Adjusted F1 vs cost",
+      "images": [
+        {
+          "src": "../quantitative/architecture/evidence_adjusted_f1_vs_cost.svg",
+          "alt": "Evidence-Adjusted F1 versus cache-aware provider cost at frozen reference tariffs. Arrows mark known subtotals."
+        }
+      ]
+    },
+    "latency": {
+      "title": "Evidence-Adjusted F1 vs latency",
+      "images": [
+        {
+          "src": "../quantitative/architecture/evidence_adjusted_f1_vs_latency.svg",
+          "alt": "Evidence-Adjusted F1 versus reconstructed operational duration. Incomplete clocks are marked unavailable."
+        }
+      ]
+    }
+  }
+}

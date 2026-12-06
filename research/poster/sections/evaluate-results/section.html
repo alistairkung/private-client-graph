@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>II.B — Experimental results | Private Client Graph</title>
+<link rel="stylesheet" href="../../design-exploration/tokens.css">
+<link rel="stylesheet" href="layout.css">
+<style>
+@page { size: 793mm 260mm; margin: 0; }
+:root { --sheet-width: 793mm; --sheet-height: 260mm; }
+</style>
+</head>
+<body>
+<main class="sheet">
+  <header class="heading" data-region="Results heading">
+    <h1>Experimental results</h1><p>Benchmark v4 · One observation per Agent Design</p>
+  </header>
+  <div class="charts">
+    <section class="quality" data-region="Architecture quality and findings">
+      <h2>Quality across agentic design patterns</h2>
+      <figure><img src="figures/architecture-quality.svg" alt="Selected Evidence-Adjusted F1, Graph F1 and publication counts for 14 Agent Designs, one paired observation per design."></figure>
+      <div class="findings"><p><strong>Parallelization and Multi-Agent Collaboration.</strong> Discovery lost graph quality. Hybrid Reconciliation recovered most of it and improved documentary proof.</p><p><strong>Reflection.</strong> Pruning paused after 3 canary graph failures and 1 true relationship removal. Evidence Completeness improved Multi-Source Coverage.</p><p><strong>Knowledge Retrieval and Resource Aware Optimization.</strong> Dense RAG traded lower provider cost for longer runtime in the original matched study. It remains the leading deployment candidate. All retrieval variants failed the original Q8 criteria.</p></div>
+      <aside class="live-note" aria-labelledby="live-title">
+      <h3 id="live-title">Live U8 · synthetic 65-Source Matter</h3>
+      <p>Both recovered 6/6 relationships. Standard → Dense RAG matched
+        6/87 → 15/87 exact citations.
+        Observed time to private result was 2.25 → 22.56 s.</p>
+      <p>The initial Dense attempt failed in Discovery. Practitioner utility remains unmeasured.</p>
+    </aside>
+    </section>
+    <section class="tradeoffs" data-region="Architecture cost and latency">
+      <h2>Quality and resource trade-offs</h2>
+      <figure><img src="figures/evidence-f1-vs-cost.svg" alt="Selected Evidence-Adjusted F1 versus reference provider cost per benchmark run. The arrow for 08 represents a known historical subtotal."></figure>
+      <figure><img src="figures/evidence-f1-vs-latency.svg" alt="Selected Evidence-Adjusted F1 versus reconstructed runtime per benchmark run for each design with both measurements."></figure>
+      <div class="coverage">
+        <p>Completed targeted replications replace historical observations with incomplete measurements.</p>
+        <p>Two matched benchmark runs. Quality covers 34 qualified Conditions per run. Reference-rate cost and runtime cover 35, including U8.</p>
+        <p>08 has a historical cost subtotal with no verified upper bound or comparable runtime. 10 has exact-only Evidence. Caps show semantic bounds.</p>
+      </div>
+    </section>
+  </div>
+  <section class="benchmark" data-region="Benchmark v4 documentary gains">
+    <header><h2>Documentary quality across Benchmark v4</h2>
+      <p>Historical comparison · Hackathon Baseline → full-context Hybrid Reconciliation · Matched benchmark runs A and B · 34 qualified Conditions per run</p></header>
+    <div class="benchmark-measures"><div><strong>+3.62 pp</strong>
+        <div class="benchmark-detail"><h3>Evidence-Adjusted F1</h3><p>80.56% → 84.18%</p></div>
+      </div><div><strong>+21.83 pp</strong>
+        <div class="benchmark-detail"><h3>Proof Completion</h3><p>48.59% → 70.42%</p></div>
+      </div><div><strong>+30.19 to +30.53 pp</strong>
+        <div class="benchmark-detail"><h3>Multi-Source Coverage</h3><p>32.69% → 62.89–63.22%</p></div>
+      </div></div>
+    <p class="benchmark-note">Documentary quality improved while Graph F1 stayed broadly comparable (87.15% → 86.26%).
+      The Multi-Source range reflects unresolved semantic credit. Deltas use unrounded scores.</p>
+  </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,112 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 93 1060 501" width="1060" height="501" role="img" aria-labelledby="figure-title figure-description">
+  <title id="figure-title">Autonomous architecture research</title>
+  <desc id="figure-description">The owner configures the research grant, access policy and scientific objective. Trusted infrastructure enforces these commitments across the workflow. In the Improver harness, the trusted research team interprets results and the Coordinator commits an intervention. OpenCode edits a candidate checkout inside Development Docker. Incumbent and admitted candidate execute in separate Docker environments. The Evaluation harness groups protected execution with Canonical Evaluation, which scores the two outputs outside the containers against the same frozen benchmark. Experimental feedback returns to the Research Analyst.</desc>
+  <rect y="93" width="1060" height="501" fill="#ffffff" />
+  <defs>
+    <marker id="flow-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#465b70" />
+    </marker>
+    <marker id="benchmark-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#295b98" />
+    </marker>
+    <marker id="architecture-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#5f4788" />
+    </marker>
+    <marker id="evidence-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#0c5f59" />
+    </marker>
+  </defs>
+  <g id="owner-configured-research-mandate">
+    <rect x="46" y="109" width="968" height="63" rx="8" fill="#f4f6f9" stroke="#c7d3df" stroke-width="1.5" />
+    <text x="60" y="129" font-family="Arial, Liberation Sans, sans-serif" font-size="16.5" font-weight="700" fill="#182638" text-anchor="start">Owner-configured</text>
+    <text x="60" y="147" font-family="Arial, Liberation Sans, sans-serif" font-size="16.5" font-weight="700" fill="#182638" text-anchor="start">research mandate</text>
+    <text x="60" y="164" font-family="Arial, Liberation Sans, sans-serif" font-size="14" font-weight="400" fill="#465b70" text-anchor="start">Trusted enforcement</text>
+    <line x1="207" y1="119" x2="207" y2="162" stroke="#c7d3df" stroke-width="1" />
+    <line x1="448" y1="119" x2="448" y2="162" stroke="#c7d3df" stroke-width="1" />
+    <line x1="710" y1="119" x2="710" y2="162" stroke="#c7d3df" stroke-width="1" />
+    <text x="223" y="130" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="700" fill="#182638" text-anchor="start">Research grant</text>
+    <text x="223" y="148" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Budget · Time allowance</text>
+    <text x="223" y="165" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Experiment limits</text>
+    <text x="464" y="130" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="700" fill="#182638" text-anchor="start">Access policy</text>
+    <text x="464" y="148" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Whitelisted files · Permitted tools</text>
+    <text x="464" y="165" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Information isolation</text>
+    <text x="727" y="130" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="700" fill="#182638" text-anchor="start">Scientific objective</text>
+    <text x="727" y="148" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Quality metrics · Regression guardrails</text>
+    <text x="727" y="165" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Promotion criteria</text>
+    <g id="mandate-constrains-harnesses">
+      <path d="M529 172 V181 M63 181 H727" fill="none" stroke="#465b70" stroke-width="1.4" stroke-dasharray="3 4" />
+      <path d="M63 181 V195" fill="none" stroke="#465b70" stroke-width="1.4" stroke-dasharray="3 4" marker-end="url(#flow-arrow)" />
+      <path d="M727 181 V195" fill="none" stroke="#465b70" stroke-width="1.4" stroke-dasharray="3 4" marker-end="url(#flow-arrow)" />
+    </g>
+  </g>
+  <g id="rsi-main-loop" transform="translate(0 76)">
+    <g id="improver-harness">
+      <rect x="34" y="119" width="322" height="291" rx="15" fill="none" stroke="#295b98" stroke-width="2.3" stroke-dasharray="1 6" stroke-linecap="round" />
+      <rect x="100.0" y="106" width="190" height="22" rx="0" fill="#ffffff" />
+      <text x="195.0" y="124" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="700" fill="#295b98" text-anchor="middle">Improver harness</text>
+      <g id="trusted-research-team">
+        <text x="195" y="150" font-family="Arial, Liberation Sans, sans-serif" font-size="22" font-weight="700" fill="#295b98" text-anchor="middle">Trusted research team</text>
+        <rect x="46" y="160" width="298" height="236" rx="14" fill="#eff5fc" stroke="#295b98" stroke-width="1.5" />
+        <rect x="61" y="176" width="268" height="56" rx="8" fill="#ffffff" />
+        <text x="195.0" y="200" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#295b98" text-anchor="middle">Research Analyst</text>
+        <text x="195.0" y="222" font-family="Arial, Liberation Sans, sans-serif" font-size="16.5" font-weight="400" fill="#465b70" text-anchor="middle">Interpret results</text>
+        <rect x="61" y="250" width="268" height="56" rx="8" fill="#ffffff" />
+        <text x="195.0" y="274" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#295b98" text-anchor="middle">Intervention Designer</text>
+        <text x="195.0" y="296" font-family="Arial, Liberation Sans, sans-serif" font-size="16.5" font-weight="400" fill="#465b70" text-anchor="middle">Propose experiments</text>
+        <rect x="61" y="324" width="268" height="56" rx="8" fill="#295b98" />
+        <text x="195.0" y="348" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#ffffff" text-anchor="middle">Coordinator</text>
+        <text x="195.0" y="370" font-family="Arial, Liberation Sans, sans-serif" font-size="16.5" font-weight="400" fill="#ffffff" text-anchor="middle">Select and commit</text>
+        <path d="M195 232 V250" fill="none" stroke="#295b98" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#benchmark-arrow)" />
+        <path d="M195 306 V324" fill="none" stroke="#295b98" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#benchmark-arrow)" />
+      </g>
+    </g>
+    <g id="development-docker">
+      <text x="503" y="150" font-family="Arial, Liberation Sans, sans-serif" font-size="22" font-weight="700" fill="#5f4788" text-anchor="middle">Development Docker</text>
+      <rect x="390" y="160" width="226" height="236" rx="12" fill="#f4f0f9" stroke="#5f4788" stroke-width="1.5" stroke-dasharray="5 4" />
+      <rect x="405" y="211" width="196" height="56" rx="8" fill="#ffffff" />
+      <text x="503.0" y="235" font-family="Arial, Liberation Sans, sans-serif" font-size="21" font-weight="700" fill="#5f4788" text-anchor="middle">OpenCode agent</text>
+      <text x="503.0" y="257" font-family="Arial, Liberation Sans, sans-serif" font-size="16.5" font-weight="400" fill="#465b70" text-anchor="middle">Implement change</text>
+      <rect x="405" y="324" width="196" height="56" rx="8" fill="#ffffff" />
+      <text x="503.0" y="348" font-family="Arial, Liberation Sans, sans-serif" font-size="18.5" font-weight="700" fill="#5f4788" text-anchor="middle">Candidate checkout</text>
+      <text x="503.0" y="370" font-family="Arial, Liberation Sans, sans-serif" font-size="16.5" font-weight="400" fill="#465b70" text-anchor="middle">Editable code</text>
+      <path d="M503 267 V324" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#architecture-arrow)" />
+    </g>
+    <g id="evaluation-harness">
+      <rect x="700" y="119" width="326" height="266" rx="15" fill="none" stroke="#0c5f59" stroke-width="2.3" stroke-dasharray="1 6" stroke-linecap="round" />
+      <rect x="768.0" y="106" width="190" height="22" rx="0" fill="#ffffff" />
+      <text x="863.0" y="124" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="700" fill="#0c5f59" text-anchor="middle">Evaluation harness</text>
+      <g id="protected-execution">
+        <g id="incumbent-docker">
+          <rect x="726" y="174" width="131" height="61" rx="12" fill="#ffffff" stroke="#0c5f59" stroke-width="1.5" stroke-dasharray="5 4" />
+          <text x="791.5" y="200" font-family="Arial, Liberation Sans, sans-serif" font-size="20" font-weight="700" fill="#0c5f59" text-anchor="middle">Incumbent</text>
+          <text x="791.5" y="223" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="400" fill="#465b70" text-anchor="middle">Docker</text>
+        </g>
+        <g id="candidate-docker">
+          <rect x="869" y="174" width="131" height="61" rx="12" fill="#ffffff" stroke="#0c5f59" stroke-width="1.5" stroke-dasharray="5 4" />
+          <text x="934.5" y="200" font-family="Arial, Liberation Sans, sans-serif" font-size="20" font-weight="700" fill="#0c5f59" text-anchor="middle">Candidate</text>
+          <text x="934.5" y="223" font-family="Arial, Liberation Sans, sans-serif" font-size="17" font-weight="400" fill="#465b70" text-anchor="middle">Docker</text>
+        </g>
+      </g>
+      <g id="canonical-evaluation">
+        <rect x="713" y="284" width="300" height="84" rx="12" fill="#0c5f59" />
+        <text x="863" y="311" font-family="Arial, Liberation Sans, sans-serif" font-size="24" font-weight="700" fill="#ffffff" text-anchor="middle">Canonical Evaluation</text>
+        <text x="863" y="337" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="400" fill="#ffffff" text-anchor="middle">Graph and Evidence quality</text>
+        <text x="863" y="358" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#ffffff" text-anchor="middle">Same frozen benchmark</text>
+      </g>
+    </g>
+    <g id="intervention-and-execution-handoffs">
+      <path d="M329 352 H367 V239 H405" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#architecture-arrow)" />
+      <path d="M601 352 H692 V155 H935 V174" fill="none" stroke="#0c5f59" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#evidence-arrow)" />
+      <path d="M792 235 V257 H935 V235" fill="none" stroke="#0c5f59" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+      <path d="M863 257 V284" fill="none" stroke="#0c5f59" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#evidence-arrow)" />
+    </g>
+    <g id="experimental-feedback">
+      <path d="M863 368 V433 H25 V204 H61" fill="none" stroke="#0c5f59" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#evidence-arrow)" />
+      <rect x="376" y="418" width="308" height="30" rx="8" fill="#0c5f59" />
+      <text x="530" y="439" font-family="Arial, Liberation Sans, sans-serif" font-size="19" font-weight="700" fill="#ffffff" text-anchor="middle">Experimental feedback</text>
+    </g>
+    <rect x="46" y="467" width="968" height="37" rx="8" fill="#f4f6f9" />
+    <text x="530" y="492" font-family="Arial, Liberation Sans, sans-serif" font-size="18" font-weight="400" fill="#465b70" text-anchor="middle">Progress-aware execution · Bounded recovery · Trusted validation</text>
+  </g>
+</svg>

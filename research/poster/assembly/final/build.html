@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<base href="../../sections/build/">
+<meta charset="utf-8">
+<title>I — Build | Private Client Graph research poster</title>
+<link rel="stylesheet" href="../../design-exploration/tokens.css">
+<link rel="stylesheet" href="layout.css">
+<style>
+@page { size: 793mm 269mm; margin: 0; }
+:root { --sheet-width: 793mm; --sheet-height: 269mm; }
+</style>
+<style>
+.sheet { grid-template-rows: 23mm 103mm 16mm 121mm; gap: 2mm; }
+.screenshot { grid-template-columns: 150mm minmax(0, 1fr); }
+.capture-detail { padding-block-start: 3mm; }
+.evidence-pair { margin-block-start: 8mm; }
+.architecture figure { margin-block-start: .2mm; }
+.architecture figcaption { margin-block-start: .2mm; }
+</style>
+</head>
+<body>
+<main class="sheet">
+  <header class="act" data-region="Act heading"><h1><span>I</span>Build</h1><p>An agentic FinTech application</p></header>
+  <div class="hero" data-region="Practitioner story and screenshot">
+    <div class="context"><section><h2>The challenge of client continuity</h2><p>Private-client lawyers covering colleagues’ meetings must reconstruct unfamiliar family and trust relationships from extensive records. Missing context can undermine client confidence.</p></section><section><h2>From documents to verifiable understanding</h2><p>PCG uses agentic AI to turn Matter files into an interactive relationship graph. Lawyers can inspect the exact supporting passages and retain professional judgement over the result.</p></section><aside class="practitioner-insight" aria-labelledby="insight-label">
+      <p><strong id="insight-label">Practitioner insight:</strong> Clients expect continuity when another lawyer steps in.</p>
+      <p class="insight-attribution">— Project planning interview with a private-client lawyer</p>
+    </aside></div>
+    <figure class="screenshot" aria-labelledby="capture-title">
+  <div class="capture-pane capture-graph" style="--crop-ratio: 3948 / 2436; --crop-scale: 100.000000%; --crop-left: 0.000000%; --crop-top: 0.000000%"><img src="../../assembly/final/captures/evergreen-graph.png" alt="Five-entity family and trust graph with the Parent of relationship from Alice Chen to Bob Chen selected."></div>
+  <div class="capture-detail">
+    <div class="capture-title"><h2 id="capture-title">Evergreen Family Trust</h2><p>Synthetic Current Matter</p></div>
+    <figure class="evidence-pair" aria-labelledby="selected-relationship">
+      <h3 id="selected-relationship">Alice Chen is Bob Chen’s parent</h3>
+      <div class="capture-pane capture-evidence" style="--crop-ratio: 3090 / 498; --crop-scale: 100.000000%; --crop-left: 0.000000%; --crop-top: 0.000000%"><img src="../../assembly/final/captures/evergreen-evidence.png" alt="Highlighted passage: Alice Chen confirmed that Alice Chen and David Chen are the parents of Bob Chen."></div>
+      <figcaption>Exact Evidence from Attendance Note – Meeting with Alice Chen</figcaption>
+    </figure>
+  </div>
+</figure>
+  </div>
+  <section class="workflow" data-region="Practitioner workflow"><h2>Practitioner workflow</h2><ol><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h6l2 2h10v3m-10 8H3V5"/><circle cx="16" cy="15" r="4"/><path d="m19 18 3 3"/></svg><div><strong>Gather Sources</strong><p>PDF intake · Workspace pilot</p></div></li><li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="m10.8 7.2-4.6 8.6m7-8.6 4.6 8.6M7.5 18h9"/></svg><div><strong>Generate graph</strong><p>Create a Matter Proposal · deepseek-flash</p></div></li><li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12V3h10l4 4v6m-4-10v4h4m-11 3h7m-5 3h2"/><circle cx="13" cy="17" r="3.5"/><path d="m15.5 19.5 3 3"/></svg><div><strong>Inspect Evidence</strong><p>Read exact Source passages</p></div></li><li><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="6" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h3m3 3 2.5 2.5L22 13"/></svg><div><strong>Review and confirm</strong><p>Human in the Loop</p></div></li></ol></section>
+  <section class="architecture" data-region="Architectural evolution">
+    <h2>From Hackathon Baseline to Dense RAG</h2>
+    <figure>
+      <img src="../../assembly/final/build-architecture.svg" alt="From single-pass extraction to parallel relationship and Evidence collection, dense retrieval and hybrid reconciliation, followed by graph validation and practitioner review. Benchmark v4 generation uses the historical deepseek-flash alias. The Dense RAG encoder is BAAI/bge-small-en-v1.5.">
+      <figcaption>Standard intake uses single-pass analysis by default. Dense RAG was evaluated in an opt-in synthetic pilot.</figcaption>
+    </figure>
+  </section>
+</main>
+</body>
+</html>

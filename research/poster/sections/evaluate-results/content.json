@@ -1,0 +1,14 @@
+{
+  "page_mm": [793, 260],
+  "title": "Experimental results",
+  "subtitle": "Benchmark v4 · One observation per Agent Design",
+  "quality_heading": "Quality across agentic design patterns",
+  "tradeoffs_heading": "Quality and resource trade-offs",
+  "findings": [
+    ["Parallelization and Multi-Agent Collaboration", "Discovery lost graph quality. Hybrid Reconciliation recovered most of it and improved documentary proof."],
+    ["Reflection", "Evidence Completeness improved Multi-Source Coverage."],
+    ["Knowledge Retrieval and Resource Aware Optimization", "Dense RAG traded lower provider cost for longer runtime in the original matched study. It remains the leading deployment candidate. All retrieval variants failed the original Q8 criteria."]
+  ],
+  "tradeoff_notes": "Two matched benchmark runs. Quality covers 34 qualified Conditions per run. Reference-rate cost and runtime cover 35, including U8.",
+  "live_note": "The initial Dense attempt failed in Discovery. Practitioner utility remains unmeasured."
+}
