@@ -17,7 +17,7 @@ from private_client_graph.research.live_accounting import (
 from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.retained_inputs import value_digest
 
-from .contracts import EXPANDED_CODING_CALLS, EXPANDED_CODING_INPUT, EXPANDED_CODING_OUTPUT
+from .contracts import EXPANDED_CODING_CALLS, EXPANDED_CODING_INPUT, EXPANDED_CODING_OUTPUT, FRONTIER_CODING_MODEL
 from .contracts import CODING_CALLS, CODING_OUTPUT, CODING_RELAY_INPUT, NATIVE_CODING_CALLS, CodingProfile, Commit, Contract, Digest
 
 Phase = Literal['coding', 'parent', 'candidate']
@@ -55,7 +55,15 @@ class Allowance(Contract):
         return self.usd(TokenUsage(input_tokens=self.input_limit, output_tokens=self.output_limit))
 
 
-def allowance(phase: Phase, coding_profile: CodingProfile | None = None, *, expanded_context: bool = False) -> Allowance:
+def allowance(phase: Phase, coding_profile: CodingProfile | None = None, *, expanded_context: bool = False,
+              coding_model: str | None = None) -> Allowance:
+    if coding_model is not None:
+        if coding_model != FRONTIER_CODING_MODEL or phase != 'coding' or coding_profile != 'native-v1' or not expanded_context:
+            raise ValueError('The frontier model is authorized only for expanded native-v1 coding')
+        # Reserve the cost of writing the entire input at the highest cache tariff.
+        return Allowance(model=coding_model, calls=EXPANDED_CODING_CALLS, input_limit=EXPANDED_CODING_INPUT,
+                         output_limit=EXPANDED_CODING_OUTPUT, input_rate=Decimal('8'),
+                         output_rate=Decimal('20'), cached_rate=Decimal('0.20'))
     if phase == 'coding':
         if expanded_context:
             if coding_profile != 'native-v1':

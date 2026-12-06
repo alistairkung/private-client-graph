@@ -10,7 +10,7 @@ from private_client_graph.research.benchmark_v5.providers import CaseProvider, P
 from private_client_graph.research.benchmark_v5.remediation import portable_schema
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, put_record, read_record
 
-from .authority import Budget
+from .authority import Budget, rsi_protection
 from .deepseek_reasoning import sealed_reason_completion, verify_reason_request
 from .tool_feedback import ToolValidationError
 
@@ -68,14 +68,14 @@ def role_outcome(packet: Packet, response: ProviderResponse | None, decode: Deco
 
 
 def role_turn(study: 'Study', directory: Path, reason: CaseProvider, packet: Packet,
-              protected: Budget, decode: Decode) -> dict:
+              protected: Budget, decode: Decode, *, coding: Budget = Budget()) -> dict:
     from .agent import _reason
 
     receipt = directory / 'outcome.json'
     if receipt.exists():
         return replay_turn(study.root, directory, packet, decode)
     held, response = _reason(study, directory, packet, reason, protected,
-                             protected_providers=study.plan.provider_capacity(deepseek=protected))
+                             protected_providers=rsi_protection(study.plan, protected, coding))
     if held != packet:
         raise JournalIntegrityError('Campaign role request differs from its authorized input')
     study.check_dispatch()

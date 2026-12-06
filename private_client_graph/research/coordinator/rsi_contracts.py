@@ -9,7 +9,7 @@ from pydantic import Field, model_validator
 from private_client_graph.research.benchmark_v5.contracts import Contract, Key, Text
 from private_client_graph.research.benchmark_v5.protected_rsi import BaselineRecovery
 from private_client_graph.rsi.contracts import (
-    CODING_CALLS, EXPANDED_CODING_CALLS, EXPANDED_CODING_SECONDS, LEGACY_CODING_SECONDS,
+    CODING_CALLS, EXPANDED_CODING_CALLS, EXPANDED_CODING_SECONDS, FRONTIER_CODING_MODEL, LEGACY_CODING_SECONDS,
     NATIVE_CODING_CALLS, NATIVE_CODING_SECONDS, CodingHarness, CodingProfile, Commit, Digest, Disposition,
     ArchitectureFinding, ImplementationRequest, ImplementationRfi,
 )
@@ -106,7 +106,7 @@ class RsiImplementationGrant(Contract):
     def require_live_implementation(self):
         if not self.repository.is_absolute():
             raise ValueError('Live RSI requires an absolute owner-side repository path')
-        if (self.request.model != 'rsi/deepseek-v4-pro' or self.request.continuation is not None
+        if (self.request.model not in ('rsi/deepseek-v4-pro', f'rsi/{FRONTIER_CODING_MODEL}') or self.request.continuation is not None
                 or self.request.resources.substituted_calls):
             raise ValueError('Live RSI requires one authorized native coding session')
         if self.request.coding_request_limit is not None and self.request.coding_request_limit != self.attempts:
@@ -349,6 +349,7 @@ class RsiStudyPolicy(Contract):
     implementation_attempts: int = Field(gt=0, le=EXPANDED_CODING_CALLS)
     coding_profile: CodingProfile | None = Field(default=None, exclude_if=lambda value: value is None)
     coding_harness: CodingHarness = Field(default='opencode', exclude_if=lambda value: value == 'opencode')
+    coding_model: Literal['deepseek-v4-pro', 'anthropic/claude-opus-5.5'] | None = Field(default=None, exclude_if=lambda value: value is None)
     implementation_seconds: int = Field(default=120, ge=1, le=EXPANDED_CODING_SECONDS)
     graph_calls_per_case: int = Field(default=4, ge=1, le=12)
     fixed_snapshot: Digest | None = None
@@ -363,6 +364,13 @@ class RsiStudyPolicy(Contract):
             if not (self.live and self.live.campaign and self.live.campaign.research_feedback
                     and self.coding_profile == 'native-v1'):
                 raise ValueError('Extended implementation allowances require a fresh native-v1 RFI campaign')
+        if self.uses_frontier_coding and (self.collaboration is None or self.coding_harness != 'opencode'
+                                          or self.coding_profile != 'native-v1'):
+            raise ValueError('Frontier coding requires a collaborative OpenCode native-v1 campaign')
+        if self.uses_frontier_coding and self.collaboration:
+            peak = allowance('coding', self.coding_profile, expanded_context=True, coding_model=FRONTIER_CODING_MODEL)
+            if self.collaboration.coding_usd < peak.reserve_usd:
+                raise ValueError('The coding allocation must cover one full frontier reservation')
         if self.coding_harness == 'deep-agents' and self.coding_profile != 'native-v1':
             raise ValueError('Deep Agents requires the native-v1 accounting envelope')
         if self.allows_application_test_edits and self.coding_profile != 'native-v1':
@@ -384,6 +392,14 @@ class RsiStudyPolicy(Contract):
         if self.live is not None and (self.fixture or self.mode != 'fixed'):
             raise ValueError('Live fixed authority requires the genuine sealed fixed-benchmark study')
         return self
+
+    @property
+    def uses_frontier_coding(self) -> bool:
+        return self.coding_model == FRONTIER_CODING_MODEL
+
+    @property
+    def implementation_model(self) -> str:
+        return f"rsi/{self.coding_model or 'deepseek-v4-pro'}"
 
     @property
     def collaboration(self) -> CollaborationAllowance | None:

@@ -41,7 +41,7 @@ from private_client_graph.research.semantic_evidence.assessment import Judge
 from .authority import (
     CHECKPOINT_JUDGMENTS_PER_ARM,
     RSI_IMPLEMENTATION, Budget, CapacityError, Design, ProviderLimits, StudyPlan, available, dispatch_deadline, study_implementation_budget,
-    native_operation_identity, open_grant, provider_available, reserve_capacity, settle_capacity, settle_case_capacity,
+    native_operation_identity, open_grant, provider_available, reserve_capacity, rsi_protection, settle_capacity, settle_case_capacity,
     study_ledger, verify_capacity,
 )
 from .contracts import CloseRound, Commission, Eligibility, RoundPlan, RoundRef, RunRef, Slot
@@ -384,8 +384,8 @@ class Study:
             coding = study_implementation_budget(policy)
             needed += coding
             balances = provider_available(self.root, self.plan)
-            required = self.plan.provider_capacity(deepseek=execution + coding, openrouter=case_budget,
-                                                   reasoning=self.plan.interpretation)
+            required = rsi_protection(self.plan, execution + coding, coding, openrouter=case_budget,
+                                      reasoning=self.plan.interpretation)
             if balances is None or not required.fits(balances):
                 raise CapacityError('The provider ceilings cannot protect implementation, paired Evaluation and interpretation')
             _verify_committed_promotions(self.root, self.directory, self.plan)
@@ -890,8 +890,8 @@ class Study:
             if not exclude_implementation:
                 coding = self._pending_coding(plan)
         reasoning = self.plan.interpretation if interpretation else Budget()
-        return self.plan.provider_capacity(openrouter=case, deepseek=evaluation + coding,
-                                           reasoning=reasoning + reasoning_extra)
+        return rsi_protection(self.plan, evaluation + coding, coding, openrouter=case,
+                              reasoning=reasoning + reasoning_extra)
 
     def _round_capacity(self, directory: Path, plan: RoundPlan) -> tuple[Budget, Budget]:
         policy = self.plan.spec.rsi_study

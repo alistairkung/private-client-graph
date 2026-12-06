@@ -9,7 +9,7 @@ from private_client_graph.research.benchmark_v5.storage import JournalIntegrityE
 from private_client_graph.rsi.contracts import CodingResources, ImplementationRequest
 from private_client_graph.rsi.git_store import git
 
-from .authority import StudyPlan
+from .authority import StudyPlan, rsi_protection, study_implementation_budget
 from .deepseek_reasoning import sealed_reason_completion, verify_reason_request
 from .rsi_campaign_budget import experiment_budget, investigation_budget, reasoning_budget
 from .rsi_campaign_turn import research_turn_path
@@ -93,7 +93,7 @@ def complete_investigation(study: 'Study', cycle: int, slot: int, team: TeamStat
                  + reasoning_budget(owner, policy.live.campaign.team.total - slot - 1)
                  + investigation_budget(owner, policy.collaboration.investigations_per_round - team.investigations))
     dispatch_implementation(study.root, base, owner, study.rsi_transport, key=key, protected=protected,
-                            protected_providers=owner.provider_capacity(deepseek=protected),
+                            protected_providers=rsi_protection(owner, protected, study_implementation_budget(policy)),
                             check_dispatch=study.check_dispatch)
 
 

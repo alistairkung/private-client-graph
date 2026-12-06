@@ -2,6 +2,7 @@
 
 from argparse import Namespace
 from contextlib import closing
+from decimal import Decimal
 import json
 import sqlite3
 
@@ -21,7 +22,10 @@ from private_client_graph.research.coordinator.rsi_contracts import (
 from private_client_graph.research.coordinator.study import study_directory
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.research.semantic_evidence import assessment
+from private_client_graph.research.provider_funding import WalletPolicy
+from private_client_graph.rsi.contracts import FRONTIER_CODING_MODEL
 from private_client_graph.rsi.execution import Exchange, Observation
+from private_client_graph.rsi.opencode import _stream
 
 from test_coordinator_rsi_implementation import _APPLICATION, _owner_grant, _stubs
 from test_research_coordinator import call
@@ -70,12 +74,14 @@ def test_status_projects_pending_and_completed_nodes_from_one_checkpoint_read(tm
 ] + [(scenario, 'langgraph') for scenario in (
     'operational_pause', 'research_pause', 'reason_receipt', 'uncertain_reason',
     'baseline_publication', 'cancel_after_baseline', 'selection_publication', 'cancel_after_promotion',
-    'enforced_coding',
+    'enforced_coding', 'frontier', 'frontier_resume',
 )])
 def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner):
     root = tmp_path / 'study'
     selection_recovery = scenario.startswith('selection_recovery')
     retained_campaign = scenario == 'continuation' or selection_recovery
+    frontier = scenario.startswith('frontier')
+    model = FRONTIER_CODING_MODEL if frontier else 'deepseek-v4-pro'
     tmp_path.chmod(0o700)
     custody, _, _ = v4_archive
     scope = publish_snapshot(root, SnapshotSelection(v4_development=('v4_a0',),
@@ -89,24 +95,39 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
     acceptance.chmod(0o600)
     campaign = CampaignPolicy(root=root, team=TeamAllowance(direction=2, analysis=3, design=3, selection=3, recovery=2),
                               implementation_recoveries=1, review_requests=2, interpretation_requests=2)
+    wallet = None
+    if frontier:
+        from private_client_graph.research import provider_funding
+        from private_client_graph.research.coordinator.rsi_contracts import CollaborationAllowance
+
+        campaign = campaign.model_copy(update={'research_feedback': True, 'collaboration': CollaborationAllowance(
+            coding_usd=12, investigations_per_round=1, investigation_requests=2, investigation_seconds=60,
+            architecture_readiness='advisory-v1')})
+        wallet = WalletPolicy(directory=tmp_path / 'provider-wallet', deepseek_protected_usd=12, openrouter_protected_usd=12)
+        monkeypatch.setattr(provider_funding, 'read_provider_headroom', lambda *_args, **_kwargs: Decimal(100))
     live = LiveFixedPolicy(acceptance_file=acceptance, acceptance_sha256=checksum(acceptance.read_bytes()),
                            judge_calls_per_architecture=8, evaluation_seconds=60, max_rounds=2, campaign=campaign)
     policy = RsiStudyPolicy(mode='fixed', fixed_snapshot=scope.digest, repository=template.repository,
                             baseline=baseline, baseline_tree=template.parent_tree, image=template.image,
                             regression_tests=3, implementation_attempts=12 if retained_campaign else (4 if scenario == 'enforced_coding' else 2),
-                            live=live, coding_profile='progress-v2' if scenario == 'enforced_coding' else 'compacting-v1',
+                            live=live, coding_profile=('native-v1' if frontier else
+                                'progress-v2' if scenario == 'enforced_coding' else 'compacting-v1'),
+                            coding_model=FRONTIER_CODING_MODEL if frontier else None,
                             standing=StandingRequirements(graph_f1=0, evidence_adjusted_f1=0, maximum_unavailable=0))
     spec = _authorization(root, policy, reasoning_profile=DIRECT_PROFILE, rsi_runner=runner, attempts=43 if scenario == 'spending_limit' else 200,
-                          provider_limits=ProviderLimits(deepseek=35), deadline=None, dispatch_window_seconds=22_000)
+                          provider_limits=ProviderLimits(deepseek=10 if frontier else 35, openrouter=16 if frontier else 0),
+                          rolling_funding=wallet, deadline=None, dispatch_window_seconds=22_000)
     if scenario == 'adapt':
         other_root = tmp_path / 'other-study'
         publish_snapshot(other_root, scope.selection, v4_custody=custody)
         with pytest.raises(ValueError, match='single frozen execution root'):
             verify_study_inputs(other_root, spec)
     env_file = tmp_path / 'trusted.env'
-    env_file.write_text('DEEPSEEK_API_KEY=substituted-deepseek\n')
+    env_file.write_text('DEEPSEEK_API_KEY=substituted-deepseek\n'
+                        + ('OPENROUTER_API_KEY=substituted-openrouter\n' if frontier else ''))
     env_file.chmod(0o600)
     monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
+    monkeypatch.delenv('OPENROUTER_API_KEY', raising=False)
     monkeypatch.setattr(cli, '_clean_checkout', lambda: None)
     coding, graphs, judgments, research = [], [], [], []
     edits = {}
@@ -114,7 +135,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
     def mark_coding_attempt():
         edits[_APPLICATION] = f'VALUE = {len(coding)}\n'.encode()
 
-    _stubs(monkeypatch, edits=edits,
+    _stubs(monkeypatch, edits=edits, model=model,
            after_delivery=(lambda: None) if retained_campaign else mark_coding_attempt)
 
     cycle = -1
@@ -287,7 +308,26 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
             prediction=SourcedExtractionResult.model_validate({'relationships': rows}), outcome='scored',
             exchanges=(Exchange(request=body, response=reply, disposition='substituted'),))
 
-    monkeypatch.setattr(cli.httpx, 'HTTPTransport', lambda **_: httpx.MockTransport(deepseek))
+    def dispatch(request):
+        if request.url.host != 'openrouter.ai':
+            return deepseek(request)
+        assert frontier and request.headers['Authorization'] == 'Bearer substituted-openrouter'
+        body = json.loads(request.content)
+        assert body['model'] == FRONTIER_CODING_MODEL
+        assert body['reasoning'] == {'effort': 'high'} and body['provider']['only'] == ['anthropic']
+        assert 'substituted-openrouter' not in str(body) and 'substituted-deepseek' not in str(body)
+        coding.append(request)
+        frames = []
+        for line in _stream({'content': 'Provider-free coding response.'}, model, len(coding)).splitlines():
+            if not line.startswith('data: ') or line == 'data: [DONE]':
+                continue
+            frame = json.loads(line[6:]) | {'provider': 'Anthropic'}
+            if 'usage' in frame:
+                frame['usage']['cost'] = 0.0008
+            frames.append('data: ' + json.dumps(frame))
+        return httpx.Response(200, content='\n\n'.join([*frames, 'data: [DONE]']) + '\n\n')
+
+    monkeypatch.setattr(cli.httpx, 'HTTPTransport', lambda **_: httpx.MockTransport(dispatch))
     monkeypatch.setattr(rsi_live_graphs, 'execute', graph)
     command = Namespace(action='run', root=root, env_file=env_file)
     if runner == 'langgraph' and scenario == 'adapt':
@@ -323,7 +363,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
         before_cancel = len(research), len(coding), len(graphs), len(judgments)
         cli._dispatch(Namespace(action='cancel', root=root))
         command.action = 'resume'
-    if scenario in ('resume', 'operational_pause'):
+    if scenario in ('resume', 'operational_pause', 'frontier_resume'):
         native = assessment._dispatch_for_run
         interrupted = []
 
@@ -337,7 +377,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
             return receipt
 
         monkeypatch.setattr(assessment, '_dispatch_for_run', disconnect)
-        if scenario == 'resume':
+        if scenario in ('resume', 'frontier_resume'):
             with pytest.raises(KeyboardInterrupt):
                 cli._dispatch(command)
         else:
@@ -527,6 +567,14 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
     assert result['rounds']['cycle-1']['lineage']['parent'] == first['candidate']
     assert result['rounds']['cycle-1']['lineage']['comparator'] == baseline
     assert len(coding) == 3 and judgments
+    if frontier:
+        assert status['funding']['openrouter'] == {'verified_usd': '0.0024', 'outstanding_usd': '0',
+            'protected_usd': '12', 'settlement_basis': 'provider_receipt'}
+        assert all(request.url.host == 'openrouter.ai' for request in coding)
+        assert all(request.url.host == 'api.deepseek.com' for request in judgments)
+        for path in (base / 'capacity').glob('rsi-implementation-*.json'):
+            assert read_record(path)['provider'] == 'openrouter'
+            assert read_record(base / 'settled' / path.name)['usd'] == '0.0008'
     reviewed = base / 'rounds' / 'cycle-0' / 'campaign-admission.json'
     reviewed.write_text(json.dumps(read_record(reviewed) | {'review': '0' * 64}))
     with pytest.raises(JournalIntegrityError, match='sealed independent Campaign Implementation Review'):

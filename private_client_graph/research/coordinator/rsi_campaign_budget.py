@@ -60,9 +60,14 @@ def verify_campaign_terms(owner: StudyPlan) -> None:
     assert policy and policy.live and policy.live.campaign and spec.provider_limits
     if policy.live.campaign.root.resolve() != policy.live.campaign.root:
         raise ValueError('The campaign execution root must be canonical')
-    if (spec.reasoning_profile != DIRECT_PROFILE or policy.coding_profile not in ('compacting-v1', 'progress-v1', 'progress-v2', 'native-v1')
-            or spec.provider_limits.openrouter != 0):
-        raise ValueError('A campaign requires direct DeepSeek and the sealed compacting runtime')
+    if (spec.reasoning_profile != DIRECT_PROFILE
+            or policy.coding_profile not in ('compacting-v1', 'progress-v1', 'progress-v2', 'native-v1')):
+        raise ValueError('A campaign requires direct DeepSeek research and the sealed coding runtime')
+    if policy.uses_frontier_coding:
+        if spec.rolling_funding is None or spec.provider_limits.openrouter <= 0:
+            raise ValueError('Frontier coding requires an explicit OpenRouter ceiling and a rolling wallet')
+    elif spec.provider_limits.openrouter != 0:
+        raise ValueError('An all-DeepSeek campaign cannot authorize OpenRouter spending')
     if policy.live.campaign.continuation and (policy.coding_profile not in ('progress-v1', 'progress-v2')
                                               or policy.implementation_attempts < 12):
         raise ValueError('Campaign coding continuation needs the progress profile and a protected implementation window')

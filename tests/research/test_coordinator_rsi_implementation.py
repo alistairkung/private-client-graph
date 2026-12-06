@@ -71,7 +71,7 @@ def _no_provider(_):
 
 
 def _stubs(monkeypatch, *, after_delivery=lambda: None, development=0, regression=3, acceptance=True,
-           edits=None):
+           edits=None, model='deepseek-v4-pro'):
     changes = {_APPLICATION: b'VALUE = "synthetic"\n', 'tests/test_new_stage.py': b'def test_new(): pass\n'}
     if edits is not None:
         changes = edits
@@ -94,9 +94,9 @@ def _stubs(monkeypatch, *, after_delivery=lambda: None, development=0, regressio
         assert image == f'sha256:{_IMAGE}'
         yield Sandbox()
 
-    def run_opencode(sandbox, request, fixtures, deadline, live):
-        assert not fixtures and request.model == 'rsi/deepseek-v4-pro'
-        body = _BODY
+    def run_opencode(sandbox, request, fixtures, deadline, live, *, ask_research=None):
+        assert not fixtures and request.model == f'rsi/{model}'
+        body = _BODY | {'model': model}
         audit = {}
         local = []
         if request.coding_profile == 'progress-v2':

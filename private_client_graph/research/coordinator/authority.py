@@ -500,8 +500,8 @@ def _verify_rsi_study_budget(plan: StudyPlan) -> None:
         if policy.live.decision_continuation is not None:
             reasoning = Budget(attempts=policy.live.decision_continuation.reasoning_calls,
                                usd=policy.live.decision_continuation.reasoning_calls * plan.route.reservation)
-    if (not (required + reasoning).fits(plan.spec.budget)
-            or not plan.provider_capacity(deepseek=required, reasoning=reasoning).fits(provider_limits)):
+    by_provider = rsi_protection(plan, required, implementation, reasoning=reasoning)
+    if not (required + reasoning).fits(plan.spec.budget) or not by_provider.fits(provider_limits):
         raise ValueError('RSI study capacity must cover baseline, implementation, Evaluation and protected interpretation')
 
 
@@ -750,7 +750,22 @@ RSI_IMPLEMENTATION = 'rsi-live-implementation'
 
 
 def _operation_provider(plan: StudyPlan, kind: OperationKind) -> ProviderName | None:
-    return plan.reasoning_provider if kind == 'reasoning' else OPERATION_PROVIDER[kind]
+    if kind == 'reasoning':
+        return plan.reasoning_provider
+    policy = plan.spec.rsi_study
+    if kind == 'rsi_implementation' and policy and policy.uses_frontier_coding:
+        return 'openrouter'
+    return OPERATION_PROVIDER[kind]
+
+
+def rsi_protection(plan: StudyPlan, required: Budget, coding: Budget = Budget(), *,
+                   reasoning: Budget = Budget(), openrouter: Budget = Budget()) -> ProviderLimits:
+    """Allocate treatment coding separately from DeepSeek research and Evaluation."""
+    policy = plan.spec.rsi_study
+    if policy and policy.uses_frontier_coding:
+        openrouter += coding
+        required = Budget(usd=required.usd - coding.usd)
+    return plan.provider_capacity(deepseek=required, openrouter=openrouter, reasoning=reasoning)
 
 
 def provider_available(root: Path, plan: StudyPlan) -> ProviderLimits | None:

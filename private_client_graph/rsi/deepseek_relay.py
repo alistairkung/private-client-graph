@@ -14,7 +14,8 @@ from private_client_graph.research.provider import TokenUsage
 from private_client_graph.research.provider_funding import RollingFunds
 from private_client_graph.research.retained_inputs import value_digest
 
-from .contracts import CodingProfile
+from . import openrouter_coding
+from .contracts import CodingProfile, FRONTIER_CODING_MODEL
 from .live_authority import Allowance, Phase, allowance
 
 URL = 'https://api.deepseek.com/chat/completions'
@@ -52,10 +53,15 @@ class CodingContextOverflow(BudgetExceeded):
     """An undispatched request exceeded the local byte envelope."""
 
 
-class DeepSeekRelay:
-    def __init__(self, client: httpx.Client, api_key: str, ledger: RelayLedger, funds: RollingFunds | None = None):
+class ProviderRelay:
+    def __init__(self, client: httpx.Client, api_key: str, ledger: RelayLedger, funds: RollingFunds | None = None, *,
+                 coding_model: str | None = None):
         if not api_key.strip():
-            raise ValueError('The trusted DeepSeek credential is missing')
+            raise ValueError('The trusted provider credential is missing')
+        if coding_model is not None and (coding_model != FRONTIER_CODING_MODEL or funds is None):
+            raise ValueError('OpenRouter coding requires its frozen model and rolling wallet')
+        self.coding_model = coding_model
+        self.provider: Literal['deepseek', 'openrouter'] = 'openrouter' if coding_model else 'deepseek'
         self.client = client
         self._authorization = {'Authorization': f'Bearer {api_key}'}
         self.ledger = ledger
@@ -65,17 +71,18 @@ class DeepSeekRelay:
         with self.ledger.serial_dispatch():
             if monotonic() >= deadline:
                 raise BudgetExceeded('Phase deadline reached')
-            body = constrained_request(phase, packet, self.ledger.coding_profile,
-                                       expanded_context=getattr(self.ledger, 'expanded_context', False))
-            limits = allowance(phase, self.ledger.coding_profile,
-                               expanded_context=getattr(self.ledger, 'expanded_context', False))
+            expanded = getattr(self.ledger, 'expanded_context', False)
+            body = constrained_request(phase, packet, self.ledger.coding_profile, expanded_context=expanded,
+                                       coding_model=self.coding_model)
+            limits = allowance(phase, self.ledger.coding_profile, expanded_context=expanded,
+                               coding_model=self.coding_model)
 
             def check() -> None:
                 if monotonic() >= deadline:
                     raise BudgetExceeded('Phase deadline reached before the provider dispatch')
 
             try:
-                hold = (self.funds.reserve('deepseek', value_digest([str(self.ledger.root), phase, body]),
+                hold = (self.funds.reserve(self.provider, value_digest([str(self.ledger.root), phase, body]),
                                            limits.reserve_usd, check=check) if self.funds else None)
             except BudgetExceeded as error:
                 self.ledger.stop(str(error))
@@ -93,7 +100,11 @@ class DeepSeekRelay:
                  hold: Path | None, limits: Allowance) -> bytes:
         try:
             payload = self._post(body, deadline)
-            usage = response_usage(payload, stream=body['stream'], model=body['model'])
+            if self.coding_model:
+                usage, charge = openrouter_coding.routed_usage(payload, limits, body['max_tokens'])
+            else:
+                usage = response_usage(payload, stream=body['stream'], model=body['model'])
+                charge = limits.usd(usage)
         except httpx.HTTPStatusError:
             self.ledger.finish(phase, attempt, outcome='failed')
             self.ledger.stop('Provider returned a non-success response')
@@ -112,30 +123,41 @@ class DeepSeekRelay:
             raise BudgetExceeded('Reported usage exceeded the reserved token envelope')
         if hold is not None and self.funds:
             if 0 <= (usage.cached_tokens or 0) <= usage.input_tokens:
-                self.funds.settle(hold, limits.usd(usage), evidence_sha256=sha256(payload).hexdigest())
+                self.funds.settle(hold, charge, evidence_sha256=sha256(payload).hexdigest())
         return payload
 
     def _post(self, body: dict, deadline: float) -> bytes:
-        seconds = min(10.0, max(0.01, deadline - monotonic()))
+        remaining = deadline - monotonic()
+        if remaining <= 0:
+            raise TimeoutError('Provider request exceeded its phase deadline before dispatch')
+        seconds = min(60.0 if self.coding_model else 10.0, remaining)
         payload = bytearray()
-        with self.client.stream('POST', URL, headers=self._authorization, json=body,
+        url = openrouter_coding.URL if self.coding_model else URL
+        with self.client.stream('POST', url, headers=self._authorization, json=body,
                                 timeout=seconds, follow_redirects=False) as response:
             response.raise_for_status()
             for chunk in response.iter_bytes():
                 if monotonic() >= deadline or len(payload) + len(chunk) > _MAX_RESPONSE:
                     raise TimeoutError('Provider response exceeded its envelope')
                 payload.extend(chunk)
+        if monotonic() >= deadline:
+            raise TimeoutError('Provider response ended after the phase deadline')
         return bytes(payload)
 
 
+class DeepSeekRelay(ProviderRelay):
+    def __init__(self, client: httpx.Client, api_key: str, ledger: RelayLedger, funds: RollingFunds | None = None):
+        super().__init__(client, api_key, ledger, funds)
+
+
 def constrained_request(phase: Phase, packet: dict, coding_profile: CodingProfile | None = None, *,
-                        expanded_context: bool = False) -> dict:
-    limits = allowance(phase, coding_profile, expanded_context=expanded_context)
+                        expanded_context: bool = False, coding_model: str | None = None) -> dict:
+    limits = allowance(phase, coding_profile, expanded_context=expanded_context, coding_model=coding_model)
     if packet.get('model') != limits.model:
         raise BudgetExceeded('The model differs from its approved phase')
     messages = packet.get('messages')
     if (not isinstance(messages, list) or not 0 < len(messages) <= (256 if expanded_context else 128)
-            or any(not _text_message(message) for message in messages)):
+            or not coding_model and any(not _text_message(message) for message in messages)):
         raise BudgetExceeded('The pilot admits only text chat messages')
     tools = packet.get('tools', [])
     if (not isinstance(tools, list) or len(tools) > 32
@@ -143,11 +165,19 @@ def constrained_request(phase: Phase, packet: dict, coding_profile: CodingProfil
         raise BudgetExceeded('The pilot admits only caller-supplied function tools')
     stream = phase == 'coding'
     body = {key: value for key, value in packet.items() if key in _KEYS}
-    body['messages'] = [{key: value for key, value in message.items() if key != 'reasoning_content'}
-                        for message in messages]
-    output = min(limits.output_limit, 2200) if phase == 'coding' and expanded_context and not tools else limits.output_limit
-    body.update(model=limits.model, max_tokens=output, stream=stream,
-                thinking={'type': 'disabled'})
+    if coding_model:
+        body['messages'] = [openrouter_coding.message_for_route(message) for message in messages]
+        if body.get('tool_choice', 'auto') not in ('auto', 'none'):
+            raise BudgetExceeded('The Anthropic route requires automatic or disabled tool choice')
+        body.pop('parallel_tool_calls', None)  # Anthropic allows parallel client tools by default.
+        body.update(openrouter_coding.route_parameters())
+        output = limits.output_limit
+    else:
+        body['messages'] = [{key: value for key, value in message.items() if key != 'reasoning_content'}
+                            for message in messages]
+        output = min(limits.output_limit, 2200) if phase == 'coding' and expanded_context and not tools else limits.output_limit
+        body['thinking'] = {'type': 'disabled'}
+    body.update(model=limits.model, max_tokens=output, stream=stream)
     if stream:
         body['stream_options'] = {'include_usage': True}
     serialized_bytes = len(json.dumps(body, ensure_ascii=True, allow_nan=False).encode())

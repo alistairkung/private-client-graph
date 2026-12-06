@@ -89,6 +89,7 @@ class Resources(CodingResources):
 # The opt-in profile reuses the context and compaction settings verified by the live pilot.
 CodingProfile = Literal['compacting-v1', 'progress-v1', 'progress-v2', 'native-v1']
 CodingHarness = Literal['opencode', 'deep-agents']
+FRONTIER_CODING_MODEL = 'anthropic/claude-opus-5.5'
 CODING_CONTEXT = 24_576
 CODING_CONTEXT_INPUT = 14_336
 CODING_COMPACTION_RESERVE = 3_072
@@ -107,7 +108,7 @@ class ImplementationRequest(Contract):
     edit_scope: Literal['retry_pilot', 'sourced_prompt_append'] | None = Field(default=None, exclude_if=lambda scope: scope is None)
     application_test_edits: bool = Field(default=False, exclude_if=lambda enabled: not enabled)
     harness: CodingHarness = 'opencode'
-    model: str = Field(default='fixture/deepseek-v4-pro', pattern=r'^(fixture/[a-z0-9.-]{1,60}|rsi/deepseek-v4-pro)$')
+    model: str = Field(default='fixture/deepseek-v4-pro', pattern=r'^(fixture/[a-z0-9.-]{1,60}|rsi/deepseek-v4-pro|rsi/anthropic/claude-opus-5[.]5)$')
     resources: CodingResources
     continuation: Text | None = None
     recovery_feedback: Text | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -135,6 +136,10 @@ class ImplementationRequest(Contract):
         if not self.expanded_context and ((self.coding_request_limit or 0) > NATIVE_CODING_CALLS
                                           or self.resources.seconds > NATIVE_CODING_SECONDS):
             raise ValueError('These coding allowances require the expanded profile')
+        if self.model == f'rsi/{FRONTIER_CODING_MODEL}' and (
+                self.harness != 'opencode' or self.coding_profile != 'native-v1' or not self.expanded_context
+                or self.investigation or self.continuation or self.resources.substituted_calls):
+            raise ValueError('Opus coding requires an expanded OpenCode native-v1 treatment')
         if self.investigation != (self.investigation_question is not None):
             raise ValueError('An architecture investigation requires a scoped question')
         if self.investigation and (not self.expanded_context or self.edit_scope or self.allowed_paths):

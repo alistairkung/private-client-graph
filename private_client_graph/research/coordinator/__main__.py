@@ -109,10 +109,14 @@ def _run_authorized(root: Path, plan: StudyPlan, router_key: str, deepseek_key: 
         return _operator_status(root, status) if plan.spec.uses_langgraph else status
     fixed = plan.spec.rsi_study is not None and plan.spec.rsi_study.live is not None
     direct_reasoning = plan.reasoning_provider == 'deepseek' or plan.spec.coding_only_root
-    if not deepseek_key or (not router_key and not (plan.spec.coding_only_root or direct_reasoning and fixed)):
+    coding = plan.spec.rsi_study
+    frontier_coding = coding is not None and coding.uses_frontier_coding
+    if not deepseek_key or (not router_key and (
+            frontier_coding or not (plan.spec.coding_only_root or direct_reasoning and fixed))):
         raise ValueError('Authorized execution requires credentials for each enabled provider')
     with httpx.Client(transport=httpx.HTTPTransport(retries=0, trust_env=False), trust_env=False) as client:
-        transport = ImplementationTransport(client, deepseek_key) if fixed or plan.spec.rsi_implementation else None
+        transport = (ImplementationTransport(client, deepseek_key, openrouter_key=router_key)
+                     if fixed or plan.spec.rsi_implementation else None)
         live_graphs = LiveGraphTransport(client, deepseek_key) if fixed else None
         reason = DeepSeekReasoning(client, deepseek_key) if direct_reasoning else OpenRouter(router_key)
         status = run_study(root, reason=reason,
