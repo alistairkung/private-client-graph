@@ -281,7 +281,7 @@ def _outcome_text(campaign: Campaign, replay: dict, round_id: str, entry: dict,
                   privacy: PublicationPrivacy) -> str:
     comparison = entry['result'].get('comparison')
     cycles = replay['campaign']['cycles']
-    cycle = next((item for item in cycles if item.get('round') == round_id), {})
+    cycle: dict = next((item for item in cycles if item.get('round') == round_id), {})
     if comparison:
         metrics = ['| Metric | Comparator | Treatment | Delta |', '| --- | ---: | ---: | ---: |']
         for name in _METRICS:
