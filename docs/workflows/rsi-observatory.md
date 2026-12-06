@@ -71,6 +71,14 @@ the network.
 
 ## Archive a completed campaign
 
+With a registered study, pass `--terminal-archive` and the JSON file path
+inside its existing owner-only `operator` directory. Once Railway accepts
+the terminal snapshot, the watcher atomically retains that same sanitized
+JSON with owner-only file permissions. It retries a local write failure
+without uploading again in the same process. A restarted watcher can
+republish a missing receipt from the sealed terminal journal. A receipt
+already retained for the same closure is kept intact.
+
 After the campaign is terminal, obtain its provider-free native verification
 and the operator's reconciled report. Hand the Observatory maintainer the
 canonical study root and the local paths to the verified replay and report.
