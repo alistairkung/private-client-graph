@@ -102,6 +102,11 @@ export function RunPerformanceChart({
   const legacyEligible = legacyCandidates.filter(run => !costs.incompatible(run));
   const positionForRun = (id: string) => (experiment.runIds.indexOf(id) + 1) / (experiment.runIds.length + 1);
   const runNumber = (id: string) => experiment.runNumbers?.[id] ?? experiment.runIds.indexOf(id) + 1;
+  const runCount = experiment.runIds.length;
+  const firstRunId = experiment.runIds[0];
+  const lastRunId = experiment.runIds.at(-1);
+  const retainedRange = comparison && firstRunId && lastRunId && firstRunId !== lastRunId
+    ? `${runNumber(firstRunId)}–${runNumber(lastRunId)}` : undefined;
   const costTicks = comparison && tab === "cost" ? costAxisTicks(costs.max) : undefined;
   const latencyTicks = tab === "latency" ? costAxisTicks(Math.max(1, ...visible.map(run => run.pipelineSeconds ?? 0))) : undefined;
   const ticks = (latencyTicks ?? costTicks)?.ticks ?? (tab === "run" ? runTicks(experiment.runIds, comparison ? 5 : Infinity, positionForRun, runNumber) : []);
@@ -135,6 +140,8 @@ export function RunPerformanceChart({
     };
   });
   const agentDesigns = new Map(visible.flatMap(run => run.designId ? [[run.designId, run] as const] : []));
+  const selectedDesign = visible.find(run => run.id === selected)?.designId;
+  const compactLegend = agentDesigns.size > 4 && selectedDesign !== undefined;
   const plottedRuns = comparison ? series.flatMap(item => item.points.map(point => point.run)) : legacyEligible;
   const references = tab === "cost" && plottedRuns.some(run => run.costBasis === "reference_rate_estimate");
   const scopesDiffer = new Set(runs.map(run => run.scopeIdentity).filter(Boolean)).size > 1;
@@ -165,7 +172,10 @@ export function RunPerformanceChart({
       <section className={`research-visual run-chart${comparison ? " run-chart-comparison" : ""}`} data-tactile={tactile || undefined} aria-label={t("Run history and performance")}>
         <div className="section-heading">
           <h2>{t("Run history & performance")}</h2>
-          <span>{t(experiment.runIds.length === 1 ? "{count} Run retained" : "{count} Runs retained", { count: experiment.runIds.length })}</span>
+          <span>
+            {t(runCount === 1 ? "{count} Run retained" : "{count} Runs retained", { count: runCount })}
+            {retainedRange && <> · {t("Runs {range}", { range: retainedRange })}</>}
+          </span>
         </div>
         {scopesDiffer && <p className="scope-notice">
           {t("These Runs use different benchmark scopes. Inspect scope differences before comparing outcomes.")}
@@ -186,9 +196,10 @@ export function RunPerformanceChart({
             {!comparison && inputFilter}
             {comparison ? (
               visible.length ? <>
-                <div className="comparison-legend" aria-label={agentDesigns.size ? "Agent Designs" : "Resolver configurations"}>
+                <div className="comparison-legend" aria-label={agentDesigns.size ? "Agent Designs" : "Resolver configurations"}
+                  data-compact={compactLegend || undefined}>
                   {agentDesigns.size ? [...agentDesigns].map(([id, run]) =>
-                    <span key={id}><i className={`performance-marker${run.resolver ? "" : " baseline"}`}
+                    <span key={id} data-design-entry data-selected={selectedDesign === id || undefined}><i className={`performance-marker${run.resolver ? "" : " baseline"}`}
                       data-agent-design={id} aria-hidden="true" />{run.designName}</span>
                   ) : <>
                     <span><i className="performance-marker baseline" aria-hidden="true" />{t("No resolver")}</span>
@@ -291,6 +302,7 @@ function ComparisonResults({ series, showSharedQualifier, showCost, plotProps, r
   );
   return (
     <>
+      {compactScores && <details className="exact-run-scores"><summary>Exact run scores</summary>{table}</details>}
       <div className="comparison-plots" data-paired={series.length > 1 || undefined}>
         {series.map(({ definition, points, pending, empty }) => {
           const loading = !points.length && pending.some(Boolean);
@@ -309,7 +321,7 @@ function ComparisonResults({ series, showSharedQualifier, showCost, plotProps, r
       </div>
       {costNote}
       {showCost && <IncompleteRunCosts rows={rows} />}
-      {compactScores ? <details className="exact-run-scores"><summary>Exact run scores</summary>{table}</details> : table}
+      {!compactScores && table}
     </>
   );
 }

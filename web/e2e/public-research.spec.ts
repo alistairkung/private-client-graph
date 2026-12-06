@@ -26,13 +26,18 @@ test("the landing page opens only the approved read-only Workbench", async ({ pa
   await expect(nav.getByRole("link", { name: "Open practitioner prototype" })).toHaveAttribute("href", "/app");
   await expect(nav.locator('[aria-current="page"]')).toHaveAttribute("href", "/research-results");
   await expect(page.getByRole("heading", { name: "Research results", level: 1 })).toBeVisible();
-  await expect(page.getByRole("heading", { name: snapshot.workspace.name, level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: snapshot.workspace.name })).toHaveCount(0);
   await nav.getByRole("combobox", { name: "Language" }).selectOption("zh-CN");
   await expect(page.getByRole("heading", { name: "研究结果", level: 1 })).toBeVisible();
   await page.getByRole("combobox", { name: "语言" }).selectOption("en");
   const evaluation = page.getByRole("region", { name: "PCG Evaluation" });
   await expect(evaluation).toBeVisible();
   await expect(evaluation).toHaveCSS("border-radius", "16px");
+  await expect(evaluation.locator(".evaluation-run-label")).toHaveText(`Run 17 · ${snapshot.runs.at(-1).agent_design.name}`);
+  await expect(evaluation.getByText("34 qualified Conditions", { exact: true })).toBeVisible();
+  await expect(evaluation.getByText(/possible credit from unresolved checks/)).toBeVisible();
+  await evaluation.getByText("How to read these scores", { exact: true }).click();
+  await expect(evaluation.getByText(/Qualified Conditions have frozen documentary reference keys/)).toBeVisible();
   const workbenchFonts = await page.evaluate(async () => {
     await document.fonts.ready;
     return [...document.fonts].filter(font => font.family === "Public Sans" && font.status === "loaded")
@@ -40,6 +45,7 @@ test("the landing page opens only the approved read-only Workbench", async ({ pa
   });
   expect(workbenchFonts).toEqual(["400", "600"]);
   await expect(page.getByRole("heading", { name: "Run history & performance" })).toBeVisible();
+  await expect(page.getByText("12 Runs retained · Runs 6–17", { exact: true })).toBeVisible();
   await expect(page.getByRole("tablist", { name: "Performance metrics" })).toHaveCSS("border-radius", "22px");
   await expect(page.getByText("Cases & evidence", { exact: true })).toBeVisible();
   await expect(page.locator(".case-evidence-disclosure")).toHaveCSS("border-radius", "16px");

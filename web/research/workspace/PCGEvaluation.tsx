@@ -68,11 +68,12 @@ export function PCGEvaluation({ run, runNumber, scope, assessment, actions }: {
     : "Loading evaluation";
   const diagnostic = run.plan?.preview?.proposal.evaluation_mode === "exact_only";
   const status = diagnostic ? "Exact-only diagnostic" : unified ? unifiedStatus(run, publication, assessment) : standardStatus;
+  const designName = run.agent_design?.name;
 
-  if (!run.benchmark_v4 && run.benchmark) return <ProtocolEvaluation benchmark={run.benchmark} runNumber={runNumber} />;
+  if (!run.benchmark_v4 && run.benchmark) return <ProtocolEvaluation benchmark={run.benchmark} runNumber={runNumber} designName={designName} />;
 
   return (
-    <EvaluationPanel runNumber={runNumber} busy={waiting}>
+    <EvaluationPanel runNumber={runNumber} designName={designName} busy={waiting}>
       <div className="evaluation-toolbar">
         {run.plan?.preview?.proposal.evaluation_mode && complete && <p className="evaluation-state">Graph generation complete</p>}
         {status && <p role="status" className="evaluation-state">{status}</p>}
@@ -117,23 +118,28 @@ function publishedWithFailures(summary: SemanticRunSummary) {
     : "Evaluation published with evidence assessment failures";
 }
 
-export function EvaluationPanel({ runNumber, label, children, busy }: {
-  runNumber?: number; label?: string; children: ReactNode; busy?: boolean;
+export function EvaluationPanel({ runNumber, label, designName, children, busy }: {
+  runNumber?: number; label?: string; designName?: string; children: ReactNode; busy?: boolean;
 }) {
   const heading = useId();
   return <section className="benchmark-run-summary" aria-labelledby={heading} aria-busy={busy || undefined}>
-    <header className="evaluation-heading"><h2 id={heading}>PCG Evaluation</h2>{(label || runNumber !== undefined) && <span>{label ?? `Run ${runNumber}`}</span>}</header>
+    <header className="evaluation-heading">
+      <h2 id={heading}>PCG Evaluation</h2>
+      {(label || runNumber !== undefined) && <div className="evaluation-run-label" aria-live="polite" aria-atomic="true">
+        <span>{label ?? `Run ${runNumber}`}</span>{designName && <> · <strong>{designName}</strong></>}
+      </div>}
+    </header>
     {children}
   </section>;
 }
 
-function ProtocolEvaluation({ benchmark, runNumber }: { benchmark: BenchmarkRun; runNumber: number }) {
+function ProtocolEvaluation({ benchmark, runNumber, designName }: { benchmark: BenchmarkRun; runNumber: number; designName?: string }) {
   const { cohort } = benchmark;
   const basis = `${cohort.planned_conditions} Environment Conditions`;
   const score = { label: "All-condition Graph F1", rate: cohort.all_condition_micro_f1, basis, description: "Relationship correctness" };
   const proof = { label: evidenceMetricLabels.complete_proof, rate: cohort.planned_proofs > 0 ? cohort.complete_proofs / cohort.planned_proofs : null,
     basis: `${cohort.complete_proofs}/${cohort.planned_proofs} formal targets`, description: "All members of an approved proof matched" };
-  return <EvaluationPanel runNumber={runNumber}>
+  return <EvaluationPanel runNumber={runNumber} designName={designName}>
     <p className="evaluation-state">Evaluation Protocol v1 · {basis}</p>
     <div className="evaluation-performance" role="group" aria-label="Performance metrics">
       <PerformanceMetricCard metric={score} loading={false} detailLabel="Relationship confusion matrix">
@@ -144,7 +150,7 @@ function ProtocolEvaluation({ benchmark, runNumber }: { benchmark: BenchmarkRun;
   </EvaluationPanel>;
 }
 
-type MetricValue = { label: string; rate: number | null; basis: string; description: string; bound?: SemanticScoreBound };
+type MetricValue = { label: string; rate: number | null; basis: string; description: string; bound?: SemanticScoreBound; note?: string };
 
 function evaluationMetrics(
   scope: GraphScope,
@@ -162,6 +168,8 @@ function evaluationMetrics(
   const exactProof = run?.quality?.complete_proof;
   const exactCoverage = run?.quality?.joint_only_coverage;
   const bounds = evaluation?.reliability_policy ? evaluation.score_bounds : undefined;
+  const adjustedBound = bounds?.evidence_adjusted_f1;
+  const hasAdjustedRange = adjustedBound?.lower != null && adjustedBound.upper != null && adjustedBound.lower !== adjustedBound.upper;
   return [
     {
       label: evidenceMetricLabels[scope], rate: graph?.f1 ?? null, basis: graphBasis,
@@ -169,11 +177,12 @@ function evaluationMetrics(
     },
     {
       label: evidenceMetricLabels.evidence_adjusted, rate: adjusted?.f1 ?? null,
-      bound: bounds?.evidence_adjusted_f1,
+      bound: adjustedBound,
       basis: adjusted && evaluation
         ? `${countLabel(adjusted.incomplete_recovered_proofs, "incomplete recovered proof")} · ${adjustmentBasis(evaluation.state)}`
         : "",
       description: "Relationship correctness with a penalty for incomplete proof",
+      note: hasAdjustedRange ? "The lower score reflects confirmed Evidence. The upper score includes possible credit from unresolved checks." : undefined,
     },
     {
       label: evidenceMetricLabels.evidence_support, rate: support?.rate ?? null,
@@ -225,13 +234,19 @@ function EvaluationCards({ run, evaluation, waiting, scope, published, showAll }
             expectedEdgesWithoutGraph={scope === "qualified_graph" ? qualifiedMissingEdges : undefined} />
             : <p>{waiting ? "Loading graph counts…" : "Graph counts are unavailable for this Run."}</p>}
         </PerformanceMetricCard>}
-        {(adjustedMetric.rate !== null || waiting || showAll) && <PerformanceMetricCard metric={adjustedMetric} loading={waiting} detailLabel={published ? "Evidence-aware confusion matrix" : undefined} scope="Qualified Conditions">
+        {(adjustedMetric.rate !== null || waiting || showAll) && <PerformanceMetricCard metric={adjustedMetric} loading={waiting}
+          detailLabel={published ? "Evidence-aware confusion matrix" : undefined}
+          scope={evidenceGraph ? `${evidenceGraph.inputs} qualified Conditions` : "Qualified Conditions"}>
           {evidenceGraph && evaluation.evidence_adjusted_f1 && evaluation.proof_population
             ? <EvaluationRelationshipMatrix graph={evidenceGraph} evaluation={evaluation}
               scope={graphScopeLabel("qualified_graph", evidenceGraph.inputs)} expectedEdgesWithoutGraph={qualifiedMissingEdges} />
             : <p>{waiting ? "Loading evidence breakdown…" : "The evidence breakdown is unavailable for this Run."}</p>}
         </PerformanceMetricCard>}
       </div>
+      {run.benchmark_v4 && <details className="evaluation-score-guide">
+        <summary>How to read these scores</summary>
+        <p>Benchmark v4 uses synthetic inputs. Qualified Conditions have frozen documentary reference keys. Combined Graph F1 also includes U8 when present, using its separate consensus reference. The Evidence metrics use the qualified cohort.</p>
+      </details>}
       {supporting.length > 0 && <>
         <h3 className="evaluation-metric-heading">Supporting evidence metrics <small>Qualified Conditions</small></h3>
         <dl className="quality-card-grid evaluation-evidence" aria-label="Supporting evidence metrics">
@@ -263,13 +278,15 @@ export function PerformanceMetricCard({ metric, loading, detailLabel, children, 
   );
 }
 
-export function MetricValues({ metric: { label, rate, basis, description, bound }, loading, scope }: {
+export function MetricValues({ metric: { label, rate, basis, description, bound, note }, loading, scope }: {
   metric: MetricValue; loading: boolean; scope?: string;
 }) {
   return <>
     <dt>{label}</dt>
     <dd>{loading && rate === null ? <ScoreLoading quiet /> : bound ? scoreBoundLabel(bound) : percentMetric(rate)}</dd>
-    <dd className="quality-scope">{description}{scope && <small>{scope}</small>}{basis && <small>{basis}</small>}</dd>
+    <dd className="quality-scope">{description}{scope && <small>{scope}</small>}{basis && <small>{basis}</small>}
+      {note && <small className="evaluation-score-note">{note}</small>}
+    </dd>
   </>;
 }
 

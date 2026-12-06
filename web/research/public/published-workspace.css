@@ -11,14 +11,6 @@
   text-wrap: balance;
 }
 
-.published-results .workspace-heading h2 {
-  margin: 0 0 8px;
-  font: 500 clamp(1.6rem, 2.5vw, 2.15rem)/1.2 "Newsreader", Georgia, serif;
-  letter-spacing: -0.02em;
-  text-wrap: balance;
-  overflow-wrap: anywhere;
-}
-
 @media (max-width: 1000px) {
   .published-masthead h1 { margin-inline: 4%; }
 }

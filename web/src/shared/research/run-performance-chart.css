@@ -444,6 +444,8 @@
 .performance-cost-exclusions ul { margin: 0; }
 
 @container performance-chart (width < 600px) {
+  .comparison-legend[data-compact] > [data-design-entry]:not([data-selected]) { display: none; }
+  .exact-run-scores .performance-run-table button { min-block-size: 44px; inline-size: 100%; }
   .run-chart-comparison .performance-metric-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
   .run-chart-comparison .performance-metric-tabs button { padding-inline: 3px; }
   .run-chart-comparison .comparison-plots[data-paired] { grid-template-columns: 1fr; gap: 16px; }

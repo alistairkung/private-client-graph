@@ -42,7 +42,7 @@ export default function PublishedWorkspace() {
       <PublicHeader currentPage="research" />
       <h1 id="research-title">{title}</h1>
     </div>
-    <main id="research-main" ref={main} tabIndex={-1} aria-labelledby="research-title" className="continuous-workspace sidebarless published-results">
+    <main id="research-main" ref={main} tabIndex={-1} aria-labelledby="research-title" className="continuous-workspace sidebarless">
       {data ? <ShowcaseResults {...data} /> : <ReadState error={error} retry={retry} />}
     </main>
   </>;
@@ -64,7 +64,7 @@ function ShowcaseResults({ workspace, runs, programme }: Showcase) {
     window.location.hash = new URLSearchParams({ run: id }).toString();
   }
 
-  return <WorkbenchFrame title={workspace.name} titleLevel={2} summary={`${runs.length} Runs`}>
+  return <WorkbenchFrame>
     <WorkbenchResults workspace={workspace} runs={runs} run={run} select={select}
       scope={{ value: scope, select: setScope }} assessments={assessments} published
       publicationStatus={programme.some(item => item.state !== "completed") ? <details>

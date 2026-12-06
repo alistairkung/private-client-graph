@@ -7,7 +7,19 @@
   gap: 4px 16px;
 }
 .evaluation-heading h2 { margin: 0; }
-.evaluation-heading span { color: var(--muted); font-size: 0.875rem; }
+.evaluation-run-label { color: var(--muted); font-size: 0.875rem; overflow-wrap: anywhere; }
+.evaluation-run-label strong { color: var(--ink); font-weight: 600; }
+
+.evaluation-score-guide { color: var(--muted); font-size: 0.875rem; }
+.evaluation-score-note { margin-block-start: 6px; }
+.evaluation-score-guide summary {
+  inline-size: fit-content;
+  min-block-size: 44px;
+  align-content: center;
+  color: var(--ink);
+  cursor: pointer;
+}
+.evaluation-score-guide p { margin-block: 0 12px; }
 
 .evaluation-toolbar { align-items: center; gap: 0.35rem 1rem; padding-block: 0.55rem 0.2rem; }
 .evaluation-toolbar .evaluation-state { margin: 0; }
