@@ -5,6 +5,7 @@ import { activityLabels, liveEvents, useLiveObservatory, usePublicArchives } fro
 import { Trajectory } from "./Trajectory";
 import { ResearchProgress } from "./ResearchProgress";
 import { RetainedEvaluationReplay } from "./RetainedEvaluationReplay";
+import { starterV4ArchiveId, starterV4Closeout, starterV4Recovery, starterV4RecoveryArchive } from "./starterV4Closeout";
 import "../../styles/global.css";
 import "./observatory.css";
 
@@ -102,6 +103,7 @@ function LiveView({ archiveId }: { archiveId?: string }) {
   const events = snapshot ? liveEvents(snapshot) : [];
   const running = status === "Running";
   const execution = running ? snapshot?.execution : undefined;
+  const starterV4History = archiveId === starterV4ArchiveId && snapshot?.state === "closed";
 
   return <>
     <div className="obs-mode-bar">
@@ -119,7 +121,16 @@ function LiveView({ archiveId }: { archiveId?: string }) {
       <ResearchProgress events={events} current={running}>
         <ResourcesPanel data={snapshot.resources} compact />
       </ResearchProgress>
-      {snapshot.campaign && <Trajectory key={snapshot.campaign.id} campaign={snapshot.campaign} />}
+      {starterV4History && <section className="obs-panel" aria-labelledby="starter-v4-history">
+        <h2 id="starter-v4-history">Opus starter-v4 research history</h2>
+        <p>Both measured candidates were compared with the same empty starter on 34 qualified Benchmark v4 development Cases.
+          Round 2 was measured later under a separate owner grant.</p>
+        <ActivityFeed events={starterV4Closeout} focusedIndex={null} />
+        <p><a href={starterV4RecoveryArchive}>Independent Round 2 recovery record</a></p>
+      </section>}
+      {snapshot.campaign && <Trajectory key={snapshot.campaign.id} campaign={snapshot.campaign}
+        recovery={starterV4History ? starterV4Recovery : undefined}
+        benchmarkName={starterV4History ? "Benchmark v4 development" : undefined} />}
       <div className={snapshot.campaign ? undefined : "obs-columns"}>
         {!snapshot.campaign && <section className="obs-panel">
           <h2>Scientific trajectory</h2>
