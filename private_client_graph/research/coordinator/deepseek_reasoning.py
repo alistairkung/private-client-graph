@@ -1,8 +1,13 @@
 """Direct thinking-mode reasoning for RSI's existing Coordinator packets."""
 
+from collections.abc import Iterator
+import asyncio
+from contextlib import contextmanager
 import json
+import logging
 import re
 from decimal import Decimal
+from functools import partial
 from pathlib import Path
 from time import monotonic
 from typing import Literal
@@ -10,13 +15,13 @@ from typing import Literal
 import httpx
 
 from private_client_graph.research.benchmark_v5.providers import (
-    ModelRoute, Packet, ProviderResponse, RouteObservationError, _parse_content, packet_wire_input, wire_limit,
+    CaseProvider, ModelRoute, Packet, ProviderResponse, RouteObservationError, _parse_content, packet_wire_input, wire_limit,
 )
 from private_client_graph.research.artifacts import checksum
-from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, read_record
+from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, put_record, read_record
 from private_client_graph.research.retained_inputs import value_digest
 
-from .deepseek_stream import read_completion
+from .deepseek_stream import DeepSeekStreamError, StreamTiming, read_completion, read_completion_async
 
 
 DirectReasoningProfile = Literal['deepseek-v4-pro-direct']
@@ -38,17 +43,55 @@ class DeepSeekReasoning:
         self.client = client
         self._api_key = api_key
 
-    def __call__(self, packet: Packet) -> ProviderResponse:
+    def __call__(self, packet: Packet, *, timing: StreamTiming | None = None) -> ProviderResponse:
         _validate_route(packet)
         body = _body(packet)
         if not direct_input_fits(packet, body):
             raise ValueError('The bounded DeepSeek reasoning context exceeds the approved input envelope')
-        deadline = monotonic() + packet.route.timeout_seconds
+        timing = timing if timing is not None else StreamTiming()
+        timing.started_at = monotonic()
+        try:
+            observation = self._completion(packet, body, timing)
+        except TimeoutError as error:
+            timing.outcome = 'stream_deadline'
+            raise DeepSeekStreamError('DeepSeek response reached its absolute deadline', kind='stream_deadline') from error
+        except DeepSeekStreamError as error:
+            timing.outcome = error.kind
+            raise
+        except httpx.HTTPStatusError:
+            timing.outcome = 'http_status'
+            raise
+        except httpx.ReadTimeout:
+            timing.outcome = 'transport_read_timeout'
+            raise
+        except httpx.TimeoutException:
+            timing.outcome = 'transport_timeout'
+            raise
+        except httpx.TransportError:
+            timing.outcome = 'transport_error'
+            raise
+        except RouteObservationError:
+            timing.outcome = 'route_observation'
+            raise
+        else:
+            timing.outcome = 'completed'
+            return observation
+        finally:
+            timing.mark('finished')
+
+    def _completion(self, packet: Packet, body: dict, timing: StreamTiming) -> ProviderResponse:
+        seconds = packet.route.timeout_seconds
+        deadline = timing.started_at + seconds
         headers = {'Authorization': f'Bearer {self._api_key}', 'Accept': 'text/event-stream'}
-        with self.client.stream('POST', _ENDPOINT, json=body, headers=headers,
-                                timeout=packet.route.timeout_seconds, follow_redirects=False) as response:
-            response.raise_for_status()
-            result = read_completion(response, route=packet.route, deadline=deadline)
+        if seconds > DIRECT_ROUTE.timeout_seconds:
+            result = asyncio.run(self._extended_stream(packet, body, headers, deadline, timing))
+        else:
+            with self.client.stream('POST', _ENDPOINT, json=body, headers=headers,
+                                    timeout=seconds, follow_redirects=False) as response:
+                timing.http_status = response.status_code
+                timing.mark('http_headers')
+                response.raise_for_status()
+                result = read_completion(response, route=packet.route, deadline=deadline, timing=timing)
         usage = result['usage']
         content, calls = result['content'], result['tool_calls']
         output, error = (({}, None) if packet.tools and not content and calls is not None else
@@ -65,6 +108,37 @@ class DeepSeekReasoning:
         )
         direct_reasoning_cost(packet.route, observation)
         return observation
+
+    async def _extended_stream(self, packet: Packet, body: dict, headers: dict,
+                               deadline: float, timing: StreamTiming) -> dict:
+        seconds_left = deadline - monotonic()
+        # Bound connect, header delivery and every blocked read by the same absolute deadline.
+        async with asyncio.timeout(seconds_left):
+            transport = httpx.AsyncHTTPTransport(retries=0, trust_env=False)
+            async with httpx.AsyncClient(transport=transport, trust_env=False) as client:
+                async with client.stream('POST', _ENDPOINT, json=body, headers=headers,
+                                         timeout=packet.route.timeout_seconds, follow_redirects=False) as response:
+                    timing.http_status = response.status_code
+                    timing.mark('http_headers')
+                    response.raise_for_status()
+                    return await read_completion_async(response, route=packet.route, deadline=deadline, timing=timing)
+
+
+@contextmanager
+def retain_stream_timing(reason: CaseProvider, directory: Path) -> Iterator[CaseProvider]:
+    """Keep optional diagnostics separate from the native response and accounting seals."""
+    if not isinstance(reason, DeepSeekReasoning):
+        yield reason
+        return
+    timing = StreamTiming()
+    try:
+        yield partial(reason, timing=timing)
+    finally:
+        if timing.milestones_ms:
+            try:
+                put_record(directory / 'stream-timing.json', timing.record())
+            except (OSError, ValueError):
+                logging.getLogger(__name__).warning('DeepSeek stream timing could not be retained')
 
 
 def direct_reasoning_cost(route: ModelRoute, response: ProviderResponse) -> Decimal:
@@ -172,8 +246,10 @@ def _validate_route(packet: Packet) -> None:
     route = packet.route
     if (packet.stage not in ('coordinate', 'diagnose_development')
             or route != DIRECT_ROUTE.model_copy(update={'input_limit': route.input_limit,
-                'wire_byte_limit': route.wire_byte_limit, 'output_limit': route.output_limit})
-            or route.input_limit > DIRECT_ROUTE.input_limit or route.output_limit > DIRECT_ROUTE.output_limit):
+                'wire_byte_limit': route.wire_byte_limit, 'output_limit': route.output_limit,
+                'timeout_seconds': route.timeout_seconds})
+            or route.input_limit > DIRECT_ROUTE.input_limit or route.output_limit > DIRECT_ROUTE.output_limit
+            or not DIRECT_ROUTE.timeout_seconds <= route.timeout_seconds <= 3600):
         raise ValueError('Direct DeepSeek reasoning requires the committed RSI route and request bounds')
 
 
@@ -185,7 +261,7 @@ def _body(packet: Packet) -> dict:
                           ensure_ascii=False)
     messages.append({'role': 'user', 'content': user})
     body = {'model': packet.route.model, 'messages': messages, 'max_tokens': packet.route.output_limit,
-            'thinking': {'type': 'enabled'}, 'reasoning_effort': 'high',
+            'thinking': {'type': 'enabled'}, 'reasoning_effort': packet.reasoning_effort or 'high',
             'stream': True, 'stream_options': {'include_usage': True}}
     if packet.tools:
         # The standard API accepts tool schemas. The Coordinator still validates the exact typed action locally.

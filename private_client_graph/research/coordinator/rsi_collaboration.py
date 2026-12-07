@@ -15,7 +15,7 @@ from .rsi_campaign_budget import experiment_budget, investigation_budget, reason
 from .rsi_campaign_turn import research_turn_path
 from .rsi_contracts import RsiImplementationGrant
 from .rsi_implementation import dispatch_implementation, implementation_job, verify_implementation
-from .rsi_rounds import admitted_runtime
+from .rsi_rounds import research_runtime
 from .rsi_team import TeamState, _decode_team, architecture_inquiry
 from .rsi_team_contracts import ArchitectureInquiry
 
@@ -87,7 +87,7 @@ def complete_investigation(study: 'Study', cycle: int, slot: int, team: TeamStat
     key = investigation_key(turn)
     policy = owner.spec.rsi_study
     assert policy and policy.live and policy.live.campaign and policy.collaboration and study.rsi_transport
-    admitted_runtime(study.root, base, owner, inquiry['parent'])
+    research_runtime(study.root, base, owner, inquiry['parent'])
     put_record(base / key / 'inquiry.json', {'cycle': cycle, 'slot': slot, 'ordinal': team.investigations})
     put_record(base / key / 'grant.json', _grant(owner, inquiry).model_dump(mode='json'))
     protected = (experiment_budget(owner)

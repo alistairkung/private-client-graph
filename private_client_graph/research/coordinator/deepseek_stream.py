@@ -15,55 +15,116 @@ from private_client_graph.research.benchmark_v5.providers import (
 _MAX_STREAM_BYTES = 24 * 1024 * 1024
 
 
+@dataclass
+class StreamTiming:
+    """Content-free measurements relative to the start of the provider request."""
+
+    started_at: float = 0.0
+    milestones_ms: dict[str, int] = field(default_factory=dict)
+    http_status: int | None = None
+    body_chunks: int = 0
+    body_bytes: int = 0
+    outcome: str = 'unfinished'
+
+    def mark(self, event: str) -> None:
+        if event not in self.milestones_ms:
+            self.milestones_ms[event] = self._elapsed_ms(monotonic())
+
+    def observe_body(self, length: int, at: float) -> None:
+        elapsed = self._elapsed_ms(at)
+        self.milestones_ms.setdefault('first_body_bytes', elapsed)
+        self.milestones_ms['last_body_bytes'] = elapsed
+        self.body_chunks += 1
+        self.body_bytes += length
+
+    def _elapsed_ms(self, at: float) -> int:
+        return round((at - self.started_at) * 1000)
+
+    def record(self) -> dict:
+        return {'version': 1, 'outcome': self.outcome, 'http_status': self.http_status,
+                'milestones_ms': self.milestones_ms, 'body_chunks': self.body_chunks, 'body_bytes': self.body_bytes}
+
+
 class DeepSeekStreamError(ValueError):
     """An incomplete or inconsistent response cannot authorize a research action."""
 
-
-def read_completion(response: httpx.Response, *, route: ModelRoute, deadline: float) -> dict:
-    media_type = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
-    if media_type != 'text/event-stream':
-        raise DeepSeekStreamError('DeepSeek reasoning expected an event-stream response')
-    completion = _Completion()
-    for data in _events(response, deadline):
-        if data == b'[DONE]':
-            return completion.completed()
-        frame, error = _parse_content(data, unique_keys=True)
-        if error or frame.get('error') is not None:
-            raise DeepSeekStreamError('DeepSeek returned an invalid or failed stream event')
-        model = frame.get('model')
-        if isinstance(model, str) and model != route.model:
-            raise RouteObservationError('DeepSeek returned a different model from the committed route',
-                                        ProviderResponse(output={}, model=model, provider=route.provider))
-        completion.add(frame)
-    raise DeepSeekStreamError('DeepSeek stream ended before its terminal event')
+    def __init__(self, message: str, *, kind: str = 'stream_protocol'):
+        super().__init__(message)
+        self.kind = kind
 
 
-def _events(response: httpx.Response, deadline: float) -> Iterator[bytes]:
-    pending = bytearray()
-    data: list[bytes] = []
-    size = 0
+def read_completion(response: httpx.Response, *, route: ModelRoute, deadline: float, timing: StreamTiming) -> dict:
+    reader = StreamCompletion(response, route, deadline, timing)
     for chunk in response.iter_bytes():
-        size += len(chunk)
-        if size > _MAX_STREAM_BYTES or monotonic() >= deadline:
-            raise DeepSeekStreamError('DeepSeek stream exceeded its response envelope')
-        pending.extend(chunk)
+        if (result := reader.feed(chunk)) is not None:
+            return result
+    raise DeepSeekStreamError('DeepSeek stream ended before its terminal event', kind='stream_ended')
+
+
+async def read_completion_async(response: httpx.Response, *, route: ModelRoute, deadline: float,
+                                timing: StreamTiming) -> dict:
+    reader = StreamCompletion(response, route, deadline, timing)
+    async for chunk in response.aiter_bytes():
+        if (result := reader.feed(chunk)) is not None:
+            return result
+    raise DeepSeekStreamError('DeepSeek stream ended before its terminal event', kind='stream_ended')
+
+
+class StreamCompletion:
+    def __init__(self, response: httpx.Response, route: ModelRoute, deadline: float, timing: StreamTiming):
+        media_type = response.headers.get('content-type', '').split(';', 1)[0].strip().lower()
+        if media_type != 'text/event-stream':
+            raise DeepSeekStreamError('DeepSeek reasoning expected an event-stream response')
+        self.completion = _Completion(timing)
+        self.timing = timing
+        self.route = route
+        self.deadline = deadline
+        self.pending = bytearray()
+        self.data: list[bytes] = []
+
+    def feed(self, chunk: bytes) -> dict | None:
+        at = monotonic()
+        if chunk:
+            self.timing.observe_body(len(chunk), at)
+        if at >= self.deadline:
+            raise DeepSeekStreamError('DeepSeek response reached its absolute deadline', kind='stream_deadline')
+        if self.timing.body_bytes > _MAX_STREAM_BYTES:
+            raise DeepSeekStreamError('DeepSeek stream exceeded its response envelope', kind='stream_byte_limit')
+        for data in self._events(chunk):
+            self.timing.mark('first_sse_event')
+            if data == b'[DONE]':
+                self.timing.mark('stream_done')
+                return self.completion.completed()
+            frame, error = _parse_content(data, unique_keys=True)
+            if error or frame.get('error') is not None:
+                raise DeepSeekStreamError('DeepSeek returned an invalid or failed stream event')
+            model = frame.get('model')
+            if isinstance(model, str) and model != self.route.model:
+                raise RouteObservationError('DeepSeek returned a different model from the committed route',
+                                            ProviderResponse(output={}, model=model, provider=self.route.provider))
+            self.completion.add(frame)
+        return None
+
+    def _events(self, chunk: bytes) -> Iterator[bytes]:
+        self.pending.extend(chunk)
         start = 0
-        while (end := pending.find(b'\n', start)) != -1:
-            line = bytes(pending[start:end]).removesuffix(b'\r')
+        while (end := self.pending.find(b'\n', start)) != -1:
+            line = bytes(self.pending[start:end]).removesuffix(b'\r')
             start = end + 1
             if not line:
-                if data:
-                    yield b'\n'.join(data)
-                    data.clear()
+                if self.data:
+                    yield b'\n'.join(self.data)
+                    self.data.clear()
             elif line.startswith(b'data:'):
-                data.append(line[5:].removeprefix(b' '))
+                self.data.append(line[5:].removeprefix(b' '))
             elif not line.startswith(b':'):
                 raise DeepSeekStreamError('Unexpected field in the DeepSeek data-only stream')
-        del pending[:start]
+        del self.pending[:start]
 
 
 @dataclass
 class _Completion:
+    timing: StreamTiming
     identity: str | None = None
     model: str | None = None
     finish: str | None = None
@@ -88,6 +149,7 @@ class _Completion:
             if self.finish is None:
                 raise DeepSeekStreamError('DeepSeek supplied usage before the choice finished')
             self.usage = _meter(frame['usage'])
+            self.timing.mark('terminal_usage')
 
     def _add_choice(self, choice: object) -> None:
         if (self.finish is not None or not isinstance(choice, dict)
@@ -97,13 +159,18 @@ class _Completion:
         if not isinstance(delta, dict) or delta.get('role') not in (None, 'assistant'):
             raise DeepSeekStreamError('DeepSeek returned a malformed assistant delta')
         _append_text(self.reasoning, delta.get('reasoning_content'))
+        if delta.get('reasoning_content'):
+            self.timing.mark('first_reasoning_delta')
         _append_text(self.content, delta.get('content'))
+        if delta.get('content'):
+            self.timing.mark('first_content_delta')
         fragments = delta.get('tool_calls')
         if fragments is not None:
             if not isinstance(fragments, list):
                 raise DeepSeekStreamError('DeepSeek returned malformed tool deltas')
             for fragment in fragments:
                 self._add_tool(fragment)
+                self.timing.mark('first_tool_delta')
         if choice.get('finish_reason') is not None:
             self.finish = _same_value(None, choice['finish_reason'])
 

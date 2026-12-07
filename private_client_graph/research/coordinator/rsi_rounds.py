@@ -136,7 +136,7 @@ def round_lineage(root: Path, directory: Path, owner: StudyPlan, plan: RoundPlan
     if parent in others or len(set(others)) != len(others):
         raise ValueError('Additional ancestry must name distinct admitted designs besides the Git parent')
     for candidate in (parent, *others):
-        admitted_runtime(root, directory, owner, candidate)
+        research_runtime(root, directory, owner, candidate)
     compare = current if plan.intervention.comparator == 'incumbent' else parent
     return {'incumbent': current, 'parent': parent, 'comparator': compare, 'additional_ancestry': list(others)}
 
@@ -175,6 +175,46 @@ def admitted_runtime(root: Path, directory: Path, owner: StudyPlan, candidate: s
         _verify_runtime(policy.repository, target)
         return target
     raise ValueError('Choose an independently admitted parent from this study')
+
+
+def uses_measured_research_parents(policy: RsiStudyPolicy) -> bool:
+    campaign = policy.live.campaign if policy.live else None
+    return bool(campaign and campaign.research_parent_policy == 'measured-development-v1')
+
+
+def research_runtime(root: Path, directory: Path, owner: StudyPlan, candidate: str) -> Admission:
+    """Resolve an exact measured development architecture for further research."""
+    policy = owner.spec.rsi_study
+    assert policy is not None
+    if not uses_measured_research_parents(policy) or candidate == policy.baseline:
+        return admitted_runtime(root, directory, owner, candidate)
+    from .rsi_live_fixed import verified_comparator
+
+    assert policy.fixed_snapshot is not None
+    for completed in sorted(directory.glob('campaign/*/result.json')):
+        cycle = read_record(completed)
+        if (cycle.get('candidate') != candidate or cycle.get('state') != 'evaluated'
+                or cycle.get('measurement_classification') != 'exploratory'):
+            continue
+        round_id = TypeAdapter(Key).validate_python(cycle['round'])
+        path = directory / 'rounds' / round_id
+        if not (path / 'result.json').is_file():
+            raise JournalIntegrityError('Exploratory parent has no sealed round measurement')
+        result = read_record(path / 'result.json')
+        receipt = read_record(path / 'campaign-measurement.json')
+        job = selected_job(directory, round_id, policy)
+        if (result['candidate'] != candidate or receipt['cycle'] != int(completed.parent.name)
+                or result.get('measurement_classification') != 'awaiting_fidelity_review'):
+            raise JournalIntegrityError('Exploratory parent differs from the completed campaign measurement')
+        seal = verify_implementation(root, directory, owner, key=job).implementation
+        if seal is None or seal.candidate != candidate:
+            raise JournalIntegrityError('Measured parent differs from the verified implementation')
+        runtime = measurement_runtime(directory, round_id, policy, seal)
+        report = verified_comparator(root, policy.fixed_snapshot, runtime)
+        if report['run_id'] != result['treatment']:
+            raise JournalIntegrityError('Measured parent differs from its settled canonical Evaluation')
+        return runtime
+    return admitted_runtime(root, directory, owner, candidate)
 
 
 def measurement_runtime(directory: Path, round_id: str, policy: RsiStudyPolicy,

@@ -24,7 +24,7 @@ from .rsi_campaign_turn import research_turn_path, role_turn, turn_path, typed_r
 from .rsi_contracts import ImplementationAdmission, PromoteCandidate, RsiImplementationDispatch
 from .rsi_feasibility import require_feasible_thresholds
 from .rsi_live_fixed import verified_comparator
-from .rsi_rounds import admitted_runtime, job_key
+from .rsi_rounds import job_key, research_runtime
 from .rsi_implementation import RfiHandler
 from .rsi_rfi import latest_exchange, unresolved_for_round
 from .rsi_team import (
@@ -175,7 +175,7 @@ def team_decoder(root: Path, owner: StudyPlan, team: TeamState, history: dict, a
                     assert intervention and intervention.parent
                     comparator = history['incumbent'] if intervention.comparator == 'incumbent' else intervention.parent
                     # Runtime and Case custody are verified before accepting thresholds.
-                    report = verified_comparator(root, policy.fixed_snapshot, admitted_runtime(root, base, owner, comparator))
+                    report = verified_comparator(root, policy.fixed_snapshot, research_runtime(root, base, owner, comparator))
                     require_feasible_thresholds(plan.outcome, plan.guardrails, report, comparator)
             return {'team_phase': team.phase, 'tool': name, 'arguments': action.model_dump(mode='json'), 'result': result}
         except ToolValidationError as error:

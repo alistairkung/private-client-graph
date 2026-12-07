@@ -1,5 +1,8 @@
+import asyncio
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import json
+from types import SimpleNamespace
 
 import httpx
 
@@ -12,7 +15,7 @@ from private_client_graph.research.coordinator.authority import reasoning_charge
 from private_client_graph.research.coordinator.deepseek_reasoning import (
     DIRECT_PROVIDER, DIRECT_ROUTE, DeepSeekReasoning, with_previous_tool,
 )
-from private_client_graph.research.coordinator.deepseek_stream import DeepSeekStreamError
+from private_client_graph.research.coordinator.deepseek_stream import DeepSeekStreamError, StreamTiming
 
 
 def test_direct_reasoning_release_requires_evidenced_cache_hits_and_complete_usage():
@@ -161,3 +164,77 @@ def test_positive_reasoning_in_meter_requires_reasoning_text_for_continuation():
         events[index] = _event(frame)
     with pytest.raises(DeepSeekStreamError, match='without its reasoning text'):
         _reason_from_wire(b''.join(events))
+
+
+def test_extended_stream_accepts_active_reasoning_after_four_minutes(monkeypatch):
+    from private_client_graph.research.coordinator import deepseek_reasoning, deepseek_stream
+
+    elapsed = [1000.0]
+    monkeypatch.setattr(deepseek_reasoning, 'monotonic', lambda: elapsed[0])
+    monkeypatch.setattr(deepseek_stream, 'monotonic', lambda: elapsed[0])
+
+    class SlowActiveStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            for index, chunk in enumerate(_native_events()):
+                if index == 2:
+                    elapsed[0] += 600
+                yield chunk
+
+    def respond(request):
+        body = json.loads(request.content)
+        assert request.extensions['timeout']['read'] == 1800
+        assert body['reasoning_effort'] == 'low'
+        assert body['max_tokens'] == 32768
+        return httpx.Response(200, headers={'content-type': 'text/event-stream'}, stream=SlowActiveStream())
+
+    monkeypatch.setattr(httpx, 'AsyncHTTPTransport', lambda **_: httpx.MockTransport(respond))
+    route = DIRECT_ROUTE.model_copy(update={'timeout_seconds': 1800})
+    packet = Packet(stage='coordinate', prompt='Choose the typed action.', route=route,
+                    payload={}, tools=(_definition('inspect_notebook'),), output_schema={}, reasoning_effort='low')
+    timing = StreamTiming()
+    with httpx.Client(transport=httpx.MockTransport(lambda _: pytest.fail('Unexpected legacy transport'))) as http:
+        response = DeepSeekReasoning(http, 'provider-free')(packet, timing=timing)
+    assert response.finish_reason == 'tool_calls'
+    assert timing.outcome == 'completed'
+    assert timing.milestones_ms['first_tool_delta'] == 600_000
+    assert timing.milestones_ms['terminal_usage'] == 600_000
+
+
+def test_extended_stream_absolute_deadline_cancels_a_blocked_read(monkeypatch):
+    class StalledStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yield b': keep-alive\n\n'
+            await asyncio.Event().wait()
+
+    def respond(_):
+        return httpx.Response(200, headers={'content-type': 'text/event-stream'}, stream=StalledStream())
+
+    original_timeout = asyncio.timeout
+
+    def accelerated_timeout(seconds):
+        assert 1700 < seconds <= 1800
+        return original_timeout(0.02)
+
+    monkeypatch.setattr(asyncio, 'timeout', accelerated_timeout)
+    monkeypatch.setattr(httpx, 'AsyncHTTPTransport', lambda **_: httpx.MockTransport(respond))
+    route = DIRECT_ROUTE.model_copy(update={'timeout_seconds': 1800})
+    packet = Packet(stage='coordinate', prompt='Choose the typed action.', route=route, payload={}, output_schema={})
+    timing = StreamTiming()
+    with httpx.Client(transport=httpx.MockTransport(lambda _: pytest.fail('Unexpected legacy transport'))) as http:
+        with pytest.raises(DeepSeekStreamError, match='absolute deadline'):
+            DeepSeekReasoning(http, 'provider-free')(packet, timing=timing)
+    assert timing.outcome == 'stream_deadline'
+    assert 'terminal_usage' not in timing.milestones_ms
+
+
+def test_insufficient_extended_dispatch_window_leaves_no_new_native_request(tmp_path):
+    from private_client_graph.research.coordinator.agent import _reason
+    from private_client_graph.research.coordinator.authority import Budget, CapacityError
+
+    route = DIRECT_ROUTE.model_copy(update={'timeout_seconds': 1800})
+    packet = Packet(stage='coordinate', prompt='Choose the typed action.', route=route, payload={}, output_schema={})
+    study = SimpleNamespace(check_dispatch=lambda: None, deadline=datetime.now(timezone.utc) + timedelta(seconds=600))
+    turn = tmp_path / '000000'
+    with pytest.raises(CapacityError, match='deadline cannot cover'):
+        _reason(study, turn, packet, lambda _: pytest.fail('Unexpected paid dispatch'), Budget())
+    assert not turn.exists()

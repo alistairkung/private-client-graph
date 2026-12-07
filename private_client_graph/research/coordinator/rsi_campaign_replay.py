@@ -156,6 +156,7 @@ def replay_team_progress(root: Path, owner: StudyPlan, base: Path, cycle: int, h
     carried = inherited(base, owner)
     if profile and carried and cycle == carried['cycle']:
         team.phase = 'analysis'
+        team.handoff_only = profile.handoff_only
         team.direction = carried['direction']
         team.evidence = dict(carried['observations'])
         team.allowance = team.allowance.model_copy(update={
