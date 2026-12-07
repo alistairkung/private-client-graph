@@ -41,9 +41,12 @@ type Entry = {
   name: string;
   round?: Round;
   evaluation?: Evaluation;
+  recovered?: boolean;
 };
 
-function entries(campaign: LiveCampaign): Entry[] {
+type Recovery = { id: string; label: string };
+
+function entries(campaign: LiveCampaign, recovery?: Recovery): Entry[] {
   const byId = new Map(campaign.evaluations.map(item => [item.id, item]));
   const baseline = { id: "baseline", name: "Starting baseline", evaluation: byId.get(campaign.baseline ?? "") };
   const rounds = campaign.rounds.map((round, index) => ({
@@ -52,12 +55,17 @@ function entries(campaign: LiveCampaign): Entry[] {
   const linked = new Set([baseline.evaluation?.id, ...rounds.map(entry => entry.evaluation?.id)]);
   const remaining = campaign.evaluations.filter(item => !linked.has(item.id));
   return [baseline, ...rounds, ...remaining.map((evaluation, index) => ({
-    evaluation, id: evaluation.id, name: `Evaluation ${index + 1}`,
+    evaluation, id: evaluation.id, name: recovery?.id === evaluation.id ? recovery.label : `Evaluation ${index + 1}`,
+    recovered: recovery?.id === evaluation.id,
   }))];
 }
 
-export function Trajectory({ campaign }: { campaign: LiveCampaign }) {
-  const items = entries(campaign);
+export function Trajectory({ campaign, recovery, benchmarkName }: {
+  campaign: LiveCampaign;
+  recovery?: Recovery;
+  benchmarkName?: string;
+}) {
+  const items = entries(campaign, recovery);
   const [selection, setSelection] = useState<string | null>(null);
   const [axis, setAxis] = useState<Axis>("round");
   const [scope, setScope] = useState<string | null>(null);
@@ -66,7 +74,8 @@ export function Trajectory({ campaign }: { campaign: LiveCampaign }) {
   const benchmarks = new Map(campaign.evaluations.map(evaluation => [evaluation.benchmark, evaluation.cases]));
   const benchmark = scope && benchmarks.has(scope) ? scope : selected.evaluation?.benchmark ?? benchmarks.keys().next().value;
   const incumbent = campaign.evaluations.find(item => item.id === campaign.incumbent);
-  const comparator = campaign.evaluations.find(item => item.id === selected.round?.comparator);
+  const comparatorId = selected.recovered ? campaign.baseline : selected.round?.comparator;
+  const comparator = campaign.evaluations.find(item => item.id === comparatorId);
   const select = (id: string) => {
     setSelection(id);
     const next = items.find(item => item.id === id)?.evaluation?.benchmark;
@@ -77,7 +86,7 @@ export function Trajectory({ campaign }: { campaign: LiveCampaign }) {
     <div className="obs-trajectory-header">
       <div>
         <h2 id="live-trajectory">Measured research trajectory</h2>
-        <p>{benchmark ? benchmarkLabel(benchmark, benchmarks.get(benchmark)) : "Waiting for a sealed canonical Evaluation."}</p>
+        <p>{benchmark ? benchmarkLabel(benchmark, benchmarks.get(benchmark), benchmarkName) : "Waiting for a sealed canonical Evaluation."}</p>
       </div>
       {incumbent && <div className="obs-current-incumbent">
         <strong>Retained incumbent</strong>
@@ -98,7 +107,7 @@ export function Trajectory({ campaign }: { campaign: LiveCampaign }) {
             setScope(value);
             setSelection(items.filter(item => item.evaluation?.benchmark === value).at(-1)?.id ?? null);
           }}>
-            {[...benchmarks].map(([id, count]) => <option key={id} value={id}>{benchmarkLabel(id, count)}</option>)}
+            {[...benchmarks].map(([id, count]) => <option key={id} value={id}>{benchmarkLabel(id, count, benchmarkName)}</option>)}
           </select>
         </label>}
       </div>
@@ -116,7 +125,7 @@ export function Trajectory({ campaign }: { campaign: LiveCampaign }) {
         {items.map(item => <option key={item.id} value={item.id}>{item.name}{item.round?.topic ? " · Extract and canonicalize" : ""}{item.round && !item.evaluation ? " · No Evaluation" : ""}</option>)}
       </select>
     </div>
-    <RoundDetails selected={selected} comparator={comparator} items={items} />
+    <RoundDetails selected={selected} comparator={comparator} items={items} benchmarkName={benchmarkName} />
   </section>;
 }
 
@@ -145,7 +154,7 @@ function TrajectoryPlots({ items, axis, benchmark, selected, select }: {
         if (!evaluation || score === null) return [];
         const cost = axis === "round" ? null : evaluation[axis];
         if (axis !== "round" && cost === null) return [];
-        const name = item.round?.promotion ? "Promoted" : item.round?.exploratory ? "Exploratory" : index === 0 ? "Baseline" : "Measured";
+        const name = item.round?.promotion ? "Promoted" : item.round?.exploratory || item.recovered ? "Exploratory" : index === 0 ? "Baseline" : "Measured";
         return [{ number: index, x: cost === null ? position : costPosition(cost / scale.max), run: {
           id: item.id, displayName: item.name, resolver: index > 0, f1: score,
           metricLabel: metricNames[metric], scoreState: name, coverage: { scored: evaluation.cases, planned: evaluation.cases },
@@ -162,7 +171,12 @@ function TrajectoryPlots({ items, axis, benchmark, selected, select }: {
   </div>;
 }
 
-function RoundDetails({ selected, comparator, items }: { selected: Entry; comparator?: Evaluation; items: Entry[] }) {
+function RoundDetails({ selected, comparator, items, benchmarkName }: {
+  selected: Entry;
+  comparator?: Evaluation;
+  items: Entry[];
+  benchmarkName?: string;
+}) {
   const { round, evaluation } = selected;
   const baselineName = items.find(item => item.evaluation?.id === comparator?.id)?.name;
   return <section className="obs-round-detail" aria-labelledby="obs-detail-title">
@@ -182,13 +196,15 @@ function RoundDetails({ selected, comparator, items }: { selected: Entry; compar
       </ol>}
     </>}
     {evaluation ? <>
-      <p className="obs-measurement-basis">{benchmarkLabel(evaluation.benchmark, evaluation.cases)}
-        {round && comparator && ` · Paired with ${baselineName ?? "the recorded comparator"}`}
+      <p className="obs-measurement-basis">{benchmarkLabel(evaluation.benchmark, evaluation.cases, benchmarkName)}
+        {comparator && ` · Paired with ${baselineName ?? "the recorded comparator"}`}
       </p>
+      {selected.recovered && <p>Exploratory observation from a separate owner-authorized recovery. Independent fidelity review remains unavailable.</p>}
       <table className="obs-result-table">
         <thead><tr><th scope="col">Metric</th>{comparator && <th scope="col">Comparator</th>}
           <th scope="col">{round ? "Candidate" : "Measured"}</th>{comparator && <th scope="col">Change</th>}</tr></thead>
-        <tbody>{scoreMetrics.map(metric => <MetricRow key={metric} metric={metric} evaluation={evaluation} comparator={comparator} round={round} />)}</tbody>
+        <tbody>{scoreMetrics.map(metric => <MetricRow key={metric} metric={metric} evaluation={evaluation}
+          comparator={comparator} round={round} />)}</tbody>
       </table>
       <p className="obs-cost-note">Proof completion is the share of formal Evidence targets with a complete proof.</p>
       <dl className="obs-round-status obs-measurement-costs">
@@ -214,6 +230,6 @@ function signed(value: number) {
   return `${value > 0 ? "+" : value < 0 ? "−" : ""}${(Math.abs(value) * 100).toFixed(2)} pp`;
 }
 
-function benchmarkLabel(benchmark: string, cases?: number) {
-  return `Benchmark v5 · ${cases ?? "Unknown"} cases · scope ${benchmark.slice(0, 8)}`;
+function benchmarkLabel(benchmark: string, cases?: number, name = "Benchmark v5") {
+  return `${name} · ${cases ?? "Unknown"} cases · scope ${benchmark.slice(0, 8)}`;
 }

@@ -230,3 +230,38 @@ test("request failure and recovery activity stay separate from a terminal campai
   expect(status).toHaveTextContent("Campaign terminated");
   expect(status).not.toHaveTextContent("Recovery exhausted");
 });
+
+test("the starter-v4 archive charts the original and recovered measurements against the starter", async () => {
+  const time = new Date().toISOString();
+  const baseline = {
+    id: "baseline", benchmark: "fixed-scope", cases: 34, completed_at: time,
+    graph_f1: 0, evidence_adjusted_f1: 0, proof_completion: 0, application_usd: 0, research_ledger_usd: 0,
+  };
+  const round = { committed_at: time, exploratory: true,
+    hypothesis: { metric: "graph_f1", direction: "increase", support_at_least: 0.05, disconfirm_at_most: 0 },
+    review: "unfaithful", disposition: "untested", promotion: false, attempts: [], deltas: {},
+  } as const;
+  const snapshot: LiveSnapshot = {
+    observed_at: time, state: "closed", events: [], resources: {},
+    campaign: { id: "917b44b7a12f8d1f", started_at: time, baseline: baseline.id, incumbent: baseline.id,
+      evaluations: [baseline, { ...baseline, id: "initial", graph_f1: 0.9058296 },
+        { ...baseline, id: "90cc0ebab1c59119", graph_f1: 0.9124424, evidence_adjusted_f1: 0.8485607 }],
+      rounds: [{ ...round, id: "round-one", attempts: ["sealed"], evaluation: "initial", comparator: baseline.id },
+        { ...round, id: "round-two", review: "pending", exploratory: false, attempts: ["failed", "failed"] }],
+    },
+  };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => snapshot }));
+  openObservatory("/rsi-observatory#archive-917b44b7a12f8d1f");
+  const history = await screen.findByRole("region", { name: "Opus starter-v4 research history" });
+  expect(within(history).getByRole("link", { name: "Independent Round 2 recovery record" }))
+    .toHaveAttribute("href", "#archive-ebee4ce2e97178d8");
+  const chart = within(screen.getByRole("figure", { name: "Graph F1" }));
+  expect(chart.getByRole("button", { name: /Round 1, Graph F1 90.58%, Exploratory/ })).toBeVisible();
+  await userEvent.click(chart.getByRole("button", { name: /Operator-assisted recovery, Graph F1 91.24%, Exploratory/ }));
+  expect(screen.getByText(/Paired with Starting baseline/)).toBeVisible();
+  expect(screen.getByText(/Independent fidelity review remains unavailable/)).toBeVisible();
+  await userEvent.selectOptions(screen.getByLabelText("Inspect an Evaluation or round"), "round-two");
+  const historical = within(screen.getByRole("region", { name: "Round 2" }));
+  expect(historical.getByText("Untested")).toBeVisible();
+  expect(historical.queryByRole("table")).toBeNull();
+});
