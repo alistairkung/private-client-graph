@@ -294,6 +294,7 @@ class CampaignPolicy(Contract):
     development_requests: int = Field(default=0, ge=0, le=600, exclude_if=lambda count: not count)
     research_tool_policy: Literal['read-batch-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     evaluation_order: Literal['evaluation-first-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
+    research_parent_policy: Literal['measured-development-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     capability_envelope: Literal['sealed-runtime-v1'] = 'sealed-runtime-v1'
     continuation: CampaignContinuation | None = Field(default=None, exclude_if=lambda value: value is None)
     open_cycle_continuation: OpenCycleContinuation | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -306,6 +307,8 @@ class CampaignPolicy(Contract):
             raise ValueError('Collaborative research requires autonomous RFIs')
         if self.team.extended and not self.research_feedback:
             raise ValueError('Extended research allowances require a fresh RFI campaign')
+        if self.research_parent_policy and self.evaluation_order is None:
+            raise ValueError('Measured research parents require Evaluation-first')
         if self.evaluation_order is None and self.review_requests > 3:
             raise ValueError('Use Evaluation-first to authorize additional reviewer investigation')
         if self.development_requests and not (self.evaluation_order and self.collaboration):
