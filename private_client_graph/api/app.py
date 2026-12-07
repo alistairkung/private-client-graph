@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from private_client_graph.api.observatory import observatory_router
 from private_client_graph.api.public_research import router as public_research_router
 from private_client_graph.api.auth import configure_auth
 from private_client_graph.api.discovery import discovery_router as make_discovery_router
@@ -156,6 +157,7 @@ def create_app(web_dist: Path = WEB_DIST, *, discovery_router: APIRouter | None 
         application.include_router(dense_job_router(dense_pilot))
     application.include_router(proposal_router)
     application.include_router(public_research_router)
+    application.include_router(observatory_router())
     application.add_exception_handler(ProposalFailure, proposal_failure)
     application.add_api_route("/health", health, methods=["GET"])
     application.add_api_route(
@@ -191,6 +193,9 @@ def create_app(web_dist: Path = WEB_DIST, *, discovery_router: APIRouter | None 
         # Public presentation-only routes never enter the practitioner namespace.
         application.add_api_route("/research-results", practitioner_shell, include_in_schema=False)
         application.add_api_route("/research-results/", practitioner_shell, include_in_schema=False)
+        application.add_api_route("/rsi-observatory", practitioner_shell, include_in_schema=False)
+        application.add_api_route("/rsi-observatory/", practitioner_shell, include_in_schema=False)
+
         def legacy_demo(demo_path: str = "") -> RedirectResponse:
             return RedirectResponse("/app", status_code=308)
 
