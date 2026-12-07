@@ -68,6 +68,15 @@ checkout, owner grant digest and verified donor state digest. The continuation
 uses `read-batch-v1` and a separately declared Analyst turn allowance funded by
 the original grant's remaining authority.
 
+An open-cycle continuation may itself be a donor at a settled Analyst
+boundary. Verify each donor at its exact execution revision and preserve
+the original source of each retained round and comparator. Compare
+independently replayed custody using its canonical JSON digest. The new
+grant binds the immediate donor's seal and unspent authority. Earlier
+transfer fences, accounting, research records and Evaluation results stay
+in their original custody. A new transfer cannot reuse a previously
+claimed donor or reset deadlines, coding corrections or protected funds.
+
 Keep the donor worker stopped while preparing the new commitment. The original
 checkout must remain available, clean and runnable for provider-free verification.
 The donor replay verifies its canonical baseline, completed rounds, eligibility

@@ -77,7 +77,7 @@ def test_status_projects_pending_and_completed_nodes_from_one_checkpoint_read(tm
     'baseline_publication', 'cancel_after_baseline', 'selection_publication', 'cancel_after_promotion',
     'enforced_coding', 'frontier', 'frontier_resume', 'discovery', 'discovery_frontier', 'discovery_read_batches',
     'evaluation_first', 'evaluation_exploratory', 'evaluation_review_limit', 'evaluation_pages', 'evaluation_unsafe',
-    'evaluation_regression', 'evaluation_cancel_before_review', 'open_cycle_continuation',
+    'evaluation_regression', 'evaluation_cancel_before_review', 'open_cycle_continuation', 'open_cycle_chain',
 )])
 def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner):
     root = tmp_path / 'study'
@@ -85,7 +85,8 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
     retained_campaign = scenario == 'continuation' or selection_recovery
     discovery = scenario.startswith('discovery')
     read_batches = scenario == 'discovery_read_batches'
-    open_cycle = scenario == 'open_cycle_continuation'
+    chained = scenario == 'open_cycle_chain'
+    open_cycle = scenario.startswith('open_cycle_')
     evaluation_first = scenario.startswith('evaluation_') or open_cycle
     frontier = 'frontier' in scenario
     collaborative = frontier or discovery
@@ -231,7 +232,8 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
                         rationale='Continue the unchanged bounded contrast.',
                         alternatives_considered='Decline the other contrast.', evidence=evidence)
         if 'submit_implementation_review' in tools and evaluation_first:
-            active_root = tmp_path / 'continuation' if open_cycle and cycle == 1 else root
+            destination = 'second-continuation' if chained else 'continuation'
+            active_root = tmp_path / destination if open_cycle and cycle == 1 else root
             directory = study_directory(active_root) / 'rounds' / f'cycle-{cycle}'
             measurement = read_record(directory / 'result.json')
             assert measurement['candidate'] in graphs and measurement['hypothesis_disposition'] == 'untested'
@@ -303,7 +305,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
                 if read is not None:
                     return read
             if (not retained_campaign and cycle == 1 and scenario != 'evaluation_unsafe'
-                    and 'read_team_evidence' in tools and 'read_team_evidence' not in research):
+                    and 'read_team_evidence' in tools and research.count('read_team_evidence') < (2 if chained else 1)):
                 handle = next(handle for handle, label in payload['evidence_labels'].items()
                               if handle.startswith('candidate-code-') and label == _APPLICATION)
                 assert 'candidate-patch' in payload['available_evidence']
@@ -435,7 +437,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
     command = Namespace(action='run', root=root, env_file=env_file)
     if open_cycle:
         return _assert_open_cycle_continues(tmp_path, root, env_file, spec, custody, scope, command,
-                                            monkeypatch, research, graphs, coding)
+                                            monkeypatch, research, graphs, coding, chained=chained)
     if runner == 'langgraph' and scenario == 'adapt':
         checkpoint = study_directory(root) / 'rsi-workflow-v1.sqlite'
         checkpoint.touch(mode=0o600)
@@ -936,7 +938,7 @@ def _prepare_retained_campaign(root, tmp_path, scope, custody, source, original_
 
 
 def _assert_open_cycle_continues(tmp_path, root, env_file, spec, custody, scope, command,
-                                 monkeypatch, research, graphs, coding):
+                                 monkeypatch, research, graphs, coding, *, chained):
     from private_client_graph.research.benchmark_v5.protected_rsi import read_rsi_publication
     from private_client_graph.research.coordinator import authority, rsi_open_cycle, rsi_workflow_campaign
     from private_client_graph.research.coordinator.rsi_contracts import OpenCycleContinuation
@@ -974,7 +976,18 @@ def _assert_open_cycle_continues(tmp_path, root, env_file, spec, custody, scope,
         'budget': authority.available(root, source).model_dump(mode='json'),
         'providers': authority.provider_available(root, source).model_dump(mode='json'),
     }
-    monkeypatch.setattr(rsi_open_cycle, '_donor_replay', lambda *_: retained)
+    archived = {root: retained}
+    monkeypatch.setattr(rsi_open_cycle, '_donor_replay', lambda source, *_: archived[source])
+    if not chained:
+        # Native replay may produce immutable sequences that serialize as JSON arrays.
+        original_manifest = rsi_open_cycle.donor_manifest
+
+        def manifest(*args, **kwargs):
+            data = original_manifest(*args, **kwargs)
+            data['campaign'] = {**data['campaign'], 'cycles': tuple(data['campaign']['cycles'])}
+            return data
+
+        monkeypatch.setattr(rsi_open_cycle, 'donor_manifest', manifest)
     seal = rsi_open_cycle.donor_manifest(root, tmp_path, recover_reads=True)
     assert seal['cycle'] == 1
     assert any(handle.startswith('candidate-code-') for handle in seal['observations'])
@@ -997,7 +1010,10 @@ def _assert_open_cycle_continues(tmp_path, root, env_file, spec, custody, scope,
 
     def replacement_preview(spec):
         plan = preview(spec)
-        return plan.model_copy(update={'revision': 'c' * 40}) if rsi_open_cycle.continuation(plan) else plan
+        profile = rsi_open_cycle.continuation(plan)
+        if profile is None:
+            return plan
+        return plan.model_copy(update={'revision': ('c' if profile.source_root == root else 'd') * 40})
 
     monkeypatch.setattr(authority, 'preview_study', replacement_preview)
     from private_client_graph.research.coordinator import agent
@@ -1020,6 +1036,49 @@ def _assert_open_cycle_continues(tmp_path, root, env_file, spec, custody, scope,
                                   approval_reference='second fixture approval')
     assert authority.available(root, source).model_dump(mode='json') == retained['budget']
     assert cli._dispatch(Namespace(action='verify', root=root)) == original
+    immediate_source = source
+    if chained:
+        first_spec = replacement
+        with monkeypatch.context() as paused:
+            paused.setattr(rsi_workflow_campaign, 'dispatch_team_turn', stop_after_read)
+            with pytest.raises(KeyboardInterrupt):
+                cli._dispatch(Namespace(action='run', root=destination, env_file=env_file))
+        first = cli._dispatch(Namespace(action='verify', root=destination))
+        assert first['rounds'] == original['rounds']
+        assert first['fixed_baseline'] == original['fixed_baseline']
+        archived[destination] = {
+            'report': first,
+            'comparators': retained['comparators'],
+            'budget': authority.available(destination, new).model_dump(mode='json'),
+            'providers': authority.provider_available(destination, new).model_dump(mode='json'),
+        }
+        chain = rsi_open_cycle.donor_manifest(destination, tmp_path, recover_reads=False)
+        assert chain['observations'].keys() >= seal['observations'].keys()
+        assert chain['corrections_used'] == seal['corrections_used']
+        assert chain['budget']['attempts'] < seal['budget']['attempts']
+        assert Decimal(chain['budget']['usd']) < Decimal(seal['budget']['usd'])
+        assert chain['campaign']['incumbent'] == original['campaign']['incumbent']
+        previous, immediate_source = destination, new
+        destination = tmp_path / 'second-continuation'
+        publish_snapshot(destination, scope.selection, v4_custody=custody)
+        chained_profile = profile.model_copy(update={
+            'source_root': previous, 'source_grant': new.digest, 'source_seal': value_digest(chain),
+            'recover_rejected_reads': False,
+        })
+        first_policy = first_spec.rsi_study
+        chained_campaign = campaign.model_copy(update={'root': destination, 'open_cycle_continuation': chained_profile})
+        replacement = first_spec.model_copy(update={
+            'rsi_study': first_policy.model_copy(update={
+                'live': first_policy.live.model_copy(update={'campaign': chained_campaign}),
+            }),
+            'attempts': chain['budget']['attempts'], 'max_usd': Decimal(chain['budget']['usd']),
+            'provider_limits': ProviderLimits.model_validate(chain['providers']), 'dispatch_window_seconds': 21_700,
+        })
+        new = replacement_preview(replacement)
+        authority.authorize_study(destination, replacement, approved_digest=new.digest, approval_reference='fixture owner')
+        assert cli._dispatch(Namespace(action='verify', root=previous)) == first
+        assert cli._dispatch(Namespace(action='verify', root=root)) == original
+        assert read_record(study_directory(previous) / 'cancel.json') == rsi_open_cycle.transfer_record(new)
     prior_coding, prior_graphs, prior_research = len(coding), len(graphs), len(research)
     assert cli._dispatch(Namespace(action='run', root=destination, env_file=env_file))['terminal']
     verified = cli._dispatch(Namespace(action='verify', root=destination))
@@ -1029,4 +1088,4 @@ def _assert_open_cycle_continues(tmp_path, root, env_file, spec, custody, scope,
     assert len(graphs) == prior_graphs + 1 and len(coding) == prior_coding + 1
     assert research[prior_research:prior_research + 2] == ['submit_analysis', 'submit_proposals']
     assert 'delegate_research' not in research[prior_research:]
-    assert verified['operator_recovery']['source_grant'] == source.digest
+    assert verified['operator_recovery']['source_grant'] == immediate_source.digest

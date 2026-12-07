@@ -1887,7 +1887,7 @@ def verify_study(root: Path) -> dict:
         from .rsi_open_cycle import continuation as open_cycle_profile, inherited, verify_open_cycle
 
         open_cycle = inherited(directory, grant)
-        if open_cycle and verify_open_cycle(grant) != open_cycle:
+        if open_cycle and value_digest(verify_open_cycle(grant)) != value_digest(open_cycle):
             raise JournalIntegrityError('The inherited campaign differs from independent donor replay')
         starting = open_cycle['campaign']['incumbent'] if open_cycle else grant.spec.rsi_study.baseline
         result['promotions'] = _verify_promotions(directory, rounds, starting)
