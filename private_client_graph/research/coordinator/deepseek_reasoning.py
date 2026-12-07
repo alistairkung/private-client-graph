@@ -146,19 +146,24 @@ def with_previous_tool(packet: Packet, directory: Path, previous: dict, *, rejec
     if (retained.route != packet.route or not observed.reasoning_content
             or observed.finish_reason not in (None, 'stop', 'tool_calls') or not 1 <= len(calls) <= 8):
         return packet
-    if not rejected and (len(calls) != 1 or calls[0]['function']['name'] != previous.get('tool')):
+    batch = previous.get('result', {}).get('observations') if status == 'accepted' and len(calls) > 1 else None
+    if batch is not None:
+        if len(batch) != len(calls):
+            return packet
+    elif not rejected and (len(calls) != 1 or calls[0]['function']['name'] != previous.get('tool')):
         return packet
     ids = [call.get('id') for call in calls]
     if any(not isinstance(key, str) or not key for key in ids) or len(set(ids)) != len(ids):
         return packet
     user, _ = packet_wire_input(retained)
-    content = json.dumps(packet.payload['last_tool_result'], ensure_ascii=False)
+    results = batch if batch is not None else [packet.payload['last_tool_result']] * len(ids)
     continuation = packet.model_copy(update={'native_history': (
         *retained.native_history,
         {'role': 'user', 'content': user},
         {'role': 'assistant', 'content': observed.raw_content, 'reasoning_content': observed.reasoning_content,
          'tool_calls': calls},
-        *({'role': 'tool', 'tool_call_id': call_id, 'content': content} for call_id in ids),
+        *({'role': 'tool', 'tool_call_id': call_id, 'content': json.dumps(result, ensure_ascii=False)}
+          for call_id, result in zip(ids, results, strict=True)),
     )})
     return continuation if direct_input_fits(continuation) else packet
 
