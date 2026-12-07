@@ -77,7 +77,7 @@ def test_status_projects_pending_and_completed_nodes_from_one_checkpoint_read(tm
     'baseline_publication', 'cancel_after_baseline', 'selection_publication', 'cancel_after_promotion',
     'enforced_coding', 'frontier', 'frontier_resume', 'discovery', 'discovery_frontier',
     'evaluation_first', 'evaluation_exploratory', 'evaluation_review_limit', 'evaluation_pages', 'evaluation_unsafe',
-    'evaluation_regression',
+    'evaluation_regression', 'evaluation_cancel_before_review',
 )])
 def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner):
     root = tmp_path / 'study'
@@ -431,6 +431,29 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
             before_cancel = len(research), len(coding), len(graphs), len(judgments)
             cli._dispatch(Namespace(action='cancel', root=root))
         command.action = 'resume'
+    if scenario == 'evaluation_cancel_before_review':
+        from private_client_graph.research.coordinator import rsi_workflow_campaign
+
+        native_evaluate = rsi_workflow_campaign._Campaign.evaluate
+
+        def disconnect_after_measurement(self, state):
+            native_evaluate(self, state)
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(rsi_workflow_campaign._Campaign, 'evaluate', disconnect_after_measurement)
+        with pytest.raises(KeyboardInterrupt):
+            cli._dispatch(command)
+        pending = cli._dispatch(Namespace(action='verify', root=root))['rounds']['cycle-0']
+        assert pending['measurement_classification'] == 'awaiting_fidelity_review'
+        assert pending['hypothesis_disposition'] == 'untested'
+        assert pending['promotion_eligibility'] == 'ineligible'
+        cli._dispatch(Namespace(action='cancel', root=root))
+        command.action = 'resume'
+        assert cli._dispatch(command)['terminal']['reason'] == 'owner_cancelled'
+        closed = cli._dispatch(Namespace(action='verify', root=root))
+        assert closed['rounds']['cycle-0'] == pending and not closed['promotions']
+        assert 'submit_implementation_review' not in research and len(graphs) == 2
+        return
     if scenario == 'cancel_after_promotion':
         from private_client_graph.research.coordinator.study import Study
 
