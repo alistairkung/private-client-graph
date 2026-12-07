@@ -1,8 +1,10 @@
 # RSI GitHub research publication
 
-Run the owner-side observer alongside the Observatory. It follows the original study directory, verifies decisions through the exact pinned execution revision, and publishes after the applicable sealed measurement/admission boundary. Model-provider credentials are excluded from replay and publication. The owner's GitHub CLI and Git authentication stay on the owner host. Never run this publisher from a candidate checkout or expose the publication repository to a coding sandbox.
-
-The observer reconciles every retained implementation attempt with a sealed candidate commit and meaningful application-code or application-test changes. Each attempt gets its own stable draft branch and PR, including correction attempts. The PR reports that exact attempt's disposition and review where retained; it attaches evaluation metrics only when replay binds the paired comparison to that exact candidate. An untested or unfaithful attempt is not presented as a successful scientific result. For legacy campaigns, faithful admission metadata remains present only when its original sealed admission verifies. Evaluation-first measurements are labelled `awaiting fidelity review`, `exploratory`, or `faithful`; measurement admission is never described as semantic approval. The publisher emits a terminal reconciliation status for each attempt and quarantines any attempt whose lineage, Git objects, disclosure scan, or privacy checks are uncertain.
+Run the GitHub watcher on the owner host alongside the Observatory. It reads the
+original study and uses the exact pinned execution revision to verify native
+results. The watcher itself can run from a newer trusted checkout, including
+while the original campaign is running. Keep the owner's GitHub credentials on
+the host and outside the scientific runner and coding sandbox.
 
 ```sh
 uv run python -m tools.publish_rsi_research /absolute/study \
@@ -11,12 +13,58 @@ uv run python -m tools.publish_rsi_research /absolute/study \
   --watch
 ```
 
-The observer can start before the grant is recorded. It exits after successful terminal publication. A network failure or an inconsistent live journal read defers publication until the next poll and leaves the scientific runner alone. A subsequent invocation can finish a stopped watcher. Run once without `--watch` for a completed campaign or add `--preview` to check replay, lineage and disclosure without GitHub access.
+The atomic round `result.json` written by canonical Evaluation is the durable
+publication request. In Evaluation-first campaigns it is written before
+independent fidelity review. The watcher discovers it independently, verifies
+the sealed candidate and paired result, and opens a draft against the exact
+scientific comparator. The campaign can begin review as soon as the result is
+recorded, even if the watcher is offline or GitHub is unavailable. An observer
+that first sees a result after review publishes the latest verified status.
 
-Routing derives from the explicit authorized starting commit and tree. The private starter and Hackathon forks are the only recognized publication destinations. The publisher also verifies that the destination is private and contains the starting commit. It checks changed regular text files against the qualified Source and reference custody, redacts case identifiers and protected names in selected research prose, and leaves raw records and receipts in owner custody. A disclosure-gate rejection leaves the campaign eligible for publication after owner investigation. The checker is a literal/provenance safeguard with conservative matching. It has no semantic declassification capability.
+Later review, scientific interpretation and incumbent decisions update the
+same draft. Aggregate metrics and verified cost figures come from native
+custody. Application inference, evidence judging, and coding settlement have
+separate labels. Unavailable measurements stay unavailable. Research PRs
+remain drafts. Scientific promotion is recorded in the campaign and never
+merges a GitHub PR.
 
-Heads and comparator refs are immutable and use the native grant and round identifiers. A pre-existing mismatched ref or unrelated draft is an error. GitHub can show a merge-base file view when a scientific comparator diverges from the parent. In that case the PR body supplies the exact local comparison command. Published candidates stay in draft, and scientific promotion follows native results without a GitHub merge.
+At closure the watcher reconciles every retained implementation attempt with
+meaningful application code or test changes, including rejected and untested
+attempts. Initial and correction commits get separate drafts. Each skipped,
+quarantined or deferred attempt has a reason. A stopped watcher can resume
+from the same journal at any time. GitHub head and comparator refs are
+immutable. The watcher recovers a draft whose create response was lost by
+looking up the same head and checking its identity. It exits after terminal
+reconciliation once transient publication errors have cleared.
 
-The publisher prints each successful PR URL. These are the URLs to attach to the relevant round in the curated Observatory archive. Drafts link back to the Observatory campaign. Do not expose the private PR URLs in a public archive without the owner's audience approval.
+The starting commit, starting tree and grant determine the owner-authorized
+private application repository. The destination must have zero registered
+GitHub workflows and candidate trees cannot add them. GitHub objects are
+transferred through a disposable bare repository. The scientific runner and
+the performance-blind reviewer receive no GitHub links, credentials or
+publication metadata. Candidate sandboxes stage only the sealed application
+commit and its ancestors and have no GitHub network access.
 
-The watcher can automatically publish clean commitments. If the sealed coding brief contained protected references, review both the exact code and the redacted publication before releasing it. Preview reports the disclosure digest, which binds the exact candidate commit and the exported scientific commitment. Pass an owner-only JSON mapping of candidate commits to the approved disclosure digests with `--reviewed-disclosures`. A retry can then resume. The destination must not contain registered GitHub workflows, and candidate trees cannot add them. This keeps automated publication from executing the candidate using repository-level permissions.
+The watcher checks changed paths, Git blobs and commit messages against
+credential patterns and protected benchmark material. The PR replaces
+benchmark identifiers and protected names in prose and scans for copied
+source passages. A redacted case reference alone does not require an owner
+approval. When verified research used protected case-level observations or
+continued from protected evidence, a private owner review of the exact
+candidate and redacted scientific commitment is still required. The digest
+stays stable as review and disposition metadata change, and the same approval
+is required for descendants that would expose that commit. A credential,
+copied source passage or workflow in the sealed code fails the scan.
+
+Use `--preview` to check current replay, exact lineage and disclosure without
+contacting GitHub or taking the publishing watcher lock. An owner who has
+reviewed the exact candidate and redacted commitment can pass the
+owner-only JSON mapping of candidate commits to the previewed digests with
+`--reviewed-disclosures`. After terminal reconciliation, restart the watcher or
+run a one-time reconciliation when adding an approval.
+
+Successful publications report the private PR URL. Add these links to a
+curated Observatory archive only when authorized for its audience. Where
+the scientific comparator diverges from the candidate's parent, the PR body
+includes the exact local comparison command because GitHub shows a
+merge-base diff.

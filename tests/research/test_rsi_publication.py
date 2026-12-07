@@ -15,8 +15,10 @@ def record(body='pending'):
 
 
 class _Remote(GitHubPublication):
-    def __init__(self):
+    def __init__(self, candidate='3' * 40, comparator='2' * 40):
         super().__init__({})
+        self.candidate = candidate
+        self.comparator = comparator
         self.created = 0
         self.updated = 0
         self.pr = None
@@ -27,9 +29,9 @@ class _Remote(GitHubPublication):
             return [self.pr] if self.pr else []
         if method == 'POST':
             self.created += 1
-            self.pr = dict(number=1, html_url='archived draft', draft=payload['draft'], body=payload['body'],
-                           head={'ref': payload['head'], 'sha': '3'*40, 'repo': {'full_name':'owner/private'}},
-                           base={'ref': payload['base'], 'sha': '2'*40, 'repo': {'full_name':'owner/private'}})
+            self.pr = dict(number=1, html_url='archived draft', state='open', draft=payload['draft'], body=payload['body'],
+                           head={'ref': payload['head'], 'sha': self.candidate, 'repo': {'full_name':'owner/private'}},
+                           base={'ref': payload['base'], 'sha': self.comparator, 'repo': {'full_name':'owner/private'}})
             if self.fail_create_after_write:
                 raise PublicationError('Unavailable after accepting the draft')
             return self.pr
@@ -161,8 +163,10 @@ def test_terminal_replay_recaptures_a_new_admission(tmp_path, monkeypatch):
 
     study = tmp_path / 'study'
     study.mkdir()
-    a = SimpleNamespace(admissions={'first': {}}, journal=study, attempt_jobs=())
-    b = SimpleNamespace(admissions={'first': {}, 'second': {}}, journal=study, attempt_jobs=())
+    a = SimpleNamespace(admissions={'first': {}}, journal=study, attempt_jobs=(),
+                        publication_events=lambda: (study / 'terminal.json',))
+    b = SimpleNamespace(admissions={'first': {}, 'second': {}}, journal=study, attempt_jobs=(),
+                        publication_events=lambda: (study / 'terminal.json', study / 'rounds/second/result.json'))
     captures = iter((a, b, b, b))
     monkeypatch.setattr(tool.Campaign, 'capture', lambda root: next(captures))
     monkeypatch.setattr(tool, 'replay_campaign', lambda campaign, execution: {'status': {'terminal': True}})
@@ -238,23 +242,20 @@ def test_attempt_verification_does_not_require_successful_admission_or_review(tm
     campaign = SimpleNamespace(journal=journal, application=app, admissions={})
 
     round_id, entry = module._verify_attempt(campaign, replay, 'rsi-live-implementation-round-one',
-                                             {'round-one': (0, plan)})
+                                             {'rsi-live-implementation-round-one': (0, plan)})
     assert round_id == 'round-one'
     assert entry['implementation']['candidate'] == candidate
     assert entry['review']['verdict'] == 'unfaithful'
     assert entry['result'] == {}
     assert module.PublicationPrivacy(()).commit(app, parent, candidate)
     entry.update(attempt_job='rsi-live-implementation-round-one', plan=plan, lineage=lineage, cycle=0)
-    commitment = module._attempt_commitment_text(SimpleNamespace(
-        digest='d'*64, policy={'baseline': parent, 'coding_harness': 'opencode',
-                               'coding_profile': 'native-v1', 'coding_model': 'model'}),
-        entry, module.PublicationPrivacy(()))
+    commitment = module._attempt_assessment(entry, module.PublicationPrivacy(()))
     assert 'Required interface unavailable' in commitment
     assert 'unfaithful' in commitment
-    assert 'settlement' not in commitment.lower()
+    assert 'coding settlement: Unavailable' in commitment
     replay['rsi_implementations']['rsi-live-implementation-round-one']['implementation'] = None
     assert module._verify_attempt(campaign, replay, 'rsi-live-implementation-round-one',
-                                  {'round-one': (0, plan)}) == ('round-one', None)
+                                  {'rsi-live-implementation-round-one': (0, plan)}) == ('round-one', None)
 
 
 @pytest.mark.parametrize('terminal', [False, True])
@@ -316,8 +317,9 @@ def test_reconciliation_tracks_attempts_and_quarantines_only_affected_lineage(tm
                          'live': {'campaign': {}}}, 'owner/private', app, {}, None, tuple(attempts))
     replay = {'campaign': {'selections': selections, 'cycles': [], 'incumbent': baseline},
               'status': {'terminal': terminal}, 'rsi_implementations': attempts, 'rounds': {
-                  'one': {'candidate': correction['candidate'], 'hypothesis_disposition': 'untested',
-                          'measurement_classification': 'exploratory',
+                  'one': {'candidate': correction['candidate'], 'lineage': {'parent': baseline, 'comparator': baseline},
+                          'hypothesis_disposition': 'untested',
+                          'measurement_classification': 'awaiting_fidelity_review',
                           'comparison': {'left': {'graph_f1': 0.0}, 'right': {'graph_f1': 0.35},
                                          'deltas': {'graph_f1': 0.35}}}}}
     monkeypatch.setattr(module, 'verify_snapshot', lambda *_: object())
@@ -325,19 +327,46 @@ def test_reconciliation_tracks_attempts_and_quarantines_only_affected_lineage(tm
     publications, statuses = module.publication_reconciliation(
         campaign, replay, 'https://rsi-observatory-production.up.railway.app/rsi-observatory#live')
     by_attempt = {row.attempt_id: row for row in publications}
-    first = by_attempt['rsi-live-implementation-one']
     repaired = by_attempt['rsi-live-implementation-repair-one']
-    assert first.head != repaired.head and first.comparator == repaired.comparator == baseline
-    assert 'Untested attempt' in first.body and '0.350000' not in first.body
-    assert 'exploratory' in repaired.body and '0.350000' in repaired.body
-    assert by_attempt['rsi-live-implementation-four'].disclosure_digest is not None
+    assert 'Awaiting fidelity review' in repaired.body and '0.350000' in repaired.body
+    assert 'Independent fidelity review: **pending**' in repaired.body
+    assert '| Application inference' in repaired.body and '| Evaluation (research evidence judging)' in repaired.body
+    if not terminal:
+        remote = _Remote(repaired.candidate, repaired.comparator)
+        assert remote._pull_request('repos/owner/private', 'owner', repaired) == 'archived draft'
+        result = replay['rounds']['one']
+        result.update(measurement_classification='faithful', hypothesis_disposition='supported',
+                      fidelity_review={'verdict': 'faithful', 'rationale': 'https://private.invalid/'})
+        replay['promotions'] = [{'round_id': 'one', 'to': correction['candidate']}]
+        replay['campaign']['cycles'] = [{
+            'round': 'one', 'incumbent': correction['candidate'],
+            'interpretation': {'decision': 'promote', 'interpretation': 'The result supported the prediction.'},
+        }]
+        updated, = module.verified_publications(
+            campaign, replay, 'https://rsi-observatory-production.up.railway.app/rsi-observatory#live')
+        assert updated.head == repaired.head and updated.base == repaired.base
+        assert 'Faithful scientific experiment · Promoted architecture' in updated.body
+        assert 'Independent fidelity review: **faithful**' in updated.body
+        assert 'Details withheld' in updated.body and 'private.invalid' not in updated.body
+        assert 'The result supported the prediction.' in updated.body
+        assert remote._pull_request('repos/owner/private', 'owner', updated) == 'archived draft'
+        assert remote.created == remote.updated == 1
+    if terminal:
+        first = by_attempt['rsi-live-implementation-one']
+        assert first.head != repaired.head and first.comparator == repaired.comparator == baseline
+        assert 'Untested attempt' in first.body and '0.350000' not in first.body
+        redacted = by_attempt['rsi-live-implementation-four']
+        assert redacted.disclosure_digest is None
+        assert '[development Case]' in redacted.body and 'v4_a0' not in redacted.body
+    else:
+        assert set(by_attempt) == {'rsi-live-implementation-repair-one'}
     assert {row['attempt']: row['status'] for row in statuses} == {
-        'rsi-live-implementation-one': 'publishable',
+        'rsi-live-implementation-one': 'publishable' if terminal else 'pending',
         'rsi-live-implementation-repair-one': 'publishable',
         'rsi-live-implementation-two': 'quarantined',
         'rsi-live-implementation-three': 'quarantined',
-        'rsi-live-implementation-four': 'quarantined',
-        'rsi-live-implementation-five': 'skipped',
+        'rsi-live-implementation-four': 'publishable' if terminal else 'pending',
+        'rsi-live-implementation-five': 'skipped' if terminal else 'pending',
     }
 
 
@@ -369,3 +398,96 @@ def test_recovered_projection_updates_exact_draft_without_rewriting_history(tmp_
     with pytest.raises(ValueError, match='published lineage'):
         with_recovered_measurements([original], campaign,
                                     replay | {'measurements': [measurement | {'candidate': '9' * 40}]})
+
+
+def test_watch_retries_from_durable_evaluation_without_an_admission(tmp_path, monkeypatch, capsys):
+    from argparse import Namespace
+    from types import SimpleNamespace
+
+    from tools import publish_rsi_research as tool
+
+    evaluation = tmp_path / 'round-result.json'
+    evaluation.touch()
+    terminal = tmp_path / 'terminal.json'
+    remote = _Remote()
+    remote.fail_create_after_write = True
+    monkeypatch.setattr(remote, 'publish', lambda publication:
+                        remote._pull_request('repos/owner/private', 'owner', publication))
+    monkeypatch.setattr(tool, 'GitHubPublication', lambda _: remote)
+    campaign = SimpleNamespace(attempt_jobs=('implementation',),
+                               publication_events=lambda: tuple(p for p in (evaluation, terminal) if p.exists()))
+    monkeypatch.setattr(tool.Campaign, 'capture', lambda _: campaign)
+    monkeypatch.setattr(tool, 'replay_campaign', lambda *_: {'status': {'terminal': terminal.exists()}})
+    monkeypatch.setattr(tool, 'publication_reconciliation', lambda *_: ([record()], []))
+    now = 0
+
+    def tick(seconds):
+        nonlocal now
+        now += seconds
+        if now == 16:
+            terminal.touch()
+
+    monkeypatch.setattr(tool, 'monotonic', lambda: now)
+    monkeypatch.setattr(tool, 'sleep', tick)
+    tool._watch(Namespace(preview=False, watch=True, reviewed_disclosures=None, observatory='owner link'),
+                tmp_path, tmp_path, None)
+    assert now == 16
+    assert remote.created == 1 and remote.updated == 0
+    assert '"status": "deferred"' in capsys.readouterr().out
+
+
+def test_disclosure_approval_covers_ancestry_and_does_not_mask_transport_retry(capsys):
+    from tools import publish_rsi_research as tool
+
+    parent = replace(record(), disclosure_digest='exact digest', attempt_id='parent')
+    child = replace(record(), candidate='4' * 40, head='research/child', attempt_id='child',
+                    parent=parent.candidate, ancestry_disclosures=((parent.candidate, 'exact digest'),))
+    published = []
+
+    def publish(publication):
+        if publication == parent:
+            raise PublicationError('network error after creating the parent')
+        published.append(publication)
+        return 'child draft'
+
+    from types import SimpleNamespace
+
+    publisher = SimpleNamespace(publish=publish)
+    assert not tool._publish_batch(publisher, [child], [], {}, {}, {})
+    assert 'ancestry disclosure approval' in capsys.readouterr().out
+    assert published == []
+    assert tool._publish_batch(publisher, [parent, child], [], {parent.candidate: 'exact digest'}, {}, {})
+    assert published == [child]
+
+
+@pytest.mark.parametrize(('private', 'workflows'), [(False, 0), (True, 1)])
+def test_destination_policy_blocks_before_ref_transfer(monkeypatch, private, workflows):
+    from tools import publish_rsi_research as tool
+
+    remote = GitHubPublication({})
+    responses = iter(({'full_name': 'owner/private', 'private': private}, {'total_count': workflows}))
+    monkeypatch.setattr(remote, '_api', lambda *_: next(responses))
+    monkeypatch.setattr(remote, '_branch', lambda *_: pytest.fail('No GitHub ref should be written'))
+    with pytest.raises(tool.PublicationPolicyError):
+        remote.publish(record())
+
+
+def test_workflow_candidate_and_non_ascii_file_paths(tmp_path):
+    from private_client_graph.rsi.git_store import git
+
+    git(tmp_path, 'init')
+    git(tmp_path, 'commit', '--allow-empty', '-qm', 'Baseline')
+    baseline = git(tmp_path, 'rev-parse', 'HEAD').decode().strip()
+    (tmp_path / 'café.py').write_text('def analyze(): return []\n')
+    git(tmp_path, 'add', '.')
+    git(tmp_path, 'commit', '-qm', 'Candidate')
+    candidate = git(tmp_path, 'rev-parse', 'HEAD').decode().strip()
+    assert PublicationPrivacy(()).commit(tmp_path, baseline, candidate)
+
+    workflows = tmp_path / '.github/workflows'
+    workflows.mkdir(parents=True)
+    (workflows / 'candidate.yml').write_text('name: Untrusted workflow\n')
+    git(tmp_path, 'add', '.')
+    git(tmp_path, 'commit', '-qm', 'Candidate with workflow')
+    with pytest.raises(ValueError, match='cannot trigger workflows'):
+        PublicationPrivacy(()).commit(tmp_path, candidate, git(tmp_path, 'rev-parse', 'HEAD').decode().strip())
