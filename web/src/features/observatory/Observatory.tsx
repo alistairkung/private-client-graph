@@ -107,10 +107,10 @@ function LiveView({ archiveId }: { archiveId?: string }) {
         <a href={`#archive-${snapshot.campaign.id}`}>Permanent campaign replay</a>}
     </div>
     {snapshot ? <>
-      {snapshot.campaign && <Trajectory key={snapshot.campaign.id} campaign={snapshot.campaign} />}
       <ResearchProgress events={events} current={status === "Receiving live updates"}>
         <ResourcesPanel data={snapshot.resources} compact />
       </ResearchProgress>
+      {snapshot.campaign && <Trajectory key={snapshot.campaign.id} campaign={snapshot.campaign} />}
       <div className={snapshot.campaign ? undefined : "obs-columns"}>
         {!snapshot.campaign && <section className="obs-panel">
           <h2>Scientific trajectory</h2>

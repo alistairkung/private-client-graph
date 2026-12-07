@@ -127,7 +127,9 @@ test("a chart point or the round picker inspects the same measured intervention 
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => snapshot }));
   openObservatory("/rsi-observatory#live");
   const user = userEvent.setup();
-  await screen.findByRole("heading", { name: "Measured research trajectory" });
+  const trajectory = await screen.findByRole("heading", { name: "Measured research trajectory" });
+  const progress = screen.getByRole("heading", { name: "Research progress" });
+  expect(progress.compareDocumentPosition(trajectory) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   const chart = within(screen.getByRole("figure", { name: "Graph F1" }));
   await user.click(chart.getByRole("button", { name: /Starting baseline, Graph F1/ }));
   expect(screen.getByRole("heading", { name: "Starting baseline" })).toBeVisible();
