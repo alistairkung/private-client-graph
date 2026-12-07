@@ -75,7 +75,7 @@ def _no_provider(_):
 
 
 def _stubs(monkeypatch, *, after_delivery=lambda: None, development=0, regression=3, acceptance=True,
-           edits=None, model='deepseek-v4-pro', documents=None):
+           edits=None, model='deepseek-v4-pro', documents=None, use_development=False):
     changes = {_APPLICATION: b'VALUE = "synthetic"\n', 'tests/test_new_stage.py': b'def test_new(): pass\n'}
     if edits is not None:
         changes = edits
@@ -99,7 +99,7 @@ def _stubs(monkeypatch, *, after_delivery=lambda: None, development=0, regressio
         assert image == f'sha256:{_IMAGE}'
         yield Sandbox()
 
-    def run_opencode(sandbox, request, fixtures, deadline, live, *, ask_research=None):
+    def run_opencode(sandbox, request, fixtures, deadline, live, *, ask_research=None, development=None):
         assert not fixtures and request.model == f'rsi/{model}'
         body = _BODY | {'model': model}
         audit = {}
@@ -124,6 +124,11 @@ def _stubs(monkeypatch, *, after_delivery=lambda: None, development=0, regressio
             packet = body
         attempt, value = live(packet, deadline)
         assert value.endswith(b'data: [DONE]\n\n')
+        if use_development:
+            assert development is not None
+            _, reply = development({'model': 'deepseek-flash', 'messages': [
+                {'role': 'user', 'content': 'Application development fixture.'}]}, deadline)
+            assert json.loads(reply)['model'] == 'deepseek-flash'
         after_delivery()
         return CodingRun([ProcessResult(exit_code=0, output='')], [], ['fixture-session'],
                          [*local, {'body': body, 'permitted': True, 'attempt': attempt, **audit}])

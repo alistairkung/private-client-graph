@@ -68,8 +68,10 @@ def verify_campaign_terms(owner: StudyPlan) -> None:
     if (spec.reasoning_profile != DIRECT_PROFILE
             or policy.coding_profile not in ('compacting-v1', 'progress-v1', 'progress-v2', 'native-v1')):
         raise ValueError('A campaign requires direct DeepSeek research and the sealed coding runtime')
-    if policy.live.campaign.development_requests and (not policy.is_architecture_discovery or not policy.uses_frontier_coding):
-        raise ValueError('Development model use requires the OpenCode frontier discovery campaign')
+    if policy.live.campaign.development_requests and not (
+            policy.is_architecture_discovery and policy.coding_harness == 'opencode'
+            and policy.coding_profile == 'native-v1' and spec.rolling_funding is not None):
+        raise ValueError('Development model use requires OpenCode native-v1 discovery with rolling funding')
     if policy.uses_frontier_coding:
         if spec.rolling_funding is None or spec.provider_limits.openrouter <= 0:
             raise ValueError('Frontier coding requires an explicit OpenRouter ceiling and a rolling wallet')
