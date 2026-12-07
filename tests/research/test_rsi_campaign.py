@@ -77,6 +77,7 @@ def test_status_projects_pending_and_completed_nodes_from_one_checkpoint_read(tm
     'baseline_publication', 'cancel_after_baseline', 'selection_publication', 'cancel_after_promotion',
     'enforced_coding', 'frontier', 'frontier_resume', 'discovery', 'discovery_frontier',
     'evaluation_first', 'evaluation_exploratory', 'evaluation_review_limit', 'evaluation_pages', 'evaluation_unsafe',
+    'evaluation_regression',
 )])
 def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner):
     root = tmp_path / 'study'
@@ -117,7 +118,8 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
             wallet = WalletPolicy(directory=tmp_path / 'provider-wallet', deepseek_protected_usd=12, openrouter_protected_usd=12)
         monkeypatch.setattr(provider_funding, 'read_provider_headroom', lambda *_args, **_kwargs: Decimal(100))
     live = LiveFixedPolicy(acceptance_file=acceptance, acceptance_sha256=checksum(acceptance.read_bytes()),
-                           judge_calls_per_architecture=8, evaluation_seconds=60, max_rounds=2, campaign=campaign)
+                           judge_calls_per_architecture=8, evaluation_seconds=60,
+                           max_rounds=1 if scenario == 'evaluation_regression' else 2, campaign=campaign)
     policy = RsiStudyPolicy(mode='fixed', fixed_snapshot=scope.digest, repository=template.repository,
                             baseline=baseline, baseline_tree=template.parent_tree, image=template.image,
                             regression_tests=3, implementation_attempts=12 if retained_campaign else (4 if scenario == 'enforced_coding' else 2),
@@ -250,7 +252,9 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
             if evaluation_first and (scenario == 'evaluation_review_limit' or
                                      scenario == 'evaluation_exploratory' and cycle == 0):
                 assert payload['verdict'] == 'untested' and payload['measurement_classification'] == 'exploratory'
-                return call('interpret_experiment', decision='retain', interpretation='Retain this empirical observation.',
+                attempted = payload['last_tool_result'].get('status') == 'rejected'
+                decision = 'promote' if scenario == 'evaluation_exploratory' and not attempted else 'retain'
+                return call('interpret_experiment', decision=decision, interpretation='Record this empirical observation.',
                             rationale='Fidelity was not established.', remaining_uncertainty='Run a revised contrast.')
             assert payload['verdict'] == ('refuted' if cycle == 0 else 'supported')
             return call('interpret_experiment', decision='retain' if cycle == 0 else 'promote',
@@ -372,7 +376,9 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
         graphs.append(runtime.candidate)
         body = {'model': model, 'messages': [{'role': 'user', 'content': 'Bound documentary input.'}]}
         reply = completion(body)
-        if retained_campaign:
+        if scenario == 'evaluation_regression' and runtime.candidate == baseline:
+            rows = _candidate_rows()[:1]
+        elif retained_campaign:
             rows = _candidate_rows() if continuing else _candidate_rows()[:1]
         else:
             improves = cycle == 1 or scenario == 'evaluation_exploratory' and runtime.candidate != baseline
@@ -620,6 +626,12 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
             assert cli._dispatch(Namespace(action='verify', root=stopped_root)) == stopped_report
         return
     if evaluation_first:
+        if scenario == 'evaluation_regression':
+            first = result['rounds']['cycle-0']
+            assert first['comparison']['deltas']['graph_f1'] < 0
+            assert first['measurement_classification'] == 'faithful'
+            assert first['hypothesis_disposition'] == 'refuted' and not result['promotions']
+            return
         assert len(result['campaign']['cycles']) == 2
         if scenario == 'evaluation_unsafe':
             assert graphs == [baseline] and not list((base / 'rounds').glob('*/campaign-measurement.json'))
@@ -638,6 +650,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
         if scenario == 'evaluation_exploratory':
             assert first['comparison']['deltas']['graph_f1'] > 0
             assert first['measurement_classification'] == 'exploratory'
+            assert research.count('interpret_experiment') == 3
         if scenario == 'evaluation_review_limit':
             assert not result['promotions'] and second['measurement_classification'] == 'exploratory'
             return
