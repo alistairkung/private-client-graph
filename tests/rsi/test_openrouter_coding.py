@@ -11,7 +11,8 @@ from private_client_graph.rsi.contracts import FRONTIER_CODING_MODEL, Implementa
 from private_client_graph.rsi.deepseek_relay import constrained_request
 from private_client_graph.rsi.live_authority import allowance
 from private_client_graph.rsi.openrouter_coding import routed_usage
-from private_client_graph.rsi.opencode import _configuration, _prompt, _stream, run_opencode
+from private_client_graph.rsi.git_store import git
+from private_client_graph.rsi.opencode import _RUN_DEVELOPMENT_EVALUATION, _configuration, _prompt, _stream, run_opencode
 from private_client_graph.rsi.sandbox import isolated, resolve_image
 
 from test_boundaries import _repository
@@ -27,7 +28,7 @@ def route_packet(messages, **other):
                                'native-v1', expanded_context=True, coding_model=FRONTIER_CODING_MODEL)
 
 
-def routed_stream(message, index=0, *, provider='Anthropic', cost=0.000772, reasoning=False):
+def routed_stream(message, index=0, *, provider='Anthropic', cost=0.000772, reasoning=False, prompt_tokens=100):
     frames = []
     for line in _stream(message, FRONTIER_CODING_MODEL, index).splitlines():
         if not line.startswith('data: ') or line == 'data: [DONE]':
@@ -37,7 +38,8 @@ def routed_stream(message, index=0, *, provider='Anthropic', cost=0.000772, reas
         if reasoning and not frames:
             frame['choices'][0]['delta']['reasoning_details'] = _DETAILS
         if 'usage' in frame:
-            frame['usage'] = {'prompt_tokens': 100, 'completion_tokens': 20, 'total_tokens': 120, 'cost': cost,
+            frame['usage'] = {'prompt_tokens': prompt_tokens, 'completion_tokens': 20,
+                              'total_tokens': prompt_tokens + 20, 'cost': cost,
                               'prompt_tokens_details': {'cached_tokens': 10, 'cache_write_tokens': 10}}
         frames.append('data: ' + json.dumps(frame))
     return ('\n\n'.join([*frames, 'data: [DONE]']) + '\n\n').encode()
@@ -198,6 +200,89 @@ def test_real_opencode_routes_signed_reasoning_parallel_tools_and_rfi(tmp_path):
     assert sum(message['role'] == 'tool' for message in packets[1]['messages']) == 2
     assert any(message.get('reasoning_details') == _DETAILS for message in packets[1]['messages'])
     assert 'Use the updated marker.' in str(packets[2]['messages'])
+
+
+def test_frontier_context_and_development_permission_are_scoped():
+    request = ImplementationRequest(parent='a' * 40, intervention='Change the fixture marker.',
+        model=f'rsi/{FRONTIER_CODING_MODEL}', acceptance=('Keep the marker valid.',),
+        coding_profile='native-v1', coding_request_limit=8, expanded_context=True, research_feedback=True,
+        resources={'seconds': 40, 'substituted_calls': 0})
+    config = _configuration(1234, 'rsi', FRONTIER_CODING_MODEL, 'native-v1', request, development_available=True)
+    limits = config['provider']['rsi']['models'][FRONTIER_CODING_MODEL]['limit']
+    # OpenCode 1.19.6 session/overflow.ts subtracts compaction.reserved from a configured input limit.
+    assert limits == {'input': 48_000, 'context': 60_288, 'output': 12_288}
+    assert config['compaction']['reserved'] == 6_144
+    assert limits['input'] - config['compaction']['reserved'] == 41_856
+    assert config['permission']['bash'][_RUN_DEVELOPMENT_EVALUATION] == 'allow'
+    assert config['permission']['bash']['*'] == 'deny'
+    without_development = _configuration(1234, 'rsi', FRONTIER_CODING_MODEL, 'native-v1', request)
+    assert _RUN_DEVELOPMENT_EVALUATION not in without_development['permission']['bash']
+    deepseek = _configuration(1234, 'rsi', 'deepseek-v4-pro', 'native-v1', request)
+    assert deepseek['provider']['rsi']['models']['deepseek-v4-pro']['limit']['input'] == 32_768
+
+
+@pytest.mark.skipif('PCG_RSI_TEST_IMAGE' not in os.environ, reason='Requires the pinned OpenCode Docker image')
+def test_opus_can_edit_and_use_only_the_authorized_development_command(tmp_path):
+    _repository(tmp_path)
+    development = tmp_path / 'development'
+    development.mkdir()
+    (development / 'evaluate.py').write_text(
+        "import os, urllib.request\n"
+        "assert open('tracked').read().strip() == 'updated'\n"
+        "request = urllib.request.Request(os.environ['PCG_RSI_DEVELOPMENT_URL'], b'{}', "
+        "headers={'Content-Type': 'application/json'})\n"
+        "print(urllib.request.urlopen(request).read().decode())\n"
+    )
+    (tmp_path / 'pyproject.toml').write_text(
+        '[project]\nname = "rsi-test"\nversion = "0.1.0"\nrequires-python = ">=3.11"\ndependencies = []\n')
+    (tmp_path / 'uv.lock').write_text(
+        'version = 1\nrevision = 3\nrequires-python = ">=3.11"\n\n[[package]]\n'
+        'name = "rsi-test"\nversion = "0.1.0"\nsource = { virtual = "." }\n')
+    git(tmp_path, 'add', '--', 'development', 'pyproject.toml', 'uv.lock')
+    git(tmp_path, 'commit', '-qm', 'Add sealed diagnostic fixture')
+    parent = git(tmp_path, 'rev-parse', 'HEAD').decode().strip()
+    request = ImplementationRequest(parent=parent, intervention='Change the fixture marker.',
+        model=f'rsi/{FRONTIER_CODING_MODEL}', acceptance=('Keep the marker valid.',), allowed_paths=('tracked',),
+        coding_profile='native-v1', coding_request_limit=8, expanded_context=True, research_feedback=True,
+        resources={'seconds': 40, 'substituted_calls': 0})
+    actions = [
+        {'tool_calls': [_call('read', filePath='/work/repo/tracked', limit=1)]},
+        {'tool_calls': [_call('edit', filePath='/work/repo/tracked', oldString='baseline', newString='updated')]},
+        {'tool_calls': [
+            _call('bash', command=_RUN_DEVELOPMENT_EVALUATION, workdir='/work/repo', timeout=8000,
+                  description='Run the sealed development diagnostic'),
+            _call('bash', command='touch /tmp/unrelated-command', workdir='/work/repo', timeout=2000,
+                  description='Try an unrelated command'),
+        ]},
+        {'content': 'Finished the fixture edit.'},
+    ]
+    packets = []
+    development_calls = []
+
+    def substitute(body, _deadline):
+        index = len(packets)
+        packets.append(body)
+        # This packet would have crossed the previous 26,624-token compaction threshold.
+        return f'fixture-{index}', routed_stream(actions[index], index, prompt_tokens=34_000 if index == 0 else 100)
+
+    def develop(body, _deadline):
+        development_calls.append(body)
+        return 'fixture-development', b'{"status":"fixture diagnostic passed"}'
+
+    deadline = monotonic() + 40
+    with isolated(tmp_path, parent, resolve_image(os.environ['PCG_RSI_TEST_IMAGE'])) as sandbox:
+        result = run_opencode(sandbox, request, [], deadline, substitute, development=develop)
+        assert sandbox.run('cat', 'tracked', deadline=deadline).output.strip() == 'updated'
+        assert sandbox.run('test', '!', '-e', '/tmp/unrelated-command', deadline=deadline).exit_code == 0
+    tools = [event['part'] for event in result.events if event['type'] == 'tool_use']
+    assert any(part['tool'] == 'read' and part['state']['status'] == 'completed' for part in tools)
+    bash = {part['state']['input']['command']: part['state'] for part in tools if part['tool'] == 'bash'}
+    authorized = bash[_RUN_DEVELOPMENT_EVALUATION]
+    unauthorized = bash['touch /tmp/unrelated-command']
+    assert authorized['status'] == 'completed' and 'fixture diagnostic passed' in authorized['output'], authorized
+    assert unauthorized['status'] == 'error'
+    assert result.succeeded and len(packets) == 4
+    assert development_calls == [{}]
 
 
 def test_late_eof_keeps_the_inflight_openrouter_reservation(tmp_path, monkeypatch):
