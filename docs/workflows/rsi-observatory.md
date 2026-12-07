@@ -21,10 +21,9 @@ with the sealed starter. The third round compares with the second-round
 candidate. The sealed starter remained incumbent.
 
 The full campaign accounting archive and evaluation records remain local.
-The receipt estimate values reported provider usage. Conservative ledger charges
-include settlement at authority bounds when applicable. Remaining execution
-authority accounts for outstanding holds. An unavailable estimate displays as
-unavailable. A scientific result can be inconclusive after a comparison.
+The Observatory displays conservative ledger charges, which include settlement
+at authority bounds when applicable. Remaining execution authority accounts for
+outstanding holds. A scientific result can be inconclusive after a comparison.
 Operational closure without a comparison leaves the hypothesis untested.
 
 ## Publish a live snapshot

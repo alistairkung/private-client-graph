@@ -24,7 +24,8 @@ test("replay narrates a blocked campaign and shows scores only for a paired expe
 
   await user.click(screen.getByRole("button", { name: "Start replay" }));
   expect(screen.getByText("Event 1 of 9")).toBeVisible();
-  expect(screen.getByText(/half of the assessed proofs were complete/)).toBeVisible();
+  const journal = within(screen.getByRole("region", { name: "Research activity" }));
+  expect(journal.getByText(/half of the assessed proofs were complete/)).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Next" }));
   expect(screen.getByText("Event 2 of 9")).toBeVisible();
 
@@ -35,12 +36,20 @@ test("replay narrates a blocked campaign and shows scores only for a paired expe
 
 test("substituted publication shows live updates separately from historical replay", async () => {
   const now = new Date().toISOString();
-  const snapshot: LiveSnapshot = { observed_at: now, state: "open", resources: { receipt_usd: 0.3 },
+  const snapshot: LiveSnapshot = { observed_at: now, state: "open", resources: { receipt_usd: 0.3, ledger_usd: 28.02 },
     events: [{ code: "rfi", at: now }] };
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => snapshot }));
   openObservatory("/rsi-observatory#live");
   expect(await screen.findByText("Receiving live updates")).toBeVisible();
-  expect(screen.getAllByText("Coding raises a request for information")).toHaveLength(2);
+  const progress = within(screen.getByRole("region", { name: "Research progress" }));
+  expect(progress.getByText("Coding raises a request for information")).toBeVisible();
+  expect(progress.getByRole("button", { name: "Implementation", current: "step", pressed: true })).toBeVisible();
+  expect(progress.getByText("Conservative ledger charges")).toBeVisible();
+  expect(progress.getByText("$28.02")).toBeVisible();
+  expect(screen.queryByText("Estimated provider spend")).toBeNull();
+  await userEvent.click(progress.getByRole("button", { name: "Evaluation" }));
+  expect(progress.getByText("No activity recorded")).toBeVisible();
+  expect(progress.getByRole("button", { name: "Implementation", current: "step" })).toBeVisible();
   expect(screen.queryByText("Recorded campaign")).toBeNull();
   expect(freshness(snapshot, Date.parse(now) + 60_001, "connected")).toBe("Telemetry stale");
   expect(freshness(snapshot, Date.parse(now), "failed")).toBe("Telemetry stale");

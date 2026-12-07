@@ -1,20 +1,13 @@
 import { useEffect, useState } from "react";
 import { PublicHeader } from "../../shared/public/PublicHeader";
-import { campaigns, roles, type Campaign, type Intervention, type ResearchEvent, type Resources, type Role } from "./campaigns";
+import { campaigns, roles, type Campaign, type Intervention, type ResearchEvent, type Resources } from "./campaigns";
 import { liveEvents, useLiveObservatory, usePublicArchives } from "./live";
 import { Trajectory } from "./Trajectory";
+import { ResearchProgress } from "./ResearchProgress";
 import "../../styles/global.css";
 import "./observatory.css";
 
 const defaultCampaign = campaigns[0];
-const roleOrder: Role[] = ["analyst", "designer", "coordinator", "coding", "evaluator"];
-const roleDescriptions = {
-  analyst: "Finds gaps in existing evidence",
-  designer: "Proposes a testable change",
-  coordinator: "Commits or declines the experiment",
-  coding: "Investigates and implements",
-  evaluator: "Checks admission and measures results",
-};
 const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 
 export default function Observatory() {
@@ -76,7 +69,7 @@ function Replay({ campaign }: { campaign: Campaign }) {
       </section>
       <ResourcesPanel data={campaign.resources} costBasis={campaign.costBasis} />
     </div>
-    <Team events={visible} />
+    <ResearchProgress events={visible} current={step !== null} />
     <div className="obs-columns">
       <section className="obs-panel" aria-labelledby="trajectory-heading">
         <h2 id="trajectory-heading">Scientific trajectory</h2>
@@ -115,15 +108,9 @@ function LiveView({ archiveId }: { archiveId?: string }) {
     </div>
     {snapshot ? <>
       {snapshot.campaign && <Trajectory key={snapshot.campaign.id} campaign={snapshot.campaign} />}
-      <div className="obs-summary">
-        <section className="obs-story">
-          <h2>{archiveId ? "Last recorded activity" : "Current research activity"}</h2>
-          {snapshot.campaign && events.at(-1) && <strong>{events.at(-1)?.title}</strong>}
-          <p>{events.at(-1)?.detail ?? "The publisher has connected. No public research events have arrived yet."}</p>
-        </section>
-        <ResourcesPanel data={snapshot.resources} costBasis="Settled ledger charges and remaining commitments come from separate accounting records." />
-      </div>
-      <Team events={events} />
+      <ResearchProgress events={events} current={status === "Receiving live updates"}>
+        <ResourcesPanel data={snapshot.resources} compact />
+      </ResearchProgress>
       <div className={snapshot.campaign ? undefined : "obs-columns"}>
         {!snapshot.campaign && <section className="obs-panel">
           <h2>Scientific trajectory</h2>
@@ -135,7 +122,7 @@ function LiveView({ archiveId }: { archiveId?: string }) {
           {snapshot.events.some(event => event.code === "promoted") && <strong>Incumbent replaced</strong>}
         </section>}
         <section className="obs-panel">
-          <h2>Research activity</h2>
+          <h2>Activity journal</h2>
           <ActivityFeed events={[...events].reverse().slice(0, 12)} focusedIndex={null} />
           {events.length > 12 && <details className="obs-feed-more">
             <summary>Show earlier activity</summary>
@@ -149,28 +136,6 @@ function LiveView({ archiveId }: { archiveId?: string }) {
       <a href={`#${defaultCampaign.id}`}>Open a recorded campaign</a>
     </section>}
   </>;
-}
-
-function Team({ events }: { events: ResearchEvent[] }) {
-  const latestFirst = [...events].reverse();
-  const handoff = latestFirst.find(event => event.to);
-  return <section className="obs-team" aria-labelledby="team-heading">
-    <div className="obs-team-heading">
-      <h2 id="team-heading">Research team</h2>
-      {handoff?.to && <p>Latest recorded handoff <strong>{roles[handoff.role]} → {roles[handoff.to]}</strong></p>}
-    </div>
-    <ul className="obs-roles">
-      {roleOrder.map(role => {
-        const activity = latestFirst.find(event => event.role === role);
-        return <li key={role} data-active={handoff?.role === role || handoff?.to === role}>
-          <span className="obs-role-icon" aria-hidden="true">{role === "evaluator" ? "✓" : "✦"}</span>
-          <h3>{roles[role]}</h3>
-          <p>{activity?.title ?? roleDescriptions[role]}</p>
-          {!activity && <small>Awaiting recorded activity</small>}
-        </li>;
-      })}
-    </ul>
-  </section>;
 }
 
 function InterventionCard({ item }: { item: Intervention }) {
@@ -203,17 +168,16 @@ function ActivityFeed({ events, focusedIndex }: { events: ResearchEvent[]; focus
   </ol>;
 }
 
-function ResourcesPanel({ data, costBasis }: { data: Resources; costBasis?: string }) {
+function ResourcesPanel({ data, costBasis, compact = false }: { data: Resources; costBasis?: string; compact?: boolean }) {
   const formatUSD = (value?: number | null) => value == null ? "Unavailable" : currency.format(value);
   const duration = data.elapsed_seconds;
   const elapsed = duration == null ? "Unavailable" :
     `${Math.floor(duration / 60)}m ${String(duration % 60).padStart(2, "0")}s`;
   const remaining = data.remaining_requests == null ? "Unavailable" :
     `${data.remaining_requests} requests${data.remaining_usd == null ? "" : ` · ${formatUSD(data.remaining_usd)}`}`;
-  return <section className="obs-resources" aria-label="Campaign resources">
+  return <section className={compact ? "obs-progress-resources" : "obs-resources"} aria-label="Campaign resources">
     <dl>
-      <div className="obs-cost"><dt>Estimated provider spend</dt><dd data-unavailable={data.receipt_usd == null || undefined}>{formatUSD(data.receipt_usd)}</dd></div>
-      <div><dt>Conservative ledger charges</dt><dd>{formatUSD(data.ledger_usd)}</dd></div>
+      <div className="obs-ledger"><dt>Conservative ledger charges</dt><dd>{formatUSD(data.ledger_usd)}</dd></div>
       <div><dt>Requests consumed</dt><dd>{data.requests ?? "Unavailable"}</dd></div>
       <div><dt>Elapsed time</dt><dd>{elapsed}</dd></div>
       <div><dt>Remaining execution authority</dt><dd>{remaining}</dd></div>
