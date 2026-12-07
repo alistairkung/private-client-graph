@@ -6,6 +6,7 @@ from datetime import datetime
 from html import escape
 from pathlib import Path
 import re
+import subprocess
 
 from private_client_graph.research.benchmark_v5.fixed_development import FixedDevelopmentCase
 from private_client_graph.research.benchmark_v5.snapshot import load_cases, verify_snapshot
@@ -32,6 +33,7 @@ _CASE_REFERENCE = re.compile(r'\b(?:case-)?v4_[a-z0-9_]+\b', re.IGNORECASE)
 _SENSITIVE = re.compile(
     r'(?i)(?:https?://|/Users/|/home/|https?%3a|AKIA[A-Z0-9]{16}|github_pat_|gh[pousr]_|'
     r'-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-[a-z0-9_-]{12,}|\bBearer\s+[a-z0-9_.-]{12,})')
+_HOST_INTERCEPTED_ENDPOINT = 'https://model.invalid/chat/completions'
 _METRICS = ('graph_f1', 'evidence_adjusted_f1', 'proof_completion')
 _KEY = re.compile(r'[a-z0-9][a-z0-9_-]{0,63}')
 _SHA = re.compile(r'[0-9a-f]{40}')
@@ -52,6 +54,7 @@ class Publication:
     round_id: str = ''
     disclosure_digest: str | None = None
     parent: str = ''
+    attempt_id: str = ''
 
 
 @dataclass(frozen=True)
@@ -65,10 +68,11 @@ class Campaign:
     application: Path
     admissions: dict[str, dict]
     wallet: WalletPolicy | None
+    attempt_jobs: tuple[str, ...] = ()
 
     @classmethod
     def capture(cls, root: Path) -> 'Campaign':
-        """Capture admissions before replay so a newly written record waits for the next pass."""
+        """Capture immutable attempt identities before replay to avoid inconsistent live reads."""
         journal = Path(read_task(root)['ledger']) / 'coordinator'
         grant = read_record(journal / 'grant.json')
         if value_digest(grant['plan']) != grant['digest']:
@@ -82,9 +86,11 @@ class Campaign:
             raise ValueError('No private publication repository is authorized for this starting architecture')
         admissions = {file.parent.name: read_record(file)
                       for file in (journal / 'rounds').glob('*/campaign-admission.json')}
+        attempt_jobs = tuple(sorted(path.parent.name for path in journal.glob('rsi-live-implementation*/grant.json')))
         return cls(root, journal, grant['digest'], grant['plan']['revision'], policy,
                    destination, Path(policy['repository']), admissions,
-                   WalletPolicy.model_validate(wallet) if (wallet := grant['plan']['spec'].get('rolling_funding')) else None)
+                   WalletPolicy.model_validate(wallet) if (wallet := grant['plan']['spec'].get('rolling_funding')) else None,
+                   attempt_jobs)
 
 
 class PublicationPrivacy:
@@ -111,7 +117,7 @@ class PublicationPrivacy:
                                     r')(?!\w)', re.IGNORECASE) if self.names else None
 
     def text(self, value: str) -> str:
-        if len(value) > 24_000 or _SENSITIVE.search(value):
+        if len(value) > 24_000 or _SENSITIVE.search(_without_host_intercepted_endpoint(value)):
             raise ValueError('Publication text requires private owner review')
         value = _PROTECTED_ID.sub('[sealed reference]', _CASE_REFERENCE.sub('[development Case]', value))
         if self._endpoints:
@@ -122,33 +128,44 @@ class PublicationPrivacy:
 
     def check(self, value: str, *, code: bool = True) -> None:
         if ((code and (_CASE_REFERENCE.search(value) or _PROTECTED_ID.search(value) or
-                       self._endpoints and self._endpoints.search(value))) or _SENSITIVE.search(value)):
+                       self._endpoints and self._endpoints.search(value))) or _SENSITIVE.search(
+                           _without_host_intercepted_endpoint(value))):
             raise ValueError('Publication content requires private owner review')
         normalized = _normalize(value)
         if self.passages.intersection(_windows(normalized.split())) or any(
                 f' {passage} ' in f' {normalized} ' for passage in self.exact):
             raise ValueError('Publication content overlaps private Source material')
 
-    def commit(self, repo: Path, parent: str, candidate: str) -> None:
+    def commit(self, repo: Path, parent: str, candidate: str) -> bool:
         if git(repo, 'rev-list', '--parents', '-n', '1', candidate).decode().split() != [candidate, parent]:
             raise ValueError('Publication candidate has a different sealed parent')
-        names = git(repo, 'diff-tree', '--no-commit-id', '--no-renames', '--name-only', '-r', '-z',
-                    '--diff-filter=AMT', parent, candidate, '--').decode().split('\0')
+        changes = git(repo, 'diff-tree', '--no-commit-id', '--no-renames', '--name-status', '-r',
+                       parent, candidate, '--').decode().splitlines()
         message = git(repo, 'show', '-s', '--format=%B', candidate).decode().strip()
         if not re.fullmatch(r'RSI implementation attempt [0-9a-f]{32}', message):
             self.check(message)
         if git(repo, 'ls-tree', candidate, '--', '.github/workflows').strip():
             raise ValueError('Publication cannot trigger workflows from a candidate tree')
-        for name in filter(None, names):
+        meaningful = False
+        code_extensions = {'.py', '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.go', '.rs', '.java', '.kt'}
+        for change in changes:
+            status, name = change.split('\t', 1)
             self.check(name)
-            mode = git(repo, 'ls-tree', candidate, '--', name).split(b' ', 1)[0]
-            if mode not in (b'100644', b'100755'):
-                raise ValueError('Publication requires regular text files')
-            self.check(git(repo, 'show', f'{candidate}:{name}').decode())
+            meaningful = meaningful or Path(name).suffix.lower() in code_extensions
+            for revision in ((parent,) if status == 'D' else (candidate,)):
+                mode = git(repo, 'ls-tree', revision, '--', name).split(b' ', 1)[0]
+                if mode not in (b'100644', b'100755'):
+                    raise ValueError('Publication requires regular text files')
+                self.check(git(repo, 'show', f'{revision}:{name}').decode())
+        return meaningful
 
 
 def _normalize(value: str) -> str:
     return ' '.join(re.findall(r"[\w'-]+", value.lower()))
+
+
+def _without_host_intercepted_endpoint(value: str) -> str:
+    return value.replace(_HOST_INTERCEPTED_ENDPOINT, '')
 
 
 def _windows(words: list[str]):
@@ -156,21 +173,150 @@ def _windows(words: list[str]):
 
 
 def verified_publications(campaign: Campaign, replay: dict, observatory: str) -> list[Publication]:
-    """Accept only reviewed, verified admissions from the owner's replay."""
+    """Publish verified retained implementation attempts, with evidence-bound result labels."""
+    publications, _ = publication_reconciliation(campaign, replay, observatory)
+    return publications
+
+
+def publication_reconciliation(campaign: Campaign, replay: dict, observatory: str
+                               ) -> tuple[list[Publication], list[dict[str, str]]]:
+    """Return publishable attempts and a terminal status for every captured attempt."""
     if not re.fullmatch(r'https://rsi-observatory-production\.up\.railway\.app/rsi-observatory#[a-z0-9-]+',
                         observatory):
         raise ValueError('Supply an approved Observatory campaign link')
-    if not campaign.admissions:
-        return []
-    snapshot = verify_snapshot(campaign.root, campaign.policy['fixed_snapshot'])
-    cases = load_cases(campaign.root, snapshot)
-    if not all(isinstance(case, FixedDevelopmentCase) for case in cases):
-        raise ValueError('Publication requires an isolated fixed development roster')
-    privacy = PublicationPrivacy(case for case in cases if isinstance(case, FixedDevelopmentCase))
-    verified = _verified_admissions(campaign, replay)
-    _check_ancestry(campaign, verified, privacy)
-    return [_publication(campaign, replay, round_id, entry, privacy, observatory)
-            for round_id, entry in sorted(verified.items(), key=lambda item: item[1]['cycle'])]
+    attempt_jobs = getattr(campaign, 'attempt_jobs', ())
+    if not attempt_jobs:
+        # Retain support for pre-attempt-aware legacy campaigns and their exact admission seal.
+        if not campaign.admissions:
+            return [], []
+        snapshot = verify_snapshot(campaign.root, campaign.policy['fixed_snapshot'])
+        cases = load_cases(campaign.root, snapshot)
+        if not all(isinstance(case, FixedDevelopmentCase) for case in cases):
+            raise ValueError('Publication requires an isolated fixed development roster')
+        privacy = PublicationPrivacy(case for case in cases if isinstance(case, FixedDevelopmentCase))
+        verified = _verified_admissions(campaign, replay)
+        _check_ancestry(campaign, verified, privacy)
+        return ([_publication(campaign, replay, round_id, entry, privacy, observatory)
+                 for round_id, entry in sorted(verified.items(), key=lambda item: item[1]['cycle'])], [])
+    try:
+        snapshot = verify_snapshot(campaign.root, campaign.policy['fixed_snapshot'])
+        cases = load_cases(campaign.root, snapshot)
+        if not all(isinstance(case, FixedDevelopmentCase) for case in cases):
+            raise ValueError('Publication requires an isolated fixed development roster')
+        privacy = PublicationPrivacy(case for case in cases if isinstance(case, FixedDevelopmentCase))
+    except (KeyError, ValueError, OSError) as error:
+        return [], [{'attempt': job, 'status': 'quarantined',
+                     'reason': f'Campaign privacy evidence could not be verified ({type(error).__name__}).'}
+                    for job in attempt_jobs]
+    selections = replay['campaign']['selections']
+    rounds = {selection['plan']['round_id']: (cycle, selection['plan'])
+              for cycle, selection in enumerate(selections) if 'plan' in selection}
+    verified: dict[str, dict] = {}
+    statuses: list[dict[str, str]] = []
+    for job in attempt_jobs:
+        try:
+            round_id, saved = _verify_attempt(campaign, replay, job, rounds)
+            if saved is None:
+                statuses.append({'attempt': job, 'status': 'skipped', 'reason': 'No sealed candidate commit exists.'})
+                continue
+            if not privacy.commit(campaign.application, saved['lineage']['parent'],
+                                  saved['implementation']['candidate']):
+                statuses.append({'attempt': job, 'status': 'skipped',
+                                 'reason': 'The sealed commit contains no application code or test changes.'})
+                continue
+            verified[job] = saved
+        except (KeyError, ValueError, UnicodeDecodeError, subprocess.SubprocessError) as error:
+            statuses.append({'attempt': job, 'status': 'quarantined', 'reason': str(error)})
+    ancestry_failures = _attempt_ancestry_failures(campaign, verified)
+    for job, reason in ancestry_failures.items():
+        statuses.append({'attempt': job, 'status': 'quarantined', 'reason': reason})
+        verified.pop(job)
+    publications = []
+    for job, entry in sorted(verified.items(), key=lambda item: (item[1]['cycle'], item[0])):
+        try:
+            publication = _attempt_publication(campaign, replay, job, entry, privacy, observatory)
+            publications.append(publication)
+            if publication.disclosure_digest is not None:
+                statuses.append({'attempt': job, 'status': 'quarantined',
+                                 'reason': 'Exact owner disclosure approval is required.'})
+            else:
+                statuses.append({'attempt': job, 'status': 'publishable',
+                                 'reason': 'Exact sealed candidate verified.'})
+        except (KeyError, ValueError, UnicodeDecodeError) as error:
+            statuses.append({'attempt': job, 'status': 'quarantined', 'reason': str(error)})
+    return publications, statuses
+
+
+def _verify_attempt(campaign: Campaign, replay: dict, job: str,
+                    rounds: dict[str, tuple[int, dict]]) -> tuple[str, dict | None]:
+    match = re.fullmatch(r'rsi-live-implementation(?:-repair)?-([a-z0-9][a-z0-9_-]{0,63})', job)
+    if not match:
+        raise ValueError('Unexpected implementation job identity')
+    round_id = match.group(1)
+    if round_id not in rounds:
+        raise ValueError('Implementation attempt has no matching sealed research plan')
+    cycle, plan = rounds[round_id]
+    directory = campaign.journal / 'rounds' / round_id
+    plan_record = read_record(directory / 'plan.json')
+    if plan_record['plan'] != plan:
+        raise ValueError('Research plan differs from replay')
+    result = replay.get('rsi_implementations', {}).get(job)
+    if result is None or result['implementation'] is None:
+        return round_id, None
+    implementation = result['implementation']
+    candidate = implementation.get('candidate')
+    parent = implementation.get('parent')
+    tree = implementation.get('tree')
+    if not candidate:
+        return round_id, None
+    lineage = read_record(directory / 'lineage.json')
+    if plan_record.get('lineage') != value_digest(lineage):
+        raise ValueError('Research plan and candidate lineage seals differ')
+    if (parent != lineage.get('parent') or not all(isinstance(value, str) and _SHA.fullmatch(value)
+                                                    for value in (parent, candidate, tree,
+                                                                  lineage.get('comparator', '')))):
+        raise ValueError('Candidate or comparator differs from its sealed lineage')
+    if (git(campaign.application, 'rev-parse', f'{candidate}^{{tree}}').decode().strip() != tree
+            or git(campaign.application, 'rev-list', '--parents', '-n', '1', candidate).decode().split()
+            != [candidate, parent]):
+        raise ValueError('Candidate Git objects differ from the retained implementation seal')
+    review_path = directory / ('recovery-review.json' if '-repair-' in job else 'initial-review.json')
+    review = read_record(review_path) if review_path.is_file() else None
+    evaluated = replay.get('rounds', {}).get(round_id) or {}
+    exact_result = (evaluated if evaluated.get('candidate') == candidate
+                    and 'comparison' in evaluated else {})
+    tests = None
+    if tests_digest := implementation.get('trusted_tests'):
+        tests = read_record(campaign.journal / job / 'trusted-tests.json')
+        if value_digest(tests) != tests_digest:
+            raise ValueError('Trusted test evidence differs from the verified candidate seal')
+    saved_admission = campaign.admissions.get(round_id)
+    formal_admission = bool(saved_admission and saved_admission.get('job') == job and review
+                            and review.get('verdict') == 'faithful'
+                            and value_digest(review) == saved_admission.get('review')
+                            and implementation.get('disposition') == 'passed'
+                            and implementation.get('trusted_tests')
+                            and implementation.get('commitment') == saved_admission.get('admission'))
+    return round_id, {'plan': plan, 'review': review, 'implementation': implementation,
+                      'lineage': lineage, 'result': exact_result, 'cycle': cycle,
+                      'attempt_job': job, 'accounting': result, 'formal_admission': formal_admission,
+                      'trusted_test_evidence': tests}
+
+
+def _attempt_ancestry_failures(campaign: Campaign, attempts: dict[str, dict]) -> dict[str, str]:
+    baseline = campaign.policy['baseline']
+    repo = campaign.application
+    if git(repo, 'rev-parse', f'{baseline}^{{tree}}').decode().strip() != campaign.policy['baseline_tree']:
+        return dict.fromkeys(attempts, 'Publication starting tree differs from the owner seal')
+    safe = {baseline}
+    denied = {}
+    for job, entry in sorted(attempts.items(), key=lambda item: (item[1]['cycle'], item[0])):
+        lineage = entry['lineage']
+        if lineage['parent'] not in safe or lineage['comparator'] not in safe:
+            denied[job] = 'Publication would expose unverified parent or comparator content.'
+        else:
+            safe.add(entry['implementation']['candidate'])
+    return denied
 
 
 def _verified_admissions(campaign: Campaign, replay: dict) -> dict[str, dict]:
@@ -227,11 +373,15 @@ def _check_ancestry(campaign: Campaign, verified: dict[str, dict], privacy: Publ
 def _publication(campaign: Campaign, replay: dict, round_id: str, entry: dict, privacy: PublicationPrivacy,
                  observatory: str) -> Publication:
     base = f'rsi/{campaign.digest}/compare-{entry["lineage"]["comparator"]}'
-    identity = value_digest([campaign.digest, round_id])[:24]
+    attempt_id = entry.get('attempt_job', '')
+    identity_source = [campaign.digest, round_id, attempt_id] if attempt_id else [campaign.digest, round_id]
+    identity = value_digest(identity_source)[:24]
     head = f'rsi/{campaign.digest}/round-{identity}'
     marker = f'<!-- pcg-rsi:{campaign.digest}:{identity} -->'
-    title = f'RSI experiment · Round {entry["cycle"] + 1}'
-    commitment = _commitment_text(campaign, entry, privacy)
+    title = (f'RSI experiment · Round {entry["cycle"] + 1}' +
+             (f' · {"correction" if "-repair-" in attempt_id else "initial attempt"}' if attempt_id else ''))
+    commitment = (_attempt_commitment_text(campaign, entry, privacy) if attempt_id
+                  else _commitment_text(campaign, entry, privacy))
     treatment = entry['plan']['intervention']
     original = '\n'.join((treatment['specification'], *treatment['acceptance']))
     candidate = entry['implementation']['candidate']
@@ -243,11 +393,82 @@ def _publication(campaign: Campaign, replay: dict, round_id: str, entry: dict, p
         # Protected inputs were in the causal path to the patch. Require exact
         # owner review of the sealed code and the redacted commitment together.
         disclosure = value_digest([candidate, commitment])
-    body = '\n\n'.join((marker, commitment, _outcome_text(campaign, replay, round_id, entry, privacy),
+    outcome = _outcome_text(campaign, replay, round_id, entry, privacy)
+    if attempt_id:
+        outcome = _attempt_outcome_text(campaign, replay, entry, privacy)
+    body = '\n\n'.join((marker, commitment, outcome,
                         f'[Observatory campaign replay]({observatory})')) + '\n'
     return Publication(campaign.repository, campaign.application, campaign.policy['baseline'], head, base,
-                       candidate, entry['lineage']['comparator'], title, body, marker, round_id, disclosure, entry['lineage']['parent'])
+                       candidate, entry['lineage']['comparator'], title, body, marker, round_id, disclosure,
+                       entry['lineage']['parent'], attempt_id)
 
+
+def _attempt_publication(campaign: Campaign, replay: dict, job: str, entry: dict,
+                         privacy: PublicationPrivacy, observatory: str) -> Publication:
+    entry['attempt_job'] = job
+    return _publication(campaign, replay, entry['plan']['round_id'], entry, privacy, observatory)
+
+
+def _attempt_commitment_text(campaign: Campaign, entry: dict, privacy: PublicationPrivacy) -> str:
+    plan, lineage, implementation = entry['plan'], entry['lineage'], entry['implementation']
+    hypothesis, treatment = plan['hypothesis'], plan['intervention']
+    acceptance = '\n'.join(f'- {privacy.text(term)}' for term in treatment['acceptance'])
+    review = entry.get('review')
+    review_text = (f'Independent fidelity review: **{privacy.text(review["verdict"])}**. '
+                   f'{privacy.text(review.get("rationale", ""))}' +
+                   (' Review observations: ' + privacy.text('; '.join(review['discrepancies']))
+                    if review.get('discrepancies') else '') if review else
+                   'Independent fidelity review: unavailable for this attempt.')
+    if entry.get('formal_admission'):
+        review_text += ' The legacy sealed admission record also verifies; trusted checks passed.'
+    accounting = entry.get('accounting') or {}
+    disposition = privacy.text(str(implementation.get('disposition', 'unavailable')))
+    development_disposition = implementation.get('development_disposition')
+    development = (f' Development outcome: **{privacy.text(str(development_disposition))}**.'
+                   if development_disposition is not None else '')
+    reasons = [value for value in (implementation.get('blocker'), implementation.get('context_feedback'))
+               if isinstance(value, str) and value.strip()]
+    reason = (' Recorded implementation finding: ' + privacy.text('; '.join(reasons))
+              if reasons else ' Implementation termination reason: not recorded.')
+    tests = entry.get('trusted_test_evidence')
+    test_outcomes = 'Trusted regression and acceptance outcomes were unavailable for this attempt.'
+    if tests:
+        regression = tests['application']
+        scenarios = tests['acceptance'].get('scenarios', {})
+        passed = regression.get('passed_tests')
+        application = (f'{passed} application tests passed with exit status {regression["exit_code"]}.'
+                       if type(passed) is int else 'Trusted application regression was unavailable.')
+        acceptance_outcome = (f'{sum(scenarios.values())} of {len(scenarios)} protected acceptance checks passed.'
+                              if scenarios else 'Protected acceptance results were unavailable.')
+        test_outcomes = f'{application} {acceptance_outcome}'
+    spent = accounting.get('settled_usd')
+    settlement = (f' Verified coding settlement: US${privacy.text(str(spent))}.' if spent is not None else '')
+    return (f'## Scientific commitment\n\nCampaign `{campaign.digest}` · Round {entry["cycle"] + 1}\n\n'
+            f'Attempt: `{privacy.text(entry["attempt_job"])}` · Implementation disposition: **{disposition}**.'
+            f'{development}{reason}\n\n'
+            f'Starting architecture `{campaign.policy["baseline"]}` · Parent `{lineage["parent"]}`\n\n'
+            f'Comparator `{lineage["comparator"]}` · Candidate `{implementation["candidate"]}`\n\n'
+            f'Harness: {privacy.text(campaign.policy.get("coding_harness", "opencode"))} '
+            f'{privacy.text(campaign.policy.get("coding_profile", "legacy"))} · '
+            f'Coding model: {privacy.text(campaign.policy.get("coding_model", "deepseek-v4-pro"))}\n\n'
+            f'{privacy.text(hypothesis["mechanism"])}\n\n{privacy.text(hypothesis["prediction"])}\n\n'
+            f'## Implementation specification\n\n{privacy.text(treatment["specification"])}\n\n'
+            f'{privacy.text(treatment["parent_rationale"])}\n\n{acceptance}\n\n'
+            f'## Attempt assessment\n\n{review_text} {test_outcomes}{settlement}')
+
+
+def _attempt_outcome_text(campaign: Campaign, replay: dict, entry: dict,
+                          privacy: PublicationPrivacy) -> str:
+    result = entry['result']
+    if result:
+        text = _outcome_text(campaign, replay, entry['plan']['round_id'], entry, privacy)
+        classification = result.get('measurement_classification')
+        if classification:
+            return (f'## Exact attempt measurement\n\n**{privacy.text(classification.replace("_", " "))}**. '
+                    'The paired comparison matches this exact candidate.\n\n' + text)
+        return '## Exact attempt measurement\n\nThe paired comparison matches this exact candidate.\n\n' + text
+    return ('## Evaluation and disposition\n\n**Untested attempt.** No paired comparison is bound to this exact candidate. '
+            'The round may contain a different candidate or a terminal outcome; those results are not attributed here.')
 
 
 def _used_private_observations(campaign: Campaign, replay: dict, cycle: int) -> bool:

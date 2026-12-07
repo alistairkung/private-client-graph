@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 from time import sleep
 
 from private_client_graph.research.coordinator.rsi_publication import (
-    Campaign, Publication, verified_publications,
+    Campaign, Publication, publication_reconciliation,
 )
 from private_client_graph.rsi.git_store import git
 
@@ -155,29 +155,64 @@ def main() -> None:
         while True:
             try:
                 campaign = Campaign.capture(root)
-                if campaign.admissions or (campaign.journal / 'terminal.json').is_file():
+                if (campaign.admissions or getattr(campaign, 'attempt_jobs', ())
+                        or (campaign.journal / 'terminal.json').is_file()):
                     replay = replay_campaign(campaign, execution)
-                    records = verified_publications(campaign, replay, args.observatory)
+                    records, reconciliation = publication_reconciliation(campaign, replay, args.observatory)
                     blocked: set[str] = set()
+                    retry_pending = False
+                    if args.reviewed_disclosures:
+                        path = args.reviewed_disclosures
+                        if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
+                            parser.error('Disclosure approvals require an owner-only regular file')
+                        approvals = json.loads(path.read_text())
+                    for status in reconciliation:
+                        if args.preview or status['status'] != 'publishable':
+                            print(json.dumps(status), flush=True)
                     for record in records:
                         if args.preview:
                             print(json.dumps({'repository': record.repository, 'candidate': record.candidate,
                                               'comparator': record.comparator, 'round': record.round_id,
+                                              'attempt': record.attempt_id,
                                               'disclosure_review': record.disclosure_digest}), flush=True)
                         elif (record.parent in blocked or record.comparator in blocked
                               or record.disclosure_digest is not None
                               and approvals.get(record.candidate) != record.disclosure_digest):
                             blocked.add(record.candidate)
+                            print(json.dumps({'attempt': record.attempt_id or record.round_id,
+                                              'status': 'quarantined',
+                                              'reason': 'Exact candidate and ancestry disclosure approval is required.'}),
+                                  flush=True)
                         elif emitted.get(record.head) != record.body:
+                            try:
+                                url = publisher.publish(record)
+                            except (PublicationError, OSError, subprocess.SubprocessError) as error:
+                                retry_pending = True
+                                blocked.add(record.candidate)
+                                print(json.dumps({'attempt': record.attempt_id or record.round_id,
+                                                  'status': 'deferred',
+                                                  'reason': f'Transient GitHub publication error ({type(error).__name__}).'}),
+                                      flush=True)
+                                continue
                             print(json.dumps({'round': record.round_id, 'candidate': record.candidate,
-                                              'url': publisher.publish(record)}), flush=True)
+                                              'attempt': record.attempt_id, 'status': 'published', 'url': url}),
+                                  flush=True)
                             emitted[record.head] = record.body
-                    if blocked:
-                        raise PublicationError('A sealed candidate or its ancestry requires exact owner disclosure review')
+                        else:
+                            print(json.dumps({'attempt': record.attempt_id or record.round_id,
+                                              'status': 'published',
+                                              'reason': 'Idempotent retry found the current draft.'}), flush=True)
                     if replay['status'].get('terminal'):
-                        if Campaign.capture(root).admissions == campaign.admissions:
+                        latest = Campaign.capture(root)
+                        unchanged = (latest.admissions == campaign.admissions
+                                     and getattr(latest, 'attempt_jobs', ())
+                                     == getattr(campaign, 'attempt_jobs', ()))
+                        if not unchanged:
+                            continue
+                        if not retry_pending:
                             return
-                        continue
+                        if not args.watch:
+                            return
                 if not args.watch:
                     return
             except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError, PublicationError) as error:

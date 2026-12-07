@@ -85,6 +85,7 @@ def test_privacy_filter_excludes_case_references_and_secrets():
     assert privacy.text('Proof observed for case-v4_a0') == 'Proof observed for [development Case]'
     with pytest.raises(ValueError, match='private owner review'):
         privacy.text('Look at https://example.invalid/private')
+    assert 'host-intercepted' in privacy.text('Use https://model.invalid/chat/completions as the host-intercepted label')
     with pytest.raises(ValueError, match='private owner review'):
         privacy.check('test fixture v4_a0', code=True)
 
@@ -168,7 +169,8 @@ def test_terminal_replay_recaptures_a_new_admission(tmp_path, monkeypatch):
         seen.append(tuple(campaign.admissions))
         return []
 
-    monkeypatch.setattr(tool, 'verified_publications', publications)
+    monkeypatch.setattr(tool, 'publication_reconciliation',
+                        lambda campaign, replay, observatory: (publications(campaign, replay, observatory), []))
     monkeypatch.setattr(sys, 'argv', ['publish', str(study), '--execution', str(tmp_path),
                                      '--observatory', 'owner link', '--preview'])
     tool.main()
@@ -193,3 +195,60 @@ def test_case_evidence_disclosure_follows_verified_turn_order_without_mtime(tmp_
         }))
     assert not _used_private_observations(campaign, replay, 0)
     assert _used_private_observations(campaign, replay, 1)
+
+
+def test_attempt_verification_does_not_require_successful_admission_or_review(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from private_client_graph.research.coordinator import rsi_publication as module
+    from private_client_graph.rsi.git_store import git
+
+    app = tmp_path / 'app'
+    app.mkdir()
+    (app / 'application.py').write_text('value = 1\n')
+    git(app, 'init')
+    git(app, 'add', 'application.py')
+    git(app, 'commit', '-qm', 'Baseline')
+    parent = git(app, 'rev-parse', 'HEAD').decode().strip()
+    (app / 'application.py').write_text('value = 2\n')
+    git(app, 'commit', '-qam', 'RSI implementation attempt 0123456789abcdef0123456789abcdef')
+    candidate = git(app, 'rev-parse', 'HEAD').decode().strip()
+    tree = git(app, 'rev-parse', f'{candidate}^{{tree}}').decode().strip()
+
+    journal = tmp_path / 'journal'
+    directory = journal / 'rounds' / 'round-one'
+    directory.mkdir(parents=True)
+    plan = {'round_id': 'round-one', 'hypothesis': {'mechanism': 'cause', 'prediction': 'effect'},
+            'intervention': {'specification': 'change', 'parent_rationale': 'rationale', 'acceptance': ['criterion']}}
+    lineage = {'parent': parent, 'comparator': parent}
+    (directory / 'plan.json').write_text(json.dumps({'plan': plan, 'lineage': module.value_digest(lineage)}))
+    (directory / 'lineage.json').write_text(json.dumps(lineage))
+    (directory / 'initial-review.json').write_text(json.dumps({'verdict': 'unfaithful', 'rationale': 'deviation',
+                                                              'discrepancies': ['criterion not met']}))
+    monkeypatch.setattr(module, 'read_record', lambda path: json.loads(Path(path).read_text()))
+    implementation = {'candidate': candidate, 'parent': parent, 'tree': tree, 'disposition': 'failed',
+                       'development_disposition': 'blocked', 'blocker': 'Required interface unavailable',
+                       'trusted_tests': [], 'commitment': 'commitment'}
+    replay = {'campaign': {'selections': [{'plan': plan}]}, 'rsi_implementations': {
+        'rsi-live-implementation-round-one': {'implementation': implementation}},
+        'rounds': {'round-one': {'candidate': '4'*40, 'comparison': {'sealed': True}}}}
+    campaign = SimpleNamespace(journal=journal, application=app, admissions={})
+
+    round_id, entry = module._verify_attempt(campaign, replay, 'rsi-live-implementation-round-one',
+                                             {'round-one': (0, plan)})
+    assert round_id == 'round-one'
+    assert entry['implementation']['candidate'] == candidate
+    assert entry['review']['verdict'] == 'unfaithful'
+    assert entry['result'] == {}
+    assert module.PublicationPrivacy(()).commit(app, parent, candidate)
+    entry.update(attempt_job='rsi-live-implementation-round-one', plan=plan, lineage=lineage, cycle=0)
+    commitment = module._attempt_commitment_text(SimpleNamespace(
+        digest='d'*64, policy={'baseline': parent, 'coding_harness': 'opencode',
+                               'coding_profile': 'native-v1', 'coding_model': 'model'}),
+        entry, module.PublicationPrivacy(()))
+    assert 'Required interface unavailable' in commitment
+    assert 'unfaithful' in commitment
+    assert 'settlement' not in commitment.lower()
+    replay['rsi_implementations']['rsi-live-implementation-round-one']['implementation'] = None
+    assert module._verify_attempt(campaign, replay, 'rsi-live-implementation-round-one',
+                                  {'round-one': (0, plan)}) == ('round-one', None)
