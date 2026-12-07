@@ -3,7 +3,7 @@ import { useLocale, type Locale } from "../locale";
 import "../../styles/fonts.css";
 import "./public-header.css";
 
-export function PublicHeader({ currentPage }: { currentPage?: "research" }) {
+export function PublicHeader({ currentPage }: { currentPage?: "research" | "observatory" }) {
   const { locale, setLocale, t } = useLocale();
   return (
     <header className="public-header">
@@ -14,6 +14,9 @@ export function PublicHeader({ currentPage }: { currentPage?: "research" }) {
       <nav aria-label={t("Main navigation")}>
         <a href="/research-results" aria-current={currentPage === "research" ? "page" : undefined}>
           {t("Research")}
+        </a>
+        <a href="/rsi-observatory" aria-current={currentPage === "observatory" ? "page" : undefined}>
+          Observatory
         </a>
         <a className="public-header-enter" href="/app">
           {t("Open practitioner prototype")}

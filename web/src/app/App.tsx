@@ -1,5 +1,6 @@
 import { lazy, Suspense } from "react";
 import { useLocale } from "../shared/locale";
+const Observatory = lazy(() => import("../features/observatory/Observatory"));
 const LandingPage = lazy(() => import("../features/landing/LandingPage"));
 const PractitionerApp = lazy(() => import("./PractitionerApp").then(module => ({ default: module.PractitionerApp })));
 const ResearchResultsApp = lazy(() => import("../../research/public/PublishedWorkspace"));
@@ -8,7 +9,8 @@ export function App() {
   const { t } = useLocale();
   const path = window.location.pathname;
   return <Suspense fallback={<p role="status">{t("Loading…")}</p>}>
-    {/^\/research-results\/?$/.test(path) ? <ResearchResultsApp />
+    {/^\/rsi-observatory\/?$/.test(path) ? <Observatory />
+      : /^\/research-results\/?$/.test(path) ? <ResearchResultsApp />
       : /^\/app(?:\/|$)/.test(path) ? <PractitionerApp /> : <LandingPage />}
   </Suspense>;
 }
