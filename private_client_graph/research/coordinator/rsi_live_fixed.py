@@ -142,7 +142,7 @@ def evaluate_architecture(root: Path, owner: StudyPlan, snapshot: Snapshot, runt
         protected_providers=owner.provider_capacity(deepseek=allowance, reasoning=interpretation),
         check_dispatch=check_dispatch)
     operation = value_digest([owner.digest, 'fixed-semantic', runtime.candidate])[:32]
-    donors = _settled_donors(directory) if pair is not None and not retained_measurements else ()
+    donors = _settled_donors(directory) if pair is not None else ()
     request_path = directory / 'evaluation-request.json'
     if request_path.exists():
         donors = EvaluationRequest.model_validate(read_record(request_path)).reuse_from
