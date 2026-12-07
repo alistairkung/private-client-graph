@@ -44,7 +44,11 @@ def research_calls(owner: StudyPlan) -> int:
     policy = owner.spec.rsi_study
     assert policy and policy.live and policy.live.campaign
     campaign = policy.live.campaign
-    return campaign.continuation.decision_requests if campaign.continuation else campaign.team.total
+    if campaign.continuation:
+        return campaign.continuation.decision_requests
+    profile = campaign.open_cycle_continuation
+    extra_analysis = max(0, profile.analyst_turns - campaign.team.analysis) if profile else 0
+    return campaign.team.total + extra_analysis
 
 
 def cycle_seconds(owner: StudyPlan) -> int:
@@ -74,7 +78,10 @@ def verify_campaign_terms(owner: StudyPlan) -> None:
     if policy.live.campaign.continuation and (policy.coding_profile not in ('progress-v1', 'progress-v2')
                                               or policy.implementation_attempts < 12):
         raise ValueError('Campaign coding continuation needs the progress profile and a protected implementation window')
-    baseline_window = policy.live.evaluation_seconds * (1 if policy.live.campaign.continuation else 2)
+    campaign = policy.live.campaign
+    baseline_window = 0 if campaign.open_cycle_continuation else (
+        policy.live.evaluation_seconds * (1 if campaign.continuation else 2)
+    )
     required_window = cycle_seconds(owner)
     if policy.collaboration:
         required_window *= policy.live.max_rounds

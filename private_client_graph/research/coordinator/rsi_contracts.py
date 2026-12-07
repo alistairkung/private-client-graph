@@ -265,6 +265,21 @@ class CollaborationAllowance(Contract):
         return self
 
 
+class OpenCycleContinuation(Contract):
+    source_root: Path
+    source_execution: Path
+    source_grant: Digest
+    source_seal: Digest
+    analyst_turns: int = Field(ge=2, le=30)
+    recover_rejected_reads: bool = False
+
+    @model_validator(mode='after')
+    def canonical_source(self):
+        if any(not path.is_absolute() or path.resolve() != path for path in (self.source_root, self.source_execution)):
+            raise ValueError('Bind the exact private donor study and execution checkout')
+        return self
+
+
 class CampaignPolicy(Contract):
     """Standing bounds for unattended fixed-development research."""
     root: Path
@@ -280,9 +295,12 @@ class CampaignPolicy(Contract):
     evaluation_order: Literal['evaluation-first-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     capability_envelope: Literal['sealed-runtime-v1'] = 'sealed-runtime-v1'
     continuation: CampaignContinuation | None = Field(default=None, exclude_if=lambda value: value is None)
+    open_cycle_continuation: OpenCycleContinuation | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode='after')
     def completion_opportunities(self):
+        if self.open_cycle_continuation and (self.continuation or self.research_tool_policy != 'read-batch-v1'):
+            raise ValueError('Open-cycle recovery requires the read-batch policy and a dedicated donor binding')
         if self.collaboration and not self.research_feedback:
             raise ValueError('Collaborative research requires autonomous RFIs')
         if self.team.extended and not self.research_feedback:

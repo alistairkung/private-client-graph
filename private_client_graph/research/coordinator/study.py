@@ -614,7 +614,12 @@ class Study:
             return
         baseline = baseline_runtime(policy)
         directory = self.directory / 'fixed-baseline'
-        if not (directory / 'baseline-result.json').exists():
+        from .rsi_open_cycle import inherited
+
+        carried = inherited(self.directory, self.plan)
+        if carried:
+            put_record(directory / 'baseline-result.json', _verified_fixed_baseline(self.root, self.directory, self.plan))
+        elif not (directory / 'baseline-result.json').exists():
             cache = architecture_directory(self.root, baseline)
             if not (cache / 'run.json').exists():
                 self._require_time_for_run(policy.live.evaluation_seconds)
@@ -680,10 +685,14 @@ class Study:
                            lineage: dict) -> dict:
         if not isinstance(self.rsi_graphs, LiveGraphTransport):
             raise ValueError('The trusted live graph transport is unavailable')
+        from .rsi_open_cycle import inherited_comparator
+
+        carried = inherited_comparator(self.root, self.plan, pair.baseline.candidate)
         comparator_dir = architecture_directory(self.root, pair.baseline)
-        comparator = read_record(comparator_dir / 'run.json')
-        if not (comparator_dir / 'result.json').exists():
+        if carried is None and not (comparator_dir / 'result.json').exists():
             raise ValueError('Settle the frozen comparator before testing a candidate')
+        comparator = carried['record'] if carried else read_record(comparator_dir / 'run.json')
+        comparator_result = carried['result'] if carried else read_record(comparator_dir / 'result.json')
         candidate_dir = architecture_directory(self.root, pair.treatment)
         if not (candidate_dir / 'run.json').exists():
             policy = self.plan.spec.rsi_study
@@ -694,7 +703,7 @@ class Study:
             check_dispatch=self.check_dispatch, should_stop_dispatch=self.should_stop_dispatch)
         put_record(directory / 'baseline-run.json', comparator | {'pair': pair.digest})
         put_record(directory / 'treatment-run.json', treatment)
-        put_record(directory / 'baseline-result.json', read_record(comparator_dir / 'result.json'))
+        put_record(directory / 'baseline-result.json', comparator_result)
         put_record(directory / 'treatment-result.json', read_record(candidate_dir / 'result.json'))
         comparison = _rsi_result(self.root, directory, self.plan, plan, snapshot.digest,
                                  comparator['run_id'], treatment['run_id'], lineage)
@@ -1505,7 +1514,17 @@ def _rsi_result(root: Path, path: Path, owner, plan: RoundPlan, snapshot: str,
 def _verified_fixed_baseline(root: Path, directory: Path, owner: StudyPlan, *, publishing: bool = False) -> dict:
     policy = owner.spec.rsi_study
     assert policy is not None and policy.live is not None
+    from .rsi_open_cycle import inherited
+
     baseline = directory / 'fixed-baseline'
+    carried = inherited(directory, owner)
+    if carried:
+        retained = carried['baseline']
+        result_path = baseline / 'baseline-result.json'
+        if (baseline / 'baseline-run.json').exists() or (
+                result_path.exists() and read_record(result_path) != retained):
+            raise JournalIntegrityError('The inherited baseline differs from its native donor replay')
+        return retained
     record = read_record(baseline / 'baseline-run.json')
     runtime = baseline_runtime(policy)
     report = verify_evaluation(root, record['run_id']).model_dump(mode='json')
@@ -1568,7 +1587,10 @@ def _verify_committed_promotions(root: Path, directory: Path, owner: StudyPlan) 
         round_id = RoundRef(round_id=event['round_id']).round_id
         round_dir = directory / 'rounds' / round_id
         rounds[round_id] = _verified_rsi_round(root, round_dir, owner, read_round_plan(round_dir))
-    _verify_promotions(directory, rounds, policy.baseline)
+    from .rsi_open_cycle import inherited
+
+    carried = inherited(directory, owner)
+    _verify_promotions(directory, rounds, carried['campaign']['incumbent'] if carried else policy.baseline)
 
 
 def _baseline_regression(baseline: dict, candidate: dict) -> str:
@@ -1783,7 +1805,16 @@ def verify_study(root: Path) -> dict:
             arm_result = path / f'{label}-result.json'
             if not arm_run.exists():
                 continue
-            retained_arm = verify_evaluation(root, read_record(arm_run)['run_id'])
+            from .rsi_open_cycle import inherited_run
+
+            run_record = read_record(arm_run)
+            comparator = inherited_run(root, run_record['run_id']) if label == 'baseline' and lineage else None
+            if comparator:
+                if run_record != comparator['record'] | {'pair': run_record.get('pair')}:
+                    raise JournalIntegrityError('Retained comparator binding differs from the donor')
+                retained_arm = EvaluationResult.model_validate(comparator['result'])
+            else:
+                retained_arm = verify_evaluation(root, run_record['run_id'])
             replayed_arms[label] = retained_arm
             if arm_result.exists() and retained_arm.model_dump(mode='json') != read_record(arm_result):
                 raise ValueError('Retained Evaluation arm differs from its native replay')
@@ -1853,7 +1884,13 @@ def verify_study(root: Path) -> dict:
         elif settled and implementation_active(directory, key):
             raise JournalIntegrityError('Terminal study is missing its RSI implementation outcome')
     if grant.spec.rsi_study:
-        result['promotions'] = _verify_promotions(directory, rounds, grant.spec.rsi_study.baseline)
+        from .rsi_open_cycle import continuation as open_cycle_profile, inherited, verify_open_cycle
+
+        open_cycle = inherited(directory, grant)
+        if open_cycle and verify_open_cycle(grant) != open_cycle:
+            raise JournalIntegrityError('The inherited campaign differs from independent donor replay')
+        starting = open_cycle['campaign']['incumbent'] if open_cycle else grant.spec.rsi_study.baseline
+        result['promotions'] = _verify_promotions(directory, rounds, starting)
         if grant.spec.rsi_study.live is not None:
             for run in (directory / 'fixed-evaluations').glob('*/run.json'):
                 report = verify_evaluation(root, read_record(run)['run_id']).model_dump(mode='json')
@@ -1871,6 +1908,17 @@ def verify_study(root: Path) -> dict:
             from .rsi_campaign_replay import verify_campaign
 
             result['campaign'] = verify_campaign(root, grant, rounds, result['promotions'])
+        if open_cycle:
+            recovery_profile = open_cycle_profile(grant)
+            assert recovery_profile is not None
+            if set(rounds) & set(open_cycle['rounds']):
+                raise JournalIntegrityError('A continued campaign repeated an original round identity')
+            result['rounds'] = {**open_cycle['rounds'], **rounds}
+            result['promotions'] = open_cycle['promotions'] + result['promotions']
+            result['rsi_implementations'] = {**open_cycle['implementations'], **result.get('rsi_implementations', {})}
+            result['fixed_baseline'] = open_cycle['baseline']
+            result['operator_recovery'] = {'source_grant': recovery_profile.source_grant, 'source_seal': recovery_profile.source_seal,
+                                           'source_revision': open_cycle['revision'], 'cycle': open_cycle['cycle']}
     return result
 
 

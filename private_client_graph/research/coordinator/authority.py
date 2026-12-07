@@ -146,6 +146,10 @@ class StudySpec(Contract):
         ):
             raise ValueError('The ARH LangGraph runner requires a standalone precommitment or retained execution grant')
         policy = self.rsi_study
+        if (policy and policy.live and policy.live.campaign and policy.live.campaign.open_cycle_continuation
+                and (self.rsi_runner != 'langgraph' or policy.live.baseline_recovery or policy.live.decision_continuation
+                     or policy.live.confirmed_execution or policy.live.retained_measurements)):
+            raise ValueError('An open-cycle continuation requires an otherwise original LangGraph campaign')
         if policy and policy.live and policy.live.evaluates_before_review and self.rsi_runner != 'langgraph':
             raise ValueError('Evaluation-first requires the LangGraph campaign runner')
         if policy and policy.live and policy.live.campaign and policy.live.campaign.research_feedback:
@@ -499,7 +503,7 @@ def _verify_rsi_study_budget(plan: StudyPlan) -> None:
                     or plan.spec.dispatch_window_seconds is None
                     or plan.spec.dispatch_window_seconds <= policy.implementation_seconds + 2 * policy.live.evaluation_seconds):
                 raise ValueError('Confirmed execution requires the exact one-treatment reservation and a protected phase window')
-        elif policy.live.campaign and policy.live.campaign.continuation:
+        elif policy.live.campaign and (policy.live.campaign.continuation or policy.live.campaign.open_cycle_continuation):
             required += arm
         else:
             required += (semantic if policy.live.baseline_recovery else arm) + arm
@@ -602,10 +606,13 @@ def verify_study_inputs(root: Path, plan: StudyPlan):
             verify_scope(plan, snapshot)
         if policy.live.campaign:
             from .rsi_campaign_budget import verify_candidate_custody
+            from .rsi_open_cycle import continuation, verify_open_cycle
 
             if root.resolve() != policy.live.campaign.root:
                 raise ValueError('The approved campaign must use its single frozen execution root')
-            if (not (root / 'live-task.json').exists()
+            if continuation(plan):
+                verify_open_cycle(plan)
+            elif (not (root / 'live-task.json').exists()
                     or not (study_ledger(root) / 'coordinator' / 'grant.json').exists()):
                 verify_candidate_custody(root, policy)
         if recovery is not None:
@@ -675,6 +682,10 @@ def authorize_study(root: Path, spec: StudySpec, *, approved_digest: str, approv
         deadline = _grant_deadline(plan, authorized_at)
         if deadline <= authorized_at:
             raise ValueError('The study deadline has passed')
+        from .rsi_open_cycle import claim_open_cycle, continuation
+
+        if continuation(plan):
+            put_record(grant.parent / 'open-cycle-source.json', claim_open_cycle(plan, authorized_at))
         if recovery is not None:
             from .rsi_baseline_recovery import claim_replacement
 
@@ -958,7 +969,15 @@ def coding_recovery_available(base: Path, owner: StudyPlan, key: str) -> bool:
 
     policy = owner.spec.rsi_study
     assert policy and policy.live and policy.live.campaign
-    count = 0
+    count = read_record(base / 'open-cycle-source.json')['corrections_used'] if policy.live.campaign.open_cycle_continuation else 0
+    if policy.live.campaign.open_cycle_continuation:
+        from .rsi_open_cycle import continuation
+
+        profile = continuation(owner)
+        assert profile
+        # The destination custody has already bound this exact immutable donor manifest.
+        if value_digest(read_record(base / 'open-cycle-source.json')) != profile.source_seal:
+            raise JournalIntegrityError('Coding recovery capacity differs from the sealed donor')
     for path in (base / 'capacity').glob('*.json'):
         row = read_record(path)
         if row['kind'] != 'rsi_implementation' or path.stem == key:

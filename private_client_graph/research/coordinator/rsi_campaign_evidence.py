@@ -85,9 +85,18 @@ def campaign_history(base: Path, owner: StudyPlan, completed: list[dict]) -> dic
     """Project only this campaign's completed cycles, with no donor history."""
     policy = owner.spec.rsi_study
     assert policy
-    baseline = read_record(base / 'fixed-baseline' / 'baseline-result.json')
+    from .rsi_open_cycle import donor_directory, inherited
+
+    carried = inherited(base, owner)
+    source = donor_directory(base, owner) if carried else None
+    prior = carried['rounds'] if carried else {}
+    baseline = carried['baseline'] if carried else read_record(base / 'fixed-baseline' / 'baseline-result.json')
+
+    def round_base(identity: str) -> Path:
+        return source if source is not None and identity in prior else base
+
     latest = next((row for row in reversed(completed) if row['state'] == 'evaluated'), None)
-    details = read_record(base / 'rounds' / latest['round'] / 'result.json') if latest else None
+    details = read_record(round_base(latest['round']) / 'rounds' / latest['round'] / 'result.json') if latest else None
     incumbent = completed[-1]['incumbent'] if completed else policy.baseline
     left, right = (details['comparison'][arm] for arm in ('left', 'right')) if details else (baseline, None)
     cases = {row['case_id']: {'comparator': case_failure_evidence(row)} for row in left['cases']}
@@ -98,7 +107,7 @@ def campaign_history(base: Path, owner: StudyPlan, completed: list[dict]) -> dic
     references.update({f"candidate:{row['round']}": row['candidate'] for row in completed
                        if row['state'] == 'evaluated'
                        and row.get('measurement_classification', 'faithful') == 'faithful'})
-    past = {row['round']: {**row, 'precommitment': read_record(base / 'rounds' / row['round'] / 'plan.json')}
+    past = {row['round']: {**row, 'precommitment': read_record(round_base(row['round']) / 'rounds' / row['round'] / 'plan.json')}
             for row in completed}
     summary = {'kind': 'paired_development' if right else 'baseline_only',
                'incumbent': incumbent, 'latest_round': latest['round'] if latest else None,
@@ -110,7 +119,7 @@ def campaign_history(base: Path, owner: StudyPlan, completed: list[dict]) -> dic
 
     findings = {}
     for row in completed:
-        if exchange := latest_exchange(base, row['round']):
+        if exchange := latest_exchange(round_base(row['round']), row['round']):
             request, resolution = exchange
             findings[row['round']] = {'finding': request['finding'], 'decision': resolution,
                                       'commitment': request['commitment'], 'scientific_disposition': row['hypothesis_disposition']}
@@ -120,7 +129,8 @@ def campaign_history(base: Path, owner: StudyPlan, completed: list[dict]) -> dic
     if policy.collaboration:
         prior_findings = []
         for cycle in range(len(completed)):
-            selection = read_record(base / 'campaign' / f'{cycle:03d}' / 'selection.json')
+            selection = (carried['campaign']['selections'][cycle] if carried and cycle < carried['cycle']
+                         else read_record(base / 'campaign' / f'{cycle:03d}' / 'selection.json'))
             for exchanges in selection['architecture_findings'].values():
                 for exchange in exchanges:
                     if report := exchange['finding']:

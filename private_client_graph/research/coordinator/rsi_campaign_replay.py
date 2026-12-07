@@ -28,21 +28,27 @@ def verify_campaign(root: Path, owner: StudyPlan, rounds: dict, promotions: list
     base = study_ledger(root) / 'coordinator'
     terminal_path = base / 'terminal.json'
     terminal = read_record(terminal_path) if terminal_path.exists() else None
-    completed: list[dict] = []
-    selections = []
+    from .rsi_open_cycle import inherited
+
+    carried = inherited(base, owner)
+    prefix = carried['campaign'] if carried else None
+    completed: list[dict] = list(prefix['cycles']) if prefix else []
+    selections = list(prefix['selections']) if prefix else []
+    start = len(completed)
     used_turns: set[Path] = set()
     round_ids = set()
     result = None
     promoted = {event['round_id']: event for event in promotions}
     candidates = sorted((base / 'campaign').glob('*'))
-    if any(path.name != f'{i:03d}' for i, path in enumerate(candidates)) or len(candidates) > policy.live.max_rounds:
+    if (any(path.name != f'{i:03d}' for i, path in enumerate(candidates, start=start))
+            or start + len(candidates) > policy.live.max_rounds):
         raise JournalIntegrityError('Campaign cycle inventory exceeds or skips the authorized ordering')
-    baseline_ready = (base / 'fixed-baseline' / 'baseline-result.json').exists()
+    baseline_ready = carried is not None or (base / 'fixed-baseline' / 'baseline-result.json').exists()
     if not baseline_ready:
         if candidates or rounds or promotions or any((base / 'turns').glob('*/request.json')):
             raise JournalIntegrityError('Campaign research preceded independent baseline Evaluation')
         return {'cycles': [], 'selections': [], 'incumbent': policy.baseline, 'scope': 'fixed_development'}
-    for cycle in range(policy.live.max_rounds):
+    for cycle in range(start, policy.live.max_rounds):
         path = base / 'campaign' / f'{cycle:03d}'
         if not path.exists() and not turn_path(base, cycle, 0).exists():
             break
@@ -60,7 +66,7 @@ def verify_campaign(root: Path, owner: StudyPlan, rounds: dict, promotions: list
         else:
             # Atomic publication can leave the final directory after the roles finish.
             # A committed round or another cycle still requires a published selection.
-            if path.exists() and (selection is None or (path / 'result.json').exists() or cycle + 1 < len(candidates)):
+            if path.exists() and (selection is None or (path / 'result.json').exists() or cycle + 1 < start + len(candidates)):
                 raise JournalIntegrityError('Campaign cycle is missing its selection')
             break
         if selection is None or selection['state'] != 'selected':
@@ -125,7 +131,7 @@ def verify_campaign(root: Path, owner: StudyPlan, rounds: dict, promotions: list
         if not selections or selections[-1]['state'] != state or selections[-1]['interpretation'] != terminal['interpretation']:
             raise JournalIntegrityError('Campaign closure differs from its research decision or recorded progress limit')
     return {'cycles': completed, 'selections': selections, 'scope': 'fixed_development',
-            'incumbent': promotions[-1]['to'] if promotions else policy.baseline}
+            'incumbent': promotions[-1]['to'] if promotions else prefix['incumbent'] if prefix else policy.baseline}
 
 
 def _selection(root, owner, base, cycle, history, used_turns):
@@ -142,8 +148,19 @@ def replay_team_progress(root: Path, owner: StudyPlan, base: Path, cycle: int, h
     from .context import retained_brief
 
     application = retained_brief(base / 'brief.json', policy)
+    from .rsi_open_cycle import continuation, inherited
+
     team = TeamState(policy.live.campaign.team, transport_recovery=True,
                      investigation_limit=policy.collaboration.investigations_per_round if policy.collaboration else 0)
+    profile = continuation(owner)
+    carried = inherited(base, owner)
+    if profile and carried and cycle == carried['cycle']:
+        team.phase = 'analysis'
+        team.direction = carried['direction']
+        team.evidence = dict(carried['observations'])
+        team.allowance = team.allowance.model_copy(update={
+            'analysis': profile.analyst_turns, 'recovery': carried['analyst_recovery_remaining'] or None,
+        })
     previous: dict = {}
     index = 0
     while team.can_dispatch and not team.completed:
