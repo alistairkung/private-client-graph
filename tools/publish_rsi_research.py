@@ -147,7 +147,7 @@ def main() -> None:
         if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
             parser.error('Disclosure approvals require an owner-only regular file')
         approvals = json.loads(path.read_text())
-    emitted = {}
+    emitted: dict[str, str] = {}
     # Keep the publisher outside native campaign locks, with a separate local owner lock.
     lock = root.parent / f'.{root.name}-github-publication.lock'
     with lock.open('a') as handle:
@@ -155,7 +155,7 @@ def main() -> None:
         while True:
             try:
                 campaign = Campaign.capture(root)
-                if (campaign.admissions or getattr(campaign, 'attempt_jobs', ())
+                if (campaign.admissions or campaign.attempt_jobs
                         or (campaign.journal / 'terminal.json').is_file()):
                     replay = replay_campaign(campaign, execution)
                     records, reconciliation = publication_reconciliation(campaign, replay, args.observatory)
@@ -205,8 +205,8 @@ def main() -> None:
                     if replay['status'].get('terminal'):
                         latest = Campaign.capture(root)
                         unchanged = (latest.admissions == campaign.admissions
-                                     and getattr(latest, 'attempt_jobs', ())
-                                     == getattr(campaign, 'attempt_jobs', ()))
+                                     and latest.attempt_jobs
+                                     == campaign.attempt_jobs)
                         if not unchanged:
                             continue
                         if not retry_pending:

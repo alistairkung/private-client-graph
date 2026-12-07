@@ -158,8 +158,8 @@ def test_terminal_replay_recaptures_a_new_admission(tmp_path, monkeypatch):
 
     study = tmp_path / 'study'
     study.mkdir()
-    a = SimpleNamespace(admissions={'first': {}}, journal=study)
-    b = SimpleNamespace(admissions={'first': {}, 'second': {}}, journal=study)
+    a = SimpleNamespace(admissions={'first': {}}, journal=study, attempt_jobs=())
+    b = SimpleNamespace(admissions={'first': {}, 'second': {}}, journal=study, attempt_jobs=())
     captures = iter((a, b, b, b))
     monkeypatch.setattr(tool.Campaign, 'capture', lambda root: next(captures))
     monkeypatch.setattr(tool, 'replay_campaign', lambda campaign, execution: {'status': {'terminal': True}})

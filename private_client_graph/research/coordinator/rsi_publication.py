@@ -184,7 +184,7 @@ def publication_reconciliation(campaign: Campaign, replay: dict, observatory: st
     if not re.fullmatch(r'https://rsi-observatory-production\.up\.railway\.app/rsi-observatory#[a-z0-9-]+',
                         observatory):
         raise ValueError('Supply an approved Observatory campaign link')
-    attempt_jobs = getattr(campaign, 'attempt_jobs', ())
+    attempt_jobs = campaign.attempt_jobs
     if not attempt_jobs:
         # Retain support for pre-attempt-aware legacy campaigns and their exact admission seal.
         if not campaign.admissions:
@@ -194,10 +194,10 @@ def publication_reconciliation(campaign: Campaign, replay: dict, observatory: st
         if not all(isinstance(case, FixedDevelopmentCase) for case in cases):
             raise ValueError('Publication requires an isolated fixed development roster')
         privacy = PublicationPrivacy(case for case in cases if isinstance(case, FixedDevelopmentCase))
-        verified = _verified_admissions(campaign, replay)
-        _check_ancestry(campaign, verified, privacy)
+        legacy_admissions = _verified_admissions(campaign, replay)
+        _check_ancestry(campaign, legacy_admissions, privacy)
         return ([_publication(campaign, replay, round_id, entry, privacy, observatory)
-                 for round_id, entry in sorted(verified.items(), key=lambda item: item[1]['cycle'])], [])
+                 for round_id, entry in sorted(legacy_admissions.items(), key=lambda item: item[1]['cycle'])], [])
     try:
         snapshot = verify_snapshot(campaign.root, campaign.policy['fixed_snapshot'])
         cases = load_cases(campaign.root, snapshot)
