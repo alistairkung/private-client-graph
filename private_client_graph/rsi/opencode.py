@@ -33,6 +33,13 @@ from .scope import (
 
 LiveCompletion = Callable[[dict, float], tuple[str, bytes]]
 _RUN_DEVELOPMENT_EVALUATION = 'uv run --locked --offline python /seed/development/evaluate.py --live'
+_EXPERIMENTAL_IMPLEMENTATION_MANDATE = (
+    'Implement the committed experimental intervention and satisfy its deterministic requirements. '
+    'Treat Graph F1, Evidence quality, true-positive preservation, and other measured outcomes as empirical '
+    'predictions. Use source inspection to resolve implementation questions. Produce an executable candidate '
+    'first, then use the authorized Development Eval Runner for per-Case diagnostics and refine the implementation '
+    'within the commitment based on what you observe. A negative experimental result is legitimate.'
+)
 _INSPECT_DIFF = 'git --git-dir=/seed/.git --work-tree=/work/repo diff --no-ext-diff --no-textconv HEAD --'
 _HASH_WORKSPACE = r'''
 from hashlib import file_digest, sha256
@@ -316,9 +323,10 @@ def _prompt(request: ImplementationRequest) -> str:
              'work and send an RFI promptly. Continue independent work only when it is useful and consistent with the '
              'draft. Plan and verify milestones when the change merits them.']
             if request.expanded_context else [])
+        mandate = ('', _EXPERIMENTAL_IMPLEMENTATION_MANDATE) if request.model == f'rsi/{FRONTIER_CODING_MODEL}' else ()
         return '\n'.join([f'Workspace Git parent {request.parent}.', request.intervention, '', *scope,
                           '', *recovery, 'Frozen acceptance criteria', *request.acceptance,
-                          *rfi, *collaboration, *discovery,
+                          *mandate, *rfi, *collaboration, *discovery,
                           f'For read-only verification use git status --short or {_INSPECT_DIFF}.',
                           'Independent testing runs after the attempt.'])
     return '\n'.join([request.intervention, '', *scope, '', *recovery,
