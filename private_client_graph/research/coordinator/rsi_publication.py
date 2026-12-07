@@ -37,6 +37,7 @@ _DESTINATIONS = {
 }
 _PROTECTED_ID = re.compile(r'(?<![0-9a-f])[0-9a-f]{32,64}(?![0-9a-f])', re.IGNORECASE)
 _CASE_REFERENCE = re.compile(r'\b(?:case-)?v4_[a-z0-9_]+\b', re.IGNORECASE)
+_CASE_ROWS = re.compile(r'''["'](?:case_id|missing_edges|proof_gaps)["']\s*:|["']cases["']\s*:\s*[\[(]\s*[{]''')
 _SENSITIVE = re.compile(
     r'(?i)(?:https?://|/Users/|/home/|https?%3a|AKIA[A-Z0-9]{16}|github_pat_|gh[pousr]_|'
     r'-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-[a-z0-9_-]{12,}|\bBearer\s+[a-z0-9_.-]{12,})')
@@ -446,12 +447,13 @@ def _publication(campaign: Campaign, replay: dict, round_id: str, entry: dict, p
     # Only protected evidence exposure requires exact approval after a clean disclosure scan.
     disclosure = (value_digest([candidate, scientific_commitment])
                   if _used_private_observations(campaign, replay, entry['cycle']) else None)
-    assessment = _attempt_assessment(entry, privacy) if attempt_id else (
+    export = entry | {'include_assessment_prose': disclosure is None}
+    assessment = _attempt_assessment(export, privacy) if attempt_id else (
         '## Attempt assessment\n\nSealed regression and acceptance checks passed. '
         'Independent fidelity review: **faithful**.')
     commitment = '\n\n'.join((scientific_commitment, assessment))
-    outcome = (_attempt_outcome_text(campaign, replay, entry, privacy) if attempt_id
-               else _outcome_text(campaign, replay, round_id, entry, privacy))
+    outcome = (_attempt_outcome_text(campaign, replay, export, privacy) if attempt_id
+               else _outcome_text(campaign, replay, round_id, export, privacy))
     body = '\n\n'.join((marker, commitment, outcome,
                         f'[Observatory campaign replay]({observatory})')) + '\n'
     return Publication(campaign.repository, campaign.application, campaign.policy['baseline'], head, base,
@@ -504,11 +506,12 @@ def _with_recovered_measurement(record: Publication, recovered: dict) -> Publica
 def _attempt_assessment(entry: dict, privacy: PublicationPrivacy) -> str:
     implementation = entry['implementation']
     review = entry.get('review')
+    include_prose = entry.get('include_assessment_prose', True)
     if review:
         review_text = f'Independent fidelity review: **{privacy.text(review["verdict"])}**.'
-        if review.get('rationale'):
+        if include_prose and review.get('rationale'):
             review_text += ' ' + privacy.optional_text(review['rationale'])
-        if review.get('discrepancies'):
+        if include_prose and review.get('discrepancies'):
             review_text += ' Review observations: ' + privacy.optional_text('; '.join(review['discrepancies']))
     elif entry.get('result', {}).get('measurement_classification') == 'awaiting_fidelity_review':
         review_text = 'Independent fidelity review: **pending**.'
@@ -523,8 +526,9 @@ def _attempt_assessment(entry: dict, privacy: PublicationPrivacy) -> str:
                    if development_disposition is not None else '')
     reasons = [value for value in (implementation.get('blocker'), implementation.get('context_feedback'))
                if isinstance(value, str) and value.strip()]
-    reason = (' Recorded implementation finding: ' + privacy.optional_text('; '.join(reasons))
-              if reasons else ' Implementation termination reason: not recorded.')
+    reason = ''
+    if include_prose and reasons:
+        reason = ' Recorded implementation finding: ' + privacy.optional_text('; '.join(reasons))
     tests = entry.get('trusted_test_evidence')
     test_outcomes = 'Trusted regression and acceptance outcomes were unavailable for this attempt.'
     if tests:
@@ -566,15 +570,29 @@ def _used_private_observations(campaign: Campaign, replay: dict, cycle: int) -> 
             row = read_record(path)
             if (row.get('status') == 'accepted'
                     and row.get('tool') in ('read_team_evidence', 'clarify_team_evidence')
-                    and _CASE_REFERENCE.search(row['result']['evidence'])):
+                    and _case_evidence_read(row['result'])):
                 return True
     return False
+
+
+def _case_evidence_read(result: dict) -> bool:
+    handle = result['evidence']
+    if result.get('document'):
+        return False
+    if handle.startswith('case-') or _CASE_REFERENCE.search(handle):
+        return True
+    # Round and comparison reads may include per-Case rows under an aggregate handle.
+    # The native reader can return a truncated string representation of structured data.
+    observation = result.get('observation')
+    return (handle == 'comparison' or handle.startswith('round-')) and bool(_CASE_ROWS.search(str(observation)))
 
 
 def _commitment_text(campaign: Campaign, entry: dict, privacy: PublicationPrivacy) -> str:
     plan, lineage, implementation = entry['plan'], entry['lineage'], entry['implementation']
     hypothesis, treatment = plan['hypothesis'], plan['intervention']
     acceptance = '\n'.join(f'- {privacy.text(term)}' for term in treatment['acceptance'])
+    hypothesis_text = _hypothesis_text(hypothesis, privacy)
+    uncertainty = privacy.optional_text(treatment['uncertainty']) if treatment.get('uncertainty') else ''
     attempt = entry.get('attempt_job')
     attempt_line = f'Attempt `{privacy.text(attempt)}`\n\n' if attempt else ''
     architecture = campaign.policy.get('starting_architecture')
@@ -586,9 +604,20 @@ def _commitment_text(campaign: Campaign, entry: dict, privacy: PublicationPrivac
             f'Harness: {privacy.text(campaign.policy.get("coding_harness", "opencode"))} '
             f'{privacy.text(campaign.policy.get("coding_profile", "legacy"))} · '
             f'Coding model: {privacy.text(campaign.policy.get("coding_model", "deepseek-v4-pro"))}\n\n'
-            f'{privacy.text(hypothesis["mechanism"])}\n\n{privacy.text(hypothesis["prediction"])}\n\n'
+            f'{hypothesis_text}\n\n'
             f'## Implementation specification\n\n{privacy.text(treatment["specification"])}\n\n'
-            f'{privacy.text(treatment["parent_rationale"])}\n\n{acceptance}').rstrip()
+            f'{privacy.text(treatment["parent_rationale"])}\n\n{uncertainty}\n\n{acceptance}').rstrip()
+
+
+def _hypothesis_text(hypothesis: dict, privacy: PublicationPrivacy) -> str:
+    statements = [f'**{label}**  \n{privacy.text(hypothesis[key])}' for key, label in (
+        ('mechanism', 'Hypothesis'), ('prediction', 'Prediction'), ('contrast', 'Contrast'),
+        ('disconfirmation', 'Disconfirmation')) if hypothesis.get(key)]
+    for key, heading in (('observations', 'Motivating observations'), ('rivals', 'Rival explanations')):
+        if values := hypothesis.get(key):
+            items = '\n'.join(f'- {privacy.optional_text(value)}' for value in values)
+            statements.append(f'**{heading}**\n\n{items}')
+    return '\n\n'.join(statements)
 
 
 def _outcome_text(campaign: Campaign, replay: dict, round_id: str, entry: dict,
@@ -628,12 +657,14 @@ def _outcome_text(campaign: Campaign, replay: dict, round_id: str, entry: dict,
             for provider, terms in funding.items()) + '.'
     interpretation_text = '\n\n'.join(privacy.optional_text(interpretation[name]) for name in
         ('interpretation', 'rationale', 'remaining_uncertainty', 'reason') if interpretation.get(name))
+    if interpretation and not entry.get('include_assessment_prose', True):
+        interpretation_text = 'The verified Coordinator interpretation is recorded in the campaign.'
     if interpretation_text:
         interpretation_text = f'\n\n## Scientific interpretation\n\n{interpretation_text}'
     if entry['lineage']['comparator'] != entry['lineage']['parent']:
         detail += ('\n\nGitHub displays a merge-base diff for diverged branches. For the exact scientific '
                    f'contrast run `git diff {entry["lineage"]["comparator"]} {entry["implementation"]["candidate"]}`.')
-    return (f'## Evaluation and disposition\n\nStatus: **{outcome}**. Incumbent decision: '
+    return (f'## Evaluation and disposition\n\nHypothesis disposition: **{outcome}**. Incumbent decision: '
             f'{privacy.text(decision)}. Incumbent: `{incumbent}`.\n\n{detail}\n\n'
             f'{costs}{interpretation_text}\n\n'
             'Scientific promotion is recorded in RSI independently of GitHub.')

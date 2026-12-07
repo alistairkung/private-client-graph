@@ -193,15 +193,22 @@ def test_case_evidence_disclosure_follows_verified_turn_order_without_mtime(tmp_
     from private_client_graph.research.coordinator.rsi_campaign_turn import research_turn_path
 
     campaign = SimpleNamespace(journal=tmp_path, policy={'live': {'campaign': {}}})
-    replay = {'campaign': {'selections': [{'turns': 1}, {'turns': 1}]}}
-    for cycle, evidence in enumerate(('comparison', 'case-v4_a0')):
+    replay = {'campaign': {'selections': [{'turns': 1}, {'turns': 1}, {'turns': 1}]}}
+    evidence_reads = [
+        {'evidence': 'comparison', 'observation': {'comparator': {'scored_cases': 4}}},
+        {'evidence': 'round-first', 'observation': {'comparison': {'left': {'cases': [{'case_id': 'private'}]}}}},
+        {'evidence': 'case-private', 'observation': {'missing_edges': []}},
+    ]
+    for cycle, result in enumerate(evidence_reads):
         turn = research_turn_path(tmp_path, cycle, 0)
         turn.mkdir(parents=True)
         (turn / 'outcome.json').write_text(json.dumps({
-            'status': 'accepted', 'tool': 'clarify_team_evidence', 'result': {'evidence': evidence},
+            'status': 'accepted', 'tool': 'clarify_team_evidence', 'result': result,
         }))
     assert not _used_private_observations(campaign, replay, 0)
     assert _used_private_observations(campaign, replay, 1)
+    (research_turn_path(tmp_path, 1, 0) / 'outcome.json').write_text(json.dumps({'status': 'rejected'}))
+    assert _used_private_observations(campaign, replay, 2)
 
 
 def test_attempt_verification_does_not_require_successful_admission_or_review(tmp_path, monkeypatch):

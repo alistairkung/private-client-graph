@@ -52,8 +52,10 @@ source passages. A redacted case reference alone does not require an owner
 approval. When verified research used protected case-level observations or
 continued from protected evidence, a private owner review of the exact
 candidate and redacted scientific commitment is still required. The digest
-stays stable as review and disposition metadata change, and the same approval
-is required for descendants that would expose that commit. A credential,
+stays stable as verified review and decision statuses change. For attempts
+requiring approval, later updates include structured statuses and aggregate
+measurements. Additional review and interpretation prose stays in owner custody.
+Descendants that would expose the commit require the same approval. A credential,
 copied source passage or workflow in the sealed code fails the scan.
 
 Use `--preview` to check current replay, exact lineage and disclosure without

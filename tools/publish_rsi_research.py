@@ -19,6 +19,7 @@ from private_client_graph.rsi.git_store import git
 class PublicationError(RuntimeError):
     """Keep provider records and transport credentials out of operational messages."""
 
+
 class PublicationPolicyError(PublicationError):
     """Publishing would violate repository or immutable-ref requirements."""
 
