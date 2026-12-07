@@ -11,7 +11,7 @@ from private_client_graph.research.benchmark_v5.providers import CaseProvider, P
 from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError, put_record, read_record
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.rsi.git_store import git
-from private_client_graph.rsi.scope import application_path
+from private_client_graph.rsi.scope import application_path, development_test_path
 
 from .authority import StudyPlan, study_ledger
 from .deepseek_reasoning import direct_input_fits, with_previous_tool
@@ -146,11 +146,16 @@ def _read_review_artifact(repository: Path, admission: ImplementationAdmission,
     assert request.path is not None
     path = PurePosixPath(request.path)
     if (path.as_posix() != request.path or path.is_absolute() or '..' in path.parts
-            or (request.path != 'README.md' and not application_path(request.path))):
+            or (request.path != 'README.md' and not application_path(request.path))
+            or (request.path.startswith('tests/') and not development_test_path(request.path))):
         raise ToolValidationError(_READ, field='path', code='review_path_outside_scope',
                                   message='Choose a sealed application path or README.md.')
     revision = admission.parent if request.revision == 'parent' else admission.candidate
     try:
+        entry = git(repository, 'ls-tree', revision, '--', request.path).split(b'\t', 1)[0]
+        if not entry.startswith((b'100644 blob ', b'100755 blob ')):
+            raise ToolValidationError(_READ, field='path', code='review_file_unavailable',
+                                      message='That regular application file is unavailable at the selected revision.')
         content = git(repository, 'show', f'{revision}:{request.path}').decode()
     except (CalledProcessError, UnicodeDecodeError):
         raise ToolValidationError(_READ, field='path', code='review_file_unavailable',
