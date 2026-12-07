@@ -1,0 +1,2964 @@
+{
+  "sources": [
+    {
+      "id": "1",
+      "title": "Initial Estate Planning Inquiry",
+      "text": "Dear Ms Green,\n\nFurther to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019.\n\nWe had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972. Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family. Though David is not my biological son, I have raised him as my own and I want to provide for him.\n\nMy chief concern is to ensure that Bella, Charles, and David are all looked after after I am gone. I understand David is not my legal child, so a simple will leaving everything equally may not work. I am considering creating a trust for Bella and Charles, and a separate arrangement for David. Could you advise on the best way to achieve this?\n\nI look forward to your advice.\n\nYours sincerely,\nArthur Benton"
+    },
+    {
+      "id": "2",
+      "title": "The Benton Family Trust",
+      "text": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020.\n\n1. INTERPRETATION\n1.1 'Settlor' means Arthur Benton.\n1.2 'Trustees' means Arthur Benton and Edward Foster.\n1.3 'The Trust' means The Benton Family Trust created by this deed.\n1.4 'Trust Fund' means the sum of £100,000 paid by the Settlor to the Trustees on the date of this deed and any other property properly added to the Trust.\n1.5 'Children' means the biological children of the Settlor.\n1.6 'Beneficiaries' means the Children of the Settlor from time to time.\n\n2. DECLARATION OF TRUST\n2.1 The Trustees shall hold the Trust Fund on trust for the Beneficiaries in accordance with this deed.\n2.2 The Trustees shall have absolute discretion to pay or apply the whole or any part of the capital or income of the Trust Fund to or for the benefit of any one or more of the Beneficiaries as they think fit.\n\n3. POWERS OF THE TRUSTEES\nThe Trustees shall have all the powers conferred by law on trustees, including the power to invest, manage, and distribute the Trust Fund.\n\n4. APPOINTMENT AND RETIREMENT OF TRUSTEES\n4.1 The Settlor may appoint new or additional trustees by deed.\n4.2 A trustee may retire by deed with the consent of the Settlor.\n\n5. EXCLUSION OF LIABILITY\nNo Trustee shall be liable for any loss or damage to the Trust Fund unless caused by their own dishonesty or wilful default.\n\n6. GOVERNING LAW\nThis Trust shall be governed by the laws of England and Wales.\n\nIN WITNESS whereof the Settlor and Trustees have executed this deed as a deed on the date first written above.\n\nSettlor: Arthur Benton\nTrustee: Arthur Benton\nTrustee: Edward Foster"
+    },
+    {
+      "id": "3",
+      "title": "Post-Execution Client Confirmation",
+      "text": "Dear Ms Green,\n\nThank you for meeting with me today to execute the Benton Family Trust deed. I have received and reviewed the signed deed and I understand its terms.\n\nI confirm that I understand the trust is for the benefit of my biological children only, as defined in the document. I mentioned my stepson David Smith during our discussion. I still regard David as a son, but I accept that he is not within the class of beneficiaries under this trust.\n\nI am considering making a separate outright gift to David in my will to ensure he is provided for. I will discuss this with you when we update my will.\n\nYours sincerely,\nArthur Benton"
+    }
+  ],
+  "cutoff": "2020-07-01",
+  "votes": [
+    {
+      "edge": [
+        "Arthur Benton",
+        "parent_of",
+        "Bella"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Arthur Benton",
+        "parent_of",
+        "Charles"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Arthur Benton",
+        "parent_of",
+        "David Smith"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 3,
+        "uncertain": 0,
+        "omitted": 2
+      }
+    },
+    {
+      "edge": [
+        "Arthur Benton",
+        "settlor_of",
+        "The Benton Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Arthur Benton",
+        "spouse_of",
+        "Mary"
+      ],
+      "counts": {
+        "support": 3,
+        "reject": 2,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Arthur Benton",
+        "trustee_of",
+        "The Benton Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Bella",
+        "beneficiary_of",
+        "The Benton Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Bella",
+        "sibling_of",
+        "Charles"
+      ],
+      "counts": {
+        "support": 4,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 1
+      }
+    },
+    {
+      "edge": [
+        "Bella",
+        "sibling_of",
+        "David Smith"
+      ],
+      "counts": {
+        "support": 4,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 1
+      }
+    },
+    {
+      "edge": [
+        "Charles",
+        "beneficiary_of",
+        "The Benton Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Charles",
+        "sibling_of",
+        "David Smith"
+      ],
+      "counts": {
+        "support": 4,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 1
+      }
+    },
+    {
+      "edge": [
+        "David Smith",
+        "beneficiary_of",
+        "The Benton Family Trust"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 4,
+        "uncertain": 0,
+        "omitted": 1
+      }
+    },
+    {
+      "edge": [
+        "Edward Foster",
+        "trustee_of",
+        "The Benton Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Mary",
+        "parent_of",
+        "Bella"
+      ],
+      "counts": {
+        "support": 3,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 2
+      }
+    },
+    {
+      "edge": [
+        "Mary",
+        "parent_of",
+        "Charles"
+      ],
+      "counts": {
+        "support": 3,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 2
+      }
+    },
+    {
+      "edge": [
+        "Mary",
+        "parent_of",
+        "David Smith"
+      ],
+      "counts": {
+        "support": 4,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 1
+      }
+    }
+  ],
+  "reviews": {
+    "r1": {
+      "relationships": [
+        {
+          "source": "Arthur Benton",
+          "predicate": "spouse_of",
+          "target": "Mary",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Before March 2019 (her death)",
+          "reason": "Arthur refers to 'my wife Mary’s passing in February 2019' and mentions their two children together, confirming the marriage.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "parent_of",
+          "target": "Bella",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At birth and continuing",
+          "reason": "Arthur states they had two children together: Bella and Charles.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "parent_of",
+          "target": "Charles",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At birth and continuing",
+          "reason": "Arthur states they had two children together: Bella and Charles.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Mary",
+          "predicate": "parent_of",
+          "target": "David Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "By birth",
+          "reason": "Arthur writes that Mary had a son, David Smith, from her first marriage.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "parent_of",
+          "target": "David Smith",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "At all times",
+          "reason": "Arthur states David is not his biological son, and the trust definition of 'Children' excludes him. Arthur himself says 'David is not my legal child' and 'he is not within the class of beneficiaries.'",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Though David is not my biological son, I have raised him as my own and I want to provide for him."
+                },
+                {
+                  "source_id": "3",
+                  "quote": "I still regard David as a son, but I accept that he is not within the class of beneficiaries under this trust."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bella",
+          "predicate": "sibling_of",
+          "target": "Charles",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From birth",
+          "reason": "Arthur refers to Bella and Charles as his children with Mary, indicating they are full siblings.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bella",
+          "predicate": "sibling_of",
+          "target": "David Smith",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Since marriage of Arthur and Mary",
+          "reason": "Arthur says 'I have raised him as my own,' and David is Mary's son; thus David is a half-sibling to Bella and Charles through Mary (though not legally Arthur's child). The relationship is probable, but the documentary evidence does not explicitly state sibling terms.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles",
+          "predicate": "sibling_of",
+          "target": "David Smith",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Since marriage of Arthur and Mary",
+          "reason": "Same reasoning as for Bella and David; they are half-siblings through Mary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "settlor_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "On 1 June 2020 (before cutoff)",
+          "reason": "The trust deed identifies Arthur Benton as the Settlor and he paid £100,000 to the Trustees.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "4 'Trust Fund' means the sum of £100,000 paid by the Settlor to the Trustees on the date of this deed and any other property properly added to the Trust."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "trustee_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "On 1 June 2020 and continuing",
+          "reason": "The trust deed names Arthur Benton as one of the Trustees.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "2 'Trustees' means Arthur Benton and Edward Foster."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Edward Foster",
+          "predicate": "trustee_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "On 1 June 2020 and continuing",
+          "reason": "The trust deed names Edward Foster as a Trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "2 'Trustees' means Arthur Benton and Edward Foster."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bella",
+          "predicate": "beneficiary_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 1 June 2020 onward",
+          "reason": "The trust defines 'Children' as the biological children of the Settlor, and Bella is Arthur’s biological child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "6 'Beneficiaries' means the Children of the Settlor from time to time."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles",
+          "predicate": "beneficiary_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 1 June 2020 onward",
+          "reason": "Charles is Arthur’s biological child and therefore a beneficiary under the trust definition.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "6 'Beneficiaries' means the Children of the Settlor from time to time."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "David Smith",
+          "predicate": "beneficiary_of",
+          "target": "The Benton Family Trust",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "From 1 June 2020 onward",
+          "reason": "David is not a biological child of Arthur; the trust deed explicitly limits beneficiaries to the biological children of the Settlor, and Arthur confirms David is excluded. A separate will gift is contemplated but not yet executed.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "6 'Beneficiaries' means the Children of the Settlor from time to time."
+                },
+                {
+                  "source_id": "3",
+                  "quote": "I accept that he is not within the class of beneficiaries under this trust."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    },
+    "r2": {
+      "relationships": [
+        {
+          "source": "Arthur Benton",
+          "predicate": "parent_of",
+          "target": "Bella",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Arthur Benton states in his letter that Bella is his child, born in 1970, and treats her as a biological child in the trust definition.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "parent_of",
+          "target": "Charles",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Arthur Benton states that Charles is his child, born in 1972.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Mary",
+          "predicate": "parent_of",
+          "target": "David Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff (Mary passed February 2019)",
+          "reason": "Arthur refers to David Smith as Mary's son from her first marriage.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Mary also had a son, David Smith, from her first marriage"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Mary",
+          "predicate": "parent_of",
+          "target": "Bella",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff (Mary passed February 2019)",
+          "reason": "Arthur says 'We had two children together: Bella...' implying Mary is the mother.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Mary",
+          "predicate": "parent_of",
+          "target": "Charles",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff (Mary passed February 2019)",
+          "reason": "Arthur says 'We had two children together: ... Charles' implying Mary is the mother.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "spouse_of",
+          "target": "Mary",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff (Mary passed February 2019, relationship existed before)",
+          "reason": "Arthur refers to Mary as his wife and to 'our two children'.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "my wife Mary’s passing"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bella",
+          "predicate": "sibling_of",
+          "target": "Charles",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Both are identified as children of Arthur and Mary, thus siblings.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bella",
+          "predicate": "sibling_of",
+          "target": "David Smith",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Recorded before cutoff",
+          "reason": "David is Mary's son from her first marriage, and Arthur refers to Bella as his own child with Mary, so Bella is David's half-sibling through Mary. Relationship is half-sibling.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Mary also had a son, David Smith, from her first marriage"
+                },
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles",
+          "predicate": "sibling_of",
+          "target": "David Smith",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Recorded before cutoff",
+          "reason": "David is Mary's son from her first marriage, and Charles is Mary's son with Arthur, making them half-siblings through Mary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Mary also had a son, David Smith, from her first marriage"
+                },
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "settlor_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff (trust executed 1 June 2020)",
+          "reason": "Trust deed clearly identifies Arthur Benton as Settlor and he paid the initial trust fund.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.1 'Settlor' means Arthur Benton."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "trustee_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff (trust executed 1 June 2020)",
+          "reason": "Trust deed lists Arthur Benton as a trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "1.2 'Trustees' means Arthur Benton and Edward Foster."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "Trustee: Arthur Benton"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Edward Foster",
+          "predicate": "trustee_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff (trust executed 1 June 2020)",
+          "reason": "Trust deed lists Edward Foster as a trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "1.2 'Trustees' means Arthur Benton and Edward Foster."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "Trustee: Edward Foster"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bella",
+          "predicate": "beneficiary_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Beneficiaries are defined as the biological children of the Settlor; Arthur confirms Bella is his biological child. She is a beneficiary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "5 'Children' means the biological children of the Settlor."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles",
+          "predicate": "beneficiary_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Beneficiaries are defined as the biological children of the Settlor; Arthur confirms Charles is his biological child. He is a beneficiary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "5 'Children' means the biological children of the Settlor."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "David Smith",
+          "predicate": "beneficiary_of",
+          "target": "The Benton Family Trust",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Trust defines beneficiaries as only biological children of Arthur. Arthur confirms David is his stepson, not biological child. Arthur's confirmation letter explicitly states David is not a beneficiary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "5 'Children' means the biological children of the Settlor."
+                },
+                {
+                  "source_id": "3",
+                  "quote": "I confirm that I understand the trust is for the benefit of my biological children only, as defined in the document."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    },
+    "r3": {
+      "relationships": [
+        {
+          "source": "Arthur Benton",
+          "predicate": "parent_of",
+          "target": "Bella",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "Arthur identifies Bella as his and Mary's child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "Yours sincerely,\nArthur Benton"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "parent_of",
+          "target": "Charles",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "Arthur identifies Charles as his and Mary's child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "Yours sincerely,\nArthur Benton"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "parent_of",
+          "target": "David Smith",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "Arthur raised David as a son, but says David is neither his biological nor legal child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Though David is not my biological son, I have raised him as my own and I want to provide for him."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "I understand David is not my legal child, so a simple will leaving everything equally may not work."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "Yours sincerely,\nArthur Benton"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Mary",
+          "predicate": "parent_of",
+          "target": "Bella",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "Arthur identifies Bella as his and Mary's child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019.\n\nWe had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Mary",
+          "predicate": "parent_of",
+          "target": "Charles",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "Arthur identifies Charles as his and Mary's child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019.\n\nWe had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Mary",
+          "predicate": "parent_of",
+          "target": "David Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "Arthur identifies David as Mary's son from her first marriage.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bella",
+          "predicate": "sibling_of",
+          "target": "Charles",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "They are identified as Arthur and Mary's children.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bella",
+          "predicate": "sibling_of",
+          "target": "David Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "They share Mary as a parent and are half-siblings.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019.\n\nWe had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972. Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles",
+          "predicate": "sibling_of",
+          "target": "David Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "They share Mary as a parent and are half-siblings.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019.\n\nWe had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972. Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "spouse_of",
+          "target": "Mary",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "Not married at cutoff",
+          "reason": "They were married, but Mary died in February 2019.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "Yours sincerely,\nArthur Benton"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "settlor_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; deed dated 1 June 2020",
+          "reason": "The executed deed identifies Arthur as settlor.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.1 'Settlor' means Arthur Benton."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "trustee_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; deed dated 1 June 2020",
+          "reason": "The executed deed names Arthur as a trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.2 'Trustees' means Arthur Benton and Edward Foster.\n1.3 'The Trust' means The Benton Family Trust created by this deed."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "Trustee: Arthur Benton"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Edward Foster",
+          "predicate": "trustee_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; deed dated 1 June 2020",
+          "reason": "The executed deed names Edward as a trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.2 'Trustees' means Arthur Benton and Edward Foster.\n1.3 'The Trust' means The Benton Family Trust created by this deed."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "Trustee: Edward Foster"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bella",
+          "predicate": "beneficiary_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; deed dated 1 June 2020",
+          "reason": "Bella is Arthur's child and falls within the deed's biological-children beneficiary class.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "Yours sincerely,\nArthur Benton"
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.1 'Settlor' means Arthur Benton."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.5 'Children' means the biological children of the Settlor.\n1.6 'Beneficiaries' means the Children of the Settlor from time to time."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles",
+          "predicate": "beneficiary_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; deed dated 1 June 2020",
+          "reason": "Charles is Arthur's child and falls within the deed's biological-children beneficiary class.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "Yours sincerely,\nArthur Benton"
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.1 'Settlor' means Arthur Benton."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.5 'Children' means the biological children of the Settlor.\n1.6 'Beneficiaries' means the Children of the Settlor from time to time."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "David Smith",
+          "predicate": "beneficiary_of",
+          "target": "The Benton Family Trust",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "At cutoff; deed dated 1 June 2020",
+          "reason": "The deed limits beneficiaries to Arthur's biological children. Arthur confirms David is excluded; a separate will gift was only being considered.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family. Though David is not my biological son, I have raised him as my own and I want to provide for him."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "Yours sincerely,\nArthur Benton"
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.1 'Settlor' means Arthur Benton."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.5 'Children' means the biological children of the Settlor.\n1.6 'Beneficiaries' means the Children of the Settlor from time to time."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+                },
+                {
+                  "source_id": "3",
+                  "quote": "Thank you for meeting with me today to execute the Benton Family Trust deed. I have received and reviewed the signed deed and I understand its terms."
+                },
+                {
+                  "source_id": "3",
+                  "quote": "I mentioned my stepson David Smith during our discussion. I still regard David as a son, but I accept that he is not within the class of beneficiaries under this trust."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    },
+    "r4": {
+      "relationships": [
+        {
+          "source": "Arthur Benton",
+          "predicate": "parent_of",
+          "target": "Bella",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Established before cutoff",
+          "reason": "Arthur identifies Bella as his and Mary’s child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "parent_of",
+          "target": "Charles",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Established before cutoff",
+          "reason": "Arthur identifies Charles as his and Mary’s child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "parent_of",
+          "target": "David Smith",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "Arthur raised David as a son but says David is neither his biological nor legal child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Though David is not my biological son, I have raised him as my own and I want to provide for him."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "I understand David is not my legal child"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Mary",
+          "predicate": "parent_of",
+          "target": "Bella",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Established before cutoff",
+          "reason": "Arthur identifies Bella as his and Mary’s child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "following my wife Mary’s passing in February 2019."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Mary",
+          "predicate": "parent_of",
+          "target": "Charles",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Established before cutoff",
+          "reason": "Arthur identifies Charles as his and Mary’s child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "following my wife Mary’s passing in February 2019."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Mary",
+          "predicate": "parent_of",
+          "target": "David Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Established before cutoff",
+          "reason": "Arthur identifies David as Mary’s son from her first marriage.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bella",
+          "predicate": "sibling_of",
+          "target": "Charles",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Established before cutoff",
+          "reason": "Both are children of Arthur and Mary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bella",
+          "predicate": "sibling_of",
+          "target": "David Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Established before cutoff",
+          "reason": "Bella and David share Mary as their mother.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972. Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles",
+          "predicate": "sibling_of",
+          "target": "David Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Established before cutoff",
+          "reason": "Charles and David share Mary as their mother.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972. Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "spouse_of",
+          "target": "Mary",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "Not spouses at cutoff",
+          "reason": "They were married, but Mary died in February 2019.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "following my wife Mary’s passing in February 2019."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "Yours sincerely,\nArthur Benton"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "settlor_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 1 June 2020 through cutoff",
+          "reason": "The executed deed identifies Arthur as settlor.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.1 'Settlor' means Arthur Benton."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "trustee_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 1 June 2020 through cutoff",
+          "reason": "The executed deed names Arthur as a trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.2 'Trustees' means Arthur Benton and Edward Foster.\n1.3 'The Trust' means The Benton Family Trust created by this deed."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "Trustee: Arthur Benton"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Edward Foster",
+          "predicate": "trustee_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 1 June 2020 through cutoff",
+          "reason": "The executed deed names Edward as a trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.2 'Trustees' means Arthur Benton and Edward Foster.\n1.3 'The Trust' means The Benton Family Trust created by this deed."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "Trustee: Edward Foster"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bella",
+          "predicate": "beneficiary_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 1 June 2020 through cutoff",
+          "reason": "Bella is Arthur’s biological child and therefore within the deed’s beneficiary class.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.1 'Settlor' means Arthur Benton."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.5 'Children' means the biological children of the Settlor.\n1.6 'Beneficiaries' means the Children of the Settlor from time to time."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles",
+          "predicate": "beneficiary_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 1 June 2020 through cutoff",
+          "reason": "Charles is Arthur’s biological child and therefore within the deed’s beneficiary class.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.1 'Settlor' means Arthur Benton."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.5 'Children' means the biological children of the Settlor.\n1.6 'Beneficiaries' means the Children of the Settlor from time to time."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "David Smith",
+          "predicate": "beneficiary_of",
+          "target": "The Benton Family Trust",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "Not a beneficiary at cutoff",
+          "reason": "David is not Arthur’s biological child and is outside the deed’s class; Arthur also confirms his exclusion after execution.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family. Though David is not my biological son, I have raised him as my own and I want to provide for him."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.1 'Settlor' means Arthur Benton."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.5 'Children' means the biological children of the Settlor.\n1.6 'Beneficiaries' means the Children of the Settlor from time to time."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "3",
+                  "quote": "Thank you for meeting with me today to execute the Benton Family Trust deed."
+                },
+                {
+                  "source_id": "3",
+                  "quote": "I mentioned my stepson David Smith during our discussion. I still regard David as a son, but I accept that he is not within the class of beneficiaries under this trust."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    },
+    "r5": {
+      "relationships": [
+        {
+          "source": "Arthur Benton",
+          "predicate": "parent_of",
+          "target": "Bella",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Arthur Benton explicitly states in Source 1 that Bella was born 22 May 1970 and is one of his two children with his wife Mary. Source 3 confirms Bella is Arthur's biological child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "3",
+                  "quote": "I confirm that I understand the trust is for the benefit of my biological children only"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "parent_of",
+          "target": "Charles",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Arthur Benton explicitly states in Source 1 that Charles was born 8 November 1972 and is one of his two children with his wife Mary. Source 3 confirms Charles is Arthur's biological child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "3",
+                  "quote": "I confirm that I understand the trust is for the benefit of my biological children only"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "spouse_of",
+          "target": "Mary",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Relationship ended February 2019 (before cutoff)",
+          "reason": "Source 1 refers to Mary as Arthur's wife and states she passed away in February 2019. The relationship existed before the cutoff date but had ended by then.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "1",
+                  "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "settlor_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust created 1 June 2020, before cutoff of 2020-07-01",
+          "reason": "Source 2 declares Arthur Benton as the Settlor of The Benton Family Trust dated 1 June 2020. Source 3 confirms Arthur executed the deed.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "'Settlor' means Arthur Benton."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "3",
+                  "quote": "Thank you for meeting with me today to execute the Benton Family Trust deed."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Benton",
+          "predicate": "trustee_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Appointed 1 June 2020, before cutoff of 2020-07-01",
+          "reason": "Source 2 names Arthur Benton as one of the Trustees of The Benton Family Trust alongside Edward Foster.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "'Trustees' means Arthur Benton and Edward Foster."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "Trustee: Arthur Benton\nTrustee: Edward Foster"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bella",
+          "predicate": "beneficiary_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust created 1 June 2020, before cutoff of 2020-07-01",
+          "reason": "Source 2 defines Beneficiaries as 'the biological children of the Settlor' and Bella is Arthur Benton's biological daughter. Source 3 confirms the trust is for Arthur's biological children.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "'Beneficiaries' means the Children of the Settlor from time to time."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "'Children' means the biological children of the Settlor."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "3",
+                  "quote": "I confirm that I understand the trust is for the benefit of my biological children only"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles",
+          "predicate": "beneficiary_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust created 1 June 2020, before cutoff of 2020-07-01",
+          "reason": "Source 2 defines Beneficiaries as 'the biological children of the Settlor' and Charles is Arthur Benton's biological son. Source 3 confirms the trust is for Arthur's biological children.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "'Beneficiaries' means the Children of the Settlor from time to time."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "'Children' means the biological children of the Settlor."
+                },
+                {
+                  "source_id": "1",
+                  "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "3",
+                  "quote": "I confirm that I understand the trust is for the benefit of my biological children only"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Edward Foster",
+          "predicate": "trustee_of",
+          "target": "The Benton Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Appointed 1 June 2020, before cutoff of 2020-07-01",
+          "reason": "Source 2 names Edward Foster as one of the Trustees of The Benton Family Trust alongside Arthur Benton.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "2",
+                  "quote": "'Trustees' means Arthur Benton and Edward Foster."
+                },
+                {
+                  "source_id": "2",
+                  "quote": "Trustee: Arthur Benton\nTrustee: Edward Foster"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [
+        "David Smith's relationship to Arthur Benton: Source 1 indicates Arthur raised David as his own and wishes to provide for him, but David is explicitly not Arthur's biological son and not included as a beneficiary of The Benton Family Trust. Source 3 confirms David is excluded from the trust and Arthur intends to address David's provision separately through his will, which is not provided."
+      ],
+      "contradictions": []
+    }
+  },
+  "adjudication": {
+    "rulings": [
+      {
+        "source": "Arthur Benton",
+        "predicate": "parent_of",
+        "target": "Bella",
+        "decision": "supported",
+        "reason": "Source 1 directly establishes that Arthur Benton and his wife Mary had two children together, including Bella.",
+        "support": [
+          {
+            "source_id": "1",
+            "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+          },
+          {
+            "source_id": "1",
+            "quote": "Yours sincerely,\nArthur Benton"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "1",
+                "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+              },
+              {
+                "source_id": "1",
+                "quote": "Yours sincerely,\nArthur Benton"
+              }
+            ],
+            "contributions": [
+              "Establishes the author had Bella as a child",
+              "Identifies the author as Arthur Benton"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Arthur Benton",
+        "predicate": "parent_of",
+        "target": "Charles",
+        "decision": "supported",
+        "reason": "Source 1 directly establishes that Arthur Benton had Charles as his child.",
+        "support": [
+          {
+            "source_id": "1",
+            "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+          },
+          {
+            "source_id": "1",
+            "quote": "Yours sincerely,\nArthur Benton"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "1",
+                "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+              },
+              {
+                "source_id": "1",
+                "quote": "Yours sincerely,\nArthur Benton"
+              }
+            ],
+            "contributions": [
+              "Establishes Charles as the author's child",
+              "Identifies the author as Arthur Benton"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Arthur Benton",
+        "predicate": "settlor_of",
+        "target": "The Benton Family Trust",
+        "decision": "supported",
+        "reason": "Source 2 explicitly identifies Arthur Benton as the settlor of The Benton Family Trust.",
+        "support": [
+          {
+            "source_id": "2",
+            "quote": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020."
+          },
+          {
+            "source_id": "2",
+            "quote": "1.1 'Settlor' means Arthur Benton."
+          },
+          {
+            "source_id": "2",
+            "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "2",
+                "quote": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020."
+              },
+              {
+                "source_id": "2",
+                "quote": "1.1 'Settlor' means Arthur Benton."
+              },
+              {
+                "source_id": "2",
+                "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+              }
+            ],
+            "contributions": [
+              "Declares creation of the trust by Arthur Benton",
+              "Defines Settlor as Arthur Benton",
+              "Identifies the trust as The Benton Family Trust"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Arthur Benton",
+        "predicate": "spouse_of",
+        "target": "Mary",
+        "decision": "supported",
+        "reason": "Source 1 directly confirms Arthur Benton was the spouse of Mary, noting her as 'my wife Mary'.",
+        "support": [
+          {
+            "source_id": "1",
+            "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019."
+          },
+          {
+            "source_id": "1",
+            "quote": "Yours sincerely,\nArthur Benton"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "1",
+                "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019."
+              },
+              {
+                "source_id": "1",
+                "quote": "Yours sincerely,\nArthur Benton"
+              }
+            ],
+            "contributions": [
+              "Confirms Mary was the author's wife",
+              "Confirms Arthur Benton is the author"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Arthur Benton",
+        "predicate": "trustee_of",
+        "target": "The Benton Family Trust",
+        "decision": "supported",
+        "reason": "Source 2 defines Trustees as Arthur Benton and Edward Foster and contains execution as trustee.",
+        "support": [
+          {
+            "source_id": "2",
+            "quote": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020."
+          },
+          {
+            "source_id": "2",
+            "quote": "1.2 'Trustees' means Arthur Benton and Edward Foster.\n1.3 'The Trust' means The Benton Family Trust created by this deed."
+          },
+          {
+            "source_id": "2",
+            "quote": "Trustee: Arthur Benton"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "2",
+                "quote": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020."
+              },
+              {
+                "source_id": "2",
+                "quote": "1.2 'Trustees' means Arthur Benton and Edward Foster.\n1.3 'The Trust' means The Benton Family Trust created by this deed."
+              },
+              {
+                "source_id": "2",
+                "quote": "Trustee: Arthur Benton"
+              }
+            ],
+            "contributions": [
+              "Names the trust deed",
+              "Defines the Trustees of the Trust",
+              "Shows execution as Trustee"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Bella",
+        "predicate": "beneficiary_of",
+        "target": "The Benton Family Trust",
+        "decision": "supported",
+        "reason": "Source 2 defines beneficiaries as the biological children of the Settlor (Arthur Benton), and Source 1 proves Bella is Arthur Benton's biological child.",
+        "support": [
+          {
+            "source_id": "1",
+            "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+          },
+          {
+            "source_id": "1",
+            "quote": "Yours sincerely,\nArthur Benton"
+          },
+          {
+            "source_id": "2",
+            "quote": "1.1 'Settlor' means Arthur Benton."
+          },
+          {
+            "source_id": "2",
+            "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+          },
+          {
+            "source_id": "2",
+            "quote": "1.5 'Children' means the biological children of the Settlor.\n1.6 'Beneficiaries' means the Children of the Settlor from time to time."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "1",
+                "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+              },
+              {
+                "source_id": "1",
+                "quote": "Yours sincerely,\nArthur Benton"
+              },
+              {
+                "source_id": "2",
+                "quote": "1.1 'Settlor' means Arthur Benton."
+              },
+              {
+                "source_id": "2",
+                "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+              },
+              {
+                "source_id": "2",
+                "quote": "1.5 'Children' means the biological children of the Settlor.\n1.6 'Beneficiaries' means the Children of the Settlor from time to time."
+              }
+            ],
+            "contributions": [
+              "Proves Bella is the child of Arthur Benton",
+              "Confirms Arthur Benton's identity",
+              "Defines Settlor as Arthur Benton",
+              "Identifies the Trust",
+              "Defines Beneficiaries as biological children of the Settlor"
+            ]
+          }
+        ],
+        "single_source_check": "incomplete"
+      },
+      {
+        "source": "Bella",
+        "predicate": "sibling_of",
+        "target": "Charles",
+        "decision": "supported",
+        "reason": "Source 1 states Bella and Charles were born together to the same parents.",
+        "support": [
+          {
+            "source_id": "1",
+            "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "1",
+                "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+              }
+            ],
+            "contributions": [
+              "Confirms Bella and Charles share the same parents"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Bella",
+        "predicate": "sibling_of",
+        "target": "David Smith",
+        "decision": "supported",
+        "reason": "Source 1 indicates Mary is mother to both Bella and David Smith, making them maternal half-siblings.",
+        "support": [
+          {
+            "source_id": "1",
+            "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019.\n\nWe had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972. Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "1",
+                "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019.\n\nWe had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972. Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+              }
+            ],
+            "contributions": [
+              "Shows Mary is mother to Bella and David Smith"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Charles",
+        "predicate": "beneficiary_of",
+        "target": "The Benton Family Trust",
+        "decision": "supported",
+        "reason": "Source 2 defines Beneficiaries as biological children of the Settlor (Arthur Benton), and Source 1 establishes Charles as Arthur Benton's biological child.",
+        "support": [
+          {
+            "source_id": "1",
+            "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+          },
+          {
+            "source_id": "1",
+            "quote": "Yours sincerely,\nArthur Benton"
+          },
+          {
+            "source_id": "2",
+            "quote": "1.1 'Settlor' means Arthur Benton."
+          },
+          {
+            "source_id": "2",
+            "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+          },
+          {
+            "source_id": "2",
+            "quote": "1.5 'Children' means the biological children of the Settlor.\n1.6 'Beneficiaries' means the Children of the Settlor from time to time."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "1",
+                "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+              },
+              {
+                "source_id": "1",
+                "quote": "Yours sincerely,\nArthur Benton"
+              },
+              {
+                "source_id": "2",
+                "quote": "1.1 'Settlor' means Arthur Benton."
+              },
+              {
+                "source_id": "2",
+                "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+              },
+              {
+                "source_id": "2",
+                "quote": "1.5 'Children' means the biological children of the Settlor.\n1.6 'Beneficiaries' means the Children of the Settlor from time to time."
+              }
+            ],
+            "contributions": [
+              "Proves Charles is Arthur Benton's child",
+              "Identifies Arthur Benton as the sender",
+              "Defines Settlor as Arthur Benton",
+              "Identifies the Trust",
+              "Defines Beneficiaries as biological children of Settlor"
+            ]
+          }
+        ],
+        "single_source_check": "incomplete"
+      },
+      {
+        "source": "Charles",
+        "predicate": "sibling_of",
+        "target": "David Smith",
+        "decision": "supported",
+        "reason": "Source 1 establishes Mary is the mother of both Charles and David Smith.",
+        "support": [
+          {
+            "source_id": "1",
+            "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019.\n\nWe had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972. Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "1",
+                "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019.\n\nWe had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972. Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+              }
+            ],
+            "contributions": [
+              "Establishes Charles and David share Mary as mother"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Edward Foster",
+        "predicate": "trustee_of",
+        "target": "The Benton Family Trust",
+        "decision": "supported",
+        "reason": "Source 2 explicitly identifies Edward Foster as a Trustee of The Benton Family Trust.",
+        "support": [
+          {
+            "source_id": "2",
+            "quote": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020."
+          },
+          {
+            "source_id": "2",
+            "quote": "1.2 'Trustees' means Arthur Benton and Edward Foster.\n1.3 'The Trust' means The Benton Family Trust created by this deed."
+          },
+          {
+            "source_id": "2",
+            "quote": "Trustee: Edward Foster"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "2",
+                "quote": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020."
+              },
+              {
+                "source_id": "2",
+                "quote": "1.2 'Trustees' means Arthur Benton and Edward Foster.\n1.3 'The Trust' means The Benton Family Trust created by this deed."
+              },
+              {
+                "source_id": "2",
+                "quote": "Trustee: Edward Foster"
+              }
+            ],
+            "contributions": [
+              "Declares the creation of the trust deed",
+              "Defines Edward Foster as Trustee of the Trust",
+              "Shows execution by Edward Foster as Trustee"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Mary",
+        "predicate": "parent_of",
+        "target": "Bella",
+        "decision": "supported",
+        "reason": "Source 1 states Mary and Arthur had Bella together as their child.",
+        "support": [
+          {
+            "source_id": "1",
+            "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019.\n\nWe had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "1",
+                "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019.\n\nWe had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+              }
+            ],
+            "contributions": [
+              "Identifies wife Mary and states they had Bella together"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Mary",
+        "predicate": "parent_of",
+        "target": "Charles",
+        "decision": "supported",
+        "reason": "Source 1 states Mary and Arthur had Charles together as their child.",
+        "support": [
+          {
+            "source_id": "1",
+            "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019.\n\nWe had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "1",
+                "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019.\n\nWe had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+              }
+            ],
+            "contributions": [
+              "Identifies wife Mary and states they had Charles together"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Mary",
+        "predicate": "parent_of",
+        "target": "David Smith",
+        "decision": "supported",
+        "reason": "Source 1 explicitly states that Mary had a son named David Smith from her first marriage.",
+        "support": [
+          {
+            "source_id": "1",
+            "quote": "Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "1",
+                "quote": "Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+              }
+            ],
+            "contributions": [
+              "Directly names David Smith as Mary's son"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      }
+    ],
+    "inspected_sources": [
+      "1",
+      "2",
+      "3"
+    ],
+    "limitations": [
+      "No sources beyond 1, 2, and 3 were provided or examined.",
+      "Temporal facts assessed as of cutoff 2020-07-01 based on textual disclosures."
+    ]
+  },
+  "graph_edges": [
+    [
+      "Arthur Benton",
+      "parent_of",
+      "Bella"
+    ],
+    [
+      "Arthur Benton",
+      "parent_of",
+      "Charles"
+    ],
+    [
+      "Arthur Benton",
+      "settlor_of",
+      "The Benton Family Trust"
+    ],
+    [
+      "Arthur Benton",
+      "spouse_of",
+      "Mary"
+    ],
+    [
+      "Arthur Benton",
+      "trustee_of",
+      "The Benton Family Trust"
+    ],
+    [
+      "Bella",
+      "beneficiary_of",
+      "The Benton Family Trust"
+    ],
+    [
+      "Bella",
+      "sibling_of",
+      "Charles"
+    ],
+    [
+      "Bella",
+      "sibling_of",
+      "David Smith"
+    ],
+    [
+      "Charles",
+      "beneficiary_of",
+      "The Benton Family Trust"
+    ],
+    [
+      "Charles",
+      "sibling_of",
+      "David Smith"
+    ],
+    [
+      "Edward Foster",
+      "trustee_of",
+      "The Benton Family Trust"
+    ],
+    [
+      "Mary",
+      "parent_of",
+      "Bella"
+    ],
+    [
+      "Mary",
+      "parent_of",
+      "Charles"
+    ],
+    [
+      "Mary",
+      "parent_of",
+      "David Smith"
+    ]
+  ],
+  "proofs": [
+    {
+      "edge": [
+        "Arthur Benton",
+        "parent_of",
+        "Bella"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "1",
+              "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+            },
+            {
+              "source_id": "1",
+              "quote": "Yours sincerely,\nArthur Benton"
+            }
+          ],
+          "contributions": [
+            "Establishes the author had Bella as a child",
+            "Identifies the author as Arthur Benton"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Arthur Benton",
+        "parent_of",
+        "Charles"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "1",
+              "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+            },
+            {
+              "source_id": "1",
+              "quote": "Yours sincerely,\nArthur Benton"
+            }
+          ],
+          "contributions": [
+            "Establishes Charles as the author's child",
+            "Identifies the author as Arthur Benton"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Arthur Benton",
+        "settlor_of",
+        "The Benton Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "2",
+              "quote": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020."
+            },
+            {
+              "source_id": "2",
+              "quote": "1.1 'Settlor' means Arthur Benton."
+            },
+            {
+              "source_id": "2",
+              "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+            }
+          ],
+          "contributions": [
+            "Declares creation of the trust by Arthur Benton",
+            "Defines Settlor as Arthur Benton",
+            "Identifies the trust as The Benton Family Trust"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Arthur Benton",
+        "spouse_of",
+        "Mary"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "1",
+              "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019."
+            },
+            {
+              "source_id": "1",
+              "quote": "Yours sincerely,\nArthur Benton"
+            }
+          ],
+          "contributions": [
+            "Confirms Mary was the author's wife",
+            "Confirms Arthur Benton is the author"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Arthur Benton",
+        "trustee_of",
+        "The Benton Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "2",
+              "quote": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020."
+            },
+            {
+              "source_id": "2",
+              "quote": "1.2 'Trustees' means Arthur Benton and Edward Foster.\n1.3 'The Trust' means The Benton Family Trust created by this deed."
+            },
+            {
+              "source_id": "2",
+              "quote": "Trustee: Arthur Benton"
+            }
+          ],
+          "contributions": [
+            "Names the trust deed",
+            "Defines the Trustees of the Trust",
+            "Shows execution as Trustee"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Bella",
+        "beneficiary_of",
+        "The Benton Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "1",
+              "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+            },
+            {
+              "source_id": "1",
+              "quote": "Yours sincerely,\nArthur Benton"
+            },
+            {
+              "source_id": "2",
+              "quote": "1.1 'Settlor' means Arthur Benton."
+            },
+            {
+              "source_id": "2",
+              "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+            },
+            {
+              "source_id": "2",
+              "quote": "1.5 'Children' means the biological children of the Settlor.\n1.6 'Beneficiaries' means the Children of the Settlor from time to time."
+            }
+          ],
+          "contributions": [
+            "Proves Bella is the child of Arthur Benton",
+            "Confirms Arthur Benton's identity",
+            "Defines Settlor as Arthur Benton",
+            "Identifies the Trust",
+            "Defines Beneficiaries as biological children of the Settlor"
+          ]
+        }
+      ],
+      "multi_source": "check_incomplete"
+    },
+    {
+      "edge": [
+        "Bella",
+        "sibling_of",
+        "Charles"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "1",
+              "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+            }
+          ],
+          "contributions": [
+            "Confirms Bella and Charles share the same parents"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Bella",
+        "sibling_of",
+        "David Smith"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "1",
+              "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019.\n\nWe had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972. Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+            }
+          ],
+          "contributions": [
+            "Shows Mary is mother to Bella and David Smith"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Charles",
+        "beneficiary_of",
+        "The Benton Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "1",
+              "quote": "We had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+            },
+            {
+              "source_id": "1",
+              "quote": "Yours sincerely,\nArthur Benton"
+            },
+            {
+              "source_id": "2",
+              "quote": "1.1 'Settlor' means Arthur Benton."
+            },
+            {
+              "source_id": "2",
+              "quote": "1.3 'The Trust' means The Benton Family Trust created by this deed."
+            },
+            {
+              "source_id": "2",
+              "quote": "1.5 'Children' means the biological children of the Settlor.\n1.6 'Beneficiaries' means the Children of the Settlor from time to time."
+            }
+          ],
+          "contributions": [
+            "Proves Charles is Arthur Benton's child",
+            "Identifies Arthur Benton as the sender",
+            "Defines Settlor as Arthur Benton",
+            "Identifies the Trust",
+            "Defines Beneficiaries as biological children of Settlor"
+          ]
+        }
+      ],
+      "multi_source": "check_incomplete"
+    },
+    {
+      "edge": [
+        "Charles",
+        "sibling_of",
+        "David Smith"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "1",
+              "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019.\n\nWe had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972. Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+            }
+          ],
+          "contributions": [
+            "Establishes Charles and David share Mary as mother"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Edward Foster",
+        "trustee_of",
+        "The Benton Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "2",
+              "quote": "I, ARTHUR BENTON, of [Address], declare this Trust on 1 June 2020."
+            },
+            {
+              "source_id": "2",
+              "quote": "1.2 'Trustees' means Arthur Benton and Edward Foster.\n1.3 'The Trust' means The Benton Family Trust created by this deed."
+            },
+            {
+              "source_id": "2",
+              "quote": "Trustee: Edward Foster"
+            }
+          ],
+          "contributions": [
+            "Declares the creation of the trust deed",
+            "Defines Edward Foster as Trustee of the Trust",
+            "Shows execution by Edward Foster as Trustee"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Mary",
+        "parent_of",
+        "Bella"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "1",
+              "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019.\n\nWe had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+            }
+          ],
+          "contributions": [
+            "Identifies wife Mary and states they had Bella together"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Mary",
+        "parent_of",
+        "Charles"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "1",
+              "quote": "Further to our conversation, I wish to instruct you regarding my estate planning following my wife Mary’s passing in February 2019.\n\nWe had two children together: Bella, born 22 May 1970, and Charles, born 8 November 1972."
+            }
+          ],
+          "contributions": [
+            "Identifies wife Mary and states they had Charles together"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Mary",
+        "parent_of",
+        "David Smith"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "1",
+              "quote": "Mary also had a son, David Smith, from her first marriage—he is now 55 with his own family."
+            }
+          ],
+          "contributions": [
+            "Directly names David Smith as Mary's son"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    }
+  ]
+}

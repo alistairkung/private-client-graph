@@ -1,0 +1,1916 @@
+{
+  "sources": [
+    {
+      "id": "S1",
+      "title": "Attendance note – initial estate‑planning meeting with Charles Fairfax",
+      "text": "I met with Charles Fairfax today for the first time to discuss his estate planning needs.  He is divorced and has two biological children, Olivia and James.  He also spoke about raising his niece Emily Carter after her parents died and referred to her informally as 'my daughter'.  He wants to set up a trust for his children.  I explained that, under trust law, Emily does not qualify as a 'child' because she was never legally adopted, so she would not automatically benefit from a trust set up for his children.  Charles seemed disappointed but understood.  I advised we could discuss other options to provide for Emily if he wishes.  I will prepare draft instructions for him to consider."
+    },
+    {
+      "id": "S2",
+      "title": "The Fairfax Family Trust 2023 Deed",
+      "text": "THIS DEED OF TRUST is made the 15th day of May 2023\n\nBETWEEN:\n\n(1) CHARLES EDWARD FAIRFAX of [Address withheld] (‘the Settlor’)\n\n(2) CHARLES FAIRFAX and MICHAEL DAVID PEMBROKE both of [Address withheld] (‘the Trustees’)\n\nWHEREAS:\n\nThe Settlor wishes to establish a trust for the benefit of the Beneficiaries and has transferred to the Trustees the sum of £10 (the Initial Trust Fund) to be held on the terms set out below.\n\nNOW THIS DEED WITNESSETH as follows:\n\n1. DEFINITIONS\n   ‘Beneficiaries’ means the children of the Settlor and any other person or class of persons added as a beneficiary by the Trustees with the prior written consent of the Settlor.\n   ‘Trust Fund’ means the Initial Trust Fund and any other property added to the trust from time to time.\n\n2. DECLARATION OF TRUST\n   The Trustees shall hold the Trust Fund upon trust to apply the income and capital for the benefit of the Beneficiaries in such manner as the Trustees in their absolute discretion think fit.\n\n3. TRUSTEES\n   The first Trustees are Charles Fairfax and Michael David Pembroke. The Trustees may be removed and replaced in accordance with clause 6.\n\n4. POWERS OF THE TRUSTEES\n   The Trustees shall have all the powers conferred on trustees by law and in particular shall have power to invest, sell, lease, and manage the Trust Fund.\n\n5. ADDITION OF BENEFICIARIES\n   The Trustees may with the prior written consent of the Settlor add any person or class of persons to the class of Beneficiaries.\n\n6. APPOINTMENT AND RETIREMENT OF TRUSTEES\n   The power to appoint new or additional trustees shall be vested in the Settlor during his lifetime and after his death in the Trustees for the time being.\n\n7. DURATION\n   This trust shall continue for 125 years from the date of this Deed or until earlier termination by the Trustees.\n\nIN WITNESS WHEREOF the parties have executed this Deed on the date first above written.\n\nSIGNED by the said CHARLES EDWARD FAIRFAX\nin the presence of:\n\nSignature: Charles Edward Fairfax [handwritten]\nWitness signature: Margaret Helen Webb [handwritten]\nWitness name: Margaret Helen Webb\nWitness address: 14 Church Lane, Winchester SO22 4BT\n\nSIGNED by the said CHARLES FAIRFAX\nin the presence of:\n\nSignature: Charles Fairfax [handwritten]\nWitness signature: Margaret Helen Webb [handwritten]\nWitness name: Margaret Helen Webb\nWitness address: 14 Church Lane, Winchester SO22 4BT\n\nSIGNED by the said MICHAEL DAVID PEMBROKE\nin the presence of:\n\nSignature: Michael David Pembroke [handwritten]\nWitness signature: Andrew James Thornton [handwritten]\nWitness name: Andrew James Thornton\nWitness address: 27 Westgate Road, London SW1H 9NP"
+    },
+    {
+      "id": "S3",
+      "title": "Letter to the Trustees Enclosing Birth Certificates and a Letter of Wishes",
+      "text": "Dear Trustees,\n\nPlease find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust.\n\nI also enclose a non-binding letter of wishes concerning my niece, Emily Carter. I have raised Emily since she was ten and have always regarded her as a daughter. While I understand she is not a beneficiary of the trust, I kindly ask that you consider making discretionary payments to her when appropriate.\n\nThank you for your continued stewardship.\n\nYours sincerely,\nCharles Fairfax"
+    }
+  ],
+  "cutoff": "2023-06-01",
+  "votes": [
+    {
+      "edge": [
+        "Charles Edward Fairfax",
+        "settlor_of",
+        "The Fairfax Family Trust 2023"
+      ],
+      "counts": {
+        "support": 4,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 1
+      }
+    },
+    {
+      "edge": [
+        "Charles Fairfax",
+        "parent_of",
+        "Emily Carter"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 4,
+        "uncertain": 0,
+        "omitted": 1
+      }
+    },
+    {
+      "edge": [
+        "Charles Fairfax",
+        "parent_of",
+        "James Arthur Fairfax"
+      ],
+      "counts": {
+        "support": 4,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 1
+      }
+    },
+    {
+      "edge": [
+        "Charles Fairfax",
+        "parent_of",
+        "James Fairfax"
+      ],
+      "counts": {
+        "support": 1,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "Charles Fairfax",
+        "parent_of",
+        "Olivia Fairfax"
+      ],
+      "counts": {
+        "support": 1,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "Charles Fairfax",
+        "parent_of",
+        "Olivia Margaret Fairfax"
+      ],
+      "counts": {
+        "support": 4,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 1
+      }
+    },
+    {
+      "edge": [
+        "Charles Fairfax",
+        "settlor_of",
+        "The Fairfax Family Trust 2023 Deed"
+      ],
+      "counts": {
+        "support": 1,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "Charles Fairfax",
+        "trustee_of",
+        "The Fairfax Family Trust 2023"
+      ],
+      "counts": {
+        "support": 4,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 1
+      }
+    },
+    {
+      "edge": [
+        "Charles Fairfax",
+        "trustee_of",
+        "The Fairfax Family Trust 2023 Deed"
+      ],
+      "counts": {
+        "support": 1,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "Emily Carter",
+        "beneficiary_of",
+        "The Fairfax Family Trust 2023"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 3,
+        "uncertain": 0,
+        "omitted": 2
+      }
+    },
+    {
+      "edge": [
+        "Emily Carter",
+        "beneficiary_of",
+        "The Fairfax Family Trust 2023 Deed"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 1,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "James Arthur Fairfax",
+        "beneficiary_of",
+        "The Fairfax Family Trust 2023"
+      ],
+      "counts": {
+        "support": 3,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 2
+      }
+    },
+    {
+      "edge": [
+        "James Arthur Fairfax",
+        "beneficiary_of",
+        "The Fairfax Family Trust 2023 Deed"
+      ],
+      "counts": {
+        "support": 1,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "James Arthur Fairfax",
+        "sibling_of",
+        "Olivia Margaret Fairfax"
+      ],
+      "counts": {
+        "support": 2,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 3
+      }
+    },
+    {
+      "edge": [
+        "James Fairfax",
+        "beneficiary_of",
+        "The Fairfax Family Trust 2023"
+      ],
+      "counts": {
+        "support": 1,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "James Fairfax",
+        "sibling_of",
+        "Olivia Fairfax"
+      ],
+      "counts": {
+        "support": 1,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "Michael David Pembroke",
+        "trustee_of",
+        "The Fairfax Family Trust 2023"
+      ],
+      "counts": {
+        "support": 4,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 1
+      }
+    },
+    {
+      "edge": [
+        "Michael David Pembroke",
+        "trustee_of",
+        "The Fairfax Family Trust 2023 Deed"
+      ],
+      "counts": {
+        "support": 1,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "Olivia Fairfax",
+        "beneficiary_of",
+        "The Fairfax Family Trust 2023"
+      ],
+      "counts": {
+        "support": 1,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "Olivia Margaret Fairfax",
+        "beneficiary_of",
+        "The Fairfax Family Trust 2023"
+      ],
+      "counts": {
+        "support": 3,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 2
+      }
+    },
+    {
+      "edge": [
+        "Olivia Margaret Fairfax",
+        "beneficiary_of",
+        "The Fairfax Family Trust 2023 Deed"
+      ],
+      "counts": {
+        "support": 1,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    }
+  ],
+  "reviews": {
+    "r1": {
+      "relationships": [
+        {
+          "source": "Charles Fairfax",
+          "predicate": "parent_of",
+          "target": "Olivia Fairfax",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At or before cutoff; confirmed by birth certificates and S3.",
+          "reason": "S1 states Charles has two biological children, Olivia and James. S3 confirms he is their father via birth certificates.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "He is divorced and has two biological children, Olivia and James."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Fairfax",
+          "predicate": "parent_of",
+          "target": "James Fairfax",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At or before cutoff; confirmed by birth certificates and S3.",
+          "reason": "S1 states Charles has two biological children, Olivia and James. S3 confirms he is their father via birth certificates.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "He is divorced and has two biological children, Olivia and James."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "James Fairfax",
+          "predicate": "sibling_of",
+          "target": "Olivia Fairfax",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At or before cutoff; inferred from being children of same father.",
+          "reason": "Both are biological children of Charles Fairfax per S1 and S3, making them siblings.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "He is divorced and has two biological children, Olivia and James."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Fairfax",
+          "predicate": "parent_of",
+          "target": "Emily Carter",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "S1 meeting clarifies no legal adoption as of cutoff.",
+          "reason": "Charles raised Emily but she was never legally adopted, so she is not his child in law. S1 explicitly states 'Emily does not qualify as a child because she was never legally adopted'.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I explained that, under trust law, Emily does not qualify as a 'child' because she was never legally adopted, so she would not automatically benefit from a trust set up for his children."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Edward Fairfax",
+          "predicate": "settlor_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust created May 15, 2023, before cutoff.",
+          "reason": "S2 identifies Charles Edward Fairfax as the Settlor in clause 1 and recitals.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "CHARLES EDWARD FAIRFAX of [Address withheld] (‘the Settlor’)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Fairfax",
+          "predicate": "trustee_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From trust creation, May 15, 2023, continuing to cutoff.",
+          "reason": "S2 clause 3 names Charles Fairfax as one of the first Trustees. Both Charles Edward Fairfax (settlor) and Charles Fairfax (trustee) are treated as the same person per the deed's execution where both sign as separate roles.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The first Trustees are Charles Fairfax and Michael David Pembroke."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Michael David Pembroke",
+          "predicate": "trustee_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From trust creation, May 15, 2023, continuing to cutoff.",
+          "reason": "S2 clause 3 names Michael David Pembroke as a first Trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The first Trustees are Charles Fairfax and Michael David Pembroke."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Olivia Fairfax",
+          "predicate": "beneficiary_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From trust creation, May 15, 2023, continuing to cutoff.",
+          "reason": "Trust deed defines beneficiaries as children of the Settlor. S1 and S3 confirm Olivia is a biological child. S3 explicitly states she is a beneficiary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "‘Beneficiaries’ means the children of the Settlor"
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "James Fairfax",
+          "predicate": "beneficiary_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From trust creation, May 15, 2023, continuing to cutoff.",
+          "reason": "Trust deed defines beneficiaries as children of the Settlor. S1 and S3 confirm James is a biological child. S3 explicitly states he is a beneficiary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "‘Beneficiaries’ means the children of the Settlor"
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Emily Carter",
+          "predicate": "beneficiary_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "At cutoff, no addition or adoption occurred.",
+          "reason": "S1 states Emily is not a child under trust law and is not a beneficiary. S2's definition of Beneficiaries is 'children of the Settlor' and only others added with consent. S3 shows Charles asked trustees to consider discretionary payments but acknowledges she is not a beneficiary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I explained that, under trust law, Emily does not qualify as a 'child' because she was never legally adopted, so she would not automatically benefit from a trust set up for his children."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "While I understand she is not a beneficiary of the trust, I kindly ask that you consider making discretionary payments to her when appropriate."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    },
+    "r2": {
+      "relationships": [
+        {
+          "source": "Charles Fairfax",
+          "predicate": "parent_of",
+          "target": "Olivia Margaret Fairfax",
+          "position": "support",
+          "confidence": "high",
+          "timing": "True at cutoff (2023-06-01) based on prior relationships established by birth and trust deed.",
+          "reason": "S1 states Charles has two biological children Olivia and James. S3 includes Olivia's birth certificate confirming Charles is her father.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "He is divorced and has two biological children, Olivia and James."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Fairfax",
+          "predicate": "parent_of",
+          "target": "James Arthur Fairfax",
+          "position": "support",
+          "confidence": "high",
+          "timing": "True at cutoff (2023-06-01) based on prior relationships established by birth and trust deed.",
+          "reason": "S1 states Charles has two biological children Olivia and James. S3 includes James' birth certificate confirming Charles is his father.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "He is divorced and has two biological children, Olivia and James."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Fairfax",
+          "predicate": "parent_of",
+          "target": "Emily Carter",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "False at cutoff (2023-06-01) because not legally adopted.",
+          "reason": "S1 clearly states Emily is not legally adopted and does not qualify as a 'child' under trust law. S1 and S3 both recognize Emily as his niece whom he raised, not a legal child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "He also spoke about raising his niece Emily Carter after her parents died and referred to her informally as 'my daughter'."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "I also enclose a non-binding letter of wishes concerning my niece, Emily Carter. I have raised Emily since she was ten and have always regarded her as a daughter. While I understand she is not a beneficiary of the trust"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Fairfax",
+          "predicate": "settlor_of",
+          "target": "The Fairfax Family Trust 2023 Deed",
+          "position": "support",
+          "confidence": "high",
+          "timing": "True on 2023-05-15, which is before the cutoff.",
+          "reason": "The trust deed (S2) identifies Charles Edward Fairfax as the Settlor and is dated 2023-05-15.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(1) CHARLES EDWARD FAIRFAX of [Address withheld] (‘the Settlor’)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Fairfax",
+          "predicate": "trustee_of",
+          "target": "The Fairfax Family Trust 2023 Deed",
+          "position": "support",
+          "confidence": "high",
+          "timing": "True on 2023-05-15, which is before the cutoff.",
+          "reason": "The trust deed (S2) lists Charles Fairfax as one of the first Trustees.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(2) CHARLES FAIRFAX and MICHAEL DAVID PEMBROKE both of [Address withheld] (‘the Trustees’)"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The first Trustees are Charles Fairfax and Michael David Pembroke."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Michael David Pembroke",
+          "predicate": "trustee_of",
+          "target": "The Fairfax Family Trust 2023 Deed",
+          "position": "support",
+          "confidence": "high",
+          "timing": "True on 2023-05-15, which is before the cutoff.",
+          "reason": "The trust deed (S2) lists Michael David Pembroke as one of the first Trustees.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(2) CHARLES FAIRFAX and MICHAEL DAVID PEMBROKE both of [Address withheld] (‘the Trustees’)"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The first Trustees are Charles Fairfax and Michael David Pembroke."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Olivia Margaret Fairfax",
+          "predicate": "beneficiary_of",
+          "target": "The Fairfax Family Trust 2023 Deed",
+          "position": "support",
+          "confidence": "high",
+          "timing": "True at cutoff (2023-06-01) because she is a child of the settlor and not explicitly excluded.",
+          "reason": "S2 defines beneficiaries as 'the children of the Settlor'. S1 and S3 confirm Olivia is a biological child. No evidence she was ever removed.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "‘Beneficiaries’ means the children of the Settlor"
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "James Arthur Fairfax",
+          "predicate": "beneficiary_of",
+          "target": "The Fairfax Family Trust 2023 Deed",
+          "position": "support",
+          "confidence": "high",
+          "timing": "True at cutoff (2023-06-01) because he is a child of the settlor and not explicitly excluded.",
+          "reason": "S2 defines beneficiaries as 'the children of the Settlor'. S1 and S3 confirm James is a biological child. No evidence he was ever removed.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "‘Beneficiaries’ means the children of the Settlor"
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Emily Carter",
+          "predicate": "beneficiary_of",
+          "target": "The Fairfax Family Trust 2023 Deed",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "False at cutoff (2023-06-01) because she is not a legal child of the settlor and has not been added.",
+          "reason": "S2 defines beneficiaries as 'children of the Settlor'; S1 explains Emily is not a legal child. S3 acknowledges she is not a beneficiary. No evidence she was ever added under clause 5.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "Emily does not qualify as a 'child' because she was never legally adopted, so she would not automatically benefit from a trust set up for his children."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "While I understand she is not a beneficiary of the trust"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    },
+    "r3": {
+      "relationships": [
+        {
+          "source": "Charles Fairfax",
+          "predicate": "parent_of",
+          "target": "Olivia Margaret Fairfax",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff, subject to the undated letter's timing.",
+          "reason": "Charles identifies Olivia as his child and says her birth certificate confirms he is her father.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Fairfax",
+          "predicate": "parent_of",
+          "target": "James Arthur Fairfax",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff, subject to the undated letter's timing.",
+          "reason": "Charles identifies James as his child and says his birth certificate confirms he is his father.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "James Arthur Fairfax",
+          "predicate": "sibling_of",
+          "target": "Olivia Margaret Fairfax",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff, subject to the undated letter's timing.",
+          "reason": "Charles identifies both as his children.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Fairfax",
+          "predicate": "parent_of",
+          "target": "Emily Carter",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "At cutoff, subject to the undated note's timing.",
+          "reason": "Emily is described as his niece, and the note says she was never legally adopted; his reference to her as his daughter was informal.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "He also spoke about raising his niece Emily Carter after her parents died and referred to her informally as 'my daughter'."
+                },
+                {
+                  "source_id": "S1",
+                  "quote": "I explained that, under trust law, Emily does not qualify as a 'child' because she was never legally adopted, so she would not automatically benefit from a trust set up for his children."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Edward Fairfax",
+          "predicate": "settlor_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Established by deed on 15 May 2023, before cutoff.",
+          "reason": "The executed deed names him as settlor.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "THIS DEED OF TRUST is made the 15th day of May 2023\n\nBETWEEN:\n\n(1) CHARLES EDWARD FAIRFAX of [Address withheld] (‘the Settlor’)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Fairfax",
+          "predicate": "trustee_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "First trustee from 15 May 2023; no change is documented before cutoff.",
+          "reason": "The deed names him as a first trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "3. TRUSTEES\n   The first Trustees are Charles Fairfax and Michael David Pembroke. The Trustees may be removed and replaced in accordance with clause 6."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Michael David Pembroke",
+          "predicate": "trustee_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "First trustee from 15 May 2023; no change is documented before cutoff.",
+          "reason": "The deed names him as a first trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "3. TRUSTEES\n   The first Trustees are Charles Fairfax and Michael David Pembroke. The Trustees may be removed and replaced in accordance with clause 6."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Olivia Margaret Fairfax",
+          "predicate": "beneficiary_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "At cutoff, subject to the undated letter's timing.",
+          "reason": "The letter states that Olivia is a beneficiary, consistent with the deed's provision for the settlor's children. The identity of Charles Fairfax and Charles Edward Fairfax is not explicit.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "‘Beneficiaries’ means the children of the Settlor and any other person or class of persons added as a beneficiary by the Trustees with the prior written consent of the Settlor."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "James Arthur Fairfax",
+          "predicate": "beneficiary_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "At cutoff, subject to the undated letter's timing.",
+          "reason": "The letter states that James is a beneficiary, consistent with the deed's provision for the settlor's children. The identity of Charles Fairfax and Charles Edward Fairfax is not explicit.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "‘Beneficiaries’ means the children of the Settlor and any other person or class of persons added as a beneficiary by the Trustees with the prior written consent of the Settlor."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Emily Carter",
+          "predicate": "beneficiary_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "reject",
+          "confidence": "medium",
+          "timing": "At cutoff, subject to the undated letter's timing and any undocumented addition.",
+          "reason": "Charles states that Emily is not a beneficiary. His non-binding request for payments is not evidence that she was added under the deed.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "I also enclose a non-binding letter of wishes concerning my niece, Emily Carter. I have raised Emily since she was ten and have always regarded her as a daughter. While I understand she is not a beneficiary of the trust, I kindly ask that you consider making discretionary payments to her when appropriate."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "5. ADDITION OF BENEFICIARIES\n   The Trustees may with the prior written consent of the Settlor add any person or class of persons to the class of Beneficiaries."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [
+        "The sources do not explicitly establish whether Charles Fairfax and Charles Edward Fairfax are the same person. The letter's beneficiary statement suggests a connection, but the deed uses distinct labels and signature blocks.",
+        "The attendance note and letter are undated, so their timing relative to the cutoff is not established.",
+        "No source establishes whether Emily was added as a beneficiary after the letter."
+      ],
+      "contradictions": []
+    },
+    "r4": {
+      "relationships": [
+        {
+          "source": "Charles Fairfax",
+          "predicate": "parent_of",
+          "target": "Olivia Margaret Fairfax",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Inferred at cutoff from undated records",
+          "reason": "Charles identifies Olivia as his child and himself as her father.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father"
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Yours sincerely,\nCharles Fairfax"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Fairfax",
+          "predicate": "parent_of",
+          "target": "James Arthur Fairfax",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Inferred at cutoff from undated records",
+          "reason": "Charles identifies James as his child and himself as his father.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father"
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Yours sincerely,\nCharles Fairfax"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Fairfax",
+          "predicate": "parent_of",
+          "target": "Emily Carter",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "Inferred at cutoff from undated records",
+          "reason": "Charles raised Emily and informally called her his daughter, but the note identifies her as his niece and says he never legally adopted her.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "He also spoke about raising his niece Emily Carter after her parents died and referred to her informally as 'my daughter'."
+                },
+                {
+                  "source_id": "S1",
+                  "quote": "Emily does not qualify as a 'child' because she was never legally adopted"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "James Arthur Fairfax",
+          "predicate": "sibling_of",
+          "target": "Olivia Margaret Fairfax",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Inferred at cutoff from an undated letter",
+          "reason": "Charles identifies both as his children.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Edward Fairfax",
+          "predicate": "settlor_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 15 May 2023 through cutoff",
+          "reason": "The executed deed identifies him as settlor.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "THIS DEED OF TRUST is made the 15th day of May 2023"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "(1) CHARLES EDWARD FAIRFAX of [Address withheld] (‘the Settlor’)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Fairfax",
+          "predicate": "trustee_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 15 May 2023 through cutoff",
+          "reason": "The deed names him as a first trustee; no removal is documented.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "THIS DEED OF TRUST is made the 15th day of May 2023"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The first Trustees are Charles Fairfax and Michael David Pembroke."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Michael David Pembroke",
+          "predicate": "trustee_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 15 May 2023 through cutoff",
+          "reason": "The deed names him as a first trustee; no removal is documented.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "THIS DEED OF TRUST is made the 15th day of May 2023"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The first Trustees are Charles Fairfax and Michael David Pembroke."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Olivia Margaret Fairfax",
+          "predicate": "beneficiary_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Inferred at cutoff; the confirming letter is undated",
+          "reason": "Charles says Olivia is a beneficiary. The letter does not name the trust, but its context is consistent with the deed.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "‘Beneficiaries’ means the children of the Settlor and any other person or class of persons added as a beneficiary by the Trustees with the prior written consent of the Settlor."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "James Arthur Fairfax",
+          "predicate": "beneficiary_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Inferred at cutoff; the confirming letter is undated",
+          "reason": "Charles says James is a beneficiary. The letter does not name the trust, but its context is consistent with the deed.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "‘Beneficiaries’ means the children of the Settlor and any other person or class of persons added as a beneficiary by the Trustees with the prior written consent of the Settlor."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Emily Carter",
+          "predicate": "beneficiary_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "reject",
+          "confidence": "medium",
+          "timing": "Inferred at cutoff; the letter is undated",
+          "reason": "Charles says Emily is not a beneficiary. The deed permits additions, but none is documented; the letter does not name the trust or establish its status precisely at cutoff.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "While I understand she is not a beneficiary of the trust, I kindly ask that you consider making discretionary payments to her when appropriate."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Trustees may with the prior written consent of the Settlor add any person or class of persons to the class of Beneficiaries."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [
+        "S1 and S3 are undated, so their precise timing relative to the cutoff is not established.",
+        "S3 does not name the trust. Its identification with The Fairfax Family Trust 2023 is inferred from context.",
+        "The deed uses Charles Edward Fairfax for the settlor and Charles Fairfax for a trustee. The sources do not conclusively establish whether those labels identify the same person."
+      ],
+      "contradictions": []
+    },
+    "r5": {
+      "relationships": [
+        {
+          "source": "Charles Edward Fairfax",
+          "predicate": "settlor_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Deed executed 15 May 2023, before cutoff",
+          "reason": "Trust deed explicitly names Charles Edward Fairfax as the Settlor and shows his signature executing the deed.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(1) CHARLES EDWARD FAIRFAX of [Address withheld] (‘the Settlor’)"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "SIGNED by the said CHARLES EDWARD FAIRFAX"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Fairfax",
+          "predicate": "trustee_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Deed executed 15 May 2023, before cutoff",
+          "reason": "Trust deed names Charles Fairfax as one of the first Trustees and shows his signature executing the deed in that capacity.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(2) CHARLES FAIRFAX and MICHAEL DAVID PEMBROKE both of [Address withheld] (‘the Trustees’)"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The first Trustees are Charles Fairfax and Michael David Pembroke."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Michael David Pembroke",
+          "predicate": "trustee_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Deed executed 15 May 2023, before cutoff",
+          "reason": "Trust deed names Michael David Pembroke as one of the first Trustees and shows his signature executing the deed in that capacity.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(2) CHARLES FAIRFAX and MICHAEL DAVID PEMBROKE both of [Address withheld] (‘the Trustees’)"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The first Trustees are Charles Fairfax and Michael David Pembroke."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Fairfax",
+          "predicate": "parent_of",
+          "target": "Olivia Margaret Fairfax",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Before cutoff; documented via birth certificate",
+          "reason": "Birth certificate enclosed with letter to trustees confirms Charles Fairfax is the father of Olivia Margaret Fairfax. Estate planning meeting notes also reference Olivia as his biological child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "He is divorced and has two biological children, Olivia and James."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Fairfax",
+          "predicate": "parent_of",
+          "target": "James Arthur Fairfax",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Before cutoff; documented via birth certificate",
+          "reason": "Birth certificate enclosed with letter to trustees confirms Charles Fairfax is the father of James Arthur Fairfax. Estate planning meeting notes also reference James as his biological child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "He is divorced and has two biological children, Olivia and James."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Olivia Margaret Fairfax",
+          "predicate": "beneficiary_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "As of deed date 15 May 2023, before cutoff",
+          "reason": "Trust deed defines beneficiaries to include 'the children of the Settlor' and birth certificate from Charles Fairfax confirms Olivia Margaret Fairfax is his child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "‘Beneficiaries’ means the children of the Settlor and any other person or class of persons added as a beneficiary by the Trustees with the prior written consent of the Settlor."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "James Arthur Fairfax",
+          "predicate": "beneficiary_of",
+          "target": "The Fairfax Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "As of deed date 15 May 2023, before cutoff",
+          "reason": "Trust deed defines beneficiaries to include 'the children of the Settlor' and birth certificate from Charles Fairfax confirms James Arthur Fairfax is his child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "‘Beneficiaries’ means the children of the Settlor and any other person or class of persons added as a beneficiary by the Trustees with the prior written consent of the Settlor."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [
+        "Whether Emily Carter qualifies as beneficiary of The Fairfax Family Trust 2023: estate planning notes indicate she was not legally adopted and does not automatically qualify as a 'child' under trust law; letter of wishes requests discretionary payments but provides no documentary evidence of trustee consent to add her as a beneficiary."
+      ],
+      "contradictions": []
+    }
+  },
+  "adjudication": {
+    "rulings": [
+      {
+        "source": "Charles Edward Fairfax",
+        "predicate": "settlor_of",
+        "target": "The Fairfax Family Trust 2023",
+        "decision": "supported",
+        "reason": "The trust deed names Charles Edward Fairfax as the Settlor of the trust.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "(1) CHARLES EDWARD FAIRFAX of [Address withheld] (‘the Settlor’)"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "(1) CHARLES EDWARD FAIRFAX of [Address withheld] (‘the Settlor’)"
+              }
+            ],
+            "contributions": [
+              "Identifies Charles Edward Fairfax as the Settlor in the Fairfax Family Trust 2023 Deed."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Charles Fairfax",
+        "predicate": "parent_of",
+        "target": "James Arthur Fairfax",
+        "decision": "supported",
+        "reason": "Charles Fairfax writes to the trustees enclosing birth certificates confirming he is the father of his child James Arthur Fairfax.",
+        "support": [
+          {
+            "source_id": "S3",
+            "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+          },
+          {
+            "source_id": "S3",
+            "quote": "Yours sincerely,\nCharles Fairfax"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S3",
+                "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father"
+              },
+              {
+                "source_id": "S3",
+                "quote": "Yours sincerely,\nCharles Fairfax"
+              }
+            ],
+            "contributions": [
+              "Attests that birth certificates confirm he is the father of James Arthur Fairfax.",
+              "Identifies the author of the letter as Charles Fairfax."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Charles Fairfax",
+        "predicate": "parent_of",
+        "target": "Olivia Margaret Fairfax",
+        "decision": "supported",
+        "reason": "Charles Fairfax writes to the trustees enclosing birth certificates confirming he is the father of his child Olivia Margaret Fairfax.",
+        "support": [
+          {
+            "source_id": "S3",
+            "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+          },
+          {
+            "source_id": "S3",
+            "quote": "Yours sincerely,\nCharles Fairfax"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S3",
+                "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father"
+              },
+              {
+                "source_id": "S3",
+                "quote": "Yours sincerely,\nCharles Fairfax"
+              }
+            ],
+            "contributions": [
+              "Attests that birth certificates confirm he is the father of Olivia Margaret Fairfax.",
+              "Identifies the author of the letter as Charles Fairfax."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Charles Fairfax",
+        "predicate": "trustee_of",
+        "target": "The Fairfax Family Trust 2023",
+        "decision": "supported",
+        "reason": "The deed designates Charles Fairfax as one of the first trustees of the trust.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "The first Trustees are Charles Fairfax and Michael David Pembroke."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "The first Trustees are Charles Fairfax and Michael David Pembroke."
+              }
+            ],
+            "contributions": [
+              "Designates Charles Fairfax as a first trustee under the trust deed."
+            ]
+          },
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "(2) CHARLES FAIRFAX and MICHAEL DAVID PEMBROKE both of [Address withheld] (‘the Trustees’)"
+              }
+            ],
+            "contributions": [
+              "Designates Charles Fairfax as a party trustee to the deed."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "James Arthur Fairfax",
+        "predicate": "beneficiary_of",
+        "target": "The Fairfax Family Trust 2023",
+        "decision": "supported",
+        "reason": "The trust deed defines Beneficiaries as the children of the Settlor, and the letter confirms James Arthur Fairfax is Charles Fairfax's child and a beneficiary under the trust.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "‘Beneficiaries’ means the children of the Settlor and any other person or class of persons added as a beneficiary by the Trustees with the prior written consent of the Settlor."
+          },
+          {
+            "source_id": "S3",
+            "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "‘Beneficiaries’ means the children of the Settlor and any other person or class of persons added as a beneficiary by the Trustees with the prior written consent of the Settlor."
+              },
+              {
+                "source_id": "S3",
+                "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+              }
+            ],
+            "contributions": [
+              "Establishes that the Settlor's children are the trust beneficiaries.",
+              "Confirms James Arthur Fairfax is the Settlor's child and beneficiary."
+            ]
+          }
+        ],
+        "single_source_check": "complete_no_alternative"
+      },
+      {
+        "source": "Michael David Pembroke",
+        "predicate": "trustee_of",
+        "target": "The Fairfax Family Trust 2023",
+        "decision": "supported",
+        "reason": "The deed designates Michael David Pembroke as one of the first trustees of the trust.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "The first Trustees are Charles Fairfax and Michael David Pembroke."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "The first Trustees are Charles Fairfax and Michael David Pembroke."
+              }
+            ],
+            "contributions": [
+              "Designates Michael David Pembroke as a first trustee under the trust deed."
+            ]
+          },
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "(2) CHARLES FAIRFAX and MICHAEL DAVID PEMBROKE both of [Address withheld] (‘the Trustees’)"
+              }
+            ],
+            "contributions": [
+              "Designates Michael David Pembroke as a party trustee to the deed."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Olivia Margaret Fairfax",
+        "predicate": "beneficiary_of",
+        "target": "The Fairfax Family Trust 2023",
+        "decision": "supported",
+        "reason": "The trust deed defines Beneficiaries as the children of the Settlor, and the letter confirms Olivia Margaret Fairfax is Charles Fairfax's child and a beneficiary under the trust.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "‘Beneficiaries’ means the children of the Settlor and any other person or class of persons added as a beneficiary by the Trustees with the prior written consent of the Settlor."
+          },
+          {
+            "source_id": "S3",
+            "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "‘Beneficiaries’ means the children of the Settlor and any other person or class of persons added as a beneficiary by the Trustees with the prior written consent of the Settlor."
+              },
+              {
+                "source_id": "S3",
+                "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+              }
+            ],
+            "contributions": [
+              "Establishes that the Settlor's children are the trust beneficiaries.",
+              "Confirms Olivia Margaret Fairfax is the Settlor's child and beneficiary."
+            ]
+          }
+        ],
+        "single_source_check": "complete_no_alternative"
+      }
+    ],
+    "inspected_sources": [
+      "S1",
+      "S2",
+      "S3"
+    ],
+    "limitations": [
+      "Strict adherence to frozen body text without extrinsic assumptions.",
+      "Verification cutoff date enforced at 2023-06-01."
+    ]
+  },
+  "graph_edges": [
+    [
+      "Charles Edward Fairfax",
+      "settlor_of",
+      "The Fairfax Family Trust 2023"
+    ],
+    [
+      "Charles Fairfax",
+      "parent_of",
+      "James Arthur Fairfax"
+    ],
+    [
+      "Charles Fairfax",
+      "parent_of",
+      "Olivia Margaret Fairfax"
+    ],
+    [
+      "Charles Fairfax",
+      "trustee_of",
+      "The Fairfax Family Trust 2023"
+    ],
+    [
+      "James Arthur Fairfax",
+      "beneficiary_of",
+      "The Fairfax Family Trust 2023"
+    ],
+    [
+      "Michael David Pembroke",
+      "trustee_of",
+      "The Fairfax Family Trust 2023"
+    ],
+    [
+      "Olivia Margaret Fairfax",
+      "beneficiary_of",
+      "The Fairfax Family Trust 2023"
+    ]
+  ],
+  "proofs": [
+    {
+      "edge": [
+        "Charles Edward Fairfax",
+        "settlor_of",
+        "The Fairfax Family Trust 2023"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "(1) CHARLES EDWARD FAIRFAX of [Address withheld] (‘the Settlor’)"
+            }
+          ],
+          "contributions": [
+            "Identifies Charles Edward Fairfax as the Settlor in the Fairfax Family Trust 2023 Deed."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Charles Fairfax",
+        "parent_of",
+        "James Arthur Fairfax"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S3",
+              "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father"
+            },
+            {
+              "source_id": "S3",
+              "quote": "Yours sincerely,\nCharles Fairfax"
+            }
+          ],
+          "contributions": [
+            "Attests that birth certificates confirm he is the father of James Arthur Fairfax.",
+            "Identifies the author of the letter as Charles Fairfax."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Charles Fairfax",
+        "parent_of",
+        "Olivia Margaret Fairfax"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S3",
+              "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father"
+            },
+            {
+              "source_id": "S3",
+              "quote": "Yours sincerely,\nCharles Fairfax"
+            }
+          ],
+          "contributions": [
+            "Attests that birth certificates confirm he is the father of Olivia Margaret Fairfax.",
+            "Identifies the author of the letter as Charles Fairfax."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Charles Fairfax",
+        "trustee_of",
+        "The Fairfax Family Trust 2023"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "The first Trustees are Charles Fairfax and Michael David Pembroke."
+            }
+          ],
+          "contributions": [
+            "Designates Charles Fairfax as a first trustee under the trust deed."
+          ]
+        },
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "(2) CHARLES FAIRFAX and MICHAEL DAVID PEMBROKE both of [Address withheld] (‘the Trustees’)"
+            }
+          ],
+          "contributions": [
+            "Designates Charles Fairfax as a party trustee to the deed."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "James Arthur Fairfax",
+        "beneficiary_of",
+        "The Fairfax Family Trust 2023"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "‘Beneficiaries’ means the children of the Settlor and any other person or class of persons added as a beneficiary by the Trustees with the prior written consent of the Settlor."
+            },
+            {
+              "source_id": "S3",
+              "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+            }
+          ],
+          "contributions": [
+            "Establishes that the Settlor's children are the trust beneficiaries.",
+            "Confirms James Arthur Fairfax is the Settlor's child and beneficiary."
+          ]
+        }
+      ],
+      "multi_source": "qualified"
+    },
+    {
+      "edge": [
+        "Michael David Pembroke",
+        "trustee_of",
+        "The Fairfax Family Trust 2023"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "The first Trustees are Charles Fairfax and Michael David Pembroke."
+            }
+          ],
+          "contributions": [
+            "Designates Michael David Pembroke as a first trustee under the trust deed."
+          ]
+        },
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "(2) CHARLES FAIRFAX and MICHAEL DAVID PEMBROKE both of [Address withheld] (‘the Trustees’)"
+            }
+          ],
+          "contributions": [
+            "Designates Michael David Pembroke as a party trustee to the deed."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Olivia Margaret Fairfax",
+        "beneficiary_of",
+        "The Fairfax Family Trust 2023"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "‘Beneficiaries’ means the children of the Settlor and any other person or class of persons added as a beneficiary by the Trustees with the prior written consent of the Settlor."
+            },
+            {
+              "source_id": "S3",
+              "quote": "Please find enclosed certified copies of the birth certificates for my children, Olivia Margaret Fairfax and James Arthur Fairfax. These documents confirm that I am their father, and thus they are beneficiaries under the trust."
+            }
+          ],
+          "contributions": [
+            "Establishes that the Settlor's children are the trust beneficiaries.",
+            "Confirms Olivia Margaret Fairfax is the Settlor's child and beneficiary."
+          ]
+        }
+      ],
+      "multi_source": "qualified"
+    }
+  ]
+}
