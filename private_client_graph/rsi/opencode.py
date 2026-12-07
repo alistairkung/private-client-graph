@@ -18,6 +18,7 @@ from .contracts import (
     ArchitectureFinding, CODING_COMPACTION_RESERVE, CODING_CONTEXT, CODING_CONTEXT_INPUT, CODING_OUTPUT,
     DISCOVERY_CODING_GUIDANCE,
     EXPANDED_CODING_OUTPUT, EXPANDED_OPENCODE_INPUT, EXPANDED_OPENCODE_RESERVE, FRONTIER_CODING_MODEL,
+    FRONTIER_OPENCODE_INPUT,
     CodingProfile, ImplementationRequest, ImplementationRfi, ProcessResult,
 )
 from .opencode_delivery import enforce_tools
@@ -31,6 +32,7 @@ from .scope import (
 
 
 LiveCompletion = Callable[[dict, float], tuple[str, bytes]]
+_RUN_DEVELOPMENT_EVALUATION = 'uv run --locked --offline python /seed/development/evaluate.py --live'
 _INSPECT_DIFF = 'git --git-dir=/seed/.git --work-tree=/work/repo diff --no-ext-diff --no-textconv HEAD --'
 _HASH_WORKSPACE = r'''
 from hashlib import file_digest, sha256
@@ -90,12 +92,13 @@ def run_opencode(sandbox: Sandbox, request: ImplementationRequest, fixtures: lis
     sidecar = _development_substitute(sandbox, deadline, development, stop) if development else nullcontext(None)
     with sidecar as development_url, _substitute(sandbox, model, fixtures, request.resources.substituted_calls,
                      run.requests, deadline, live, stop, progress=progress, observe_workspace=observe_workspace) as port:
-        config = _configuration(port, provider, model, request.coding_profile, request, removals=removals)
+        config = _configuration(port, provider, model, request.coding_profile, request,
+                                removals=removals, development_available=bool(development_url))
         env = {'OPENCODE_CONFIG_CONTENT': json.dumps(config)}
         if development_url:
             env['PCG_RSI_DEVELOPMENT_URL'] = development_url
             prompt += ('\n\nOptional development diagnostics are available under development/. '
-                       'Run uv run --locked --offline python /seed/development/evaluate.py --live in this '
+                       f'Run {_RUN_DEVELOPMENT_EVALUATION} in this '
                        'workspace to exercise your application through the host-authorized DeepSeek Flash client. '
                        'Local diagnostics can guide debugging. The protected Eval Harness measures the sealed pair.')
         before = 0
@@ -146,12 +149,16 @@ class NativeCodingAuthority:
         self.expanded_context = request.expanded_context
         self.research_note = ''
 
-    def prepare(self, body: dict) -> dict:
+    def prepare(self, body: dict, *, byte_recovery: bool = False) -> dict:
         if not self.remaining:
             raise BudgetExceeded('The approved coding request limit has been reached')
         self.remaining -= 1
         messages = body.get('messages', [])
         note = f'Authorized coding requests after this request: {self.remaining}.'
+        if byte_recovery:
+            note += ('\n\nThe relay rejected an oversized request before dispatch. Use the retained summary '
+                     'and read only the file ranges needed for the next action. Avoid rereading entire files '
+                     'or resending broad tool output.')
         if self.research_note:
             note += '\n\n' + self.research_note
         if not any(row.get('role') == 'user' and row.get('content') == self.brief for row in messages):
@@ -208,13 +215,15 @@ def _development_test_removals(sandbox: Sandbox, deadline: float) -> tuple[str, 
 
 
 def _configuration(port: int, provider: str, model: str, profile: CodingProfile | None = None,
-                   request: ImplementationRequest | None = None, *, removals: tuple[str, ...] = ()) -> dict:
+                   request: ImplementationRequest | None = None, *, removals: tuple[str, ...] = (),
+                   development_available: bool = False) -> dict:
     limits = {'context': 32768, 'output': 4096}
     options: dict[str, Any] = {}
     if profile == 'native-v1':
         if request and request.expanded_context:
-            limits = {'context': EXPANDED_OPENCODE_INPUT + EXPANDED_CODING_OUTPUT,
-                      'input': EXPANDED_OPENCODE_INPUT, 'output': EXPANDED_CODING_OUTPUT}
+            input_limit = FRONTIER_OPENCODE_INPUT if model == FRONTIER_CODING_MODEL else EXPANDED_OPENCODE_INPUT
+            limits = {'context': input_limit + EXPANDED_CODING_OUTPUT,
+                      'input': input_limit, 'output': EXPANDED_CODING_OUTPUT}
             options['compaction'] = {'auto': True, 'prune': True, 'reserved': EXPANDED_OPENCODE_RESERVE}
         else:
             limits = {'context': CODING_CONTEXT, 'output': CODING_OUTPUT}
@@ -226,12 +235,15 @@ def _configuration(port: int, provider: str, model: str, profile: CodingProfile 
         verification = {'bash': {'*': 'deny', _INSPECT_DIFF: 'allow'}}
     if profile == 'native-v1':
         assert request is not None
-        verification = {'bash': {'*': 'deny', _INSPECT_DIFF: 'allow', 'git status --short': 'allow',
-                                 **dict.fromkeys(removals, 'allow')},
-                        'edit': native_edit_permissions(request)}
         if request.investigation:
             verification = dict.fromkeys(('bash', 'edit', 'write', 'apply_patch', 'task', 'skill',
                                           'lsp', 'code_search', 'webfetch', 'websearch'), 'deny')
+        else:
+            allowed = (_INSPECT_DIFF, 'git status --short', *removals)
+            if development_available:
+                allowed += (_RUN_DEVELOPMENT_EVALUATION,)
+            verification = {'bash': {'*': 'deny', **dict.fromkeys(allowed, 'allow')},
+                            'edit': native_edit_permissions(request)}
     legacy_permissions = provider == 'rsi' and profile != 'native-v1'
     sdk = '@openrouter/ai-sdk-provider' if model == FRONTIER_CODING_MODEL else '@ai-sdk/openai-compatible'
     endpoint: dict[str, Any] = {'baseURL': f'http://127.0.0.1:{port}/v1', 'apiKey': 'no-credential'}
@@ -425,6 +437,7 @@ def _serve(stdin, messages: Pipe, model: str, fixtures: list[dict], limit: int,
         while line := (messages.line(max_bytes=512 * 1024 + 1) if expanded else messages.line()):
             original = json.loads(line)
             step = None
+            byte_recovery = recovering and model == FRONTIER_CODING_MODEL
             try:
                 if isinstance(progress, EnforcedCodingProgress):
                     assert observe_workspace is not None
@@ -435,6 +448,8 @@ def _serve(stdin, messages: Pipe, model: str, fixtures: list[dict], limit: int,
                                    'Continue with the localized edit or verify the actual workspace diff.')
                         _send(stdin, messages, 200, _stream({'content': summary}, model, len(requests)))
                         continue
+                elif isinstance(progress, NativeCodingAuthority):
+                    body = progress.prepare(original, byte_recovery=byte_recovery)
                 else:
                     body = progress.prepare(original) if progress is not None else original
                 if expanded:
@@ -453,14 +468,26 @@ def _serve(stdin, messages: Pipe, model: str, fixtures: list[dict], limit: int,
             except CodingContextOverflow as error:
                 assert isinstance(progress, NativeCodingAuthority) and expanded
                 progress.remaining += 1
-                requests.append({'body': original, 'permitted': False, 'denial': str(error),
-                                 'context_overflow': True, 'research_note': progress.research_note})
+                denial = {'body': original, 'permitted': False, 'denial': str(error),
+                          'context_overflow': True, 'research_note': progress.research_note}
+                if byte_recovery:
+                    denial['byte_recovery'] = True
+                requests.append(denial)
                 if recovering:
+                    if byte_recovery:
+                        _send(stdin, messages, 400, json.dumps({'error': {
+                            'code': 'serialized_request_too_large',
+                            'message': 'The compacted request is still too large for the relay. '
+                                       'Use smaller file ranges and concise tool output when retrying.',
+                        }}))
                     if stop is not None:
                         stop.set()
                     return
                 recovering = True
-                message = 'The request exceeded the maximum context length before dispatch. Compact and resume.'
+                message = ('The request exceeded the maximum context length before dispatch. '
+                           'Compact once, then use the retained summary and focused file ranges.'
+                           if model == FRONTIER_CODING_MODEL else
+                           'The request exceeded the maximum context length before dispatch. Compact and resume.')
                 _send(stdin, messages, 413, json.dumps({'error': {'code': 'context_length_exceeded', 'message': message}}))
                 continue
             except (BudgetExceeded, ValueError) as error:
@@ -472,8 +499,11 @@ def _serve(stdin, messages: Pipe, model: str, fixtures: list[dict], limit: int,
                     _send(stdin, messages, 403, '{"error":{"message":"Coding authority unavailable"}}')
                 return
 
-            recovering = False
+            if body.get('tools') or model != FRONTIER_CODING_MODEL:
+                recovering = False
             row = {'body': original if live is not None else body, 'permitted': True}
+            if byte_recovery:
+                row['byte_recovery'] = True
             if isinstance(progress, NativeCodingAuthority) and progress.expanded_context:
                 row['research_note'] = progress.research_note
             if live is not None:

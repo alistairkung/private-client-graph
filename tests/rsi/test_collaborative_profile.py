@@ -29,7 +29,7 @@ def test_opencode_pre_dispatch_overflow_recovers_without_spending_request(monkey
 
     request = ImplementationRequest(parent='a' * 40, intervention='Use the sealed milestone plan.',
         acceptance=('Keep the established contract.',), coding_profile='native-v1', research_feedback=True,
-        expanded_context=True, coding_request_limit=4, resources={'seconds': 10})
+        expanded_context=True, coding_request_limit=4, resources={'seconds': 10, 'substituted_calls': 0})
     progress = opencode.NativeCodingAuthority(request)
     packets = iter([
         {'model': 'deepseek-v4-pro', 'messages': [{'role': 'user', 'content': 'x' * 192_000}]},
@@ -55,6 +55,43 @@ def test_opencode_pre_dispatch_overflow_recovers_without_spending_request(monkey
     assert len(dispatched) == 1 and progress.remaining == 3
     assert 'Use the sealed milestone plan.' in str(dispatched[0]['messages'])
     assert 'attempt' not in retained[0] and retained[0]['context_overflow']
+
+
+def test_opus_serialized_overflow_stays_active_until_a_working_packet(monkeypatch):
+    import json
+    from time import monotonic
+
+    from private_client_graph.rsi import opencode
+    from private_client_graph.rsi.contracts import FRONTIER_CODING_MODEL
+
+    request = ImplementationRequest(parent='a' * 40, intervention='Use the sealed plan.',
+        model=f'rsi/{FRONTIER_CODING_MODEL}', acceptance=('Keep the contract.',), coding_profile='native-v1',
+        research_feedback=True, expanded_context=True, coding_request_limit=4, resources={'seconds': 10, 'substituted_calls': 0})
+    progress = opencode.NativeCodingAuthority(request)
+    oversized = {'model': FRONTIER_CODING_MODEL, 'messages': [{'role': 'user', 'content': 'x' * 192_000}]}
+    compaction = {'model': FRONTIER_CODING_MODEL, 'messages': [{'role': 'user', 'content': 'Summarize.'}]}
+    packets = iter([oversized, compaction, oversized, compaction])
+
+    class LocalRelay:
+        deadline = monotonic() + 5
+
+        def line(self, *, max_bytes):
+            return json.dumps(packet) if (packet := next(packets, None)) is not None else ''
+
+    responses, dispatched, retained = [], [], []
+
+    def complete(body, _deadline):
+        dispatched.append(body)
+        return 'substituted', b'completed summary'
+
+    monkeypatch.setattr(opencode, '_send', lambda _stdin, _messages, status, body: responses.append((status, body)))
+    opencode._serve(None, LocalRelay(), FRONTIER_CODING_MODEL, [], 4, retained, complete, None, progress)
+    assert [status for status, _ in responses] == [413, 200, 400]
+    assert json.loads(responses[-1][1])['error']['code'] == 'serialized_request_too_large'
+    assert 'read only the file ranges' in dispatched[0]['messages'][0]['content']
+    assert [row.get('byte_recovery', False) for row in retained] == [False, True, True]
+    assert 'attempt' not in retained[0] and 'attempt' not in retained[-1]
+    assert len(dispatched) == 1 and progress.remaining == 3
 
 
 def test_verified_coding_cost_keeps_headroom_for_retained_next_round():

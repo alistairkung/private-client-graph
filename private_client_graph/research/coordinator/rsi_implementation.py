@@ -611,15 +611,21 @@ def _verify_coding_exchanges(outcome: ImplementationResult, requests: list[dict]
     profile = request.coding_profile
     progress = coding_progress(request) if request.harness == 'opencode' else None
     coding = {}
+    recovering = False
     for row in requests:
         native = progress if isinstance(progress, NativeCodingAuthority) else None
         if native and request.expanded_context:
             native.research_note = row.get('research_note', '')
+        byte_recovery = row.get('byte_recovery', False)
+        if byte_recovery is not False and (byte_recovery is not True or not native or not recovering
+                                          or _frontier_model(request) is None):
+            raise JournalIntegrityError('Coding byte recovery has no preceding transport overflow')
         if request.expanded_context and row.get('context_overflow') and not row['permitted']:
-            body = native.prepare(row['body']) if native else row['body']
+            body = native.prepare(row['body'], byte_recovery=byte_recovery) if native else row['body']
             _verify_overflow(row, body, profile, _frontier_model(request))
             if native:
                 native.remaining += 1
+                recovering = True
             continue
         if native and not row['permitted']:
             break
@@ -650,6 +656,10 @@ def _verify_coding_exchanges(outcome: ImplementationResult, requests: list[dict]
             else:
                 if observed.get('delivery_failed') or observed.get('tool_action_blocked') is not blocked:
                     raise JournalIntegrityError('Coding tool enforcement differs from retained delivery')
+        elif native:
+            body = native.prepare(row['body'], byte_recovery=byte_recovery)
+            if body.get('tools'):
+                recovering = False
         else:
             body = progress.prepare(row['body']) if progress is not None else row['body']
         if row['permitted']:
