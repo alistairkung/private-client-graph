@@ -18,6 +18,7 @@ from private_client_graph.research.artifacts import write_json_once
 from private_client_graph.research.coordinator.authority import Budget, _capacity_rows
 from private_client_graph.research.live_accounting import read_task
 from private_client_graph.research.retained_inputs import value_digest
+from tools.rsi_observatory_execution import project_execution
 from tools.rsi_observatory_records import CampaignRecords, project_campaign
 
 POLL_SECONDS = 15
@@ -256,6 +257,13 @@ def _snapshot(study: _Study, observed: datetime, receipt_summary: Path | None = 
     committed_attempts = sum(charge.attempts for _, charge in capacity)
     committed_usd = sum((charge.usd for _, charge in capacity), Decimal(0))
     records = CampaignRecords(study.root, directory, observed)
+    execution_events, execution = project_execution(records, terminal=terminal is not None)
+    # Resolution from provider and handoff records replaces the generic turn event.
+    resolved = {event.at for event in execution_events if event.code.startswith("request_")}
+    events = sorted(
+        [event for event in events if event.code != "blocked" or event.at not in resolved] + execution_events,
+        key=lambda event: (event.at, event.code),
+    )
     settlements = records.settlements()
     settled = sum((charge for _, charge in settlements), Decimal(0))
     campaign = project_campaign(records, grant=study.grant, baseline=study.baseline, started=study.started,
@@ -264,6 +272,7 @@ def _snapshot(study: _Study, observed: datetime, receipt_summary: Path | None = 
     estimate = receipts.get("receipt_estimate_total_usd")
     return PublicTelemetry(
         observed_at=observed, state="closed" if terminal else "open", events=events[-100:], campaign=campaign,
+        execution=execution,
         resources=PublicResources(
             elapsed_seconds=max(0, int(((terminal or observed) - study.started).total_seconds())),
             requests=sum(path.is_file() for path in (ledger / "reservations").glob("*.json")),

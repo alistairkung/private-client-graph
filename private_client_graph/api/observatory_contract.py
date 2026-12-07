@@ -9,6 +9,8 @@ EventCode = Literal[
     "rfi", "rfi_resolved", "rfi_unresolved", "commitment", "coding_started", "coding_sealed",
     "admitted", "rejected", "paired", "recovery", "blocked", "untested", "disconfirmed",
     "inconclusive", "supported", "promoted", "closed",
+    "request_timed_out", "request_timed_out_recovery", "request_unavailable", "request_unavailable_recovery",
+    "handoff_recovering", "handoff_completed", "recovery_exhausted",
 ]
 Count = Annotated[int, Field(ge=0, le=10_000_000)]
 Dollars = Annotated[float, Field(ge=0, le=1_000_000, allow_inf_nan=False)]
@@ -98,12 +100,21 @@ class PublicCampaign(PublicRecord):
         return self
 
 
+Activity = Literal["recovering_handoff", "handoff_completed", "recovery_exhausted"]
+
+
+class PublicExecution(PublicRecord):
+    activity: Activity | None = None
+    request_in_flight: bool = False
+
+
 class PublicTelemetry(PublicRecord):
     observed_at: AwareDatetime
     state: Literal["open", "closed"]
     events: list[PublicEvent] = Field(max_length=100)
     resources: PublicResources
     campaign: PublicCampaign | None = None
+    execution: PublicExecution | None = None
 
 
 class PublicArchiveEntry(PublicRecord):
