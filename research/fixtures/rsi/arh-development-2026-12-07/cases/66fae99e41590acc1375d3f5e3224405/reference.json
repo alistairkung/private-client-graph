@@ -1,0 +1,2873 @@
+{
+  "sources": [
+    {
+      "id": "V1",
+      "title": "Initial Estate Planning Instructions – Eleanor Vance",
+      "text": "Good afternoon. I am Eleanor Vance. My husband Henry passed away last year, and I am now ready to begin making plans for my estate. We have two children together: Oliver, born in 1995, and Sophia, born in 1998. In addition to them, we also raised Liam Carver. His parents were dear friends of ours, and when they died Liam was only ten years old. Henry and I raised him as our own son, though we never formally adopted him. I love Liam as if he were my own, but I understand that legally he is not my child. I wish to set up a trust to provide for myself and for my children, and I would like to know whether Liam can be included in those arrangements. Can you advise me on this?"
+    },
+    {
+      "id": "V2",
+      "title": "The Vance Family Trust Deed",
+      "text": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees).\n\nWHEREAS:\nA. Henry Vance died in 2022.\nB. The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings.\nC. The Settlor wishes to establish a trust for the benefit of herself and her said children.\n\nNOW THIS DEED WITNESSETH:\n1. Definitions:\n   'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance.\n   'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares.\n2. The Trustees shall hold the Trust Fund on trust for the Beneficiaries.\n3. For the avoidance of doubt, Liam Carver is not a child of the Settlor and shall have no interest under this trust.\n\nIN WITNESS WHEREOF the parties have executed this deed as a deed on the date first above written."
+    },
+    {
+      "id": "V3",
+      "title": "Confirmation of Vance Family Trust",
+      "text": "Dear Eleanor,\n\nI am writing to confirm that the Vance Family Trust has been formally executed and is now in place.\n\nAs we agreed, the trustees are you and myself. The beneficiaries are you for life, and upon your passing, the trust assets will pass to Oliver and Sophia.\n\nAs we discussed, Liam is not a beneficiary under this trust because he is not your legal child. The trust deed explicitly excludes him from any benefit. You may wish to consider making separate provision for Liam in your will if that is your intention.\n\nPlease remember that Oliver and Sophia, as your two children and siblings, are the primary beneficiaries of this arrangement.\n\nShould you have any further questions, please do not hesitate to contact me.\n\nYours sincerely,\nJames Hartley"
+    }
+  ],
+  "cutoff": "2023-04-30",
+  "votes": [
+    {
+      "edge": [
+        "Eleanor Vance",
+        "beneficiary_of",
+        "Vance Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Eleanor Vance",
+        "parent_of",
+        "Liam Carver"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 4,
+        "uncertain": 0,
+        "omitted": 1
+      }
+    },
+    {
+      "edge": [
+        "Eleanor Vance",
+        "parent_of",
+        "Oliver Vance"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Eleanor Vance",
+        "parent_of",
+        "Sophia Vance"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Eleanor Vance",
+        "settlor_of",
+        "Vance Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Eleanor Vance",
+        "spouse_of",
+        "Henry Vance"
+      ],
+      "counts": {
+        "support": 2,
+        "reject": 2,
+        "uncertain": 0,
+        "omitted": 1
+      }
+    },
+    {
+      "edge": [
+        "Eleanor Vance",
+        "trustee_of",
+        "Vance Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Henry Vance",
+        "parent_of",
+        "Liam Carver"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 3,
+        "uncertain": 0,
+        "omitted": 2
+      }
+    },
+    {
+      "edge": [
+        "Henry Vance",
+        "parent_of",
+        "Oliver Vance"
+      ],
+      "counts": {
+        "support": 4,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 1
+      }
+    },
+    {
+      "edge": [
+        "Henry Vance",
+        "parent_of",
+        "Sophia Vance"
+      ],
+      "counts": {
+        "support": 4,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 1
+      }
+    },
+    {
+      "edge": [
+        "James Hartley",
+        "trustee_of",
+        "Vance Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Liam Carver",
+        "beneficiary_of",
+        "Vance Family Trust"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 2,
+        "uncertain": 0,
+        "omitted": 3
+      }
+    },
+    {
+      "edge": [
+        "Liam Carver",
+        "sibling_of",
+        "Oliver Vance"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 1,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "Liam Carver",
+        "sibling_of",
+        "Sophia Vance"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 1,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "Oliver Vance",
+        "beneficiary_of",
+        "Vance Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Oliver Vance",
+        "sibling_of",
+        "Sophia Vance"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Sophia Vance",
+        "beneficiary_of",
+        "Vance Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    }
+  ],
+  "reviews": {
+    "r1": {
+      "relationships": [
+        {
+          "source": "Eleanor Vance",
+          "predicate": "parent_of",
+          "target": "Oliver Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Relationship existed before cutoff and was ongoing.",
+          "reason": "Documentary sources consistently identify Oliver Vance as the biological child of Eleanor Vance and Henry Vance.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "We have two children together: Oliver, born in 1995"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V3",
+                  "quote": "Oliver and Sophia, as your two children"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "parent_of",
+          "target": "Sophia Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Relationship existed before cutoff and was ongoing.",
+          "reason": "Documentary sources consistently identify Sophia Vance as the biological child of Eleanor Vance and Henry Vance.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "We have two children together: Oliver, born in 1995, and Sophia, born in 1998."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V3",
+                  "quote": "Oliver and Sophia, as your two children"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "parent_of",
+          "target": "Liam Carver",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "No legal parent-child relationship existed at cutoff.",
+          "reason": "Eleanor Vance explicitly states she raised Liam as her own but never formally adopted him, and the trust deed legally excludes him as a child. Multiple sources confirm he is not a legal child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "I love Liam as if he were my own, but I understand that legally he is not my child."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "For the avoidance of doubt, Liam Carver is not a child of the Settlor and shall have no interest under this trust."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V3",
+                  "quote": "Liam is not a beneficiary under this trust because he is not your legal child."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Vance",
+          "predicate": "parent_of",
+          "target": "Oliver Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Henry Vance died in 2022; the relationship existed before his death.",
+          "reason": "Sources indicate Henry Vance and Eleanor Vance had two biological children, including Oliver.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "We have two children together: Oliver, born in 1995"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Vance",
+          "predicate": "parent_of",
+          "target": "Sophia Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Henry Vance died in 2022; the relationship existed before his death.",
+          "reason": "Sources indicate Henry Vance and Eleanor Vance had two biological children, including Sophia.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "We have two children together: Oliver, born in 1995, and Sophia, born in 1998."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Vance",
+          "predicate": "parent_of",
+          "target": "Liam Carver",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "No legal parent-child relationship existed before Henry's death in 2022.",
+          "reason": "Liam Carver is not a child of the settlors, and there is no evidence of formal adoption. The trust deed explicitly excludes him.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "For the avoidance of doubt, Liam Carver is not a child of the Settlor and shall have no interest under this trust."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "spouse_of",
+          "target": "Henry Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Henry Vance died in 2022; the marriage existed until his death.",
+          "reason": "Eleanor Vance refers to Henry as her husband, and the trust deed describes him as her husband.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "My husband Henry passed away last year"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Oliver Vance",
+          "predicate": "sibling_of",
+          "target": "Sophia Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Relationship existed before cutoff and was ongoing.",
+          "reason": "Multiple sources confirm Oliver and Sophia are biological siblings, children of the same parents.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "We have two children together: Oliver, born in 1995, and Sophia, born in 1998."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V3",
+                  "quote": "Oliver and Sophia, as your two children and siblings"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "settlor_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust was created on 10 April 2023.",
+          "reason": "The trust deed identifies Eleanor Vance as the Settlor, and subsequent correspondence confirms the trust is in place.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor)"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V3",
+                  "quote": "the Vance Family Trust has been formally executed and is now in place."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "trustee_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust was created on 10 April 2023 and was ongoing at cutoff.",
+          "reason": "The trust deed names Eleanor Vance as one of the trustees, and the confirmation letter states the trustees are Eleanor and James Hartley.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V3",
+                  "quote": "the trustees are you and myself."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "James Hartley",
+          "predicate": "trustee_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust was created on 10 April 2023.",
+          "reason": "The trust deed names James Hartley as a trustee, and the confirmation letter reiterates that.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V3",
+                  "quote": "the trustees are you and myself."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "beneficiary_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust was created on 10 April 2023; Eleanor's beneficial interest lasts for her lifetime.",
+          "reason": "The trust deed defines beneficiaries as the Settlor during her lifetime, and the confirmation letter confirms she is a beneficiary for life.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Beneficiaries' means the Settlor during her lifetime"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V3",
+                  "quote": "The beneficiaries are you for life"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Oliver Vance",
+          "predicate": "beneficiary_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust was created on 10 April 2023; Oliver's interest arises after Eleanor's death.",
+          "reason": "The trust deed defines the children (Oliver and Sophia) as beneficiaries in equal shares after the settlor's lifetime, and the confirmation letter confirms they will receive the assets upon Eleanor's passing.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V3",
+                  "quote": "upon your passing, the trust assets will pass to Oliver and Sophia."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Sophia Vance",
+          "predicate": "beneficiary_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust was created on 10 April 2023; Sophia's interest arises after Eleanor's death.",
+          "reason": "The trust deed defines the children (Oliver and Sophia) as beneficiaries in equal shares after the settlor's lifetime, and the confirmation letter confirms they will receive the assets upon Eleanor's passing.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V3",
+                  "quote": "upon your passing, the trust assets will pass to Oliver and Sophia."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    },
+    "r2": {
+      "relationships": [
+        {
+          "source": "Eleanor Vance",
+          "predicate": "parent_of",
+          "target": "Oliver Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Before cutoff (consistent with ongoing relationship)",
+          "reason": "Source V1 identifies Oliver as a child of Eleanor and Henry; V2 deed defines Oliver as a biological child of Eleanor and Henry.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "We have two children together: Oliver, born in 1995, and Sophia, born in 1998."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "parent_of",
+          "target": "Sophia Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Before cutoff (consistent with ongoing relationship)",
+          "reason": "Source V1 identifies Sophia as a child of Eleanor and Henry; V2 deed defines Sophia as a biological child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "We have two children together: Oliver, born in 1995, and Sophia, born in 1998."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "parent_of",
+          "target": "Liam Carver",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "Before cutoff; never established legally",
+          "reason": "V1 states Liam was raised as own son but never formally adopted; V2 deed explicitly says Liam is not a child of the Settlor. At cutoff, no legal parent-child relationship exists.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "Henry and I raised him as our own son, though we never formally adopted him. I love Liam as if he were my own, but I understand that legally he is not my child."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "For the avoidance of doubt, Liam Carver is not a child of the Settlor and shall have no interest under this trust."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Vance",
+          "predicate": "parent_of",
+          "target": "Oliver Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Before cutoff; Henry died in 2022",
+          "reason": "V1 states Henry and Eleanor had two children together, Oliver and Sophia; V2 confirms biological children of Henry and Eleanor.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "We have two children together: Oliver, born in 1995, and Sophia, born in 1998."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Vance",
+          "predicate": "parent_of",
+          "target": "Sophia Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Before cutoff; Henry died in 2022",
+          "reason": "V1 states Henry and Eleanor had two children together; V2 confirms biological children.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "We have two children together: Oliver, born in 1995, and Sophia, born in 1998."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Oliver Vance",
+          "predicate": "sibling_of",
+          "target": "Sophia Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Before cutoff (ongoing)",
+          "reason": "V2 states Oliver and Sophia are siblings; V3 also refers to them as two children and siblings.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "Oliver and Sophia, as your two children and siblings"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "spouse_of",
+          "target": "Henry Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Before cutoff; terminated by Henry's death in 2022",
+          "reason": "V1 refers to Henry as Eleanor's husband; V2 recital A states Henry died in 2022. At cutoff, the marriage ended but the fact of marriage is established.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "My husband Henry passed away last year"
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "Henry Vance died in 2022."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "settlor_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "10 April 2023 (before cutoff)",
+          "reason": "V2 deed states Eleanor Vance is the Settlor; V3 confirms trust executed.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor)"
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "the Vance Family Trust has been formally executed"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "trustee_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "10 April 2023 onward (before cutoff)",
+          "reason": "V2 deed names Eleanor Vance and James Hartley as trustees; V3 confirms trustees are Eleanor and James.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "Eleanor Vance and James Hartley (the Trustees)"
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "the trustees are you and myself"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "James Hartley",
+          "predicate": "trustee_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "10 April 2023 onward (before cutoff)",
+          "reason": "V2 deed names Eleanor Vance and James Hartley as trustees; V3 confirms James Hartley as trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "Eleanor Vance and James Hartley (the Trustees)"
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "the trustees are you and myself"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "beneficiary_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "10 April 2023 onward (before cutoff)",
+          "reason": "V2 deed defines beneficiaries as the Settlor during her lifetime; V3 confirms Eleanor is beneficiary for life.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Beneficiaries' means the Settlor during her lifetime"
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "The beneficiaries are you for life"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Oliver Vance",
+          "predicate": "beneficiary_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Upon Eleanor's death (future, but trust is in place at cutoff)",
+          "reason": "V2 deed defines beneficiaries as the Settlor for life, thereafter the Children in equal shares, and Children are defined as Oliver and Sophia; V3 confirms trust assets pass to Oliver and Sophia after Eleanor.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "upon your passing, the trust assets will pass to Oliver and Sophia."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Sophia Vance",
+          "predicate": "beneficiary_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Upon Eleanor's death (future, but trust is in place at cutoff)",
+          "reason": "V2 deed defines beneficiaries as the Settlor for life, thereafter the Children in equal shares, and Children are defined as Oliver and Sophia; V3 confirms trust assets pass to Oliver and Sophia after Eleanor.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "upon your passing, the trust assets will pass to Oliver and Sophia."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    },
+    "r3": {
+      "relationships": [
+        {
+          "source": "Eleanor Vance",
+          "predicate": "parent_of",
+          "target": "Oliver Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The deed identifies Eleanor as Oliver's biological parent.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "parent_of",
+          "target": "Sophia Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The deed identifies Eleanor as Sophia's biological parent.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Vance",
+          "predicate": "parent_of",
+          "target": "Oliver Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The deed identifies Henry as Oliver's biological parent; Henry died in 2022.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Vance",
+          "predicate": "parent_of",
+          "target": "Sophia Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The deed identifies Henry as Sophia's biological parent; Henry died in 2022.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "parent_of",
+          "target": "Liam Carver",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "Eleanor raised Liam but says she did not adopt him and is not legally his parent; the deed also states he is not her child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "Henry and I raised him as our own son, though we never formally adopted him. I love Liam as if he were my own, but I understand that legally he is not my child."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "For the avoidance of doubt, Liam Carver is not a child of the Settlor and shall have no interest under this trust."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Vance",
+          "predicate": "parent_of",
+          "target": "Liam Carver",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "Henry raised Liam after Liam's parents died, but Eleanor says they never adopted him.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "His parents were dear friends of ours, and when they died Liam was only ten years old. Henry and I raised him as our own son, though we never formally adopted him."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "Henry Vance died in 2022."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Oliver Vance",
+          "predicate": "sibling_of",
+          "target": "Sophia Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The deed identifies Oliver and Sophia as siblings.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "spouse_of",
+          "target": "Henry Vance",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "They were married, but Henry died in 2022, before the cutoff.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "My husband Henry passed away last year, and I am now ready to begin making plans for my estate."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "Henry Vance died in 2022."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "settlor_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The executed deed names Eleanor as settlor; the confirmation identifies the trust by name.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "I am writing to confirm that the Vance Family Trust has been formally executed and is now in place."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "trustee_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The deed names Eleanor as a trustee, and the confirmation identifies the trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "I am writing to confirm that the Vance Family Trust has been formally executed and is now in place."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "James Hartley",
+          "predicate": "trustee_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The deed names James as a trustee, and the confirmation identifies the trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "I am writing to confirm that the Vance Family Trust has been formally executed and is now in place."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "beneficiary_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; life interest",
+          "reason": "The deed makes the settlor a beneficiary during her lifetime.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "I am writing to confirm that the Vance Family Trust has been formally executed and is now in place."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Oliver Vance",
+          "predicate": "beneficiary_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; interest after Eleanor's lifetime",
+          "reason": "The deed includes Oliver among the children entitled after the settlor's lifetime.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "I am writing to confirm that the Vance Family Trust has been formally executed and is now in place."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Sophia Vance",
+          "predicate": "beneficiary_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; interest after Eleanor's lifetime",
+          "reason": "The deed includes Sophia among the children entitled after the settlor's lifetime.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "I am writing to confirm that the Vance Family Trust has been formally executed and is now in place."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Liam Carver",
+          "predicate": "beneficiary_of",
+          "target": "Vance Family Trust",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The deed expressly excludes Liam from any interest.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "For the avoidance of doubt, Liam Carver is not a child of the Settlor and shall have no interest under this trust."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "I am writing to confirm that the Vance Family Trust has been formally executed and is now in place."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    },
+    "r4": {
+      "relationships": [
+        {
+          "source": "Eleanor Vance",
+          "predicate": "parent_of",
+          "target": "Oliver Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The deed identifies Oliver as Eleanor's biological child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "parent_of",
+          "target": "Sophia Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The deed identifies Sophia as Eleanor's biological child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Vance",
+          "predicate": "parent_of",
+          "target": "Oliver Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; Henry died in 2022",
+          "reason": "The deed identifies Oliver as Henry's biological child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Vance",
+          "predicate": "parent_of",
+          "target": "Sophia Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; Henry died in 2022",
+          "reason": "The deed identifies Sophia as Henry's biological child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "parent_of",
+          "target": "Liam Carver",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "Eleanor raised Liam but says she never adopted him; the deed expressly states that he is not her child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "Henry and I raised him as our own son, though we never formally adopted him. I love Liam as if he were my own, but I understand that legally he is not my child."
+                },
+                {
+                  "source_id": "V1",
+                  "quote": "I am Eleanor Vance."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "For the avoidance of doubt, Liam Carver is not a child of the Settlor and shall have no interest under this trust."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Vance",
+          "predicate": "parent_of",
+          "target": "Liam Carver",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "Liam's parents were friends of the Vances, and Henry and Eleanor raised him without formally adopting him.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "His parents were dear friends of ours, and when they died Liam was only ten years old. Henry and I raised him as our own son, though we never formally adopted him."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "Henry Vance died in 2022."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Oliver Vance",
+          "predicate": "sibling_of",
+          "target": "Sophia Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The deed expressly identifies them as siblings.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Liam Carver",
+          "predicate": "sibling_of",
+          "target": "Oliver Vance",
+          "position": "reject",
+          "confidence": "medium",
+          "timing": "At cutoff",
+          "reason": "They were raised together, but Liam's parents were friends of the Vances and he was not adopted by them.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "His parents were dear friends of ours, and when they died Liam was only ten years old. Henry and I raised him as our own son, though we never formally adopted him."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Liam Carver",
+          "predicate": "sibling_of",
+          "target": "Sophia Vance",
+          "position": "reject",
+          "confidence": "medium",
+          "timing": "At cutoff",
+          "reason": "They were raised together, but Liam's parents were friends of the Vances and he was not adopted by them.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "His parents were dear friends of ours, and when they died Liam was only ten years old. Henry and I raised him as our own son, though we never formally adopted him."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "spouse_of",
+          "target": "Henry Vance",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "Not spouses at cutoff",
+          "reason": "Eleanor describes Henry as her husband, but he died in 2022.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "I am Eleanor Vance. My husband Henry passed away last year"
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "Henry Vance died in 2022."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "settlor_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; deed executed 10 April 2023",
+          "reason": "The deed names Eleanor as settlor, and the confirmation identifies the executed trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "I am writing to confirm that the Vance Family Trust has been formally executed and is now in place."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "trustee_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The executed deed names Eleanor as a trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "I am writing to confirm that the Vance Family Trust has been formally executed and is now in place."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V3",
+                  "quote": "Dear Eleanor,"
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "I am writing to confirm that the Vance Family Trust has been formally executed and is now in place."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "As we agreed, the trustees are you and myself."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "James Hartley",
+          "predicate": "trustee_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The executed deed names James as a trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "I am writing to confirm that the Vance Family Trust has been formally executed and is now in place."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "beneficiary_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; beneficiary during her lifetime",
+          "reason": "The deed grants the settlor a lifetime beneficial interest.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "I am writing to confirm that the Vance Family Trust has been formally executed and is now in place."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Oliver Vance",
+          "predicate": "beneficiary_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; interest takes effect after Eleanor's lifetime",
+          "reason": "The deed names Oliver among the children entitled in equal shares after the settlor's lifetime.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "I am writing to confirm that the Vance Family Trust has been formally executed and is now in place."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Sophia Vance",
+          "predicate": "beneficiary_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; interest takes effect after Eleanor's lifetime",
+          "reason": "The deed names Sophia among the children entitled in equal shares after the settlor's lifetime.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "I am writing to confirm that the Vance Family Trust has been formally executed and is now in place."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Liam Carver",
+          "predicate": "beneficiary_of",
+          "target": "Vance Family Trust",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The executed deed expressly excludes Liam from any interest.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "For the avoidance of doubt, Liam Carver is not a child of the Settlor and shall have no interest under this trust."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "I am writing to confirm that the Vance Family Trust has been formally executed and is now in place."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    },
+    "r5": {
+      "relationships": [
+        {
+          "source": "Eleanor Vance",
+          "predicate": "parent_of",
+          "target": "Oliver Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Documentary sources identify Oliver Vance as Eleanor Vance's biological child, born in 1995.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "We have two children together: Oliver, born in 1995, and Sophia, born in 1998."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "parent_of",
+          "target": "Sophia Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Documentary sources identify Sophia Vance as Eleanor Vance's biological child, born in 1998.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V1",
+                  "quote": "We have two children together: Oliver, born in 1995, and Sophia, born in 1998."
+                },
+                {
+                  "source_id": "V2",
+                  "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Oliver Vance",
+          "predicate": "sibling_of",
+          "target": "Sophia Vance",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Documentary sources confirm Oliver and Sophia are biological children of Eleanor Vance and Henry Vance, making them siblings.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "Oliver Vance and Sophia Vance, who are siblings."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "settlor_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Trust Deed executed on 10 April 2023 identifies Eleanor Vance as the Settlor of the Vance Family Trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "trustee_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Trust Deed and confirmation letter identify Eleanor Vance as a Trustee of the Vance Family Trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "Eleanor Vance and James Hartley (the Trustees)"
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "the trustees are you and myself"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "James Hartley",
+          "predicate": "trustee_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Trust Deed identifies James Hartley as a Trustee of the Vance Family Trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "Eleanor Vance and James Hartley (the Trustees)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Vance",
+          "predicate": "beneficiary_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Trust Deed and confirmation letter identify Eleanor Vance as a beneficiary during her lifetime.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "The beneficiaries are you for life"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Oliver Vance",
+          "predicate": "beneficiary_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Trust Deed identifies Oliver Vance as a beneficiary after Eleanor Vance's death, in equal shares with Sophia Vance.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "upon your passing, the trust assets will pass to Oliver and Sophia"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Sophia Vance",
+          "predicate": "beneficiary_of",
+          "target": "Vance Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Trust Deed identifies Sophia Vance as a beneficiary after Eleanor Vance's death, in equal shares with Oliver Vance.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "V2",
+                  "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+                },
+                {
+                  "source_id": "V3",
+                  "quote": "upon your passing, the trust assets will pass to Oliver and Sophia"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [
+        "Whether Eleanor Vance is spouse_of Henry Vance: Eleanor describes Henry as 'my husband' and states he 'passed away last year,' but no documentary confirmation of their marriage status appears in the recorded sources."
+      ],
+      "contradictions": []
+    }
+  },
+  "adjudication": {
+    "rulings": [
+      {
+        "source": "Eleanor Vance",
+        "predicate": "beneficiary_of",
+        "target": "Vance Family Trust",
+        "decision": "supported",
+        "reason": "The trust deed and execution confirmation explicitly designate Eleanor Vance as a beneficiary during her lifetime.",
+        "support": [
+          {
+            "source_id": "V2",
+            "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "V2",
+                "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+              }
+            ],
+            "contributions": [
+              "Defines the Settlor (Eleanor Vance) as a Beneficiary during her lifetime under the deed."
+            ]
+          },
+          {
+            "members": [
+              {
+                "source_id": "V3",
+                "quote": "The beneficiaries are you for life"
+              }
+            ],
+            "contributions": [
+              "Confirms Eleanor Vance is a beneficiary for life under the Vance Family Trust."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Eleanor Vance",
+        "predicate": "parent_of",
+        "target": "Oliver Vance",
+        "decision": "supported",
+        "reason": "Direct statements in multiple sources confirm Eleanor Vance is the mother/parent of Oliver Vance.",
+        "support": [
+          {
+            "source_id": "V1",
+            "quote": "We have two children together: Oliver, born in 1995, and Sophia, born in 1998."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "V1",
+                "quote": "We have two children together: Oliver, born in 1995, and Sophia, born in 1998."
+              }
+            ],
+            "contributions": [
+              "Eleanor Vance states she had Oliver together with Henry."
+            ]
+          },
+          {
+            "members": [
+              {
+                "source_id": "V2",
+                "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+              }
+            ],
+            "contributions": [
+              "Recital B explicitly establishes Oliver Vance as a biological child of Eleanor Vance (the Settlor)."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Eleanor Vance",
+        "predicate": "parent_of",
+        "target": "Sophia Vance",
+        "decision": "supported",
+        "reason": "Sources directly document that Sophia Vance is the biological child of Eleanor Vance.",
+        "support": [
+          {
+            "source_id": "V1",
+            "quote": "We have two children together: Oliver, born in 1995, and Sophia, born in 1998."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "V1",
+                "quote": "We have two children together: Oliver, born in 1995, and Sophia, born in 1998."
+              }
+            ],
+            "contributions": [
+              "Eleanor Vance identifies Sophia as one of her two children."
+            ]
+          },
+          {
+            "members": [
+              {
+                "source_id": "V2",
+                "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+              }
+            ],
+            "contributions": [
+              "Deed establishes Sophia Vance as a biological child of Eleanor Vance."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Eleanor Vance",
+        "predicate": "settlor_of",
+        "target": "Vance Family Trust",
+        "decision": "supported",
+        "reason": "The trust deed names Eleanor Vance as the Settlor of the Vance Family Trust.",
+        "support": [
+          {
+            "source_id": "V2",
+            "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "V2",
+                "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+              }
+            ],
+            "contributions": [
+              "The Vance Family Trust deed identifies Eleanor Vance as the Settlor."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Eleanor Vance",
+        "predicate": "trustee_of",
+        "target": "Vance Family Trust",
+        "decision": "supported",
+        "reason": "The trust deed and confirmation letter confirm Eleanor Vance was appointed and acts as a trustee.",
+        "support": [
+          {
+            "source_id": "V2",
+            "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "V2",
+                "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+              }
+            ],
+            "contributions": [
+              "Directly identifies Eleanor Vance as one of the Trustees."
+            ]
+          },
+          {
+            "members": [
+              {
+                "source_id": "V3",
+                "quote": "As we agreed, the trustees are you and myself."
+              }
+            ],
+            "contributions": [
+              "Confirms Eleanor Vance is a trustee alongside James Hartley."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Henry Vance",
+        "predicate": "parent_of",
+        "target": "Oliver Vance",
+        "decision": "supported",
+        "reason": "Documents state that Henry Vance and Eleanor Vance had Oliver Vance as their biological child.",
+        "support": [
+          {
+            "source_id": "V2",
+            "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "V2",
+                "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+              }
+            ],
+            "contributions": [
+              "States directly that Henry Vance had biological child Oliver Vance."
+            ]
+          },
+          {
+            "members": [
+              {
+                "source_id": "V2",
+                "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+              }
+            ],
+            "contributions": [
+              "Defines Children as biological children of Henry Vance and Eleanor Vance, specifically Oliver Vance."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Henry Vance",
+        "predicate": "parent_of",
+        "target": "Sophia Vance",
+        "decision": "supported",
+        "reason": "Documents state that Henry Vance and Eleanor Vance had Sophia Vance as their biological child.",
+        "support": [
+          {
+            "source_id": "V2",
+            "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "V2",
+                "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+              }
+            ],
+            "contributions": [
+              "States directly that Henry Vance had biological child Sophia Vance."
+            ]
+          },
+          {
+            "members": [
+              {
+                "source_id": "V2",
+                "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+              }
+            ],
+            "contributions": [
+              "Defines Children as biological children of Henry Vance and Eleanor Vance, specifically Sophia Vance."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "James Hartley",
+        "predicate": "trustee_of",
+        "target": "Vance Family Trust",
+        "decision": "supported",
+        "reason": "The trust deed explicitly names James Hartley as a trustee.",
+        "support": [
+          {
+            "source_id": "V2",
+            "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "V2",
+                "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+              }
+            ],
+            "contributions": [
+              "Names James Hartley as one of the Trustees of the trust."
+            ]
+          },
+          {
+            "members": [
+              {
+                "source_id": "V3",
+                "quote": "As we agreed, the trustees are you and myself."
+              }
+            ],
+            "contributions": [
+              "James Hartley confirms he is a trustee of the Vance Family Trust."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Oliver Vance",
+        "predicate": "beneficiary_of",
+        "target": "Vance Family Trust",
+        "decision": "supported",
+        "reason": "The deed and confirmation define and establish Oliver Vance as a beneficiary following the Settlor's lifetime.",
+        "support": [
+          {
+            "source_id": "V3",
+            "quote": "The beneficiaries are you for life, and upon your passing, the trust assets will pass to Oliver and Sophia."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "V3",
+                "quote": "The beneficiaries are you for life, and upon your passing, the trust assets will pass to Oliver and Sophia."
+              }
+            ],
+            "contributions": [
+              "Expressly names Oliver as a beneficiary to whom trust assets pass."
+            ]
+          },
+          {
+            "members": [
+              {
+                "source_id": "V2",
+                "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+              },
+              {
+                "source_id": "V2",
+                "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+              }
+            ],
+            "contributions": [
+              "Defines Children to include Oliver Vance.",
+              "Designates the Children as Beneficiaries after the Settlor's lifetime."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Oliver Vance",
+        "predicate": "sibling_of",
+        "target": "Sophia Vance",
+        "decision": "supported",
+        "reason": "Recital B and letter explicitly record Oliver Vance and Sophia Vance as siblings.",
+        "support": [
+          {
+            "source_id": "V2",
+            "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "V2",
+                "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+              }
+            ],
+            "contributions": [
+              "States explicitly that Oliver Vance and Sophia Vance are siblings."
+            ]
+          },
+          {
+            "members": [
+              {
+                "source_id": "V3",
+                "quote": "Please remember that Oliver and Sophia, as your two children and siblings, are the primary beneficiaries of this arrangement."
+              }
+            ],
+            "contributions": [
+              "Identifies Oliver and Sophia as siblings."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Sophia Vance",
+        "predicate": "beneficiary_of",
+        "target": "Vance Family Trust",
+        "decision": "supported",
+        "reason": "The deed and confirmation define and establish Sophia Vance as a beneficiary following the Settlor's lifetime.",
+        "support": [
+          {
+            "source_id": "V3",
+            "quote": "The beneficiaries are you for life, and upon your passing, the trust assets will pass to Oliver and Sophia."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "V3",
+                "quote": "The beneficiaries are you for life, and upon your passing, the trust assets will pass to Oliver and Sophia."
+              }
+            ],
+            "contributions": [
+              "Expressly names Sophia as a beneficiary to whom trust assets pass."
+            ]
+          },
+          {
+            "members": [
+              {
+                "source_id": "V2",
+                "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+              },
+              {
+                "source_id": "V2",
+                "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+              }
+            ],
+            "contributions": [
+              "Defines Children to include Sophia Vance.",
+              "Designates the Children as Beneficiaries after the Settlor's lifetime."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      }
+    ],
+    "inspected_sources": [
+      "V1",
+      "V2",
+      "V3"
+    ],
+    "limitations": [
+      "Analysis is strictly confined to the body text of the three frozen sources V1, V2, and V3 prior to cutoff 2023-04-30.",
+      "No external or unstated legal inferences outside explicit document evidence were applied."
+    ]
+  },
+  "graph_edges": [
+    [
+      "Eleanor Vance",
+      "beneficiary_of",
+      "Vance Family Trust"
+    ],
+    [
+      "Eleanor Vance",
+      "parent_of",
+      "Oliver Vance"
+    ],
+    [
+      "Eleanor Vance",
+      "parent_of",
+      "Sophia Vance"
+    ],
+    [
+      "Eleanor Vance",
+      "settlor_of",
+      "Vance Family Trust"
+    ],
+    [
+      "Eleanor Vance",
+      "trustee_of",
+      "Vance Family Trust"
+    ],
+    [
+      "Henry Vance",
+      "parent_of",
+      "Oliver Vance"
+    ],
+    [
+      "Henry Vance",
+      "parent_of",
+      "Sophia Vance"
+    ],
+    [
+      "James Hartley",
+      "trustee_of",
+      "Vance Family Trust"
+    ],
+    [
+      "Oliver Vance",
+      "beneficiary_of",
+      "Vance Family Trust"
+    ],
+    [
+      "Oliver Vance",
+      "sibling_of",
+      "Sophia Vance"
+    ],
+    [
+      "Sophia Vance",
+      "beneficiary_of",
+      "Vance Family Trust"
+    ]
+  ],
+  "proofs": [
+    {
+      "edge": [
+        "Eleanor Vance",
+        "beneficiary_of",
+        "Vance Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "V2",
+              "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+            }
+          ],
+          "contributions": [
+            "Defines the Settlor (Eleanor Vance) as a Beneficiary during her lifetime under the deed."
+          ]
+        },
+        {
+          "members": [
+            {
+              "source_id": "V3",
+              "quote": "The beneficiaries are you for life"
+            }
+          ],
+          "contributions": [
+            "Confirms Eleanor Vance is a beneficiary for life under the Vance Family Trust."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Eleanor Vance",
+        "parent_of",
+        "Oliver Vance"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "V1",
+              "quote": "We have two children together: Oliver, born in 1995, and Sophia, born in 1998."
+            }
+          ],
+          "contributions": [
+            "Eleanor Vance states she had Oliver together with Henry."
+          ]
+        },
+        {
+          "members": [
+            {
+              "source_id": "V2",
+              "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+            }
+          ],
+          "contributions": [
+            "Recital B explicitly establishes Oliver Vance as a biological child of Eleanor Vance (the Settlor)."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Eleanor Vance",
+        "parent_of",
+        "Sophia Vance"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "V1",
+              "quote": "We have two children together: Oliver, born in 1995, and Sophia, born in 1998."
+            }
+          ],
+          "contributions": [
+            "Eleanor Vance identifies Sophia as one of her two children."
+          ]
+        },
+        {
+          "members": [
+            {
+              "source_id": "V2",
+              "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+            }
+          ],
+          "contributions": [
+            "Deed establishes Sophia Vance as a biological child of Eleanor Vance."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Eleanor Vance",
+        "settlor_of",
+        "Vance Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "V2",
+              "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+            }
+          ],
+          "contributions": [
+            "The Vance Family Trust deed identifies Eleanor Vance as the Settlor."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Eleanor Vance",
+        "trustee_of",
+        "Vance Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "V2",
+              "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+            }
+          ],
+          "contributions": [
+            "Directly identifies Eleanor Vance as one of the Trustees."
+          ]
+        },
+        {
+          "members": [
+            {
+              "source_id": "V3",
+              "quote": "As we agreed, the trustees are you and myself."
+            }
+          ],
+          "contributions": [
+            "Confirms Eleanor Vance is a trustee alongside James Hartley."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Henry Vance",
+        "parent_of",
+        "Oliver Vance"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "V2",
+              "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+            }
+          ],
+          "contributions": [
+            "States directly that Henry Vance had biological child Oliver Vance."
+          ]
+        },
+        {
+          "members": [
+            {
+              "source_id": "V2",
+              "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+            }
+          ],
+          "contributions": [
+            "Defines Children as biological children of Henry Vance and Eleanor Vance, specifically Oliver Vance."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Henry Vance",
+        "parent_of",
+        "Sophia Vance"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "V2",
+              "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+            }
+          ],
+          "contributions": [
+            "States directly that Henry Vance had biological child Sophia Vance."
+          ]
+        },
+        {
+          "members": [
+            {
+              "source_id": "V2",
+              "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+            }
+          ],
+          "contributions": [
+            "Defines Children as biological children of Henry Vance and Eleanor Vance, specifically Sophia Vance."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "James Hartley",
+        "trustee_of",
+        "Vance Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "V2",
+              "quote": "This Trust Deed is made on 10 April 2023 by Eleanor Vance (the Settlor) and Eleanor Vance and James Hartley (the Trustees)."
+            }
+          ],
+          "contributions": [
+            "Names James Hartley as one of the Trustees of the trust."
+          ]
+        },
+        {
+          "members": [
+            {
+              "source_id": "V3",
+              "quote": "As we agreed, the trustees are you and myself."
+            }
+          ],
+          "contributions": [
+            "James Hartley confirms he is a trustee of the Vance Family Trust."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Oliver Vance",
+        "beneficiary_of",
+        "Vance Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "V3",
+              "quote": "The beneficiaries are you for life, and upon your passing, the trust assets will pass to Oliver and Sophia."
+            }
+          ],
+          "contributions": [
+            "Expressly names Oliver as a beneficiary to whom trust assets pass."
+          ]
+        },
+        {
+          "members": [
+            {
+              "source_id": "V2",
+              "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+            },
+            {
+              "source_id": "V2",
+              "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+            }
+          ],
+          "contributions": [
+            "Defines Children to include Oliver Vance.",
+            "Designates the Children as Beneficiaries after the Settlor's lifetime."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Oliver Vance",
+        "sibling_of",
+        "Sophia Vance"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "V2",
+              "quote": "The Settlor and Henry Vance had two biological children, Oliver Vance and Sophia Vance, who are siblings."
+            }
+          ],
+          "contributions": [
+            "States explicitly that Oliver Vance and Sophia Vance are siblings."
+          ]
+        },
+        {
+          "members": [
+            {
+              "source_id": "V3",
+              "quote": "Please remember that Oliver and Sophia, as your two children and siblings, are the primary beneficiaries of this arrangement."
+            }
+          ],
+          "contributions": [
+            "Identifies Oliver and Sophia as siblings."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Sophia Vance",
+        "beneficiary_of",
+        "Vance Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "V3",
+              "quote": "The beneficiaries are you for life, and upon your passing, the trust assets will pass to Oliver and Sophia."
+            }
+          ],
+          "contributions": [
+            "Expressly names Sophia as a beneficiary to whom trust assets pass."
+          ]
+        },
+        {
+          "members": [
+            {
+              "source_id": "V2",
+              "quote": "'Children' means the biological children of Eleanor Vance and Henry Vance, specifically Oliver Vance and Sophia Vance."
+            },
+            {
+              "source_id": "V2",
+              "quote": "'Beneficiaries' means the Settlor during her lifetime, and thereafter the Children in equal shares."
+            }
+          ],
+          "contributions": [
+            "Defines Children to include Sophia Vance.",
+            "Designates the Children as Beneficiaries after the Settlor's lifetime."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    }
+  ]
+}

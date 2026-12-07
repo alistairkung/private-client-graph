@@ -1,0 +1,2241 @@
+{
+  "sources": [
+    {
+      "id": "S1",
+      "title": "Last Will and Testament of Margaret Harrington",
+      "text": "I, Margaret Harrington, of sound mind, do hereby declare this to be my last will and testament. I appoint my husband, Arthur Harrington, as executor of this will and primary beneficiary of my entire estate. Should my husband, Arthur Harrington, predecease me, then my estate shall pass equally to my children, Emily Harrington and Oliver Harrington. I have two children: Emily Harrington and Oliver Harrington."
+    },
+    {
+      "id": "S3",
+      "title": "File Note: Initial Meeting with Arthur Harrington (2 Feb 2021)",
+      "text": "I, Charles Wentworth, attended upon Arthur Harrington this day for the purpose of taking initial instructions regarding his estate planning needs. Mr Harrington is recently widowed, his wife Margaret having passed away in November of 2020. He presented me with a copy of Margaret's last will and testament, which I have read and placed on file. Under that will, Mr Harrington is named executor and primary beneficiary, with the residuary estate passing to the children, Emily (born 1975) and Oliver (born 1978), should Mr Harrington predecease his wife. Mr Harrington informs me that he wishes to establish a trust for the benefit of himself and the two children. He is keen to ensure that the assets are managed in a way that provides for him during his lifetime and then for the children after his death, and to avoid the delays and publicity of probate. I explained the difference between a will trust and an inter vivos trust, and the respective tax implications. Mr Harrington indicated a preference for a discretionary trust structure. I advised that I would prepare a memorandum setting out the options in more detail, and that we would meet again after he has had time to consider the matter. He asked that I begin drafting a new will for him, incorporating a testamentary trust for the children's shares, with himself as life tenant, and to include appropriate survivorship clauses given Margaret's recent death. I noted his instructions carefully. He said he would bring in a schedule of his assets and liabilities at our next meeting."
+    },
+    {
+      "id": "S2",
+      "title": "Harrington Family Trust Deed",
+      "text": "This Trust Deed is made the 15th day of June 2021 BETWEEN Arthur Harrington of [Address], Widower, (hereinafter called 'the Settlor') of the first part, AND Arthur Harrington and Charles Wentworth of [Address] (hereinafter called 'the Trustees') of the second part.\n\nWHEREAS:\nA. The Settlor is desirous of making provision for his family following the death of his wife, Margaret Harrington, and wishes to establish a discretionary trust for the benefit of himself and his children.\nB. The Trustees have agreed to act as trustees of this settlement.\n\nNOW THIS DEED WITNESSETH as follows:\n\n1. DEFINITIONS\nIn this Deed, unless the context otherwise requires:\n'The Trust Fund' means the property specified in the First Schedule hereto and any property added thereto pursuant to clause 5;\n'The Trustees' means Arthur Harrington and Charles Wentworth or other the trustee or trustees for the time being;\n'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;\n'The Vesting Day' means the date falling 80 years from the date of this Deed or such earlier date as the Trustees may appoint.\n\n2. TRUST POWERS\nThe Trustees shall hold the Trust Fund and the income thereof upon trust to pay or apply the whole or such part thereof as they think fit to or for the benefit of all or any one or more of the Beneficiaries in such shares and proportions and in such manner as the Trustees in their absolute discretion think fit.\n\n3. ADDITION OF BENEFICIARIES\nThe Trustees may at any time by deed add any person or class of persons to the class of Beneficiaries provided that no addition shall be made which would cause the Settlor to be treated as having an interest in the Trust Fund for the purposes of the Inheritance Tax Act 1984.\n\n4. TRUSTEES' POWERS\nThe Trustees shall have all the powers conferred on trustees by the Trustee Act 2000 and all other powers conferred by law.\n\n5. ADDITIONS TO TRUST FUND\nThe Trustees may accept any further property as an addition to the Trust Fund from any person.\n\n6. APPOINTMENT AND RETIREMENT OF TRUSTEES\n(a) There shall be at all times at least two Trustees. (b) The power of appointing new trustees shall be vested in the Settlor during his lifetime and after his death in the continuing Trustees. (c) Any Trustee may retire by deed at any time.\n\n7. PROFESSIONAL TRUSTEE CHARGES\nAny Trustee being a solicitor or other person engaged in any profession or business shall be entitled to charge and be paid all professional and other charges for business transacted and acts done by him or his firm in connection with the trusts hereof.\n\n8. INDEMNITY\nThe Trustees shall be indemnified out of the Trust Fund against all liabilities incurred by them in the execution of their duties.\n\nIN WITNESS whereof the parties have hereunto set their hands the day and year first before written.\n\nSIGNED by the said ARTHUR HARRINGTON as Settlor in the presence of:\nSignature: ________________________\nName: _____________________________\nAddress: ___________________________\nOccupation: ________________________\n\nSIGNED by the said ARTHUR HARRINGTON and CHARLES WENTWORTH as Trustees in the presence of:\nSignature: ________________________\nName: _____________________________\nAddress: ___________________________\nOccupation: ________________________"
+    }
+  ],
+  "cutoff": "2024-03-31",
+  "votes": [
+    {
+      "edge": [
+        "Arthur Harrington",
+        "beneficiary_of",
+        "Harrington Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Arthur Harrington",
+        "parent_of",
+        "Emily Harrington"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Arthur Harrington",
+        "parent_of",
+        "Oliver Harrington"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Arthur Harrington",
+        "settlor_of",
+        "Harrington Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Arthur Harrington",
+        "spouse_of",
+        "Margaret Harrington"
+      ],
+      "counts": {
+        "support": 3,
+        "reject": 2,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Arthur Harrington",
+        "trustee_of",
+        "Harrington Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Charles Wentworth",
+        "trustee_of",
+        "Harrington Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Emily Harrington",
+        "beneficiary_of",
+        "Harrington Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Emily Harrington",
+        "sibling_of",
+        "Oliver Harrington"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Margaret Harrington",
+        "parent_of",
+        "Emily Harrington"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Margaret Harrington",
+        "parent_of",
+        "Oliver Harrington"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Oliver Harrington",
+        "beneficiary_of",
+        "Harrington Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    }
+  ],
+  "reviews": {
+    "r1": {
+      "relationships": [
+        {
+          "source": "Margaret Harrington",
+          "predicate": "parent_of",
+          "target": "Emily Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At and before Margaret's death (November 2020)",
+          "reason": "Margaret's will states she has two children, naming Emily and Oliver, and the file note identifies them as children of Arthur and Margaret.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I have two children: Emily Harrington and Oliver Harrington."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "the children, Emily (born 1975) and Oliver (born 1978)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Margaret Harrington",
+          "predicate": "parent_of",
+          "target": "Oliver Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At and before Margaret's death (November 2020)",
+          "reason": "Margaret's will states she has two children, naming Oliver and Emily, and the file note confirms the same children.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I have two children: Emily Harrington and Oliver Harrington."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "the children, Emily (born 1975) and Oliver (born 1978)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "parent_of",
+          "target": "Emily Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At and before cutoff (2024-03-31)",
+          "reason": "File note identifies Emily as a child of Arthur and Margaret Harrington. Trust deed names Emily (born 1975) as a beneficiary under a trust settled by Arthur for his family.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "the children, Emily (born 1975) and Oliver (born 1978)"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "Emily Harrington"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "parent_of",
+          "target": "Oliver Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At and before cutoff (2024-03-31)",
+          "reason": "File note identifies Oliver as a child of Arthur and Margaret. Trust deed names Oliver (born 1978) as a beneficiary under Arthur's trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "the children, Emily (born 1975) and Oliver (born 1978)"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "Oliver Harrington"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Emily Harrington",
+          "predicate": "sibling_of",
+          "target": "Oliver Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At and before cutoff (2024-03-31)",
+          "reason": "Both are identified as children of Margaret and Arthur Harrington in S1 and S3. Symmetric sibling relationship.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I have two children: Emily Harrington and Oliver Harrington."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "the children, Emily (born 1975) and Oliver (born 1978)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "settlor_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 15 June 2021 to cutoff (2024-03-31)",
+          "reason": "Trust deed dated 15 June 2021 identifies Arthur Harrington as the Settlor.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "SIGNED by the said ARTHUR HARRINGTON as Settlor in the presence of:"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "trustee_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 15 June 2021 to cutoff (2024-03-31)",
+          "reason": "Trust deed names Arthur Harrington (along with Charles Wentworth) as a Trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "'The Trustees' means Arthur Harrington and Charles Wentworth or other the trustee or trustees for the time being;"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Wentworth",
+          "predicate": "trustee_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 15 June 2021 to cutoff (2024-03-31)",
+          "reason": "Trust deed names Charles Wentworth (along with Arthur Harrington) as a Trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "'The Trustees' means Arthur Harrington and Charles Wentworth or other the trustee or trustees for the time being;"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "beneficiary_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 15 June 2021 to cutoff (2024-03-31)",
+          "reason": "Trust deed defines Beneficiaries to include the Settlor (Arthur Harrington) during his lifetime.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Beneficiaries' means (i) the Settlor during his lifetime"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Emily Harrington",
+          "predicate": "beneficiary_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 15 June 2021 to cutoff (2024-03-31)",
+          "reason": "Trust deed explicitly names Emily Harrington as a Beneficiary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "Emily Harrington"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Oliver Harrington",
+          "predicate": "beneficiary_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 15 June 2021 to cutoff (2024-03-31)",
+          "reason": "Trust deed explicitly names Oliver Harrington as a Beneficiary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "Oliver Harrington"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "spouse_of",
+          "target": "Margaret Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Ended before cutoff (Margaret died November 2020)",
+          "reason": "Margaret's will names Arthur as husband and file note confirms Margaret's death. Symmetric with Margaret/Arthur spouse relationship.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I appoint my husband, Arthur Harrington"
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "his wife Margaret having passed away in November of 2020"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    },
+    "r2": {
+      "relationships": [
+        {
+          "source": "Arthur Harrington",
+          "predicate": "spouse_of",
+          "target": "Margaret Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Subsisting until Margaret's death in November 2020, which is before the cutoff.",
+          "reason": "S1 identifies Margaret as the wife of Arthur Harrington. S3 confirms they were married and Margaret died in November 2020.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I appoint my husband, Arthur Harrington, as executor"
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Mr Harrington is recently widowed, his wife Margaret having passed away in November of 2020."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Margaret Harrington",
+          "predicate": "parent_of",
+          "target": "Emily Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At least before Margaret's death (Nov 2020). No evidence of change by cutoff.",
+          "reason": "S1 states Margaret has two children: Emily and Oliver. S3 identifies Emily as Margaret's child (born 1975).",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I have two children: Emily Harrington and Oliver Harrington."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "the children, Emily (born 1975) and Oliver (born 1978)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Margaret Harrington",
+          "predicate": "parent_of",
+          "target": "Oliver Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At least before Margaret's death (Nov 2020). No evidence of change by cutoff.",
+          "reason": "S1 states Margaret has two children: Emily and Oliver. S3 identifies Oliver as Margaret's child (born 1978).",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I have two children: Emily Harrington and Oliver Harrington."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "the children, Emily (born 1975) and Oliver (born 1978)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Emily Harrington",
+          "predicate": "sibling_of",
+          "target": "Oliver Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At least before Margaret's death (Nov 2020). No evidence of change by cutoff.",
+          "reason": "S1 identifies them as children of Margaret, making them siblings. S3 confirms both are children of Margaret.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I have two children: Emily Harrington and Oliver Harrington."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "the children, Emily (born 1975) and Oliver (born 1978)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "parent_of",
+          "target": "Emily Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At least before Margaret's death (Nov 2020) and continuing. No evidence of change by cutoff.",
+          "reason": "S1 identifies Emily as child of Margaret and Arthur as Margaret's husband, implying Emily is also Arthur's child. S3 refers to 'the children' in context of Arthur's estate planning, implying they are his children.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "Should my husband, Arthur Harrington, predecease me, then my estate shall pass equally to my children, Emily Harrington and Oliver Harrington."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "He is keen to ensure that the assets are managed in a way that provides for him during his lifetime and then for the children after his death"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "parent_of",
+          "target": "Oliver Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At least before Margaret's death (Nov 2020) and continuing. No evidence of change by cutoff.",
+          "reason": "S1 identifies Oliver as child of Margaret and Arthur as Margaret's husband, implying Oliver is also Arthur's child. S3 refers to 'the children' in context of Arthur's estate planning, implying they are his children.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "Should my husband, Arthur Harrington, predecease me, then my estate shall pass equally to my children, Emily Harrington and Oliver Harrington."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "He is keen to ensure that the assets are managed in a way that provides for him during his lifetime and then for the children after his death"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "settlor_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From the date of the Trust Deed (15 June 2021) and ongoing at cutoff.",
+          "reason": "S2 explicitly identifies Arthur Harrington as the Settlor of the Harrington Family Trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "SIGNED by the said ARTHUR HARRINGTON as Settlor in the presence of:"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "trustee_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From the date of the Trust Deed (15 June 2021) and ongoing at cutoff.",
+          "reason": "S2 lists Arthur Harrington as one of the two trustees of the Harrington Family Trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "SIGNED by the said ARTHUR HARRINGTON and CHARLES WENTWORTH as Trustees in the presence of:"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Wentworth",
+          "predicate": "trustee_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From the date of the Trust Deed (15 June 2021) and ongoing at cutoff.",
+          "reason": "S2 lists Charles Wentworth as one of the two trustees of the Harrington Family Trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "SIGNED by the said ARTHUR HARRINGTON and CHARLES WENTWORTH as Trustees in the presence of:"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "beneficiary_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From the date of the Trust Deed (15 June 2021) and ongoing at cutoff.",
+          "reason": "S2 defines Beneficiaries to include the Settlor (Arthur Harrington) during his lifetime. S3 also indicates the trust is to provide for him.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington"
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "He is keen to ensure that the assets are managed in a way that provides for him during his lifetime and then for the children after his death"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Emily Harrington",
+          "predicate": "beneficiary_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From the date of the Trust Deed (15 June 2021) and ongoing at cutoff.",
+          "reason": "S2 lists Emily Harrington as a beneficiary of the Harrington Family Trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Oliver Harrington",
+          "predicate": "beneficiary_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From the date of the Trust Deed (15 June 2021) and ongoing at cutoff.",
+          "reason": "S2 lists Oliver Harrington as a beneficiary of the Harrington Family Trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    },
+    "r3": {
+      "relationships": [
+        {
+          "source": "Margaret Harrington",
+          "predicate": "parent_of",
+          "target": "Emily Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Parentage established before the cutoff.",
+          "reason": "Margaret identifies Emily as her child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I have two children: Emily Harrington and Oliver Harrington."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Margaret Harrington",
+          "predicate": "parent_of",
+          "target": "Oliver Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Parentage established before the cutoff.",
+          "reason": "Margaret identifies Oliver as her child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I have two children: Emily Harrington and Oliver Harrington."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "parent_of",
+          "target": "Emily Harrington",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Parentage indicated before the cutoff.",
+          "reason": "The deed describes provision for Arthur and his children and names Emily and Oliver as beneficiaries.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is desirous of making provision for his family following the death of his wife, Margaret Harrington, and wishes to establish a discretionary trust for the benefit of himself and his children."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Mr Harrington informs me that he wishes to establish a trust for the benefit of himself and the two children."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "parent_of",
+          "target": "Oliver Harrington",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Parentage indicated before the cutoff.",
+          "reason": "The deed describes provision for Arthur and his children and names Emily and Oliver as beneficiaries.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is desirous of making provision for his family following the death of his wife, Margaret Harrington, and wishes to establish a discretionary trust for the benefit of himself and his children."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Mr Harrington informs me that he wishes to establish a trust for the benefit of himself and the two children."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Emily Harrington",
+          "predicate": "sibling_of",
+          "target": "Oliver Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Sibling relationship established before the cutoff.",
+          "reason": "Margaret identifies both as her children.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I have two children: Emily Harrington and Oliver Harrington."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "spouse_of",
+          "target": "Margaret Harrington",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "Not spouses at the cutoff.",
+          "reason": "They were married, but Margaret died in November 2020, ending the marriage.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I appoint my husband, Arthur Harrington, as executor of this will and primary beneficiary of my entire estate."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Mr Harrington is recently widowed, his wife Margaret having passed away in November of 2020."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "settlor_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Identified as settlor in the deed dated 15 June 2021; no later change is documented.",
+          "reason": "The deed names Arthur as settlor. The supplied text does not verify completed execution or include the property schedule.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "This Trust Deed is made the 15th day of June 2021 BETWEEN Arthur Harrington of [Address], Widower, (hereinafter called 'the Settlor') of the first part, AND Arthur Harrington and Charles Wentworth of [Address] (hereinafter called 'the Trustees') of the second part."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "trustee_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Named trustee in the deed dated 15 June 2021; no retirement or replacement is documented.",
+          "reason": "The deed names Arthur as a trustee, subject to the execution uncertainty in the supplied text.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "This Trust Deed is made the 15th day of June 2021 BETWEEN Arthur Harrington of [Address], Widower, (hereinafter called 'the Settlor') of the first part, AND Arthur Harrington and Charles Wentworth of [Address] (hereinafter called 'the Trustees') of the second part."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Wentworth",
+          "predicate": "trustee_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Named trustee in the deed dated 15 June 2021; no retirement or replacement is documented.",
+          "reason": "The deed names Charles as a trustee, subject to the execution uncertainty in the supplied text.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "This Trust Deed is made the 15th day of June 2021 BETWEEN Arthur Harrington of [Address], Widower, (hereinafter called 'the Settlor') of the first part, AND Arthur Harrington and Charles Wentworth of [Address] (hereinafter called 'the Trustees') of the second part."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "beneficiary_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Named as a lifetime beneficiary in the deed dated 15 June 2021; no later change is documented.",
+          "reason": "The deed identifies Arthur as settlor and includes the settlor during his lifetime in the beneficiary class, subject to the execution uncertainty.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "This Trust Deed is made the 15th day of June 2021 BETWEEN Arthur Harrington of [Address], Widower, (hereinafter called 'the Settlor') of the first part, AND Arthur Harrington and Charles Wentworth of [Address] (hereinafter called 'the Trustees') of the second part."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Emily Harrington",
+          "predicate": "beneficiary_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Named beneficiary in the deed dated 15 June 2021; no later change is documented.",
+          "reason": "The deed includes Emily in the discretionary beneficiary class, subject to the execution uncertainty.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Oliver Harrington",
+          "predicate": "beneficiary_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Named beneficiary in the deed dated 15 June 2021; no later change is documented.",
+          "reason": "The deed includes Oliver in the discretionary beneficiary class, subject to the execution uncertainty.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [
+        "The supplied trust deed text contains blank signature and witness fields and omits the First Schedule. It does not independently verify execution or the trust property."
+      ],
+      "contradictions": []
+    },
+    "r4": {
+      "relationships": [
+        {
+          "source": "Margaret Harrington",
+          "predicate": "parent_of",
+          "target": "Emily Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Parentage established before the cutoff.",
+          "reason": "Margaret identifies Emily as her child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I have two children: Emily Harrington and Oliver Harrington."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Margaret Harrington",
+          "predicate": "parent_of",
+          "target": "Oliver Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Parentage established before the cutoff.",
+          "reason": "Margaret identifies Oliver as her child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I have two children: Emily Harrington and Oliver Harrington."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "parent_of",
+          "target": "Emily Harrington",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Parentage inferred before the cutoff.",
+          "reason": "The deed refers to Arthur's children and names Emily and Oliver alongside him as beneficiaries.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is desirous of making provision for his family following the death of his wife, Margaret Harrington, and wishes to establish a discretionary trust for the benefit of himself and his children."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "parent_of",
+          "target": "Oliver Harrington",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Parentage inferred before the cutoff.",
+          "reason": "The deed refers to Arthur's children and names Emily and Oliver alongside him as beneficiaries.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is desirous of making provision for his family following the death of his wife, Margaret Harrington, and wishes to establish a discretionary trust for the benefit of himself and his children."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Emily Harrington",
+          "predicate": "sibling_of",
+          "target": "Oliver Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Sibling relationship established before the cutoff.",
+          "reason": "Margaret identifies both as her children.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I have two children: Emily Harrington and Oliver Harrington."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "spouse_of",
+          "target": "Margaret Harrington",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "Not spouses at the cutoff; Margaret died in November 2020.",
+          "reason": "The will records their marriage, but the later file note records Margaret's death and Arthur's widowhood.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I appoint my husband, Arthur Harrington, as executor of this will and primary beneficiary of my entire estate."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Mr Harrington is recently widowed, his wife Margaret having passed away in November of 2020."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "settlor_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Named as settlor in the deed dated 15 June 2021; no later change is documented.",
+          "reason": "The deed identifies Arthur as settlor, subject to the unresolved execution issue.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "This Trust Deed is made the 15th day of June 2021 BETWEEN Arthur Harrington of [Address], Widower, (hereinafter called 'the Settlor') of the first part, AND Arthur Harrington and Charles Wentworth of [Address] (hereinafter called 'the Trustees') of the second part."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "trustee_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Named as trustee in the deed dated 15 June 2021; no later change is documented.",
+          "reason": "The deed names Arthur as trustee, subject to the unresolved execution issue.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "This Trust Deed is made the 15th day of June 2021 BETWEEN Arthur Harrington of [Address], Widower, (hereinafter called 'the Settlor') of the first part, AND Arthur Harrington and Charles Wentworth of [Address] (hereinafter called 'the Trustees') of the second part."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Trustees have agreed to act as trustees of this settlement."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Wentworth",
+          "predicate": "trustee_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Named as trustee in the deed dated 15 June 2021; no later change is documented.",
+          "reason": "The deed names Charles as trustee, subject to the unresolved execution issue.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "This Trust Deed is made the 15th day of June 2021 BETWEEN Arthur Harrington of [Address], Widower, (hereinafter called 'the Settlor') of the first part, AND Arthur Harrington and Charles Wentworth of [Address] (hereinafter called 'the Trustees') of the second part."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Trustees have agreed to act as trustees of this settlement."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "beneficiary_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Named as a beneficiary during his lifetime in the 2021 deed; no later change is documented.",
+          "reason": "The deed includes the settlor during his lifetime, subject to the unresolved execution issue.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "This Trust Deed is made the 15th day of June 2021 BETWEEN Arthur Harrington of [Address], Widower, (hereinafter called 'the Settlor') of the first part, AND Arthur Harrington and Charles Wentworth of [Address] (hereinafter called 'the Trustees') of the second part."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Emily Harrington",
+          "predicate": "beneficiary_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Named as a beneficiary in the 2021 deed; no later change is documented.",
+          "reason": "The deed names Emily as a discretionary beneficiary, subject to the unresolved execution issue.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Trustees shall hold the Trust Fund and the income thereof upon trust to pay or apply the whole or such part thereof as they think fit to or for the benefit of all or any one or more of the Beneficiaries in such shares and proportions and in such manner as the Trustees in their absolute discretion think fit."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Oliver Harrington",
+          "predicate": "beneficiary_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "Named as a beneficiary in the 2021 deed; no later change is documented.",
+          "reason": "The deed names Oliver as a discretionary beneficiary, subject to the unresolved execution issue.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Trustees shall hold the Trust Fund and the income thereof upon trust to pay or apply the whole or such part thereof as they think fit to or for the benefit of all or any one or more of the Beneficiaries in such shares and proportions and in such manner as the Trustees in their absolute discretion think fit."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [
+        "The deed states that the parties signed it, but the reproduced signature fields are blank. Execution and the trust's effective establishment are not independently confirmed.",
+        "The sources do not document later trustee changes, beneficiary changes, termination, or Arthur's status at the cutoff."
+      ],
+      "contradictions": []
+    },
+    "r5": {
+      "relationships": [
+        {
+          "source": "Margaret Harrington",
+          "predicate": "parent_of",
+          "target": "Emily Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Margaret's will explicitly states she has two children: Emily Harrington and Oliver Harrington.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I have two children: Emily Harrington and Oliver Harrington."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Margaret Harrington",
+          "predicate": "parent_of",
+          "target": "Oliver Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Margaret's will explicitly states she has two children: Emily Harrington and Oliver Harrington.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I have two children: Emily Harrington and Oliver Harrington."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "parent_of",
+          "target": "Emily Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "File note confirms Arthur Harrington has two children: Emily (born 1975) and Oliver (born 1978). Trust deed identifies Arthur as settlor and Emily as beneficiary, consistent with parental relationship.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "the two children. He is keen to ensure that the assets are managed in a way that provides for him during his lifetime and then for the children after his death"
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Emily (born 1975) and Oliver (born 1978)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "parent_of",
+          "target": "Oliver Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "File note confirms Arthur Harrington has two children: Emily (born 1975) and Oliver (born 1978). Trust deed identifies Arthur as settlor and Oliver as beneficiary, consistent with parental relationship.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "the two children. He is keen to ensure that the assets are managed in a way that provides for him during his lifetime and then for the children after his death"
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Emily (born 1975) and Oliver (born 1978)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Emily Harrington",
+          "predicate": "sibling_of",
+          "target": "Oliver Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Both Margaret's will and Arthur's file note identify Emily and Oliver as siblings, children of the same parents.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I have two children: Emily Harrington and Oliver Harrington."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "Under that will, Mr Harrington is named executor and primary beneficiary, with the residuary estate passing to the children, Emily (born 1975) and Oliver (born 1978), should Mr Harrington predecease his wife."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "spouse_of",
+          "target": "Margaret Harrington",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Margaret deceased November 2020, prior to cutoff",
+          "reason": "Margaret's will names Arthur as her husband. File note confirms Margaret passed away in November 2020 and Arthur is now widowed.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "I appoint my husband, Arthur Harrington, as executor of this will and primary beneficiary of my entire estate."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "Mr Harrington is recently widowed, his wife Margaret having passed away in November of 2020."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "settlor_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust established 15 June 2021, before cutoff",
+          "reason": "Trust deed dated 15 June 2021 names Arthur Harrington as the Settlor who established the discretionary trust for his family.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "BETWEEN Arthur Harrington of [Address], Widower, (hereinafter called 'the Settlor') of the first part"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "trustee_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust established 15 June 2021, before cutoff",
+          "reason": "Trust deed dated 15 June 2021 names Arthur Harrington as one of two Trustees.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "AND Arthur Harrington and Charles Wentworth of [Address] (hereinafter called 'the Trustees') of the second part."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Charles Wentworth",
+          "predicate": "trustee_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust established 15 June 2021, before cutoff",
+          "reason": "Trust deed dated 15 June 2021 names Charles Wentworth as one of two Trustees.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "AND Arthur Harrington and Charles Wentworth of [Address] (hereinafter called 'the Trustees') of the second part."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Emily Harrington",
+          "predicate": "beneficiary_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust established 15 June 2021, before cutoff",
+          "reason": "Trust deed dated 15 June 2021 explicitly lists Emily Harrington as one of the named Beneficiaries of the discretionary trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Oliver Harrington",
+          "predicate": "beneficiary_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust established 15 June 2021, before cutoff",
+          "reason": "Trust deed dated 15 June 2021 explicitly lists Oliver Harrington as one of the named Beneficiaries of the discretionary trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Arthur Harrington",
+          "predicate": "beneficiary_of",
+          "target": "Harrington Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust established 15 June 2021, before cutoff",
+          "reason": "Trust deed dated 15 June 2021 names Arthur Harrington as the Settlor but also as first named Beneficiary during his lifetime.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    }
+  },
+  "adjudication": {
+    "rulings": [
+      {
+        "source": "Arthur Harrington",
+        "predicate": "beneficiary_of",
+        "target": "Harrington Family Trust",
+        "decision": "supported",
+        "reason": "Arthur Harrington is defined as the Settlor and expressly designated as a Beneficiary during his lifetime under the Harrington Family Trust Deed.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "This Trust Deed is made the 15th day of June 2021 BETWEEN Arthur Harrington of [Address], Widower, (hereinafter called 'the Settlor') of the first part, AND Arthur Harrington and Charles Wentworth of [Address] (hereinafter called 'the Trustees') of the second part."
+          },
+          {
+            "source_id": "S2",
+            "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "This Trust Deed is made the 15th day of June 2021 BETWEEN Arthur Harrington of [Address], Widower, (hereinafter called 'the Settlor') of the first part, AND Arthur Harrington and Charles Wentworth of [Address] (hereinafter called 'the Trustees') of the second part."
+              },
+              {
+                "source_id": "S2",
+                "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+              }
+            ],
+            "contributions": [
+              "Identifies Arthur Harrington as the Settlor",
+              "Defines Beneficiaries to include the Settlor during his lifetime"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Arthur Harrington",
+        "predicate": "parent_of",
+        "target": "Emily Harrington",
+        "decision": "supported",
+        "reason": "The Trust Deed recites Arthur Harrington's intention to establish a trust for himself and his children, and subsequently defines the beneficiaries as the Settlor, Emily Harrington, and Oliver Harrington.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "The Settlor is desirous of making provision for his family following the death of his wife, Margaret Harrington, and wishes to establish a discretionary trust for the benefit of himself and his children."
+          },
+          {
+            "source_id": "S2",
+            "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "The Settlor is desirous of making provision for his family following the death of his wife, Margaret Harrington, and wishes to establish a discretionary trust for the benefit of himself and his children."
+              },
+              {
+                "source_id": "S2",
+                "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+              }
+            ],
+            "contributions": [
+              "States the trust is established for the Settlor (Arthur Harrington) and his children",
+              "Names the specific beneficiaries as Emily Harrington and Oliver Harrington"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Arthur Harrington",
+        "predicate": "parent_of",
+        "target": "Oliver Harrington",
+        "decision": "supported",
+        "reason": "The Trust Deed recites Arthur Harrington's intention to provide for his children, identifying the beneficiaries as Emily Harrington and Oliver Harrington.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "The Settlor is desirous of making provision for his family following the death of his wife, Margaret Harrington, and wishes to establish a discretionary trust for the benefit of himself and his children."
+          },
+          {
+            "source_id": "S2",
+            "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "The Settlor is desirous of making provision for his family following the death of his wife, Margaret Harrington, and wishes to establish a discretionary trust for the benefit of himself and his children."
+              },
+              {
+                "source_id": "S2",
+                "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+              }
+            ],
+            "contributions": [
+              "States the trust is established for the Settlor and his children",
+              "Names the beneficiaries, which includes Oliver Harrington"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Arthur Harrington",
+        "predicate": "settlor_of",
+        "target": "Harrington Family Trust",
+        "decision": "supported",
+        "reason": "Arthur Harrington is expressly designated as the Settlor in the Harrington Family Trust Deed.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "This Trust Deed is made the 15th day of June 2021 BETWEEN Arthur Harrington of [Address], Widower, (hereinafter called 'the Settlor') of the first part, AND Arthur Harrington and Charles Wentworth of [Address] (hereinafter called 'the Trustees') of the second part."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "This Trust Deed is made the 15th day of June 2021 BETWEEN Arthur Harrington of [Address], Widower, (hereinafter called 'the Settlor') of the first part, AND Arthur Harrington and Charles Wentworth of [Address] (hereinafter called 'the Trustees') of the second part."
+              }
+            ],
+            "contributions": [
+              "Identifies Arthur Harrington as the Settlor of the trust deed"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Arthur Harrington",
+        "predicate": "spouse_of",
+        "target": "Margaret Harrington",
+        "decision": "supported",
+        "reason": "Margaret Harrington's will confirms Arthur Harrington as her husband.",
+        "support": [
+          {
+            "source_id": "S1",
+            "quote": "I appoint my husband, Arthur Harrington, as executor of this will and primary beneficiary of my entire estate."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S1",
+                "quote": "I appoint my husband, Arthur Harrington, as executor of this will and primary beneficiary of my entire estate."
+              }
+            ],
+            "contributions": [
+              "Identifies Arthur Harrington as her husband"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Arthur Harrington",
+        "predicate": "trustee_of",
+        "target": "Harrington Family Trust",
+        "decision": "supported",
+        "reason": "Arthur Harrington is designated as one of the Trustees in the Trust Deed.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "'The Trustees' means Arthur Harrington and Charles Wentworth or other the trustee or trustees for the time being;"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "'The Trustees' means Arthur Harrington and Charles Wentworth or other the trustee or trustees for the time being;"
+              }
+            ],
+            "contributions": [
+              "Explicitly defines The Trustees as Arthur Harrington and Charles Wentworth"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Charles Wentworth",
+        "predicate": "trustee_of",
+        "target": "Harrington Family Trust",
+        "decision": "supported",
+        "reason": "Charles Wentworth is designated as one of the Trustees in the Trust Deed.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "'The Trustees' means Arthur Harrington and Charles Wentworth or other the trustee or trustees for the time being;"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "'The Trustees' means Arthur Harrington and Charles Wentworth or other the trustee or trustees for the time being;"
+              }
+            ],
+            "contributions": [
+              "Explicitly defines The Trustees as Arthur Harrington and Charles Wentworth"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Emily Harrington",
+        "predicate": "beneficiary_of",
+        "target": "Harrington Family Trust",
+        "decision": "supported",
+        "reason": "Emily Harrington is explicitly named as a Beneficiary in clause 1 of the Harrington Family Trust Deed.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+              }
+            ],
+            "contributions": [
+              "Explicitly lists Emily Harrington as a Beneficiary of the trust"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Emily Harrington",
+        "predicate": "sibling_of",
+        "target": "Oliver Harrington",
+        "decision": "supported",
+        "reason": "Margaret Harrington declares that Emily Harrington and Oliver Harrington are her two children, making them siblings.",
+        "support": [
+          {
+            "source_id": "S1",
+            "quote": "I have two children: Emily Harrington and Oliver Harrington."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S1",
+                "quote": "I have two children: Emily Harrington and Oliver Harrington."
+              }
+            ],
+            "contributions": [
+              "Confirms both individuals share the same mother, establishing sibling relationship"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Margaret Harrington",
+        "predicate": "parent_of",
+        "target": "Emily Harrington",
+        "decision": "supported",
+        "reason": "Margaret Harrington directly states that Emily Harrington is her child in her last will and testament.",
+        "support": [
+          {
+            "source_id": "S1",
+            "quote": "I have two children: Emily Harrington and Oliver Harrington."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S1",
+                "quote": "I have two children: Emily Harrington and Oliver Harrington."
+              }
+            ],
+            "contributions": [
+              "Margaret states Emily Harrington is her child"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Margaret Harrington",
+        "predicate": "parent_of",
+        "target": "Oliver Harrington",
+        "decision": "supported",
+        "reason": "Margaret Harrington directly states that Oliver Harrington is her child in her last will and testament.",
+        "support": [
+          {
+            "source_id": "S1",
+            "quote": "I have two children: Emily Harrington and Oliver Harrington."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S1",
+                "quote": "I have two children: Emily Harrington and Oliver Harrington."
+              }
+            ],
+            "contributions": [
+              "Margaret states Oliver Harrington is her child"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Oliver Harrington",
+        "predicate": "beneficiary_of",
+        "target": "Harrington Family Trust",
+        "decision": "supported",
+        "reason": "Oliver Harrington is explicitly named as a Beneficiary in clause 1 of the Harrington Family Trust Deed.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+              }
+            ],
+            "contributions": [
+              "Explicitly lists Oliver Harrington as a Beneficiary of the trust"
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      }
+    ],
+    "inspected_sources": [
+      "S1",
+      "S2",
+      "S3"
+    ],
+    "limitations": []
+  },
+  "graph_edges": [
+    [
+      "Arthur Harrington",
+      "beneficiary_of",
+      "Harrington Family Trust"
+    ],
+    [
+      "Arthur Harrington",
+      "parent_of",
+      "Emily Harrington"
+    ],
+    [
+      "Arthur Harrington",
+      "parent_of",
+      "Oliver Harrington"
+    ],
+    [
+      "Arthur Harrington",
+      "settlor_of",
+      "Harrington Family Trust"
+    ],
+    [
+      "Arthur Harrington",
+      "spouse_of",
+      "Margaret Harrington"
+    ],
+    [
+      "Arthur Harrington",
+      "trustee_of",
+      "Harrington Family Trust"
+    ],
+    [
+      "Charles Wentworth",
+      "trustee_of",
+      "Harrington Family Trust"
+    ],
+    [
+      "Emily Harrington",
+      "beneficiary_of",
+      "Harrington Family Trust"
+    ],
+    [
+      "Emily Harrington",
+      "sibling_of",
+      "Oliver Harrington"
+    ],
+    [
+      "Margaret Harrington",
+      "parent_of",
+      "Emily Harrington"
+    ],
+    [
+      "Margaret Harrington",
+      "parent_of",
+      "Oliver Harrington"
+    ],
+    [
+      "Oliver Harrington",
+      "beneficiary_of",
+      "Harrington Family Trust"
+    ]
+  ],
+  "proofs": [
+    {
+      "edge": [
+        "Arthur Harrington",
+        "beneficiary_of",
+        "Harrington Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "This Trust Deed is made the 15th day of June 2021 BETWEEN Arthur Harrington of [Address], Widower, (hereinafter called 'the Settlor') of the first part, AND Arthur Harrington and Charles Wentworth of [Address] (hereinafter called 'the Trustees') of the second part."
+            },
+            {
+              "source_id": "S2",
+              "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+            }
+          ],
+          "contributions": [
+            "Identifies Arthur Harrington as the Settlor",
+            "Defines Beneficiaries to include the Settlor during his lifetime"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Arthur Harrington",
+        "parent_of",
+        "Emily Harrington"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "The Settlor is desirous of making provision for his family following the death of his wife, Margaret Harrington, and wishes to establish a discretionary trust for the benefit of himself and his children."
+            },
+            {
+              "source_id": "S2",
+              "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+            }
+          ],
+          "contributions": [
+            "States the trust is established for the Settlor (Arthur Harrington) and his children",
+            "Names the specific beneficiaries as Emily Harrington and Oliver Harrington"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Arthur Harrington",
+        "parent_of",
+        "Oliver Harrington"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "The Settlor is desirous of making provision for his family following the death of his wife, Margaret Harrington, and wishes to establish a discretionary trust for the benefit of himself and his children."
+            },
+            {
+              "source_id": "S2",
+              "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+            }
+          ],
+          "contributions": [
+            "States the trust is established for the Settlor and his children",
+            "Names the beneficiaries, which includes Oliver Harrington"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Arthur Harrington",
+        "settlor_of",
+        "Harrington Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "This Trust Deed is made the 15th day of June 2021 BETWEEN Arthur Harrington of [Address], Widower, (hereinafter called 'the Settlor') of the first part, AND Arthur Harrington and Charles Wentworth of [Address] (hereinafter called 'the Trustees') of the second part."
+            }
+          ],
+          "contributions": [
+            "Identifies Arthur Harrington as the Settlor of the trust deed"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Arthur Harrington",
+        "spouse_of",
+        "Margaret Harrington"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S1",
+              "quote": "I appoint my husband, Arthur Harrington, as executor of this will and primary beneficiary of my entire estate."
+            }
+          ],
+          "contributions": [
+            "Identifies Arthur Harrington as her husband"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Arthur Harrington",
+        "trustee_of",
+        "Harrington Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "'The Trustees' means Arthur Harrington and Charles Wentworth or other the trustee or trustees for the time being;"
+            }
+          ],
+          "contributions": [
+            "Explicitly defines The Trustees as Arthur Harrington and Charles Wentworth"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Charles Wentworth",
+        "trustee_of",
+        "Harrington Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "'The Trustees' means Arthur Harrington and Charles Wentworth or other the trustee or trustees for the time being;"
+            }
+          ],
+          "contributions": [
+            "Explicitly defines The Trustees as Arthur Harrington and Charles Wentworth"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Emily Harrington",
+        "beneficiary_of",
+        "Harrington Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+            }
+          ],
+          "contributions": [
+            "Explicitly lists Emily Harrington as a Beneficiary of the trust"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Emily Harrington",
+        "sibling_of",
+        "Oliver Harrington"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S1",
+              "quote": "I have two children: Emily Harrington and Oliver Harrington."
+            }
+          ],
+          "contributions": [
+            "Confirms both individuals share the same mother, establishing sibling relationship"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Margaret Harrington",
+        "parent_of",
+        "Emily Harrington"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S1",
+              "quote": "I have two children: Emily Harrington and Oliver Harrington."
+            }
+          ],
+          "contributions": [
+            "Margaret states Emily Harrington is her child"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Margaret Harrington",
+        "parent_of",
+        "Oliver Harrington"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S1",
+              "quote": "I have two children: Emily Harrington and Oliver Harrington."
+            }
+          ],
+          "contributions": [
+            "Margaret states Oliver Harrington is her child"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Oliver Harrington",
+        "beneficiary_of",
+        "Harrington Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "'The Beneficiaries' means (i) the Settlor during his lifetime, (ii) Emily Harrington, (iii) Oliver Harrington, and (iv) such other persons or classes of persons as may be added in accordance with clause 3;"
+            }
+          ],
+          "contributions": [
+            "Explicitly lists Oliver Harrington as a Beneficiary of the trust"
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    }
+  ]
+}

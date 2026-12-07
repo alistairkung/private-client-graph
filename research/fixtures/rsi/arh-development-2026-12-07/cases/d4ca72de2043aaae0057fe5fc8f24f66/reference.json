@@ -1,0 +1,2545 @@
+{
+  "sources": [
+    {
+      "id": "source_1",
+      "title": "Client Intake and Verification Summary – Henry Stafford",
+      "text": "On 1 February 2023, I met with Henry Stafford to begin the estate planning and AML compliance process. Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford. His stepson, Thomas Fielding, is not adopted and holds no legal status as a child under the estate. No adoption proceedings have been initiated. Henry has instructed me to draft a trust deed and I have agreed to act as co-trustee. All identification documents have been collected and verified per AML requirements. Further instructions on the trust structure are expected next week."
+    },
+    {
+      "id": "source_2",
+      "title": "My Wishes for the Trust",
+      "text": "I hope this letter finds you well. I've been thinking about my trust and want to make sure my wishes are clear. I'd like Alice and Robert to benefit from it, just as we've discussed before. But I also want my stepson Thomas to be included equally with them—he's as good as my own son in my heart, even if he isn't by blood or adoption. Please see to it that he's treated the same as my other children. Thank you for handling this for me."
+    },
+    {
+      "id": "source_3",
+      "title": "The Stafford Family Trust 2023 – Deed of Trust",
+      "text": "THIS TRUST DEED is made on 20 March 2023\n\nBETWEEN:\n\n(1) HENRY STAFFORD of [address withheld] ('the Settlor')\n\n(2) HENRY STAFFORD and ELEANOR HUGHES of [address withheld] ('the Original Trustees')\n\nWHEREAS:\n\nA. The Settlor wishes to establish a discretionary trust for the benefit of the Beneficiaries (as defined below) and has transferred to the Original Trustees the sum of £10 (the 'Initial Trust Fund') to be held on the terms set out in this Deed.\n\nB. The Settlor and the Original Trustees intend that the Trustees shall hold the Trust Fund and any additions to it on the trusts declared in this Deed.\n\nNOW THIS DEED WITNESSES as follows:\n\n1. DEFINITIONS AND INTERPRETATION\n\n1.1 In this Deed, unless the context otherwise requires:\n\n'Beneficiaries' means:\n   (a) the Settlor;\n   (b) the Children of the Settlor; and\n   (c) Thomas Michael Fielding.\n\n'Children of the Settlor' means the biological children of the Settlor only. For the avoidance of doubt, Thomas Michael Fielding is explicitly not a child of the Settlor for the purposes of this Deed.\n\n'Trust Fund' means the Initial Trust Fund and all other property at any time added to it and the income and capital from time to time representing it.\n\n'Trustees' means the Original Trustees or any other trustees appointed under this Deed.\n\n2. DECLARATION OF TRUST\n\nThe Trustees shall hold the Trust Fund on the following discretionary trusts:\n\n2.1 During the Trust Period, the Trustees may at any time or times pay or apply the whole or any part of the capital or income of the Trust Fund to or for the benefit of all or any one or more of the Beneficiaries in such shares and proportions as the Trustees in their absolute discretion think fit.\n\n2.2 No Beneficiary has any interest in any part of the Trust Fund other than a right to be considered as a potential object of the Trustees' discretion.\n\n3. APPOINTMENT OF TRUSTEES\n\nThe Settlor and Eleanor Hughes are hereby appointed as the Original Trustees of the Trust and shall act as trustees jointly and severally in accordance with the terms of this Deed.\n\n4. POWERS OF THE TRUSTEES\n\nThe Trustees shall have all the powers conferred on trustees by the Trustee Act 2000 and any other powers reasonably necessary to administer the Trust Fund, including power to invest, accumulate income, and appoint additional or replacement trustees.\n\n5. TRUST PERIOD\n\nThe Trust Period shall begin on the date of this Deed and end on the date 125 years from that date or such earlier date as the Trust may be terminated under the terms of this Deed.\n\n6. EXECUTION\n\nThis Deed is executed as a deed on the date first written above.\n\nSIGNED as a DEED by HENRY STAFFORD\nin the presence of:\nWitness signature: [witnessed]\nWitness name: [witnessed]\nWitness address: [witnessed]\n\nSIGNED as a DEED by ELEANOR HUGHES\nin the presence of:\nWitness signature: [witnessed]\nWitness name: [witnessed]\nWitness address: [witnessed]"
+    }
+  ],
+  "cutoff": "2023-03-31",
+  "votes": [
+    {
+      "edge": [
+        "Alice",
+        "beneficiary_of",
+        "The Stafford Family Trust 2023"
+      ],
+      "counts": {
+        "support": 2,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 3
+      }
+    },
+    {
+      "edge": [
+        "Alice",
+        "sibling_of",
+        "Robert Stafford"
+      ],
+      "counts": {
+        "support": 2,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 3
+      }
+    },
+    {
+      "edge": [
+        "Alice Stafford",
+        "beneficiary_of",
+        "The Stafford Family Trust 2023"
+      ],
+      "counts": {
+        "support": 3,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 2
+      }
+    },
+    {
+      "edge": [
+        "Alice Stafford",
+        "sibling_of",
+        "Robert Stafford"
+      ],
+      "counts": {
+        "support": 2,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 3
+      }
+    },
+    {
+      "edge": [
+        "Alice Stafford",
+        "sibling_of",
+        "Thomas Fielding"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 1,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "Alice Stafford",
+        "sibling_of",
+        "Thomas Michael Fielding"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 1,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "Catherine",
+        "parent_of",
+        "Alice"
+      ],
+      "counts": {
+        "support": 2,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 3
+      }
+    },
+    {
+      "edge": [
+        "Catherine",
+        "parent_of",
+        "Robert Stafford"
+      ],
+      "counts": {
+        "support": 2,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 3
+      }
+    },
+    {
+      "edge": [
+        "Catherine",
+        "spouse_of",
+        "Henry Stafford"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 2,
+        "uncertain": 0,
+        "omitted": 3
+      }
+    },
+    {
+      "edge": [
+        "Catherine Stafford",
+        "spouse_of",
+        "Henry Stafford"
+      ],
+      "counts": {
+        "support": 1,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "Eleanor Hughes",
+        "trustee_of",
+        "The Stafford Family Trust 2023"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Henry Stafford",
+        "beneficiary_of",
+        "The Stafford Family Trust 2023"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Henry Stafford",
+        "parent_of",
+        "Alice"
+      ],
+      "counts": {
+        "support": 2,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 3
+      }
+    },
+    {
+      "edge": [
+        "Henry Stafford",
+        "parent_of",
+        "Alice Stafford"
+      ],
+      "counts": {
+        "support": 3,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 2
+      }
+    },
+    {
+      "edge": [
+        "Henry Stafford",
+        "parent_of",
+        "Robert Stafford"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Henry Stafford",
+        "parent_of",
+        "Thomas Fielding"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 3,
+        "uncertain": 0,
+        "omitted": 2
+      }
+    },
+    {
+      "edge": [
+        "Henry Stafford",
+        "parent_of",
+        "Thomas Michael Fielding"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 1,
+        "uncertain": 2,
+        "omitted": 2
+      }
+    },
+    {
+      "edge": [
+        "Henry Stafford",
+        "settlor_of",
+        "The Stafford Family Trust 2023"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Henry Stafford",
+        "spouse_of",
+        "Thomas Michael Fielding"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 1,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "Henry Stafford",
+        "trustee_of",
+        "The Stafford Family Trust 2023"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Robert Stafford",
+        "beneficiary_of",
+        "The Stafford Family Trust 2023"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Robert Stafford",
+        "sibling_of",
+        "Thomas Fielding"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 1,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "Robert Stafford",
+        "sibling_of",
+        "Thomas Michael Fielding"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 1,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "Thomas Fielding",
+        "beneficiary_of",
+        "The Stafford Family Trust 2023"
+      ],
+      "counts": {
+        "support": 1,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 4
+      }
+    },
+    {
+      "edge": [
+        "Thomas Michael Fielding",
+        "beneficiary_of",
+        "The Stafford Family Trust 2023"
+      ],
+      "counts": {
+        "support": 4,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 1
+      }
+    }
+  ],
+  "reviews": {
+    "r1": {
+      "relationships": [
+        {
+          "source": "Henry Stafford",
+          "predicate": "parent_of",
+          "target": "Alice Stafford",
+          "position": "support",
+          "confidence": "high",
+          "timing": "The source records a confirmed biological relationship in a meeting on 1 February 2023, which is before the cutoff.",
+          "reason": "Source_1 explicitly states that Henry Stafford's biological children with his late wife Catherine are Alice and Robert Stafford.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "parent_of",
+          "target": "Robert Stafford",
+          "position": "support",
+          "confidence": "high",
+          "timing": "The source records a confirmed biological relationship in a meeting on 1 February 2023, which is before the cutoff.",
+          "reason": "Source_1 explicitly states that Henry Stafford's biological children are Alice and Robert.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "parent_of",
+          "target": "Thomas Fielding",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "Source_1 dated 1 February 2023 and the Deed of Trust dated 20 March 2023 both clearly state no legal parent-child relationship exists, all before the cutoff.",
+          "reason": "Source_1 states Thomas Fielding is not adopted and holds no legal status as a child. Source_3's definition of 'Children of the Settlor' explicitly excludes Thomas Michael Fielding.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "His stepson, Thomas Fielding, is not adopted and holds no legal status as a child under the estate."
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "'Children of the Settlor' means the biological children of the Settlor only. For the avoidance of doubt, Thomas Michael Fielding is explicitly not a child of the Settlor for the purposes of this Deed."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "settlor_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "The Deed of Trust was executed on 20 March 2023, which is before the cutoff.",
+          "reason": "Source_3 identifies Henry Stafford as the Settlor of the trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "trustee_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "The Deed of Trust was executed on 20 March 2023, before the cutoff.",
+          "reason": "Source_3 appoints Henry Stafford as an Original Trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(2) HENRY STAFFORD and ELEANOR HUGHES of [address withheld] ('the Original Trustees')"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Hughes",
+          "predicate": "trustee_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "The Deed of Trust was executed on 20 March 2023, before the cutoff.",
+          "reason": "Source_3 appoints Eleanor Hughes as an Original Trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(2) HENRY STAFFORD and ELEANOR HUGHES of [address withheld] ('the Original Trustees')"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice Stafford",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "The Deed of Trust was executed on 20 March 2023, before the cutoff.",
+          "reason": "Alice Stafford is a biological child of the Settlor, thus included in the definition of 'Beneficiaries' via clause 1.1(b).",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(b) the Children of the Settlor; and"
+                },
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Robert Stafford",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "The Deed of Trust was executed on 20 March 2023, before the cutoff.",
+          "reason": "Robert Stafford is a biological child of the Settlor, thus included in the definition of 'Beneficiaries' via clause 1.1(b).",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(b) the Children of the Settlor; and"
+                },
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Thomas Fielding",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "The Deed of Trust was executed on 20 March 2023, before the cutoff.",
+          "reason": "Thomas Michael Fielding is explicitly listed as a beneficiary in the definition in source_3.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(c) Thomas Michael Fielding."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "The Deed of Trust was executed on 20 March 2023, before the cutoff.",
+          "reason": "The Settlor is listed as a beneficiary in the definition in source_3.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(b) the Children of the Settlor; and"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice Stafford",
+          "predicate": "sibling_of",
+          "target": "Robert Stafford",
+          "position": "support",
+          "confidence": "high",
+          "timing": "The source records the relationship in a meeting on 1 February 2023, before the cutoff.",
+          "reason": "Alice and Robert are both identified as biological children of Henry Stafford and the late Catherine, making them full siblings.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice Stafford",
+          "predicate": "sibling_of",
+          "target": "Thomas Fielding",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "Source_1 dated 1 February 2023 states Thomas is a stepson with no adoption, and source_3 confirms he is not a child of the settlor, all before the cutoff.",
+          "reason": "Thomas Fielding is a stepson not adopted, and the deed explicitly excludes him from being a child of the settlor, so he is not a legal sibling of Alice or Robert.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "His stepson, Thomas Fielding, is not adopted and holds no legal status as a child under the estate."
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "'Children of the Settlor' means the biological children of the Settlor only. For the avoidance of doubt, Thomas Michael Fielding is explicitly not a child of the Settlor for the purposes of this Deed."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Robert Stafford",
+          "predicate": "sibling_of",
+          "target": "Thomas Fielding",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "Same reasons as above, all before the cutoff.",
+          "reason": "Thomas Fielding is a stepson not adopted, and is not a child of the settlor per the deed, so there is no sibling relationship with Robert.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "His stepson, Thomas Fielding, is not adopted and holds no legal status as a child under the estate."
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "'Children of the Settlor' means the biological children of the Settlor only. For the avoidance of doubt, Thomas Michael Fielding is explicitly not a child of the Settlor for the purposes of this Deed."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [
+        "No spouse_of relationships can be determined. Source_1 mentions Henry's late wife Catherine, but no living spouse is named and Catherine's death is implied before cutoff. No documentary evidence of a current spouse.",
+        "Thomas Fielding's status as a stepson is mentioned, but no documentary evidence has been provided that establishes a spousal relationship between Henry and Thomas's parent that would be current at the cutoff."
+      ],
+      "contradictions": [
+        "Henry's wishes in source_2 ask for Thomas to be treated equally as a beneficiary, but source_3 gives the trustees discretion and excludes Thomas from the 'Children of the Settlor' definition. However, source_3 still includes Thomas as a named beneficiary, so there is no direct legal contradiction in beneficiary status. The tension is in his emotional classification, not a legal contradiction."
+      ]
+    },
+    "r2": {
+      "relationships": [
+        {
+          "source": "Henry Stafford",
+          "predicate": "parent_of",
+          "target": "Alice Stafford",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Confirmed before cutoff",
+          "reason": "Henry confirmed in a client meeting that his biological children with his late wife Catherine are Alice and Robert.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "his biological children with his late wife Catherine are Alice and Robert Stafford"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "parent_of",
+          "target": "Robert Stafford",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Confirmed before cutoff",
+          "reason": "Same route as for Alice; Henry named both as his biological children.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "his biological children with his late wife Catherine are Alice and Robert Stafford"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice Stafford",
+          "predicate": "sibling_of",
+          "target": "Robert Stafford",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Confirmed before cutoff",
+          "reason": "Both are identified as biological children of Henry Stafford with his late wife Catherine, making them siblings.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "his biological children with his late wife Catherine are Alice and Robert Stafford"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Catherine Stafford",
+          "predicate": "spouse_of",
+          "target": "Henry Stafford",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Pre-cutoff (marital status as of date of meeting; she is deceased)",
+          "reason": "Henry refers to Catherine as his 'late wife,' indicating he was married to her. The relationship existed before her death and the cutoff.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "his biological children with his late wife Catherine"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "settlor_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust created on 20 March 2023, before cutoff",
+          "reason": "The trust deed explicitly names Henry Stafford as the Settlor and states he establishes the trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "HENRY STAFFORD of [address withheld] ('the Settlor')"
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "The Settlor wishes to establish a discretionary trust"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "trustee_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Appointed on 20 March 2023, before cutoff",
+          "reason": "The trust deed appoints Henry Stafford as one of the Original Trustees.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(2) HENRY STAFFORD and ELEANOR HUGHES of [address withheld] ('the Original Trustees')"
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "The Settlor and Eleanor Hughes are hereby appointed as the Original Trustees of the Trust"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Hughes",
+          "predicate": "trustee_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Appointed on 20 March 2023, before cutoff",
+          "reason": "The trust deed appoints Eleanor Hughes as a co-Original Trustee alongside Henry Stafford.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(2) HENRY STAFFORD and ELEANOR HUGHES of [address withheld] ('the Original Trustees')"
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "The Settlor and Eleanor Hughes are hereby appointed as the Original Trustees of the Trust"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Effective from 20 March 2023, before cutoff",
+          "reason": "The trust deed includes the Settlor in the definition of Beneficiaries.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "'Children of the Settlor' means the biological children of the Settlor only."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice Stafford",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Effective from 20 March 2023, before cutoff",
+          "reason": "Alice is a biological child of the Settlor, and 'Children of the Settlor' are beneficiaries. The deed defines 'Children of the Settlor' as biological children.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(b) the Children of the Settlor; and"
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "'Children of the Settlor' means the biological children of the Settlor only."
+                },
+                {
+                  "source_id": "source_1",
+                  "quote": "his biological children with his late wife Catherine are Alice and Robert Stafford"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Robert Stafford",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Effective from 20 March 2023, before cutoff",
+          "reason": "Robert is a biological child of the Settlor, thus included as a beneficiary under the deed.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(b) the Children of the Settlor; and"
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "'Children of the Settlor' means the biological children of the Settlor only."
+                },
+                {
+                  "source_id": "source_1",
+                  "quote": "his biological children with his late wife Catherine are Alice and Robert Stafford"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Thomas Michael Fielding",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Effective from 20 March 2023, before cutoff",
+          "reason": "Thomas Michael Fielding is explicitly listed as a beneficiary in the trust deed.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(c) Thomas Michael Fielding."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "parent_of",
+          "target": "Thomas Michael Fielding",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "N/A",
+          "reason": "Henry explicitly stated that Thomas is his stepson, not adopted, and holds no legal status as a child. The trust deed further defines 'Children of the Settlor' as biological children only and explicitly states Thomas is not a child of the Settlor.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "His stepson, Thomas Fielding, is not adopted and holds no legal status as a child under the estate."
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "'Children of the Settlor' means the biological children of the Settlor only. For the avoidance of doubt, Thomas Michael Fielding is explicitly not a child of the Settlor for the purposes of this Deed."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice Stafford",
+          "predicate": "sibling_of",
+          "target": "Thomas Michael Fielding",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "N/A",
+          "reason": "Thomas is not a child of Henry Stafford; the trust deed clarifies he is not a child of the Settlor, and Henry confirmed no adoption. Therefore no sibling relationship exists.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "His stepson, Thomas Fielding, is not adopted and holds no legal status as a child under the estate."
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "For the avoidance of doubt, Thomas Michael Fielding is explicitly not a child of the Settlor for the purposes of this Deed."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Robert Stafford",
+          "predicate": "sibling_of",
+          "target": "Thomas Michael Fielding",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "N/A",
+          "reason": "Same reason as for Alice; Thomas is not a child of Henry Stafford, so no sibling relationship.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "His stepson, Thomas Fielding, is not adopted and holds no legal status as a child under the estate."
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "For the avoidance of doubt, Thomas Michael Fielding is explicitly not a child of the Settlor for the purposes of this Deed."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "spouse_of",
+          "target": "Thomas Michael Fielding",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "N/A",
+          "reason": "There is no evidence of a spousal relationship between Henry Stafford and Thomas. They are described as stepfather and stepson.\nSymmetric to the above; same reasoning.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "His stepson, Thomas Fielding"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [
+        "Whether Henry Stafford had a spouse named Catherine who was deceased as of the cutoff; the relationship is inferred as 'late wife' but no marriage document is provided. This is low priority as 'late wife' strongly implies prior marriage.",
+        "Potential ambiguity in the source_2 letter: Henry's wish to include Thomas equally 'as good as my own son' could conflict with the strict legal definitions in the trust deed. However, the deed is the controlling legal document, and the letter is not a legally binding amendment."
+      ],
+      "contradictions": []
+    },
+    "r3": {
+      "relationships": [
+        {
+          "source": "Henry Stafford",
+          "predicate": "parent_of",
+          "target": "Alice",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At 31 March 2023",
+          "reason": "The intake identifies Alice as his biological child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "parent_of",
+          "target": "Robert Stafford",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At 31 March 2023",
+          "reason": "The intake identifies Robert Stafford as his biological child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Catherine",
+          "predicate": "parent_of",
+          "target": "Alice",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At 31 March 2023",
+          "reason": "The intake identifies Alice as Catherine's biological child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Catherine",
+          "predicate": "parent_of",
+          "target": "Robert Stafford",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At 31 March 2023",
+          "reason": "The intake identifies Robert Stafford as Catherine's biological child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice",
+          "predicate": "sibling_of",
+          "target": "Robert Stafford",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At 31 March 2023",
+          "reason": "The intake identifies them as the biological children of the same parents.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Catherine",
+          "predicate": "spouse_of",
+          "target": "Henry Stafford",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "At 31 March 2023",
+          "reason": "Catherine was Henry's wife, but had died before the intake and cutoff.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "parent_of",
+          "target": "Thomas Fielding",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "At 31 March 2023",
+          "reason": "The intake identifies Thomas Fielding as an unadopted stepson, not Henry's biological or legal child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford. His stepson, Thomas Fielding, is not adopted and holds no legal status as a child under the estate. No adoption proceedings have been initiated."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "parent_of",
+          "target": "Thomas Michael Fielding",
+          "position": "uncertain",
+          "confidence": "medium",
+          "timing": "At 31 March 2023",
+          "reason": "The deed excludes Thomas Michael Fielding from the biological-children class for its purposes, but does not establish whether he is Thomas Fielding or address adoption.",
+          "routes": [
+            {
+              "complete": false,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "'Children of the Settlor' means the biological children of the Settlor only. For the avoidance of doubt, Thomas Michael Fielding is explicitly not a child of the Settlor for the purposes of this Deed."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "settlor_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 20 March 2023 through the cutoff",
+          "reason": "The executed deed names Henry as settlor and records the establishment and funding of the trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "A. The Settlor wishes to establish a discretionary trust for the benefit of the Beneficiaries (as defined below) and has transferred to the Original Trustees the sum of £10 (the 'Initial Trust Fund') to be held on the terms set out in this Deed."
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "This Deed is executed as a deed on the date first written above."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "trustee_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 20 March 2023 through the cutoff",
+          "reason": "The deed appoints Henry an original trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(2) HENRY STAFFORD and ELEANOR HUGHES of [address withheld] ('the Original Trustees')"
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "The Settlor and Eleanor Hughes are hereby appointed as the Original Trustees of the Trust and shall act as trustees jointly and severally in accordance with the terms of this Deed."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Hughes",
+          "predicate": "trustee_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 20 March 2023 through the cutoff",
+          "reason": "The deed appoints Eleanor an original trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "The Settlor and Eleanor Hughes are hereby appointed as the Original Trustees of the Trust and shall act as trustees jointly and severally in accordance with the terms of this Deed."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 20 March 2023 through the cutoff",
+          "reason": "Henry is the settlor, whom the deed includes as a discretionary beneficiary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "'Beneficiaries' means:\n   (a) the Settlor;\n   (b) the Children of the Settlor; and\n   (c) Thomas Michael Fielding."
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "2.2 No Beneficiary has any interest in any part of the Trust Fund other than a right to be considered as a potential object of the Trustees' discretion."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 20 March 2023 through the cutoff",
+          "reason": "Alice is Henry's biological child, included in the deed's discretionary beneficiary class.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "'Beneficiaries' means:\n   (a) the Settlor;\n   (b) the Children of the Settlor; and\n   (c) Thomas Michael Fielding."
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "'Children of the Settlor' means the biological children of the Settlor only."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Robert Stafford",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 20 March 2023 through the cutoff",
+          "reason": "Robert is Henry's biological child, included in the deed's discretionary beneficiary class.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "'Beneficiaries' means:\n   (a) the Settlor;\n   (b) the Children of the Settlor; and\n   (c) Thomas Michael Fielding."
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "'Children of the Settlor' means the biological children of the Settlor only."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Thomas Michael Fielding",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "From 20 March 2023 through the cutoff",
+          "reason": "The deed names him as a discretionary beneficiary independently of the children class.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "'Beneficiaries' means:\n   (a) the Settlor;\n   (b) the Children of the Settlor; and\n   (c) Thomas Michael Fielding."
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "2.2 No Beneficiary has any interest in any part of the Trust Fund other than a right to be considered as a potential object of the Trustees' discretion."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [
+        "The sources do not expressly establish whether Thomas Fielding and Thomas Michael Fielding are the same person.",
+        "The wishes letter is unsigned and undated; its author and the precise identities of its named people and trust are not established."
+      ],
+      "contradictions": []
+    },
+    "r4": {
+      "relationships": [
+        {
+          "source": "Henry Stafford",
+          "predicate": "parent_of",
+          "target": "Alice",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; recorded on 1 February 2023",
+          "reason": "Henry identified Alice as his biological child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "parent_of",
+          "target": "Robert Stafford",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; recorded on 1 February 2023",
+          "reason": "Henry identified Robert Stafford as his biological child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Catherine",
+          "predicate": "parent_of",
+          "target": "Alice",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; recorded on 1 February 2023",
+          "reason": "The intake identifies Alice as a biological child of Henry and Catherine.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Catherine",
+          "predicate": "parent_of",
+          "target": "Robert Stafford",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; recorded on 1 February 2023",
+          "reason": "The intake identifies Robert Stafford as a biological child of Henry and Catherine.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "parent_of",
+          "target": "Thomas Fielding",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "At cutoff; recorded on 1 February 2023",
+          "reason": "Thomas is described as Henry's stepson, not an adopted or legal child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "His stepson, Thomas Fielding, is not adopted and holds no legal status as a child under the estate. No adoption proceedings have been initiated."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "parent_of",
+          "target": "Thomas Michael Fielding",
+          "position": "uncertain",
+          "confidence": "medium",
+          "timing": "At cutoff",
+          "reason": "The deed excludes Thomas from the definition of Henry's children for deed purposes, but does not establish his broader legal parentage.",
+          "routes": [
+            {
+              "complete": false,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "'Children of the Settlor' means the biological children of the Settlor only. For the avoidance of doubt, Thomas Michael Fielding is explicitly not a child of the Settlor for the purposes of this Deed."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice",
+          "predicate": "sibling_of",
+          "target": "Robert Stafford",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; recorded on 1 February 2023",
+          "reason": "Both are identified as biological children of Henry and Catherine.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Catherine",
+          "predicate": "spouse_of",
+          "target": "Henry Stafford",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "Not spouses at cutoff; Catherine had died before 1 February 2023",
+          "reason": "The intake describes Catherine as Henry's late wife.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "settlor_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; deed dated 20 March 2023",
+          "reason": "The deed names Henry as settlor and records the transfer of the initial trust fund.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "A. The Settlor wishes to establish a discretionary trust for the benefit of the Beneficiaries (as defined below) and has transferred to the Original Trustees the sum of £10 (the 'Initial Trust Fund') to be held on the terms set out in this Deed."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "trustee_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; appointed 20 March 2023",
+          "reason": "Henry was appointed an original trustee; no later change is documented.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(2) HENRY STAFFORD and ELEANOR HUGHES of [address withheld] ('the Original Trustees')"
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "The Settlor and Eleanor Hughes are hereby appointed as the Original Trustees of the Trust and shall act as trustees jointly and severally in accordance with the terms of this Deed."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Hughes",
+          "predicate": "trustee_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; appointed 20 March 2023",
+          "reason": "Eleanor was appointed an original trustee; no later change is documented.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "The Settlor and Eleanor Hughes are hereby appointed as the Original Trustees of the Trust and shall act as trustees jointly and severally in accordance with the terms of this Deed."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; beneficiary under the deed dated 20 March 2023",
+          "reason": "The settlor is included among the discretionary beneficiaries.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "'Beneficiaries' means:\n   (a) the Settlor;\n   (b) the Children of the Settlor; and\n   (c) Thomas Michael Fielding."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; beneficiary under the deed dated 20 March 2023",
+          "reason": "Alice is Henry's biological child, a class included among the discretionary beneficiaries.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "'Beneficiaries' means:\n   (a) the Settlor;\n   (b) the Children of the Settlor; and\n   (c) Thomas Michael Fielding."
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "'Children of the Settlor' means the biological children of the Settlor only."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Robert Stafford",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; beneficiary under the deed dated 20 March 2023",
+          "reason": "Robert Stafford is Henry's biological child, a class included among the discretionary beneficiaries.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "'Beneficiaries' means:\n   (a) the Settlor;\n   (b) the Children of the Settlor; and\n   (c) Thomas Michael Fielding."
+                },
+                {
+                  "source_id": "source_3",
+                  "quote": "'Children of the Settlor' means the biological children of the Settlor only."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Thomas Michael Fielding",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff; beneficiary under the deed dated 20 March 2023",
+          "reason": "The deed expressly names Thomas Michael Fielding as a discretionary beneficiary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "'Beneficiaries' means:\n   (a) the Settlor;\n   (b) the Children of the Settlor; and\n   (c) Thomas Michael Fielding."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [
+        "The sources do not expressly establish whether Thomas Fielding and Thomas Michael Fielding are the same person.",
+        "Alice is identified by her given name in the intake; her full documentary name is not explicit.",
+        "The author and date of the wishes letter are not identified, so its connection to the executed trust is not established."
+      ],
+      "contradictions": []
+    },
+    "r5": {
+      "relationships": [
+        {
+          "source": "Henry Stafford",
+          "predicate": "parent_of",
+          "target": "Alice Stafford",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Confirmed before cutoff",
+          "reason": "Client intake document explicitly states Alice is Henry's biological child with late wife Catherine.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "parent_of",
+          "target": "Robert Stafford",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Confirmed before cutoff",
+          "reason": "Client intake document explicitly states Robert is Henry's biological child with late wife Catherine.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_1",
+                  "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "settlor_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Deed executed 20 March 2023",
+          "reason": "Trust deed identifies Henry Stafford as the Settlor who established and transferred property to the trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "The Settlor wishes to establish a discretionary trust for the benefit of the Beneficiaries (as defined below) and has transferred to the Original Trustees the sum of £10"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "trustee_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Deed executed 20 March 2023",
+          "reason": "Trust deed appoints Henry Stafford as an Original Trustee to act jointly and severally with Eleanor Hughes.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(2) HENRY STAFFORD and ELEANOR HUGHES of [address withheld] ('the Original Trustees')"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "The Settlor and Eleanor Hughes are hereby appointed as the Original Trustees of the Trust and shall act as trustees jointly and severally"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice Stafford",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Deed executed 20 March 2023",
+          "reason": "Trust deed defines 'Children of the Settlor' as biological children only, which includes Alice as a beneficiary under the discretionary trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "'Children of the Settlor' means the biological children of the Settlor only."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Robert Stafford",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Deed executed 20 March 2023",
+          "reason": "Trust deed defines 'Children of the Settlor' as biological children only, which includes Robert as a beneficiary under the discretionary trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "'Children of the Settlor' means the biological children of the Settlor only."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Eleanor Hughes",
+          "predicate": "trustee_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Deed executed 20 March 2023",
+          "reason": "Trust deed appoints Eleanor Hughes as an Original Trustee to act jointly and severally with Henry Stafford.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(2) HENRY STAFFORD and ELEANOR HUGHES of [address withheld] ('the Original Trustees')"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "The Settlor and Eleanor Hughes are hereby appointed as the Original Trustees of the Trust and shall act as trustees jointly and severally"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Henry Stafford",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Deed executed 20 March 2023",
+          "reason": "Trust deed defines Beneficiaries to include the Settlor himself, making Henry a beneficiary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(b) the Children of the Settlor; and"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Thomas Michael Fielding",
+          "predicate": "beneficiary_of",
+          "target": "The Stafford Family Trust 2023",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Deed executed 20 March 2023",
+          "reason": "Trust deed explicitly names Thomas Michael Fielding as a beneficiary, though he is explicitly excluded from being treated as a child of the Settlor.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "source_3",
+                  "quote": "(b) the Children of the Settlor; and"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [
+        "Whether Thomas Michael Fielding is Henry Stafford's spouse: source_2 refers to 'my stepson Thomas' suggesting a steprelationship, but does not clarify the parental structure of that relationship."
+      ],
+      "contradictions": [
+        "Henry Stafford's wishes expressed in source_2 state 'I also want my stepson Thomas to be included equally with them—he's as good as my own son in my heart' and request he be 'treated the same as my other children,' but the executed trust deed of 20 March 2023 explicitly states 'Thomas Michael Fielding is explicitly not a child of the Settlor for the purposes of this Deed' and lists him separately as a beneficiary rather than as a child, thus implementing Thomas's inclusion as a beneficiary but rejecting his legal status as a child of Henry Stafford."
+      ]
+    }
+  },
+  "adjudication": {
+    "rulings": [
+      {
+        "source": "Alice Stafford",
+        "predicate": "beneficiary_of",
+        "target": "The Stafford Family Trust 2023",
+        "decision": "supported",
+        "reason": "Source 3 names the Children of the Settlor (defined as biological children) as Beneficiaries, and Source 1 confirms Alice Stafford is a biological child of Settlor Henry Stafford.",
+        "support": [
+          {
+            "source_id": "source_3",
+            "quote": "'Beneficiaries' means:\n   (a) the Settlor;\n   (b) the Children of the Settlor; and\n   (c) Thomas Michael Fielding."
+          },
+          {
+            "source_id": "source_3",
+            "quote": "'Children of the Settlor' means the biological children of the Settlor only."
+          },
+          {
+            "source_id": "source_1",
+            "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "source_3",
+                "quote": "(b) the Children of the Settlor; and"
+              },
+              {
+                "source_id": "source_3",
+                "quote": "'Children of the Settlor' means the biological children of the Settlor only."
+              },
+              {
+                "source_id": "source_1",
+                "quote": "his biological children with his late wife Catherine are Alice and Robert Stafford"
+              }
+            ],
+            "contributions": [
+              "Designates the Settlor's children as trust beneficiaries.",
+              "Restricts Children of the Settlor to biological children.",
+              "Identifies Alice as a biological child of Henry Stafford."
+            ]
+          }
+        ],
+        "single_source_check": "incomplete"
+      },
+      {
+        "source": "Eleanor Hughes",
+        "predicate": "trustee_of",
+        "target": "The Stafford Family Trust 2023",
+        "decision": "supported",
+        "reason": "Eleanor Hughes is appointed directly as an Original Trustee under the trust deed.",
+        "support": [
+          {
+            "source_id": "source_3",
+            "quote": "The Settlor and Eleanor Hughes are hereby appointed as the Original Trustees of the Trust and shall act as trustees jointly and severally in accordance with the terms of this Deed."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "source_3",
+                "quote": "The Settlor and Eleanor Hughes are hereby appointed as the Original Trustees of the Trust and shall act as trustees jointly and severally in accordance with the terms of this Deed."
+              }
+            ],
+            "contributions": [
+              "Expressly appoints Eleanor Hughes as an Original Trustee of the trust."
+            ]
+          },
+          {
+            "members": [
+              {
+                "source_id": "source_3",
+                "quote": "(2) HENRY STAFFORD and ELEANOR HUGHES of [address withheld] ('the Original Trustees')"
+              }
+            ],
+            "contributions": [
+              "Identifies Eleanor Hughes as a party in the capacity of Original Trustee."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Henry Stafford",
+        "predicate": "beneficiary_of",
+        "target": "The Stafford Family Trust 2023",
+        "decision": "supported",
+        "reason": "Henry Stafford is defined as the Settlor, and the Settlor is explicitly listed as a Beneficiary in the deed.",
+        "support": [
+          {
+            "source_id": "source_3",
+            "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+          },
+          {
+            "source_id": "source_3",
+            "quote": "'Beneficiaries' means:\n   (a) the Settlor;\n   (b) the Children of the Settlor; and\n   (c) Thomas Michael Fielding."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "source_3",
+                "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+              },
+              {
+                "source_id": "source_3",
+                "quote": "'Beneficiaries' means:\n   (a) the Settlor;\n   (b) the Children of the Settlor; and\n   (c) Thomas Michael Fielding."
+              }
+            ],
+            "contributions": [
+              "Designates Henry Stafford as the Settlor.",
+              "Explicitly includes the Settlor in the definition of Beneficiaries."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Henry Stafford",
+        "predicate": "parent_of",
+        "target": "Alice Stafford",
+        "decision": "supported",
+        "reason": "Henry confirmed Alice Stafford is his biological child.",
+        "support": [
+          {
+            "source_id": "source_1",
+            "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "source_1",
+                "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+              }
+            ],
+            "contributions": [
+              "Establishes that Alice Stafford is the biological child of Henry Stafford."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Henry Stafford",
+        "predicate": "parent_of",
+        "target": "Robert Stafford",
+        "decision": "supported",
+        "reason": "Henry confirmed Robert Stafford is his biological child.",
+        "support": [
+          {
+            "source_id": "source_1",
+            "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "source_1",
+                "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+              }
+            ],
+            "contributions": [
+              "Establishes that Robert Stafford is the biological child of Henry Stafford."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Henry Stafford",
+        "predicate": "settlor_of",
+        "target": "The Stafford Family Trust 2023",
+        "decision": "supported",
+        "reason": "Henry Stafford established the trust by transferring initial funds as Settlor under the deed.",
+        "support": [
+          {
+            "source_id": "source_3",
+            "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+          },
+          {
+            "source_id": "source_3",
+            "quote": "A. The Settlor wishes to establish a discretionary trust for the benefit of the Beneficiaries (as defined below) and has transferred to the Original Trustees the sum of £10 (the 'Initial Trust Fund') to be held on the terms set out in this Deed."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "source_3",
+                "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+              },
+              {
+                "source_id": "source_3",
+                "quote": "A. The Settlor wishes to establish a discretionary trust for the benefit of the Beneficiaries (as defined below) and has transferred to the Original Trustees the sum of £10 (the 'Initial Trust Fund') to be held on the terms set out in this Deed."
+              }
+            ],
+            "contributions": [
+              "Identifies Henry Stafford as the Settlor.",
+              "Recites that the Settlor creates the trust and provides the initial trust fund."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Henry Stafford",
+        "predicate": "trustee_of",
+        "target": "The Stafford Family Trust 2023",
+        "decision": "supported",
+        "reason": "Henry Stafford is expressly appointed as an Original Trustee under the trust deed.",
+        "support": [
+          {
+            "source_id": "source_3",
+            "quote": "The Settlor and Eleanor Hughes are hereby appointed as the Original Trustees of the Trust and shall act as trustees jointly and severally in accordance with the terms of this Deed."
+          },
+          {
+            "source_id": "source_3",
+            "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "source_3",
+                "quote": "(2) HENRY STAFFORD and ELEANOR HUGHES of [address withheld] ('the Original Trustees')"
+              }
+            ],
+            "contributions": [
+              "Identifies Henry Stafford directly as one of the Original Trustees."
+            ]
+          },
+          {
+            "members": [
+              {
+                "source_id": "source_3",
+                "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+              },
+              {
+                "source_id": "source_3",
+                "quote": "The Settlor and Eleanor Hughes are hereby appointed as the Original Trustees of the Trust and shall act as trustees jointly and severally in accordance with the terms of this Deed."
+              }
+            ],
+            "contributions": [
+              "Identifies Henry Stafford as the Settlor.",
+              "Appoints the Settlor as an Original Trustee."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Robert Stafford",
+        "predicate": "beneficiary_of",
+        "target": "The Stafford Family Trust 2023",
+        "decision": "supported",
+        "reason": "Source 3 establishes Children of the Settlor (biological children) as Beneficiaries, and Source 1 confirms Robert Stafford is Henry Stafford's biological child.",
+        "support": [
+          {
+            "source_id": "source_3",
+            "quote": "'Beneficiaries' means:\n   (a) the Settlor;\n   (b) the Children of the Settlor; and\n   (c) Thomas Michael Fielding."
+          },
+          {
+            "source_id": "source_3",
+            "quote": "'Children of the Settlor' means the biological children of the Settlor only."
+          },
+          {
+            "source_id": "source_1",
+            "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "source_3",
+                "quote": "(b) the Children of the Settlor; and"
+              },
+              {
+                "source_id": "source_3",
+                "quote": "'Children of the Settlor' means the biological children of the Settlor only."
+              },
+              {
+                "source_id": "source_1",
+                "quote": "his biological children with his late wife Catherine are Alice and Robert Stafford"
+              }
+            ],
+            "contributions": [
+              "Designates the Children of the Settlor as trust beneficiaries.",
+              "Restricts Children of the Settlor to biological children.",
+              "Identifies Robert Stafford as a biological child of Henry Stafford."
+            ]
+          }
+        ],
+        "single_source_check": "incomplete"
+      },
+      {
+        "source": "Thomas Michael Fielding",
+        "predicate": "beneficiary_of",
+        "target": "The Stafford Family Trust 2023",
+        "decision": "supported",
+        "reason": "Thomas Michael Fielding is specifically enumerated by name as a Beneficiary in the deed.",
+        "support": [
+          {
+            "source_id": "source_3",
+            "quote": "'Beneficiaries' means:\n   (a) the Settlor;\n   (b) the Children of the Settlor; and\n   (c) Thomas Michael Fielding."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "source_3",
+                "quote": "'Beneficiaries' means:\n   (a) the Settlor;\n   (b) the Children of the Settlor; and\n   (c) Thomas Michael Fielding."
+              }
+            ],
+            "contributions": [
+              "Defines Thomas Michael Fielding directly as a Beneficiary."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      }
+    ],
+    "inspected_sources": [
+      "source_1",
+      "source_2",
+      "source_3"
+    ],
+    "limitations": [
+      "Evaluated evidence strictly up to cutoff date 2023-03-31.",
+      "Wishes expressed in Source 2 do not independently establish legal trust rights absent implementation in the deed."
+    ]
+  },
+  "graph_edges": [
+    [
+      "Alice Stafford",
+      "beneficiary_of",
+      "The Stafford Family Trust 2023"
+    ],
+    [
+      "Eleanor Hughes",
+      "trustee_of",
+      "The Stafford Family Trust 2023"
+    ],
+    [
+      "Henry Stafford",
+      "beneficiary_of",
+      "The Stafford Family Trust 2023"
+    ],
+    [
+      "Henry Stafford",
+      "parent_of",
+      "Alice Stafford"
+    ],
+    [
+      "Henry Stafford",
+      "parent_of",
+      "Robert Stafford"
+    ],
+    [
+      "Henry Stafford",
+      "settlor_of",
+      "The Stafford Family Trust 2023"
+    ],
+    [
+      "Henry Stafford",
+      "trustee_of",
+      "The Stafford Family Trust 2023"
+    ],
+    [
+      "Robert Stafford",
+      "beneficiary_of",
+      "The Stafford Family Trust 2023"
+    ],
+    [
+      "Thomas Michael Fielding",
+      "beneficiary_of",
+      "The Stafford Family Trust 2023"
+    ]
+  ],
+  "proofs": [
+    {
+      "edge": [
+        "Alice Stafford",
+        "beneficiary_of",
+        "The Stafford Family Trust 2023"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "source_3",
+              "quote": "(b) the Children of the Settlor; and"
+            },
+            {
+              "source_id": "source_3",
+              "quote": "'Children of the Settlor' means the biological children of the Settlor only."
+            },
+            {
+              "source_id": "source_1",
+              "quote": "his biological children with his late wife Catherine are Alice and Robert Stafford"
+            }
+          ],
+          "contributions": [
+            "Designates the Settlor's children as trust beneficiaries.",
+            "Restricts Children of the Settlor to biological children.",
+            "Identifies Alice as a biological child of Henry Stafford."
+          ]
+        }
+      ],
+      "multi_source": "check_incomplete"
+    },
+    {
+      "edge": [
+        "Eleanor Hughes",
+        "trustee_of",
+        "The Stafford Family Trust 2023"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "source_3",
+              "quote": "The Settlor and Eleanor Hughes are hereby appointed as the Original Trustees of the Trust and shall act as trustees jointly and severally in accordance with the terms of this Deed."
+            }
+          ],
+          "contributions": [
+            "Expressly appoints Eleanor Hughes as an Original Trustee of the trust."
+          ]
+        },
+        {
+          "members": [
+            {
+              "source_id": "source_3",
+              "quote": "(2) HENRY STAFFORD and ELEANOR HUGHES of [address withheld] ('the Original Trustees')"
+            }
+          ],
+          "contributions": [
+            "Identifies Eleanor Hughes as a party in the capacity of Original Trustee."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Henry Stafford",
+        "beneficiary_of",
+        "The Stafford Family Trust 2023"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "source_3",
+              "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+            },
+            {
+              "source_id": "source_3",
+              "quote": "'Beneficiaries' means:\n   (a) the Settlor;\n   (b) the Children of the Settlor; and\n   (c) Thomas Michael Fielding."
+            }
+          ],
+          "contributions": [
+            "Designates Henry Stafford as the Settlor.",
+            "Explicitly includes the Settlor in the definition of Beneficiaries."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Henry Stafford",
+        "parent_of",
+        "Alice Stafford"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "source_1",
+              "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+            }
+          ],
+          "contributions": [
+            "Establishes that Alice Stafford is the biological child of Henry Stafford."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Henry Stafford",
+        "parent_of",
+        "Robert Stafford"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "source_1",
+              "quote": "Henry confirmed that his biological children with his late wife Catherine are Alice and Robert Stafford."
+            }
+          ],
+          "contributions": [
+            "Establishes that Robert Stafford is the biological child of Henry Stafford."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Henry Stafford",
+        "settlor_of",
+        "The Stafford Family Trust 2023"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "source_3",
+              "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+            },
+            {
+              "source_id": "source_3",
+              "quote": "A. The Settlor wishes to establish a discretionary trust for the benefit of the Beneficiaries (as defined below) and has transferred to the Original Trustees the sum of £10 (the 'Initial Trust Fund') to be held on the terms set out in this Deed."
+            }
+          ],
+          "contributions": [
+            "Identifies Henry Stafford as the Settlor.",
+            "Recites that the Settlor creates the trust and provides the initial trust fund."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Henry Stafford",
+        "trustee_of",
+        "The Stafford Family Trust 2023"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "source_3",
+              "quote": "(2) HENRY STAFFORD and ELEANOR HUGHES of [address withheld] ('the Original Trustees')"
+            }
+          ],
+          "contributions": [
+            "Identifies Henry Stafford directly as one of the Original Trustees."
+          ]
+        },
+        {
+          "members": [
+            {
+              "source_id": "source_3",
+              "quote": "(1) HENRY STAFFORD of [address withheld] ('the Settlor')"
+            },
+            {
+              "source_id": "source_3",
+              "quote": "The Settlor and Eleanor Hughes are hereby appointed as the Original Trustees of the Trust and shall act as trustees jointly and severally in accordance with the terms of this Deed."
+            }
+          ],
+          "contributions": [
+            "Identifies Henry Stafford as the Settlor.",
+            "Appoints the Settlor as an Original Trustee."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Robert Stafford",
+        "beneficiary_of",
+        "The Stafford Family Trust 2023"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "source_3",
+              "quote": "(b) the Children of the Settlor; and"
+            },
+            {
+              "source_id": "source_3",
+              "quote": "'Children of the Settlor' means the biological children of the Settlor only."
+            },
+            {
+              "source_id": "source_1",
+              "quote": "his biological children with his late wife Catherine are Alice and Robert Stafford"
+            }
+          ],
+          "contributions": [
+            "Designates the Children of the Settlor as trust beneficiaries.",
+            "Restricts Children of the Settlor to biological children.",
+            "Identifies Robert Stafford as a biological child of Henry Stafford."
+          ]
+        }
+      ],
+      "multi_source": "check_incomplete"
+    },
+    {
+      "edge": [
+        "Thomas Michael Fielding",
+        "beneficiary_of",
+        "The Stafford Family Trust 2023"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "source_3",
+              "quote": "'Beneficiaries' means:\n   (a) the Settlor;\n   (b) the Children of the Settlor; and\n   (c) Thomas Michael Fielding."
+            }
+          ],
+          "contributions": [
+            "Defines Thomas Michael Fielding directly as a Beneficiary."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    }
+  ]
+}

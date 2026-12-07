@@ -1,0 +1,2389 @@
+{
+  "sources": [
+    {
+      "id": "S1",
+      "title": "Attendance Note – Initial Meeting with John Smith (1 March 2023)",
+      "text": "Attended client John Smith at his home address. John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82). He specifically confirmed he has no other children, step-children or dependants. John wishes to set up a discretionary trust for the benefit of himself and his children, with the trustees being himself, his brother Robert Smith and myself. I have received his marriage certificate, Mary's death certificate, and birth certificates for both children. I explained our charging structure and the general process for preparing a trust deed. He appeared to understand and is keen to proceed as soon as possible. I will prepare a draft trust deed for his review."
+    },
+    {
+      "id": "S2",
+      "title": "Smith Family Trust Deed",
+      "text": "THIS TRUST DEED is made the 15th day of March 2023\n\nBETWEEN:\n\n(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")\n\n(2) JOHN SMITH, ROBERT SMITH and JANE DOE (together the \"Original Trustees\" which expression shall include the trustees for the time being of this Trust)\n\nRECITALS:\n\n(A) The Settlor is the father of Alice Smith and Bob Smith, his only children, who are brother and sister.\n\n(B) The Settlor is the brother of Robert Smith.\n\n(C) The Settlor wishes to establish a trust for the benefit of himself and his family and has agreed to transfer the sum of £10 to the Original Trustees to hold on the trusts set out in this Deed.\n\nNOW THIS DEED WITNESSES as follows:\n\n1. DEFINITIONS\n   In this Deed:\n   \"The Trust Fund\" means the sum of £10 paid by the Settlor to the Original Trustees and any further property added to the Trust at any time.\n   \"The Beneficiaries\" means:\n      (1) the Settlor during his lifetime;\n      (2) after the death of the Settlor, Alice Smith and Bob Smith;\n      (3) any person or persons appointed by the Trustees under clause 2.\n   \"Trust Period\" means the period of 125 years from the date of this Deed.\n\n2. APPOINTMENT OF NEW BENEFICIARIES\n   The Trustees may at any time during the Trust Period by deed appoint any person or persons (other than a Trustee) to be a Beneficiary or Beneficiaries.\n\n3. TRUSTS OF THE TRUST FUND\n   During the Trust Period, the Trustees shall hold the Trust Fund and the income thereof upon trust for the Beneficiaries in such shares and subject to such provisions as the Trustees may from time to time by deed appoint. In default of such appointment and subject to any such appointment, the Trustees shall hold the Trust Fund and the income thereof upon trust for the Beneficiaries in equal shares.\n\n4. TRUSTEES\n   The Original Trustees shall be John Smith, Robert Smith and Jane Doe. The power of appointing new or additional trustees shall be vested in the Settlor during his lifetime and after his death in the trustees for the time being.\n\n5. TRUST PERIOD\n   The Trust shall continue for the Trust Period of 125 years from the date of this Deed, subject to the power of revocation or variation contained in clause 6.\n\n6. POWER TO REVOKE OR VARY\n   The Trustees may at any time during the Trust Period by deed revoke or vary any of the trusts or powers conferred by this Deed, provided that no such variation shall affect the beneficial entitlement of any Beneficiary without that Beneficiary's consent.\n\n7. GENERAL POWER OF INVESTMENT\n   The Trustees shall have the same powers of investment as if they were the absolute beneficial owner of the Trust Fund.\n\n8. EXECUTION\n   IN WITNESS whereof the parties have executed this Deed as a deed on the date first above written.\n\nSIGNED as a deed by JOHN SMITH\nin the presence of:\nWitness signature: [Signed]\nWitness name: Margaret Taylor\nWitness address: 14 Oak Lane, Richmond, TW9 2RD\n\nSIGNED as a deed by ROBERT SMITH\nin the presence of:\nWitness signature: [Signed]\nWitness name: David Wilson\nWitness address: 22 Church Street, Kingston upon Thames, KT1 1RJ\n\nSIGNED as a deed by JANE DOE\nin the presence of:\nWitness signature: [Signed]\nWitness name: Susan Clarke\nWitness address: 5 High Street, Wimbledon, SW19 5DX"
+    },
+    {
+      "id": "S3",
+      "title": "Letter of Wishes",
+      "text": "To the Trustees,\n\nI am writing this letter to set out my wishes regarding the Smith Family Trust. As you know, my late wife Mary and I had two children, Alice and Bob, and I have no other dependents. It is my strong wish that you treat Alice and Bob equally in all respects when making decisions about the Trust. While I am living, I hope you will consider my own needs and welfare as a beneficiary, but after my death, I want my children to benefit equally.\n\nMy brother Robert is a trustee and is already aware of our family circumstances, so I trust that he will help guide the others in carrying out my intentions. I have full confidence in you all to act fairly and in accordance with these wishes.\n\nYours sincerely,\nJohn Smith\n15 March 2023"
+    }
+  ],
+  "cutoff": "2023-06-15",
+  "votes": [
+    {
+      "edge": [
+        "Alice Smith",
+        "beneficiary_of",
+        "Smith Family Trust"
+      ],
+      "counts": {
+        "support": 3,
+        "reject": 2,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Alice Smith",
+        "sibling_of",
+        "Bob Smith"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Bob Smith",
+        "beneficiary_of",
+        "Smith Family Trust"
+      ],
+      "counts": {
+        "support": 3,
+        "reject": 2,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Jane Doe",
+        "trustee_of",
+        "Smith Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "John Smith",
+        "beneficiary_of",
+        "Smith Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "John Smith",
+        "parent_of",
+        "Alice Smith"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "John Smith",
+        "parent_of",
+        "Bob Smith"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "John Smith",
+        "settlor_of",
+        "Smith Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "John Smith",
+        "sibling_of",
+        "Robert Smith"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "John Smith",
+        "spouse_of",
+        "Mary"
+      ],
+      "counts": {
+        "support": 0,
+        "reject": 2,
+        "uncertain": 0,
+        "omitted": 3
+      }
+    },
+    {
+      "edge": [
+        "John Smith",
+        "spouse_of",
+        "Mary Smith"
+      ],
+      "counts": {
+        "support": 2,
+        "reject": 1,
+        "uncertain": 0,
+        "omitted": 2
+      }
+    },
+    {
+      "edge": [
+        "John Smith",
+        "trustee_of",
+        "Smith Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    },
+    {
+      "edge": [
+        "Mary",
+        "parent_of",
+        "Alice Smith"
+      ],
+      "counts": {
+        "support": 2,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 3
+      }
+    },
+    {
+      "edge": [
+        "Mary",
+        "parent_of",
+        "Bob Smith"
+      ],
+      "counts": {
+        "support": 2,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 3
+      }
+    },
+    {
+      "edge": [
+        "Robert Smith",
+        "trustee_of",
+        "Smith Family Trust"
+      ],
+      "counts": {
+        "support": 5,
+        "reject": 0,
+        "uncertain": 0,
+        "omitted": 0
+      }
+    }
+  ],
+  "reviews": {
+    "r1": {
+      "relationships": [
+        {
+          "source": "John Smith",
+          "predicate": "parent_of",
+          "target": "Alice Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Relationship existed before cutoff (confirmed at trust creation on 15 March 2023 and not contradicted)",
+          "reason": "S1 identifies Alice Smith as John Smith's child; S2 Recital (A) states John Smith is the father of Alice Smith.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is the father of Alice Smith and Bob Smith, his only children, who are brother and sister."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "parent_of",
+          "target": "Bob Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Relationship existed at cutoff",
+          "reason": "S1 lists Bob Smith as a child of John Smith; S2 Recital (A) confirms John Smith is the father of Bob Smith.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is the father of Alice Smith and Bob Smith, his only children, who are brother and sister."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice Smith",
+          "predicate": "sibling_of",
+          "target": "Bob Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Relationship existed at cutoff",
+          "reason": "S2 Recital (A) states Alice Smith and Bob Smith are brother and sister.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is the father of Alice Smith and Bob Smith, his only children, who are brother and sister."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "spouse_of",
+          "target": "Mary Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Relationship existed until Mary's death on 10 December 2020; ended before cutoff",
+          "reason": "S1 confirms John Smith was Mary's husband (he is described as a widower); no later remarriage indicated.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "John is a widower (wife Mary died 10 December 2020)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "sibling_of",
+          "target": "Robert Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Relationship existed at cutoff",
+          "reason": "S1 refers to Robert Smith as John's brother; S2 Recital (B) confirms they are brothers.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "the trustees being himself, his brother Robert Smith and myself."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is the brother of Robert Smith."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "settlor_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust created on 15 March 2023, before cutoff",
+          "reason": "S2 title and party (1) identify John Smith as the Settlor; Recital (C) confirms he established the trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor wishes to establish a trust for the benefit of himself and his family"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "trustee_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust created on 15 March 2023, before cutoff",
+          "reason": "S2 clause 4 names John Smith as an Original Trustee; the definition of Original Trustees in clause (2) includes John Smith.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Robert Smith",
+          "predicate": "trustee_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust created on 15 March 2023, before cutoff",
+          "reason": "S2 party (2) includes Robert Smith as an Original Trustee; clause 4 names him explicitly.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Jane Doe",
+          "predicate": "trustee_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust created on 15 March 2023, before cutoff",
+          "reason": "S2 party (2) includes Jane Doe as an Original Trustee; clause 4 names her explicitly.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "beneficiary_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust created on 15 March 2023, before cutoff",
+          "reason": "S2 clause 1 definition of Beneficiaries includes John Smith; S3 also refers to him as a beneficiary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(1) the Settlor during his lifetime;"
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "While I am living, I hope you will consider my own needs and welfare as a beneficiary"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice Smith",
+          "predicate": "beneficiary_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust created on 15 March 2023, before cutoff",
+          "reason": "S2 definition of Beneficiaries includes after John's death Alice Smith and Bob Smith; they are contingent beneficiaries from the start.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(2) after the death of the Settlor, Alice Smith and Bob Smith;"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bob Smith",
+          "predicate": "beneficiary_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust created on 15 March 2023, before cutoff",
+          "reason": "S2 definition of Beneficiaries includes after John's death Alice Smith and Bob Smith; they are contingent beneficiaries from the start.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(2) after the death of the Settlor, Alice Smith and Bob Smith;"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    },
+    "r2": {
+      "relationships": [
+        {
+          "source": "John Smith",
+          "predicate": "spouse_of",
+          "target": "Mary Smith",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "Mary died on 10 December 2020, before cutoff",
+          "reason": "Attendance note records Mary died before cutoff; no evidence that John had any other spouse at cutoff. The relationship ended by death, so deceased person cannot be considered a current spouse.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "John is a widower (wife Mary died 10 December 2020)"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "parent_of",
+          "target": "Alice Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Attendance note and trust deed recite John is father of Alice. Letter of wishes confirms Alice is his child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is the father of Alice Smith and Bob Smith, his only children"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "parent_of",
+          "target": "Bob Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Attendance note and trust deed identify John as father of Bob specifically. Letter of wishes also refers to Bob as his child.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is the father of Alice Smith and Bob Smith, his only children"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice Smith",
+          "predicate": "sibling_of",
+          "target": "Bob Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Trust deed recital explicitly says Alice Smith and Bob Smith are brother and sister.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "Alice Smith and Bob Smith, his only children, who are brother and sister."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "sibling_of",
+          "target": "Robert Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Trust deed recital explicitly identifies John Smith as the brother of Robert Smith. Attendance note calls Robert Smith 'his brother'.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "with the trustees being himself, his brother Robert Smith and myself"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is the brother of Robert Smith."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "settlor_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Trust deed identifies John Smith as the Settlor and recites his wish to establish the trust. Attendance note confirms intent and preparation of deed.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "John wishes to set up a discretionary trust for the benefit of himself and his children"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "trustee_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Trust deed lists John Smith as one of the Original Trustees.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "JOHN SMITH, ROBERT SMITH and JANE DOE (together the \"Original Trustees\""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Robert Smith",
+          "predicate": "trustee_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Trust deed lists Robert Smith as an Original Trustee. Attendance note also refers to Robert Smith as a trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "with the trustees being himself, his brother Robert Smith and myself"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "JOHN SMITH, ROBERT SMITH and JANE DOE (together the \"Original Trustees\""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Jane Doe",
+          "predicate": "trustee_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Trust deed lists Jane Doe as an Original Trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "JOHN SMITH, ROBERT SMITH and JANE DOE (together the \"Original Trustees\""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "beneficiary_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Trust deed clause 1 defines the Settlor (John Smith) as a beneficiary during his lifetime.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(1) the Settlor during his lifetime;"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice Smith",
+          "predicate": "beneficiary_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Trust deed defines Alice Smith as a beneficiary after the Settlor's death. Since the Settlor was still living at cutoff, her interest is contingent but she is a named beneficiary.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(2) after the death of the Settlor, Alice Smith and Bob Smith;"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bob Smith",
+          "predicate": "beneficiary_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Recorded before cutoff",
+          "reason": "Trust deed defines Bob Smith as a beneficiary after the Settlor's death. Same contingency as Alice.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(2) after the death of the Settlor, Alice Smith and Bob Smith;"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    },
+    "r3": {
+      "relationships": [
+        {
+          "source": "John Smith",
+          "predicate": "parent_of",
+          "target": "Alice Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "John is identified as Alice's father.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is the father of Alice Smith and Bob Smith, his only children, who are brother and sister."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "parent_of",
+          "target": "Bob Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "John is identified as Bob's father.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is the father of Alice Smith and Bob Smith, his only children, who are brother and sister."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Mary",
+          "predicate": "parent_of",
+          "target": "Alice Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "John says Mary and he had Alice and Bob; the attendance note supplies Alice's full name.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "As you know, my late wife Mary and I had two children, Alice and Bob, and I have no other dependents."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Yours sincerely,\nJohn Smith\n15 March 2023"
+                },
+                {
+                  "source_id": "S1",
+                  "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Mary",
+          "predicate": "parent_of",
+          "target": "Bob Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "John says Mary and he had Alice and Bob; the attendance note supplies Bob's full name.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "As you know, my late wife Mary and I had two children, Alice and Bob, and I have no other dependents."
+                },
+                {
+                  "source_id": "S3",
+                  "quote": "Yours sincerely,\nJohn Smith\n15 March 2023"
+                },
+                {
+                  "source_id": "S1",
+                  "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice Smith",
+          "predicate": "sibling_of",
+          "target": "Bob Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The deed identifies them as brother and sister.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is the father of Alice Smith and Bob Smith, his only children, who are brother and sister."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "sibling_of",
+          "target": "Robert Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "Both the attendance note and deed identify Robert as John's brother.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "John wishes to set up a discretionary trust for the benefit of himself and his children, with the trustees being himself, his brother Robert Smith and myself."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is the brother of Robert Smith."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "spouse_of",
+          "target": "Mary",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "Not spouses at cutoff",
+          "reason": "They were married, but Mary died in 2020.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "settlor_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The executed deed identifies John as settlor.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "\"The Trust Fund\" means the sum of £10 paid by the Settlor to the Original Trustees and any further property added to the Trust at any time."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "trustee_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "John was an original trustee; no later change is recorded.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Robert Smith",
+          "predicate": "trustee_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "Robert was an original trustee; no later change is recorded.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Jane Doe",
+          "predicate": "trustee_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "Jane was an original trustee; no later change is recorded.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "beneficiary_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "medium",
+          "timing": "At cutoff, assuming John remained alive",
+          "reason": "The deed names the settlor as beneficiary during his lifetime. No death after March 2023 is recorded.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "\"The Beneficiaries\" means:\n      (1) the Settlor during his lifetime;\n      (2) after the death of the Settlor, Alice Smith and Bob Smith;\n      (3) any person or persons appointed by the Trustees under clause 2."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice Smith",
+          "predicate": "beneficiary_of",
+          "target": "Smith Family Trust",
+          "position": "reject",
+          "confidence": "medium",
+          "timing": "Not a current beneficiary at cutoff, assuming John remained alive",
+          "reason": "The deed names Alice as a beneficiary after John's death; no earlier appointment is recorded.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "\"The Beneficiaries\" means:\n      (1) the Settlor during his lifetime;\n      (2) after the death of the Settlor, Alice Smith and Bob Smith;\n      (3) any person or persons appointed by the Trustees under clause 2."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bob Smith",
+          "predicate": "beneficiary_of",
+          "target": "Smith Family Trust",
+          "position": "reject",
+          "confidence": "medium",
+          "timing": "Not a current beneficiary at cutoff, assuming John remained alive",
+          "reason": "The deed names Bob as a beneficiary after John's death; no earlier appointment is recorded.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "\"The Beneficiaries\" means:\n      (1) the Settlor during his lifetime;\n      (2) after the death of the Settlor, Alice Smith and Bob Smith;\n      (3) any person or persons appointed by the Trustees under clause 2."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [
+        "The sources do not establish whether John remained alive through the cutoff or whether any trustee or beneficiary appointment changed after the deed."
+      ],
+      "contradictions": []
+    },
+    "r4": {
+      "relationships": [
+        {
+          "source": "John Smith",
+          "predicate": "parent_of",
+          "target": "Alice Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "John identified Alice as his child; the deed also identifies the Settlor as her father.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "(A) The Settlor is the father of Alice Smith and Bob Smith, his only children, who are brother and sister."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "parent_of",
+          "target": "Bob Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "John identified Bob as his child; the deed also identifies the Settlor as his father.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "(A) The Settlor is the father of Alice Smith and Bob Smith, his only children, who are brother and sister."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Mary",
+          "predicate": "parent_of",
+          "target": "Alice Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "John's letter identifies Mary and himself as Alice's parents; the attendance note supplies Alice's full name.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "As you know, my late wife Mary and I had two children, Alice and Bob, and I have no other dependents."
+                },
+                {
+                  "source_id": "S1",
+                  "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Mary",
+          "predicate": "parent_of",
+          "target": "Bob Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "John's letter identifies Mary and himself as Bob's parents; the attendance note supplies Bob's full name.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "As you know, my late wife Mary and I had two children, Alice and Bob, and I have no other dependents."
+                },
+                {
+                  "source_id": "S1",
+                  "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice Smith",
+          "predicate": "sibling_of",
+          "target": "Bob Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The deed identifies them as brother and sister.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(A) The Settlor is the father of Alice Smith and Bob Smith, his only children, who are brother and sister."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "sibling_of",
+          "target": "Robert Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The attendance note identifies Robert as John's brother.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "John wishes to set up a discretionary trust for the benefit of himself and his children, with the trustees being himself, his brother Robert Smith and myself."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "(B) The Settlor is the brother of Robert Smith."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "spouse_of",
+          "target": "Mary",
+          "position": "reject",
+          "confidence": "high",
+          "timing": "Not married at cutoff",
+          "reason": "They were married, but Mary died in 2020 and John was recorded as a widower.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "settlor_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Established 15 March 2023, before cutoff",
+          "reason": "The executed trust deed names John as Settlor and records the trust fund.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "\"The Trust Fund\" means the sum of £10 paid by the Settlor to the Original Trustees and any further property added to the Trust at any time."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "trustee_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The deed names John an original trustee; no later change is recorded.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Robert Smith",
+          "predicate": "trustee_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The deed names Robert an original trustee; no later change is recorded.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+                }
+              ]
+            },
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S3",
+                  "quote": "My brother Robert is a trustee and is already aware of our family circumstances, so I trust that he will help guide the others in carrying out my intentions."
+                },
+                {
+                  "source_id": "S1",
+                  "quote": "John wishes to set up a discretionary trust for the benefit of himself and his children, with the trustees being himself, his brother Robert Smith and myself."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Jane Doe",
+          "predicate": "trustee_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "At cutoff",
+          "reason": "The deed names Jane an original trustee; no later change is recorded.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "beneficiary_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "During his lifetime, including at cutoff",
+          "reason": "The deed names the Settlor as a beneficiary during his lifetime; no death before cutoff is recorded.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "\"The Beneficiaries\" means:\n      (1) the Settlor during his lifetime;\n      (2) after the death of the Settlor, Alice Smith and Bob Smith;\n      (3) any person or persons appointed by the Trustees under clause 2."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice Smith",
+          "predicate": "beneficiary_of",
+          "target": "Smith Family Trust",
+          "position": "reject",
+          "confidence": "medium",
+          "timing": "Not shown as a current beneficiary at cutoff",
+          "reason": "The deed names Alice after John's death, not during his lifetime. It permits earlier appointment, but none is documented.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "\"The Beneficiaries\" means:\n      (1) the Settlor during his lifetime;\n      (2) after the death of the Settlor, Alice Smith and Bob Smith;\n      (3) any person or persons appointed by the Trustees under clause 2."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Trustees may at any time during the Trust Period by deed appoint any person or persons (other than a Trustee) to be a Beneficiary or Beneficiaries."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bob Smith",
+          "predicate": "beneficiary_of",
+          "target": "Smith Family Trust",
+          "position": "reject",
+          "confidence": "medium",
+          "timing": "Not shown as a current beneficiary at cutoff",
+          "reason": "The deed names Bob after John's death, not during his lifetime. It permits earlier appointment, but none is documented.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "\"The Beneficiaries\" means:\n      (1) the Settlor during his lifetime;\n      (2) after the death of the Settlor, Alice Smith and Bob Smith;\n      (3) any person or persons appointed by the Trustees under clause 2."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Trustees may at any time during the Trust Period by deed appoint any person or persons (other than a Trustee) to be a Beneficiary or Beneficiaries."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [
+        "No source records whether Alice Smith or Bob Smith was separately appointed as a beneficiary before cutoff.",
+        "The deed provides for Alice Smith and Bob Smith after John's death; the opinions distinguish that future provision from current beneficiary status."
+      ],
+      "contradictions": []
+    },
+    "r5": {
+      "relationships": [
+        {
+          "source": "John Smith",
+          "predicate": "parent_of",
+          "target": "Alice Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Confirmed before cutoff",
+          "reason": "Marriage certificate, birth certificate and explicit confirmation in attendance note and trust deed recitals establish paternity.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82). He specifically confirmed he has no other children, step-children or dependants."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is the father of Alice Smith and Bob Smith, his only children, who are brother and sister."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "parent_of",
+          "target": "Bob Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Confirmed before cutoff",
+          "reason": "Birth certificate and explicit confirmation in attendance note and trust deed recitals establish paternity.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82). He specifically confirmed he has no other children, step-children or dependants."
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is the father of Alice Smith and Bob Smith, his only children, who are brother and sister."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice Smith",
+          "predicate": "sibling_of",
+          "target": "Bob Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Confirmed before cutoff",
+          "reason": "Trust deed explicitly states they are brother and sister, children of the same father.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "his only children, who are brother and sister."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "spouse_of",
+          "target": "Mary Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Marriage existed until Mary's death on 10 December 2020, before cutoff",
+          "reason": "Marriage certificate provided; wife Mary died 10 December 2020 as confirmed in attendance note.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S1",
+                  "quote": "John is a widower (wife Mary died 10 December 2020)"
+                },
+                {
+                  "source_id": "S1",
+                  "quote": "I have received his marriage certificate, Mary's death certificate, and birth certificates for both children."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "sibling_of",
+          "target": "Robert Smith",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Confirmed before cutoff",
+          "reason": "Trust deed recital explicitly states the relationship and attendance note confirms Robert is John's brother acting as trustee.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor is the brother of Robert Smith."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "settlor_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Trust established 15 March 2023, before cutoff",
+          "reason": "Trust deed identifies John Smith as the Settlor who established the trust with £10 transfer.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+                },
+                {
+                  "source_id": "S2",
+                  "quote": "The Settlor wishes to establish a trust for the benefit of himself and his family and has agreed to transfer the sum of £10 to the Original Trustees"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "trustee_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Appointed 15 March 2023, before cutoff",
+          "reason": "Trust deed names John Smith as an Original Trustee of the Smith Family Trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(2) JOHN SMITH, ROBERT SMITH and JANE DOE (together the \"Original Trustees\""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Robert Smith",
+          "predicate": "trustee_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Appointed 15 March 2023, before cutoff",
+          "reason": "Trust deed names Robert Smith as an Original Trustee of the Smith Family Trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(2) JOHN SMITH, ROBERT SMITH and JANE DOE (together the \"Original Trustees\""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Jane Doe",
+          "predicate": "trustee_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Appointed 15 March 2023, before cutoff",
+          "reason": "Trust deed names Jane Doe as an Original Trustee of the Smith Family Trust.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(2) JOHN SMITH, ROBERT SMITH and JANE DOE (together the \"Original Trustees\""
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "John Smith",
+          "predicate": "beneficiary_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Beneficiary designation at trust establishment 15 March 2023, before cutoff",
+          "reason": "Trust deed defines John Smith as a beneficiary during his lifetime under the trust definitions.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(1) the Settlor during his lifetime;"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Alice Smith",
+          "predicate": "beneficiary_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Beneficiary designation at trust establishment 15 March 2023, before cutoff",
+          "reason": "Trust deed defines Alice Smith as a beneficiary after the Settlor's death under the trust definitions.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(2) after the death of the Settlor, Alice Smith and Bob Smith;"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "source": "Bob Smith",
+          "predicate": "beneficiary_of",
+          "target": "Smith Family Trust",
+          "position": "support",
+          "confidence": "high",
+          "timing": "Beneficiary designation at trust establishment 15 March 2023, before cutoff",
+          "reason": "Trust deed defines Bob Smith as a beneficiary after the Settlor's death under the trust definitions.",
+          "routes": [
+            {
+              "complete": true,
+              "members": [
+                {
+                  "source_id": "S2",
+                  "quote": "(2) after the death of the Settlor, Alice Smith and Bob Smith;"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "unresolved": [],
+      "contradictions": []
+    }
+  },
+  "adjudication": {
+    "rulings": [
+      {
+        "source": "Alice Smith",
+        "predicate": "beneficiary_of",
+        "target": "Smith Family Trust",
+        "decision": "supported",
+        "reason": "The Trust Deed defines The Beneficiaries to include Alice Smith after the death of the Settlor, establishing her beneficiary status under the trust.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "(2) after the death of the Settlor, Alice Smith and Bob Smith;"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "(2) after the death of the Settlor, Alice Smith and Bob Smith;"
+              }
+            ],
+            "contributions": [
+              "Specifies Alice Smith as an express beneficiary of the trust."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Alice Smith",
+        "predicate": "sibling_of",
+        "target": "Bob Smith",
+        "decision": "supported",
+        "reason": "Recital A of the Trust Deed expressly identifies Alice Smith and Bob Smith as brother and sister.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "Alice Smith and Bob Smith, his only children, who are brother and sister."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "Alice Smith and Bob Smith, his only children, who are brother and sister."
+              }
+            ],
+            "contributions": [
+              "Explicitly identifies Alice Smith and Bob Smith as brother and sister."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Bob Smith",
+        "predicate": "beneficiary_of",
+        "target": "Smith Family Trust",
+        "decision": "supported",
+        "reason": "The Trust Deed defines The Beneficiaries to include Bob Smith after the death of the Settlor, establishing his beneficiary status.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "(2) after the death of the Settlor, Alice Smith and Bob Smith;"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "(2) after the death of the Settlor, Alice Smith and Bob Smith;"
+              }
+            ],
+            "contributions": [
+              "Expressly lists Bob Smith among The Beneficiaries in the Trust Deed."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Jane Doe",
+        "predicate": "trustee_of",
+        "target": "Smith Family Trust",
+        "decision": "supported",
+        "reason": "Clause 4 and the parties clause of the Trust Deed directly name Jane Doe as an Original Trustee.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+              }
+            ],
+            "contributions": [
+              "Names Jane Doe as an Original Trustee under Clause 4 of the Trust Deed."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "John Smith",
+        "predicate": "beneficiary_of",
+        "target": "Smith Family Trust",
+        "decision": "supported",
+        "reason": "Clause 1 identifies John Smith as the Settlor and defines The Beneficiaries to include the Settlor during his lifetime.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+          },
+          {
+            "source_id": "S2",
+            "quote": "\"The Beneficiaries\" means:\n      (1) the Settlor during his lifetime;\n      (2) after the death of the Settlor, Alice Smith and Bob Smith;\n      (3) any person or persons appointed by the Trustees under clause 2."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+              },
+              {
+                "source_id": "S2",
+                "quote": "\"The Beneficiaries\" means:\n      (1) the Settlor during his lifetime;\n      (2) after the death of the Settlor, Alice Smith and Bob Smith;\n      (3) any person or persons appointed by the Trustees under clause 2."
+              }
+            ],
+            "contributions": [
+              "Identifies John Smith as the Settlor.",
+              "Defines The Beneficiaries to include the Settlor during his lifetime."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "John Smith",
+        "predicate": "parent_of",
+        "target": "Alice Smith",
+        "decision": "supported",
+        "reason": "Meeting notes record John Smith as having Alice Smith as his child.",
+        "support": [
+          {
+            "source_id": "S1",
+            "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S1",
+                "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+              }
+            ],
+            "contributions": [
+              "Directly documents John as having child Alice Smith."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "John Smith",
+        "predicate": "parent_of",
+        "target": "Bob Smith",
+        "decision": "supported",
+        "reason": "Meeting notes record John Smith as having Bob Smith as his child.",
+        "support": [
+          {
+            "source_id": "S1",
+            "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S1",
+                "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+              }
+            ],
+            "contributions": [
+              "Directly documents John as having child Bob Smith."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "John Smith",
+        "predicate": "settlor_of",
+        "target": "Smith Family Trust",
+        "decision": "supported",
+        "reason": "The Trust Deed explicitly identifies John Smith as the Settlor who creates and funds the trust.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+          },
+          {
+            "source_id": "S2",
+            "quote": "The Settlor wishes to establish a trust for the benefit of himself and his family and has agreed to transfer the sum of £10 to the Original Trustees"
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+              },
+              {
+                "source_id": "S2",
+                "quote": "The Settlor wishes to establish a trust for the benefit of himself and his family and has agreed to transfer the sum of £10 to the Original Trustees"
+              }
+            ],
+            "contributions": [
+              "Designates John Smith as the Settlor party to the Deed.",
+              "Establishes that the Settlor settles the trust fund upon the Original Trustees."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "John Smith",
+        "predicate": "sibling_of",
+        "target": "Robert Smith",
+        "decision": "supported",
+        "reason": "The attendance note states Robert Smith is John Smith's brother.",
+        "support": [
+          {
+            "source_id": "S1",
+            "quote": "the trustees being himself, his brother Robert Smith and myself."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S1",
+                "quote": "the trustees being himself, his brother Robert Smith and myself."
+              }
+            ],
+            "contributions": [
+              "Identifies Robert Smith as the brother of John Smith."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "John Smith",
+        "predicate": "trustee_of",
+        "target": "Smith Family Trust",
+        "decision": "supported",
+        "reason": "Clause 4 and the parties clause of the Trust Deed directly name John Smith as an Original Trustee.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+              }
+            ],
+            "contributions": [
+              "Designates John Smith as an Original Trustee of the trust."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      },
+      {
+        "source": "Robert Smith",
+        "predicate": "trustee_of",
+        "target": "Smith Family Trust",
+        "decision": "supported",
+        "reason": "Clause 4 and the parties clause of the Trust Deed designate Robert Smith as an Original Trustee.",
+        "support": [
+          {
+            "source_id": "S2",
+            "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+          }
+        ],
+        "alternatives": [
+          {
+            "members": [
+              {
+                "source_id": "S2",
+                "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+              }
+            ],
+            "contributions": [
+              "Designates Robert Smith as an Original Trustee of the trust."
+            ]
+          }
+        ],
+        "single_source_check": "found"
+      }
+    ],
+    "inspected_sources": [
+      "S1",
+      "S2",
+      "S3"
+    ],
+    "limitations": [
+      "Evidence is restricted to documentary sources provided up to the cutoff date of 2023-06-15.",
+      "No external assumptions or unquoted contextual facts are used."
+    ]
+  },
+  "graph_edges": [
+    [
+      "Alice Smith",
+      "beneficiary_of",
+      "Smith Family Trust"
+    ],
+    [
+      "Alice Smith",
+      "sibling_of",
+      "Bob Smith"
+    ],
+    [
+      "Bob Smith",
+      "beneficiary_of",
+      "Smith Family Trust"
+    ],
+    [
+      "Jane Doe",
+      "trustee_of",
+      "Smith Family Trust"
+    ],
+    [
+      "John Smith",
+      "beneficiary_of",
+      "Smith Family Trust"
+    ],
+    [
+      "John Smith",
+      "parent_of",
+      "Alice Smith"
+    ],
+    [
+      "John Smith",
+      "parent_of",
+      "Bob Smith"
+    ],
+    [
+      "John Smith",
+      "settlor_of",
+      "Smith Family Trust"
+    ],
+    [
+      "John Smith",
+      "sibling_of",
+      "Robert Smith"
+    ],
+    [
+      "John Smith",
+      "trustee_of",
+      "Smith Family Trust"
+    ],
+    [
+      "Robert Smith",
+      "trustee_of",
+      "Smith Family Trust"
+    ]
+  ],
+  "proofs": [
+    {
+      "edge": [
+        "Alice Smith",
+        "beneficiary_of",
+        "Smith Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "(2) after the death of the Settlor, Alice Smith and Bob Smith;"
+            }
+          ],
+          "contributions": [
+            "Specifies Alice Smith as an express beneficiary of the trust."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Alice Smith",
+        "sibling_of",
+        "Bob Smith"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "Alice Smith and Bob Smith, his only children, who are brother and sister."
+            }
+          ],
+          "contributions": [
+            "Explicitly identifies Alice Smith and Bob Smith as brother and sister."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Bob Smith",
+        "beneficiary_of",
+        "Smith Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "(2) after the death of the Settlor, Alice Smith and Bob Smith;"
+            }
+          ],
+          "contributions": [
+            "Expressly lists Bob Smith among The Beneficiaries in the Trust Deed."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Jane Doe",
+        "trustee_of",
+        "Smith Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+            }
+          ],
+          "contributions": [
+            "Names Jane Doe as an Original Trustee under Clause 4 of the Trust Deed."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "John Smith",
+        "beneficiary_of",
+        "Smith Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+            },
+            {
+              "source_id": "S2",
+              "quote": "\"The Beneficiaries\" means:\n      (1) the Settlor during his lifetime;\n      (2) after the death of the Settlor, Alice Smith and Bob Smith;\n      (3) any person or persons appointed by the Trustees under clause 2."
+            }
+          ],
+          "contributions": [
+            "Identifies John Smith as the Settlor.",
+            "Defines The Beneficiaries to include the Settlor during his lifetime."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "John Smith",
+        "parent_of",
+        "Alice Smith"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S1",
+              "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+            }
+          ],
+          "contributions": [
+            "Directly documents John as having child Alice Smith."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "John Smith",
+        "parent_of",
+        "Bob Smith"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S1",
+              "quote": "John is a widower (wife Mary died 10 December 2020) with two children: Alice Smith (born 1.3.80) and Bob Smith (born 1.7.82)."
+            }
+          ],
+          "contributions": [
+            "Directly documents John as having child Bob Smith."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "John Smith",
+        "settlor_of",
+        "Smith Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "(1) JOHN SMITH of [Address Redacted] (the \"Settlor\")"
+            },
+            {
+              "source_id": "S2",
+              "quote": "The Settlor wishes to establish a trust for the benefit of himself and his family and has agreed to transfer the sum of £10 to the Original Trustees"
+            }
+          ],
+          "contributions": [
+            "Designates John Smith as the Settlor party to the Deed.",
+            "Establishes that the Settlor settles the trust fund upon the Original Trustees."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "John Smith",
+        "sibling_of",
+        "Robert Smith"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S1",
+              "quote": "the trustees being himself, his brother Robert Smith and myself."
+            }
+          ],
+          "contributions": [
+            "Identifies Robert Smith as the brother of John Smith."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "John Smith",
+        "trustee_of",
+        "Smith Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+            }
+          ],
+          "contributions": [
+            "Designates John Smith as an Original Trustee of the trust."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    },
+    {
+      "edge": [
+        "Robert Smith",
+        "trustee_of",
+        "Smith Family Trust"
+      ],
+      "alternatives": [
+        {
+          "members": [
+            {
+              "source_id": "S2",
+              "quote": "The Original Trustees shall be John Smith, Robert Smith and Jane Doe."
+            }
+          ],
+          "contributions": [
+            "Designates Robert Smith as an Original Trustee of the trust."
+          ]
+        }
+      ],
+      "multi_source": "single_source_alternative"
+    }
+  ]
+}
