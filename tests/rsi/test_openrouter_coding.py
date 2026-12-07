@@ -12,7 +12,10 @@ from private_client_graph.rsi.deepseek_relay import constrained_request
 from private_client_graph.rsi.live_authority import allowance
 from private_client_graph.rsi.openrouter_coding import routed_usage
 from private_client_graph.rsi.git_store import git
-from private_client_graph.rsi.opencode import _RUN_DEVELOPMENT_EVALUATION, _configuration, _prompt, _stream, run_opencode
+from private_client_graph.rsi.opencode import (
+    NativeCodingAuthority, _EXPERIMENTAL_IMPLEMENTATION_MANDATE, _RUN_DEVELOPMENT_EVALUATION,
+    _configuration, _prompt, _stream, run_opencode,
+)
 from private_client_graph.rsi.sandbox import isolated, resolve_image
 
 from test_boundaries import _repository
@@ -56,8 +59,35 @@ def test_discovery_application_model_guidance_is_independent_of_opencode_coding_
         assert 'agentic AI application' in prompt and 'DeepSeek Flash' in prompt
         assert 'authorized interface' in prompt and 'README.md' in prompt
         assert 'agentic AI application' not in _prompt(request.model_copy(update={'research_mode': None}))
-        model_prompts.append(prompt)
+        model_prompts.append(prompt.replace('\n\n' + _EXPERIMENTAL_IMPLEMENTATION_MANDATE, '', 1))
     assert model_prompts[0] == model_prompts[1]
+
+
+def test_opus_implements_before_measuring_and_retains_the_commitment_after_compaction():
+    intervention = 'Add a schema-compatible transform that handles the synthetic input.'
+    acceptance = ('Preserve the public result schema.', 'Measure the change in Graph F1.')
+    request = ImplementationRequest(parent='a' * 40, intervention=intervention, acceptance=acceptance,
+        model=f'rsi/{FRONTIER_CODING_MODEL}', coding_profile='native-v1', coding_request_limit=12,
+        research_feedback=True, expanded_context=True, research_mode='architecture-discovery-v1',
+        resources={'seconds': 40, 'substituted_calls': 0})
+
+    prompt = _prompt(request)
+    assert 'satisfy its deterministic requirements' in prompt
+    assert 'true-positive preservation, and other measured outcomes as empirical predictions' in prompt
+    assert 'Produce an executable candidate first, then use the authorized Development Eval Runner' in prompt
+    assert 'A negative experimental result is legitimate.' in prompt
+    assert 'send an RFI promptly' in prompt
+    assert prompt.count(intervention) == 1
+    assert all(prompt.count(criterion) == 1 for criterion in acceptance)
+
+    messages = [{'role': 'system', 'content': 'Session instructions.'},
+                {'role': 'user', 'content': 'Continue from the compacted summary.'}]
+    restored = NativeCodingAuthority(request).prepare({'messages': messages})
+    assert restored['messages'][0]['content'].endswith(prompt)
+    assert restored['messages'][1:] == messages[1:]
+
+    deepseek_request = request.model_copy(update={'model': 'rsi/deepseek-v4-pro'})
+    assert 'A negative experimental result is legitimate.' not in _prompt(deepseek_request)
 
 
 def test_frozen_route_overrides_candidate_provider_and_retains_signed_reasoning():
