@@ -8,7 +8,9 @@ Evidence and Source-attribution diagnostics. The original starter remains an
 executable empty application.
 
 In a fresh collaboration campaign, `rsi_study.live.campaign.development_requests`
-sets an optional per-coding-job DeepSeek Flash allowance. OpenCode receives a
+sets an optional per-coding-job DeepSeek Flash allowance. The campaign uses
+OpenCode native-v1 and rolling funding. Coding can use either supported model.
+OpenCode receives a
 loopback endpoint only inside the no-network coding sandbox. The endpoint is
 bound to the active job and uses the same constrained application model request
 as native candidate execution. The coding agent can run the supplied evaluator

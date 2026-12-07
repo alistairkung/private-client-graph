@@ -75,7 +75,7 @@ def test_status_projects_pending_and_completed_nodes_from_one_checkpoint_read(tm
 ] + [(scenario, 'langgraph') for scenario in (
     'operational_pause', 'research_pause', 'reason_receipt', 'uncertain_reason',
     'baseline_publication', 'cancel_after_baseline', 'selection_publication', 'cancel_after_promotion',
-    'enforced_coding', 'frontier', 'frontier_resume', 'discovery', 'discovery_frontier', 'discovery_read_batches',
+    'enforced_coding', 'frontier', 'frontier_resume', 'discovery', 'discovery_frontier', 'discovery_read_batches', 'discovery_development',
     'evaluation_first', 'evaluation_exploratory', 'evaluation_review_limit', 'evaluation_pages', 'evaluation_unsafe',
     'evaluation_regression', 'evaluation_cancel_before_review', 'open_cycle_continuation',
 )])
@@ -84,9 +84,10 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
     selection_recovery = scenario.startswith('selection_recovery')
     retained_campaign = scenario == 'continuation' or selection_recovery
     discovery = scenario.startswith('discovery')
-    read_batches = scenario == 'discovery_read_batches'
+    read_batches = scenario in ('discovery_read_batches', 'discovery_development')
     open_cycle = scenario == 'open_cycle_continuation'
-    evaluation_first = scenario.startswith('evaluation_') or open_cycle
+    development_inference = scenario == 'discovery_development'
+    evaluation_first = scenario.startswith('evaluation_') or open_cycle or development_inference
     frontier = 'frontier' in scenario
     collaborative = frontier or discovery
     briefing = 'A public synthetic domain briefing for the fictional application.'
@@ -117,9 +118,11 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
         campaign = campaign.model_copy(update={'research_feedback': True, 'collaboration': CollaborationAllowance(
             coding_usd=12, investigations_per_round=1, investigation_requests=2, investigation_seconds=60,
             architecture_readiness='advisory-v1')})
-        if frontier:
+        if frontier or development_inference:
             wallet = WalletPolicy(directory=tmp_path / 'provider-wallet', deepseek_protected_usd=12, openrouter_protected_usd=12)
         monkeypatch.setattr(provider_funding, 'read_provider_headroom', lambda *_args, **_kwargs: Decimal(100))
+    if development_inference:
+        campaign = campaign.model_copy(update={'development_requests': 1, 'research_tool_policy': 'read-batch-v1'})
     live = LiveFixedPolicy(acceptance_file=acceptance, acceptance_sha256=checksum(acceptance.read_bytes()),
                            judge_calls_per_architecture=8, evaluation_seconds=60,
                            max_rounds=1 if scenario == 'evaluation_regression' else 2, campaign=campaign)
@@ -158,7 +161,8 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
             edits['private_client_graph/research/unsafe_fixture.py'] = b'VALUE = 1\n'
 
     _stubs(monkeypatch, edits=edits, model=model, documents=documents if discovery else None,
-           after_delivery=(lambda: None) if retained_campaign else mark_coding_attempt)
+           after_delivery=(lambda: None) if retained_campaign else mark_coding_attempt,
+           use_development=development_inference)
 
     cycle = -1
     design_calls = 0
@@ -697,6 +701,14 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
         first, second = (result['rounds'][f'cycle-{index}'] for index in range(2))
         assert graphs == [baseline, first['candidate'], second['candidate']]
         assert len(coding) == 2
+        if development_inference:
+            operations = sorted((base / 'capacity').glob('rsi-development-*.json'))
+            assert len(operations) == 2
+            for record in operations:
+                assert read_record(record)['provider'] == 'deepseek'
+                assert read_record(base / 'settled' / record.name) == {
+                    'attempts': 1, 'usd': '0.000054'}
+            assert status['funding']['openrouter']['verified_usd'] == '0'
         assert 'campaign-measurement.json' in {path.name for path in (base / 'rounds' / 'cycle-0').iterdir()}
         assert not list((base / 'rounds').glob('*/coding-recovery.json'))
         assert first['hypothesis_disposition'] == (
