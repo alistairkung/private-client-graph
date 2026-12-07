@@ -107,6 +107,13 @@ class OvernightDelegation(Contract):
     phase: Literal['checkpoint', 'execution']
 
 
+class RsiReasoning(Contract):
+    timeout_seconds: int = Field(default=240, ge=240, le=3600)
+    analyst_effort: Literal['high', 'low'] = 'high'
+    compact_analyst_handoff: bool = False
+    rolling_campaign_window: bool = False
+
+
 class StudySpec(Contract):
     overnight: OvernightDelegation | None = Field(default=None, exclude_if=lambda value: value is None)
     objective: Text
@@ -126,6 +133,7 @@ class StudySpec(Contract):
     rsi_implementation: RsiImplementationGrant | None = Field(default=None, exclude_if=lambda value: value is None)
     coding_only_root: Path | None = Field(default=None, exclude_if=lambda value: value is None)
     rsi_study: RsiStudyPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
+    rsi_reasoning: RsiReasoning | None = Field(default=None, exclude_if=lambda value: value is None)
     provider_limits: ProviderLimits | None = Field(default=None, exclude_if=lambda value: value is None)
     staged_case_capacity: bool = Field(default=False, exclude_if=lambda value: not value)
     rolling_funding: WalletPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -150,6 +158,9 @@ class StudySpec(Contract):
                 and (self.rsi_runner != 'langgraph' or policy.live.baseline_recovery or policy.live.decision_continuation
                      or policy.live.confirmed_execution or policy.live.retained_measurements)):
             raise ValueError('An open-cycle continuation requires an otherwise original LangGraph campaign')
+        if self.rsi_reasoning is not None and (self.reasoning_profile != DIRECT_PROFILE
+                or self.rsi_runner != 'langgraph' or not (policy and policy.live and policy.live.campaign)):
+            raise ValueError('Research reasoning settings require a direct DeepSeek LangGraph campaign')
         if policy and policy.live and policy.live.evaluates_before_review and self.rsi_runner != 'langgraph':
             raise ValueError('Evaluation-first requires the LangGraph campaign runner')
         if policy and policy.live and policy.live.campaign and policy.live.campaign.research_feedback:
@@ -327,7 +338,8 @@ def preview_study(spec: StudySpec) -> StudyPlan:
                      case_policy_digest=standard.digest if standard else None, case_path=case_path,
                      extended_case_policy_digest=extended.digest if extended else None,
                      extended_case_path=_case_path_capacity(extended, staged=spec.staged_case_capacity) if extended else None,
-                     route=_reasoning_route(spec.reasoning_profile, standalone=spec.standalone_execution))
+                     route=_reasoning_route(spec.reasoning_profile, standalone=spec.standalone_execution).model_copy(
+                         update={'timeout_seconds': spec.rsi_reasoning.timeout_seconds} if spec.rsi_reasoning else {}))
     if spec.precommitment:
         plan = plan.model_copy(update={'operations': ('coordinator_reasoning',)})
         needed = plan.route.reservation * spec.attempts if spec.overnight is None else (

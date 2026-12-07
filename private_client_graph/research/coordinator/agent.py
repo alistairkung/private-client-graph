@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -43,7 +44,8 @@ from .contracts import (
     CloseRound, Commission, Eligibility, Finish, InspectDocument, NotebookRef, RegisteredDesignRoundArguments,
     ResearchNote, RoundPlan, RoundRef, RsiInspectDocument, RsiRoundArguments, RunRef, Slot,
 )
-from .deepseek_reasoning import (DIRECT_PROVIDER, direct_input_fits, sealed_reason_completion, verify_reason_request,
+from .deepseek_reasoning import (DIRECT_PROVIDER, DIRECT_ROUTE, direct_input_fits, retain_stream_timing,
+                                 sealed_reason_completion, verify_reason_request,
                                 with_previous_tool)
 from .notebook import INVESTIGATION_TOOLS, READ_TOOLS, Notebook
 from .rsi_confirmed import CandidateDiffReview
@@ -913,12 +915,21 @@ def _reason(study: Study, directory: Path, packet: Packet, reason: CaseProvider,
             ) -> tuple[Packet, ProviderResponse | None]:
     request = directory / 'request.json'
     reply = directory / 'response.json'
+    extended = packet.route.provider == DIRECT_PROVIDER and packet.route.timeout_seconds > DIRECT_ROUTE.timeout_seconds
+
+    def check_window() -> None:
+        study.check_dispatch()
+        if extended and (study.deadline - datetime.now(timezone.utc)).total_seconds() <= packet.route.timeout_seconds + 1:
+            raise CapacityError('The study deadline cannot cover the authorized research request')
+
     if request.exists():
         retained = Packet.model_validate(read_record(request))
         if retained.route != packet.route or retained.stage != packet.stage:
             raise JournalIntegrityError('Retained reasoning request differs from its committed route or stage')
         packet = retained
     else:
+        if extended:
+            check_window()
         fits = (direct_input_fits(packet) if packet.route.provider == DIRECT_PROVIDER
                 else input_fits(packet, *packet_wire_input(packet)))
         if not fits:
@@ -941,13 +952,15 @@ def _reason(study: Study, directory: Path, packet: Packet, reason: CaseProvider,
     if funds and not native.exists():
         try:
             wallet_hold = funds.reserve(provider, value_digest([authorization, key]), bound.usd,
-                                        check=study.check_dispatch)
+                                        check=check_window if extended else study.check_dispatch)
         except (CapacityError, FinancialCapacityExceeded):
             settle_capacity(study.root, key, Budget())
             raise
     try:
+        if extended and not native.exists():
+            check_window()
         reserved = reserve_external_attempt(study.root, authorization=authorization, attempt_id=key)
-    except BudgetExceeded as error:
+    except (BudgetExceeded, CapacityError) as error:
         if funds and wallet_hold is not None:
             funds.release_unsent(wallet_hold, str(error))
         settle_capacity(study.root, key, Budget())
@@ -971,7 +984,8 @@ def _reason(study: Study, directory: Path, packet: Packet, reason: CaseProvider,
                                     error_type=type(error).__name__)
         raise
     try:
-        response = reason(packet)
+        with retain_stream_timing(reason, directory) as dispatch:
+            response = dispatch(packet)
     except RouteObservationError as error:
         settle_capacity(study.root, key, bound)
         finish_external_attempt(study.root, authorization=authorization, attempt_id=key, outcome='failed',

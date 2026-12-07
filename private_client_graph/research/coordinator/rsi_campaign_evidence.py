@@ -82,18 +82,16 @@ def read_evidence(owner: StudyPlan, history: dict, section: str, reference: str)
 
 
 def campaign_history(base: Path, owner: StudyPlan, completed: list[dict]) -> dict:
-    """Project only this campaign's completed cycles, with no donor history."""
+    """Project completed cycles within this campaign and its sealed custody."""
     policy = owner.spec.rsi_study
     assert policy
-    from .rsi_open_cycle import donor_directory, inherited
+    from .rsi_open_cycle import inherited, inherited_round_directory
 
     carried = inherited(base, owner)
-    source = donor_directory(base, owner) if carried else None
-    prior = carried['rounds'] if carried else {}
     baseline = carried['baseline'] if carried else read_record(base / 'fixed-baseline' / 'baseline-result.json')
 
     def round_base(identity: str) -> Path:
-        return source if source is not None and identity in prior else base
+        return inherited_round_directory(base, owner, identity)
 
     latest = next((row for row in reversed(completed) if row['state'] == 'evaluated'), None)
     details = read_record(round_base(latest['round']) / 'rounds' / latest['round'] / 'result.json') if latest else None

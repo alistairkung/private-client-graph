@@ -255,11 +255,11 @@ def _verify_protected_pair(root: Path, incumbent: EvaluationPlan, candidate: Eva
         grants_match = baseline.live.grant == treatment.live.grant
         if carried:
             from private_client_graph.research.coordinator.authority import open_grant
-            from private_client_graph.research.coordinator.rsi_open_cycle import continuation
+            from private_client_graph.research.coordinator.rsi_open_cycle import inherited_comparator_grant
 
             owner, _ = open_grant(root)
-            profile = continuation(owner)
-            grants_match = (profile is not None and profile.source_grant == baseline.live.grant and owner.digest == treatment.live.grant)
+            grants_match = owner.digest == treatment.live.grant and inherited_comparator_grant(
+                root, owner, pair.baseline.candidate, carried, baseline.live.grant)
         valid_pair = (pair.digest == identity and grants_match
                       and pair.snapshot == baseline.snapshot == treatment.snapshot)
     if (not valid_pair or pair is None or baseline.admission != runtime_digest(pair.baseline)

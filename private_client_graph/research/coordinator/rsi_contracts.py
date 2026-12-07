@@ -272,6 +272,7 @@ class OpenCycleContinuation(Contract):
     source_seal: Digest
     analyst_turns: int = Field(ge=2, le=30)
     recover_rejected_reads: bool = False
+    handoff_only: bool = Field(default=False, exclude_if=lambda value: not value)
 
     @model_validator(mode='after')
     def canonical_source(self):

@@ -68,6 +68,31 @@ checkout, owner grant digest and verified donor state digest. The continuation
 uses `read-batch-v1` and a separately declared Analyst turn allowance funded by
 the original grant's remaining authority.
 
+An open-cycle continuation may itself be a donor at a settled Analyst
+boundary. Verify each donor at its exact execution revision and preserve
+the original source of each retained round and comparator. Compare
+independently replayed custody using its canonical JSON digest. The new
+grant binds the immediate donor's seal and unspent authority. Earlier
+transfer fences, accounting, research records and Evaluation results stay
+in their original custody. A new transfer cannot reuse a previously
+claimed donor or reset deadlines, coding corrections or protected funds.
+
+An owner can seal research settings in `rsi_reasoning`. For example,
+`timeout_seconds: 1800` applies to direct DeepSeek research and independent
+review requests. `analyst_effort: low` applies only to the Analyst, and
+`compact_analyst_handoff: true` losslessly encodes the paired Case summaries
+on submit-only Analyst turns. `handoff_only: true` on the continuation
+binds the existing observations directly to handoff. The deadline applies
+from connection through the final receipt and remains separate from coding and
+application deadlines. Content-free timing records distinguish the absolute
+deadline from a transport timeout.
+
+An owner can also select `rolling_campaign_window: true`. The grant must
+cover one full cycle, including protected review and interpretation. The
+runner applies its existing time and financial preflight before each further
+cycle or recovery. Unused rounds keep their authority subject to the original
+final deadline and available remaining capacity.
+
 Keep the donor worker stopped while preparing the new commitment. The original
 checkout must remain available, clean and runnable for provider-free verification.
 The donor replay verifies its canonical baseline, completed rounds, eligibility
