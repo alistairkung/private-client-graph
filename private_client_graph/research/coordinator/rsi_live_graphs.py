@@ -210,7 +210,7 @@ def _check_pair(job: _GraphJob, pair: ProtectedPair | None) -> RoundPlan | None:
 
 
 def _check_job(job: _GraphJob, snapshot: Snapshot, *, require_current_runtime: bool = True) -> str:
-    from .rsi_rounds import baseline_runtime, selected_job
+    from .rsi_rounds import baseline_runtime, measurement_runtime, selected_job
 
     owner, approval = open_grant(job.root)
     policy = owner.spec.rsi_study
@@ -247,7 +247,10 @@ def _check_job(job: _GraphJob, snapshot: Snapshot, *, require_current_runtime: b
             from .rsi_confirmed import require_candidate_review
 
             require_candidate_review(job.coordinator / 'rounds' / binding.round_id, owner, result)
-        if policy.live.campaign:
+        if policy.live.evaluates_before_review:
+            if runtime != measurement_runtime(job.coordinator, binding.round_id, policy, result):
+                raise JournalIntegrityError('Live RSI runtime differs from the measurement admission')
+        elif policy.live.campaign:
             from .rsi_campaign_review import require_campaign_review
 
             require_campaign_review(job.root, job.coordinator / 'rounds' / binding.round_id, owner, result)

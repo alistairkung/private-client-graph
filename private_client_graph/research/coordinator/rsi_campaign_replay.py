@@ -81,6 +81,8 @@ def verify_campaign(root: Path, owner: StudyPlan, rounds: dict, promotions: list
             raise JournalIntegrityError('Campaign marked an unsettled experiment complete')
         incumbent = history['incumbent']
         if 'comparison' in result:
+            if result.get('measurement_classification') == 'awaiting_fidelity_review':
+                raise JournalIntegrityError('Campaign closed a measured round without independent review')
             interpretation = replay_interpretation(root, owner, base, cycle, plan, result, used_turns)
             if interpretation is None:
                 raise JournalIntegrityError('Campaign closed without its protected interpretation attempts')
@@ -173,6 +175,10 @@ def _reviews(root, owner, base, cycle, plan, used_turns):
         if not path.exists():
             continue
         result = read_record(path)
+        policy = owner.spec.rsi_study
+        assert policy and policy.live
+        measurement = directory / 'campaign-measurement.json'
+        recorded = read_record(measurement) if measurement.exists() else None
         if recovery:
             if original is None:
                 raise JournalIntegrityError('Campaign correction is missing the original coding result')
@@ -192,6 +198,15 @@ def _reviews(root, owner, base, cycle, plan, used_turns):
             if review_file.exists():
                 raise JournalIntegrityError('A correction did not change the previous rejected tree')
             continue
+        if policy.live.evaluates_before_review:
+            measured_this_job = recorded and recorded['job'] == path.parent.name
+            if measured_this_job and recorded != {
+                    'cycle': cycle, 'job': path.parent.name, 'admission': admission.commitment}:
+                raise JournalIntegrityError('Campaign measurement does not match its sealed implementation')
+            if not measured_this_job or not (directory / 'result.json').exists():
+                if review_file.exists():
+                    raise JournalIntegrityError('Campaign reviewed before sealing its measurement')
+                continue
         review = replay_review(root, base, owner, directory, admission, cycle, recovery, used_turns)
         if review_file.exists() and review != read_record(review_file):
             raise JournalIntegrityError('Campaign implementation review differs from the sealed response')

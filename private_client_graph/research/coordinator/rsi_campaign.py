@@ -329,8 +329,15 @@ def interpretation_packet(owner: StudyPlan, plan: RoundPlan, comparison: dict, p
     if policy and policy.is_architecture_discovery:
         prompt += (' Record what the comparison establishes about the proposed capability and what remains unresolved. '
                    'Distinguish the measured development result from explanations that the comparison could not establish.')
+    classification = comparison.get('measurement_classification')
+    measurement = {}
+    if classification:
+        prompt += (' Consider independent fidelity separately from measured performance. An exploratory result '
+                   'cannot confirm or refute the original hypothesis and cannot be promoted. Record useful '
+                   'observations, limitations, or a possible correction as advice for subsequent research.')
+        measurement = {'measurement_classification': classification, 'fidelity_review': comparison['fidelity_review']}
     return Packet(stage='coordinate', route=owner.route, output_schema={}, prompt=prompt,
-        payload={'round': plan.round_id, 'outcome': plan.outcome.model_dump(mode='json'),
+        payload={**measurement, 'round': plan.round_id, 'outcome': plan.outcome.model_dump(mode='json'),
                 'hypothesis': plan.hypothesis.model_dump(mode='json'), 'verdict': comparison['hypothesis_disposition'],
                 'intervention_success': comparison['intervention_success'],
                 'promotion_eligibility': comparison['promotion_eligibility'], 'guardrails': comparison['guardrails'],
@@ -370,7 +377,9 @@ def missing_interpretation() -> dict:
 
 
 def evaluated_cycle(plan: RoundPlan, comparison: dict, interpretation: dict, incumbent: str) -> dict:
-    return {'round': plan.round_id, 'state': 'evaluated', 'candidate': comparison['candidate'],
+    classification = ({'measurement_classification': comparison['measurement_classification']}
+                      if 'measurement_classification' in comparison else {})
+    return {**classification, 'round': plan.round_id, 'state': 'evaluated', 'candidate': comparison['candidate'],
             'incumbent': incumbent, 'hypothesis_disposition': comparison['hypothesis_disposition'],
             'intervention_success': comparison['intervention_success'],
             'promotion_eligibility': comparison['promotion_eligibility'], 'interpretation': interpretation}

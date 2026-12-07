@@ -52,7 +52,8 @@ def job_round(key: str, policy: RsiStudyPolicy) -> tuple[str, bool]:
 
 def selected_job(directory: Path, round_id: str, policy: RsiStudyPolicy) -> str:
     if policy.live and policy.live.campaign:
-        selected = directory / 'rounds' / round_id / 'campaign-admission.json'
+        receipt_name = 'campaign-measurement.json' if policy.live.evaluates_before_review else 'campaign-admission.json'
+        selected = directory / 'rounds' / round_id / receipt_name
         if selected.exists():
             key = read_record(selected)['job']
             if key not in (job_key(round_id), job_key(round_id, recovery=True)):
@@ -64,8 +65,8 @@ def selected_job(directory: Path, round_id: str, policy: RsiStudyPolicy) -> str:
 def _campaign_admitted(directory: Path, round_id: str, key: str, policy: RsiStudyPolicy) -> bool:
     if policy.live is None or policy.live.campaign is None:
         return True
-    return ((directory / 'rounds' / round_id / 'campaign-admission.json').exists()
-            and selected_job(directory, round_id, policy) == key)
+    receipt = directory / 'rounds' / round_id / 'campaign-admission.json'
+    return receipt.exists() and read_record(receipt)['job'] == key and selected_job(directory, round_id, policy) == key
 
 
 def architecture_references(directory: Path, policy: RsiStudyPolicy) -> dict[str, str]:
@@ -157,6 +158,21 @@ def admitted_runtime(root: Path, directory: Path, owner: StudyPlan, candidate: s
         _verify_runtime(policy.repository, target)
         return target
     raise ValueError('Choose an independently admitted parent from this study')
+
+
+def measurement_runtime(directory: Path, round_id: str, policy: RsiStudyPolicy,
+                        seal: ImplementationAdmission) -> Admission:
+    receipt = directory / 'rounds' / round_id / 'campaign-measurement.json'
+    job = selected_job(directory, round_id, policy)
+    if (receipt.is_symlink() or not receipt.is_file() or read_record(receipt)['admission'] != seal.commitment
+            or seal.disposition != 'passed' or not seal.trusted_tests):
+        raise JournalIntegrityError('Measurement requires the exact sealed implementation and trusted tests')
+    runtime = Admission.model_validate(read_record(directory / job / 'trusted-tests.json')['target'])
+    if (runtime.candidate, runtime.parent, runtime.tree, runtime.image) != (
+            seal.candidate, seal.parent, seal.tree, policy.image):
+        raise JournalIntegrityError('Measurement runtime differs from its deterministic admission')
+    _verify_runtime(policy.repository, runtime)
+    return runtime
 
 
 def prepare_implementation(directory: Path, policy: RsiStudyPolicy, plan: RoundPlan,

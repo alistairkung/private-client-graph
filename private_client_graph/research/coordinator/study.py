@@ -641,12 +641,13 @@ class Study:
             raise ValueError('Independently admit a sealed implementation before paired Evaluation')
         if policy.live and policy.live.confirmed_execution and policy.live.confirmed_execution.resume_before_coding:
             require_candidate_review(directory, self.plan, seal)
-        if policy.live and policy.live.campaign:
-            from .rsi_campaign_review import require_campaign_review
-
-            require_campaign_review(self.root, directory, self.plan, seal)
         baseline = admitted_runtime(self.root, self.directory, self.plan, lineage['comparator'])
-        treatment = admitted_runtime(self.root, self.directory, self.plan, seal.candidate)
+        if policy.live and policy.live.evaluates_before_review:
+            from .rsi_rounds import measurement_runtime
+
+            treatment = measurement_runtime(self.directory, plan.round_id, policy, seal)
+        else:
+            treatment = admitted_runtime(self.root, self.directory, self.plan, seal.candidate)
         digest = self._freeze_snapshot(directory, plan)
         snapshot = verify_snapshot(self.root, digest)
         pair = ProtectedPair(snapshot=digest, baseline=baseline, treatment=treatment,
@@ -697,6 +698,9 @@ class Study:
         put_record(directory / 'treatment-result.json', read_record(candidate_dir / 'result.json'))
         comparison = _rsi_result(self.root, directory, self.plan, plan, snapshot.digest,
                                  comparator['run_id'], treatment['run_id'], lineage)
+        policy = self.plan.spec.rsi_study
+        if policy and policy.live and policy.live.evaluates_before_review:
+            comparison = _measurement_only(comparison)
         put_record(directory / 'result.json', comparison)
         return round_summary(comparison)
 
@@ -1469,7 +1473,12 @@ def _rsi_result(root: Path, path: Path, owner, plan: RoundPlan, snapshot: str,
     result['lineage'] = lineage
     result['candidate'] = seal.candidate
     result['evidence_scope'] = 'fixed_development' if policy.mode == 'fixed' else 'fresh_commissioned'
-    if policy.live and policy.live.campaign:
+    if policy.live and policy.live.evaluates_before_review:
+        from .rsi_rounds import measurement_runtime
+
+        if pair.treatment != measurement_runtime(path.parent.parent, plan.round_id, policy, seal):
+            raise JournalIntegrityError('The paired result does not match the exact measurement runtime')
+    elif policy.live and policy.live.campaign:
         from .rsi_campaign_review import require_campaign_review
 
         require_campaign_review(root, path, owner, seal)
@@ -1510,13 +1519,45 @@ def _verified_fixed_baseline(root: Path, directory: Path, owner: StudyPlan, *, p
     return report
 
 
+def _measurement_only(result: dict, review: dict | None = None) -> dict:
+    return {**result, 'verdict': 'inconclusive', 'hypothesis_disposition': 'untested',
+            'intervention_success': 'inconclusive', 'promotion_eligibility': 'ineligible',
+            'measurement_classification': 'exploratory' if review else 'awaiting_fidelity_review',
+            'fidelity_review': review}
+
+
 def _verified_rsi_round(root: Path, directory: Path, owner: StudyPlan, plan: RoundPlan) -> dict:
     retained = read_record(directory / 'result.json')
+    lineage = _retained_lineage(directory)
     report = _rsi_result(root, directory, owner, plan, retained['snapshot'],
-                         retained['baseline'], retained['treatment'], _retained_lineage(directory))
-    if retained != report:
-        raise JournalIntegrityError('Retained RSI result differs from canonical replay')
-    return report
+                         retained['baseline'], retained['treatment'], lineage)
+    policy = owner.spec.rsi_study
+    if not (policy and policy.live and policy.live.evaluates_before_review):
+        if retained != report:
+            raise JournalIntegrityError('Retained RSI result differs from canonical replay')
+        return report
+    if retained != _measurement_only(report):
+        raise JournalIntegrityError('Retained RSI measurement differs from canonical replay')
+    from .rsi_campaign_review import replay_review, require_campaign_review
+    from .rsi_rounds import job_key
+
+    base = directory.parent.parent
+    measurement = read_record(directory / 'campaign-measurement.json')
+    recovery = measurement['job'] == job_key(plan.round_id, recovery=True)
+    review_path = directory / ('recovery-review.json' if recovery else 'initial-review.json')
+    if not review_path.exists():
+        return retained
+    seal = _round_implementation(root, base, owner, plan, lineage)
+    assert seal is not None
+    review = replay_review(root, base, owner, directory, seal, measurement['cycle'], recovery, set())
+    if review != read_record(review_path):
+        raise JournalIntegrityError('Fidelity differs from the independently replayed decision')
+    if not review or review['verdict'] != 'faithful':
+        return _measurement_only(report, review)
+    if not (directory / 'campaign-admission.json').exists():
+        return retained
+    require_campaign_review(root, directory, owner, seal)
+    return {**report, 'measurement_classification': 'faithful', 'fidelity_review': review}
 
 
 def _verify_committed_promotions(root: Path, directory: Path, owner: StudyPlan) -> None:
@@ -1770,9 +1811,8 @@ def verify_study(root: Path) -> dict:
                 if execution := grant.spec.standalone_execution:
                     result['scientific_result'] = research_result(root, result, plan, execution)
             else:
-                result = _rsi_result(root, path, grant, plan, snapshot.digest,
-                                     retained['baseline'], retained['treatment'], lineage)
-            if retained != result:
+                result = _verified_rsi_round(root, path, grant, plan)
+            if lineage is None and retained != result:
                 raise ValueError('Retained research verdict differs from canonical replay')
             rounds[path.name] = result
         elif (path / 'closed.json').exists():

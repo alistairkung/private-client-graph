@@ -76,12 +76,14 @@ def test_status_projects_pending_and_completed_nodes_from_one_checkpoint_read(tm
     'operational_pause', 'research_pause', 'reason_receipt', 'uncertain_reason',
     'baseline_publication', 'cancel_after_baseline', 'selection_publication', 'cancel_after_promotion',
     'enforced_coding', 'frontier', 'frontier_resume', 'discovery', 'discovery_frontier',
+    'evaluation_first', 'evaluation_exploratory', 'evaluation_review_limit', 'evaluation_pages', 'evaluation_unsafe',
 )])
 def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner):
     root = tmp_path / 'study'
     selection_recovery = scenario.startswith('selection_recovery')
     retained_campaign = scenario == 'continuation' or selection_recovery
     discovery = scenario.startswith('discovery')
+    evaluation_first = scenario.startswith('evaluation_')
     frontier = 'frontier' in scenario
     collaborative = frontier or discovery
     briefing = 'A public synthetic domain briefing for the fictional application.'
@@ -100,7 +102,9 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
                                       for key, row in template.test_authority.acceptance.items()}))
     acceptance.chmod(0o600)
     campaign = CampaignPolicy(root=root, team=TeamAllowance(direction=2, analysis=3, design=3, selection=3, recovery=2),
-                              implementation_recoveries=1, review_requests=2, interpretation_requests=2)
+                              implementation_recoveries=1, review_requests=5 if scenario == 'evaluation_pages' else 2,
+                              interpretation_requests=2,
+                              evaluation_order='evaluation-first-v1' if evaluation_first else None)
     wallet = None
     if collaborative:
         from private_client_graph.research import provider_funding
@@ -143,6 +147,10 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
 
     def mark_coding_attempt():
         edits[_APPLICATION] = f'VALUE = {len(coding)}\n'.encode()
+        if scenario == 'evaluation_pages':
+            edits[_APPLICATION] += b'# ' + b'analysis ' * 1100 + b'\n'
+        if scenario == 'evaluation_unsafe':
+            edits['private_client_graph/research/unsafe_fixture.py'] = b'VALUE = 1\n'
 
     _stubs(monkeypatch, edits=edits, model=model, documents=documents if discovery else None,
            after_delivery=(lambda: None) if retained_campaign else mark_coding_attempt)
@@ -153,6 +161,10 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
     correcting_selection = False
     uncertain = []
     doc_reads = set()
+    if scenario == 'evaluation_review_limit':
+        from private_client_graph.research.coordinator import rsi_campaign_review
+
+        monkeypatch.setattr(rsi_campaign_review, 'direct_input_fits', lambda packet: False)
 
     def reason_action(data):
         nonlocal cycle, design_calls
@@ -209,6 +221,19 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
                         interpretation='The earlier baseline comparison remains informative.',
                         rationale='Continue the unchanged bounded contrast.',
                         alternatives_considered='Decline the other contrast.', evidence=evidence)
+        if 'submit_implementation_review' in tools and evaluation_first:
+            directory = study_directory(root) / 'rounds' / f'cycle-{cycle}'
+            measurement = read_record(directory / 'result.json')
+            assert measurement['candidate'] in graphs and measurement['hypothesis_disposition'] == 'untested'
+            assert 'comparison' not in payload and 'fidelity_review' not in payload
+            assert 'Performance is withheld' in data['messages'][0]['content']
+            if 'read_review_artifact' in tools:
+                unread = set(range(1, payload['sealed_diff_parts'] + 1)) - set(payload['inspected_parts'])
+                if unread:
+                    return call('read_review_artifact', part=min(unread))
+            fidelity = 'unfaithful' if scenario == 'evaluation_exploratory' and cycle == 0 else 'faithful'
+            return call('submit_implementation_review', verdict=fidelity, rationale='Inspect the sealed diff.',
+                        discrepancies=['The implementation differs from its specification.'] if fidelity != 'faithful' else [])
         if 'submit_implementation_review' in tools:
             assert set(payload) == {'grant', 'round_commitment', 'intervention', 'contrast', 'admission',
                                     'candidate', 'parent', 'sealed_diff', 'last_tool_result'}
@@ -222,6 +247,11 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
                         rationale='Review the sealed candidate against its planned contrast.',
                         discrepancies=['The change does not yet implement the requested contrast.'] if wrong else [])
         if 'interpret_experiment' in tools:
+            if evaluation_first and (scenario == 'evaluation_review_limit' or
+                                     scenario == 'evaluation_exploratory' and cycle == 0):
+                assert payload['verdict'] == 'untested' and payload['measurement_classification'] == 'exploratory'
+                return call('interpret_experiment', decision='retain', interpretation='Retain this empirical observation.',
+                            rationale='Fidelity was not established.', remaining_uncertainty='Run a revised contrast.')
             assert payload['verdict'] == ('refuted' if cycle == 0 else 'supported')
             return call('interpret_experiment', decision='retain' if cycle == 0 else 'promote',
                         interpretation='The sealed paired evidence distinguishes the development result.',
@@ -239,14 +269,18 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
                 assert prefix['prior_rounds'][0]['hypothesis_disposition'] == 'untested'
                 return call('delegate_research', analysis_objective='Review the unsuccessful coding.',
                             design_objective='Consider an alternative comparison against the baseline.')
-            assert prefix['kind'] == ('baseline_only' if cycle == 0 else 'paired_development')
+            assert prefix['kind'] == ('baseline_only' if cycle == 0 or scenario == 'evaluation_unsafe' else 'paired_development')
             if cycle == 1:
-                assert prefix['prior_rounds'][0]['hypothesis_disposition'] == 'refuted'
+                exploratory = scenario in ('evaluation_exploratory', 'evaluation_review_limit', 'evaluation_unsafe')
+                assert prefix['prior_rounds'][0]['hypothesis_disposition'] == ('untested' if exploratory else 'refuted')
+                if scenario in ('evaluation_exploratory', 'evaluation_review_limit'):
+                    assert prefix['kind'] == 'paired_development' and prefix['measurement_classification'] == 'exploratory'
                 assert prefix['incumbent'] == baseline
             return call('delegate_research', analysis_objective='Interpret the graph failures.',
                         design_objective='Seek a discriminating fixed-roster intervention.')
         if 'submit_analysis' in tools:
-            if not retained_campaign and cycle == 1 and 'read_team_evidence' in tools and 'read_team_evidence' not in research:
+            if (not retained_campaign and cycle == 1 and scenario != 'evaluation_unsafe'
+                    and 'read_team_evidence' in tools and 'read_team_evidence' not in research):
                 handle = next(handle for handle, label in payload['evidence_labels'].items()
                               if handle.startswith('candidate-code-') and label == _APPLICATION)
                 assert 'candidate-patch' in payload['available_evidence']
@@ -265,7 +299,8 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
             if discovery and cycle == 0:
                 proposal['hypothesis']['mechanism'] = 'The executable baseline has no relationship delivery capability.'
                 proposal['intervention']['specification'] = 'Establish an observable, document-supported foundational capability.'
-            if not retained_campaign and cycle == 1:
+            if (not retained_campaign and cycle == 1 and scenario not in
+                    ('evaluation_exploratory', 'evaluation_review_limit', 'evaluation_unsafe')):
                 proposal['intervention'].update(parent='candidate:cycle-0', comparator='incumbent',
                                                 parent_rationale='Use the admitted branch for a competing contrast.')
             if design_calls == 1 and scenario != 'decline':
@@ -340,7 +375,8 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
         if retained_campaign:
             rows = _candidate_rows() if continuing else _candidate_rows()[:1]
         else:
-            rows = _candidate_rows() if cycle == 1 else []
+            improves = cycle == 1 or scenario == 'evaluation_exploratory' and runtime.candidate != baseline
+            rows = _candidate_rows() if improves else []
         return Observation(sources_sha256=value_digest([source.model_dump(mode='json') for source in sources]),
             prediction=SourcedExtractionResult.model_validate({'relationships': rows}), outcome='scored',
             exchanges=(Exchange(request=body, response=reply, disposition='substituted'),))
@@ -582,6 +618,31 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
         assert cli._dispatch(Namespace(action='verify', root=root)) == result
         if selection_recovery:
             assert cli._dispatch(Namespace(action='verify', root=stopped_root)) == stopped_report
+        return
+    if evaluation_first:
+        assert len(result['campaign']['cycles']) == 2
+        if scenario == 'evaluation_unsafe':
+            assert graphs == [baseline] and not list((base / 'rounds').glob('*/campaign-measurement.json'))
+            assert all(outcome['hypothesis_disposition'] == 'untested' for outcome in result['rounds'].values())
+            return
+        first, second = (result['rounds'][f'cycle-{index}'] for index in range(2))
+        assert graphs == [baseline, first['candidate'], second['candidate']]
+        assert len(coding) == 2
+        assert 'campaign-measurement.json' in {path.name for path in (base / 'rounds' / 'cycle-0').iterdir()}
+        assert not list((base / 'rounds').glob('*/coding-recovery.json'))
+        assert first['hypothesis_disposition'] == (
+            'untested' if scenario in ('evaluation_exploratory', 'evaluation_review_limit') else 'refuted')
+        assert first['promotion_eligibility'] == 'ineligible'
+        if scenario == 'evaluation_pages':
+            assert 'read_review_artifact' in research and first['fidelity_review']['verdict'] == 'faithful'
+        if scenario == 'evaluation_exploratory':
+            assert first['comparison']['deltas']['graph_f1'] > 0
+            assert first['measurement_classification'] == 'exploratory'
+        if scenario == 'evaluation_review_limit':
+            assert not result['promotions'] and second['measurement_classification'] == 'exploratory'
+            return
+        assert second['hypothesis_disposition'] == 'supported' and second['promotion_eligibility'] == 'eligible'
+        assert result['promotions'][0]['to'] == second['candidate']
         return
     assert result['campaign']['cycles'][0]['incumbent'] == baseline
     assert result['campaign']['cycles'][0]['hypothesis_disposition'] == 'refuted'

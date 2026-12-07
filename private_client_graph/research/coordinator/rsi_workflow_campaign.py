@@ -22,11 +22,12 @@ from .rsi_campaign_evidence import campaign_history
 from .rsi_campaign_replay import replay_interpretation, replay_team_progress
 from .rsi_campaign_turn import research_turn_path
 from .rsi_collaboration import complete_investigation, investigation_key
+from .rsi_contracts import ImplementationAdmission
 from .rsi_implementation import verify_implementation
-from .rsi_rounds import job_key
+from .rsi_rounds import job_key, measurement_runtime
 from .rsi_rfi import handler as rfi_handler, protected_rfi_budget, resolve_pending, unresolved_for_round
 from .rsi_workflow_state import WorkflowBuilder, WorkflowState
-from .study import Study
+from .study import Study, _verified_rsi_round
 from .workflow_recovery import add_nodes, normal_edge
 
 
@@ -55,23 +56,37 @@ def add_campaign(graph: WorkflowBuilder, study: Study, reason: CaseProvider) -> 
         'incumbent_decision': campaign.settle_incumbent,
         'close_untested': campaign.close_untested,
         'campaign_closure': campaign.close,
+        **({
+            'measurement_admission': campaign.admit_measurement,
+            'measurement_review': campaign.review_measurement,
+        } if campaign.live.evaluates_before_review else {}),
     })
     graph.add_conditional_edges('next_experiment', _campaign_route,
                                 ['campaign_closure', 'retained_selection', 'research_team', END])
     normal_edge(graph, 'retained_selection', 'scientific_feasibility')
     graph.add_edge('research_team', 'scientific_feasibility')
+    resume_after_evaluation = ('measurement_review' if campaign.live.evaluates_before_review
+                               else 'scientific_interpretation')
     graph.add_conditional_edges('scientific_feasibility', _campaign_route,
-                                ['candidate_implementation', 'scientific_interpretation',
+                                ['candidate_implementation', resume_after_evaluation,
                                  'close_untested', 'campaign_closure', END])
-    normal_edge(graph, 'candidate_implementation', 'implementation_review')
-    graph.add_conditional_edges('implementation_review', _campaign_route,
-                                ['paired_evaluation', 'coding_recovery', END])
     graph.add_conditional_edges('coding_recovery', _campaign_route,
                                 ['corrected_implementation', 'close_untested', END])
-    normal_edge(graph, 'corrected_implementation', 'corrected_review')
-    graph.add_conditional_edges('corrected_review', _campaign_route,
-                                ['paired_evaluation', 'close_untested', END])
-    normal_edge(graph, 'paired_evaluation', 'scientific_interpretation')
+    if campaign.live.evaluates_before_review:
+        normal_edge(graph, 'candidate_implementation', 'measurement_admission')
+        normal_edge(graph, 'corrected_implementation', 'measurement_admission')
+        graph.add_conditional_edges('measurement_admission', _campaign_route,
+                                    ['paired_evaluation', 'coding_recovery', 'close_untested', END])
+        normal_edge(graph, 'paired_evaluation', 'measurement_review')
+        normal_edge(graph, 'measurement_review', 'scientific_interpretation')
+    else:
+        normal_edge(graph, 'candidate_implementation', 'implementation_review')
+        graph.add_conditional_edges('implementation_review', _campaign_route,
+                                    ['paired_evaluation', 'coding_recovery', END])
+        normal_edge(graph, 'corrected_implementation', 'corrected_review')
+        graph.add_conditional_edges('corrected_review', _campaign_route,
+                                    ['paired_evaluation', 'close_untested', END])
+        normal_edge(graph, 'paired_evaluation', 'scientific_interpretation')
     normal_edge(graph, 'scientific_interpretation', 'incumbent_decision')
     normal_edge(graph, 'incumbent_decision', 'next_experiment')
     normal_edge(graph, 'close_untested', 'next_experiment')
@@ -201,7 +216,7 @@ class _Campaign:
         self.study.commit_round(plan)
         directory = self.base / 'rounds' / plan.round_id
         if (directory / 'result.json').exists():
-            route = 'scientific_interpretation'
+            route = 'measurement_review' if self.live.evaluates_before_review else 'scientific_interpretation'
         elif (directory / 'closed.json').exists():
             route = 'close_untested'
         else:
@@ -222,6 +237,43 @@ class _Campaign:
                     feedback_budget=protected_rfi_budget(self.study.plan, self.base, cycle))
             else:
                 implementation_attempt(self.study, plan, recovery=recovery)
+        return ({'mode': 'verify', 'corrected_measurement': recovery} if self.live.evaluates_before_review
+                else {'mode': 'verify'})
+
+    def admit_measurement(self, state: WorkflowState) -> WorkflowState:
+        self.study.check_dispatch()
+        plan, directory = self._round(state)
+        campaign = self.live.campaign
+        assert campaign and self.study.plan.spec.rsi_study
+        recovery = state.get('corrected_measurement', False)
+        if campaign.research_feedback:
+            resolve_pending(self.study, self.reason, state['cycle'], plan)
+        result = self._implementation(plan, recovery)
+        implementation = result['implementation']
+        if not implementation or implementation['disposition'] != 'passed' or not implementation['trusted_tests']:
+            return {'route': 'close_untested' if recovery else 'coding_recovery'}
+        seal = ImplementationAdmission.model_validate(implementation)
+        if recovery:
+            previous = self._implementation(plan, False)['implementation']
+            if previous and previous['tree'] == seal.tree:
+                return {'route': 'close_untested'}
+        receipt = {'cycle': state['cycle'], 'job': job_key(plan.round_id, recovery=recovery),
+                   'admission': seal.commitment}
+        put_record(directory / 'campaign-measurement.json', receipt)
+        measurement_runtime(self.base, plan.round_id, self.study.plan.spec.rsi_study, seal)
+        return {'route': 'paired_evaluation', 'mode': 'verify'}
+
+    def review_measurement(self, state: WorkflowState) -> WorkflowState:
+        self.study.check_dispatch()
+        plan, directory = self._round(state)
+        if not (directory / 'result.json').is_file():
+            raise JournalIntegrityError('Independent fidelity review requires the sealed measurement')
+        receipt = read_record(directory / 'campaign-measurement.json')
+        recovery = receipt['job'] == job_key(plan.round_id, recovery=True)
+        _, review = review_attempt(self.study, self.reason, state['cycle'], plan, self._implementation(plan, recovery),
+                                   recovery=recovery)
+        if review is None:
+            raise JournalIntegrityError('The sealed measurement is missing its matching reviewable implementation')
         return {'mode': 'verify'}
 
     def review(self, state: WorkflowState, *, recovery: bool) -> WorkflowState:
@@ -253,13 +305,13 @@ class _Campaign:
     def interpret(self, state: WorkflowState) -> WorkflowState:
         self.study.check_dispatch()
         plan, directory = self._round(state)
-        interpret_round(self.study, self.reason, state['cycle'], plan, read_record(directory / 'result.json'))
+        interpret_round(self.study, self.reason, state['cycle'], plan, self._comparison(plan, directory))
         return {'mode': 'decide'}
 
     def settle_incumbent(self, state: WorkflowState) -> WorkflowState:
         self.study.check_dispatch()
         plan, directory = self._round(state)
-        comparison = read_record(directory / 'result.json')
+        comparison = self._comparison(plan, directory)
         interpretation = replay_interpretation(self.study.root, self.study.plan, self.base, state['cycle'],
                                                plan, comparison, set())
         if interpretation is None:
@@ -291,6 +343,11 @@ class _Campaign:
             raise JournalIntegrityError('Workflow closure differs from the native campaign records')
         _terminal(self.study, reason, message)
         return {'mode': 'close'}
+
+    def _comparison(self, plan: RoundPlan, directory: Path) -> dict:
+        if self.live.evaluates_before_review:
+            return _verified_rsi_round(self.study.root, directory, self.study.plan, plan)
+        return read_record(directory / 'result.json')
 
     def _round(self, state: WorkflowState) -> tuple[RoundPlan, Path]:
         selection = read_record(self._cycle(state) / 'selection.json')
