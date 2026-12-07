@@ -61,13 +61,7 @@ def routed_usage(payload: bytes, limits: Allowance, output_limit: int) -> tuple[
     if not frames or frames.pop() != b'[DONE]':
         raise ValueError('The routed stream has no terminal frame')
     records = [json.loads(frame, parse_float=Decimal) for frame in frames]
-    if any(not isinstance(row, dict) or row.get('error') or row.get('is_byok') or not _valid_choices(row)
-           for row in records):
-        raise ValueError('The routed stream did not complete successfully')
-    finishes = [choice for row in records for choice in row.get('choices', []) if choice.get('finish_reason') is not None]
-    if (len(finishes) != 1 or finishes[0].get('index') != 0
-            or finishes[0]['finish_reason'] not in ('stop', 'tool_calls', 'length')):
-        raise ValueError('The routed stream lacks a completed coding choice')
+    _check_stream_choices(records)
     providers = {row['provider'] for row in records if isinstance(row.get('provider'), str)}
     identifiers = {row['id'] for row in records if isinstance(row.get('id'), str) and row['id']}
     models = {row['model'] for row in records if isinstance(row.get('model'), str)}
@@ -106,7 +100,69 @@ def routed_usage(payload: bytes, limits: Allowance, output_limit: int) -> tuple[
     return TokenUsage(input_tokens=prompt, output_tokens=completion, cached_tokens=cached), cost
 
 
-def _valid_choices(row: dict[str, Any]) -> bool:
-    choices = row.get('choices', [])
-    return isinstance(choices, list) and all(isinstance(choice, dict) and choice.get('finish_reason') != 'error'
-                                              for choice in choices)
+def _check_stream_choices(records: list) -> None:
+    finished_at = None
+    finish = None
+    tool_deltas = []
+    for position, row in enumerate(records):
+        if not isinstance(row, dict) or row.get('error') or row.get('is_byok'):
+            raise ValueError('The routed stream did not complete successfully')
+        choices = row.get('choices', [])
+        if not isinstance(choices, list) or len(choices) > 1:
+            raise ValueError('The routed stream requires a single coding choice')
+        if not choices:
+            continue
+        choice = choices[0]
+        if not isinstance(choice, dict) or type(choice.get('index')) is not int or choice['index'] != 0:
+            raise ValueError('The routed stream requires coding choice zero')
+        reason, delta = choice.get('finish_reason'), choice.get('delta', {})
+        if not isinstance(delta, dict):
+            raise ValueError('Malformed routed choice delta')
+        if finished_at is not None:
+            # OpenRouter can echo the completion marker in its trailing usage frame.
+            if (position != finished_at + 1 or position != len(records) - 1 or row.get('usage') is None
+                    or records[finished_at].get('usage') is not None or reason != finish
+                    or set(delta) - {'role', 'content'} or delta.get('role') not in (None, 'assistant')
+                    or delta.get('content') not in (None, '')):
+                raise ValueError('The routed stream changed its terminal coding choice')
+            continue
+        if reason is not None:
+            if reason not in ('stop', 'tool_calls', 'length'):
+                raise ValueError('The routed stream did not complete successfully')
+            finish, finished_at = reason, position
+        calls = delta.get('tool_calls')
+        if calls is not None:
+            if not isinstance(calls, list):
+                raise ValueError('Malformed routed tool call delta')
+            tool_deltas.extend(calls)
+    if finish is None:
+        raise ValueError('The routed stream lacks a completed coding choice')
+    if bool(tool_deltas) != (finish == 'tool_calls'):
+        raise ValueError('Routed tool calls disagree with the terminal coding choice')
+    if tool_deltas:
+        _check_tool_calls(tool_deltas)
+
+
+def _check_tool_calls(deltas: list) -> None:
+    identifiers: set[str] = set()
+    arguments: dict[int, list[str]] = {}
+    for delta in deltas:
+        if not isinstance(delta, dict) or type(delta.get('index')) is not int:
+            raise ValueError('Malformed routed tool call index')
+        index, function = delta['index'], delta.get('function')
+        if not isinstance(function, dict) or not isinstance(function.get('arguments', ''), str):
+            raise ValueError('Malformed routed tool function')
+        if index not in arguments:
+            identifier, name = delta.get('id'), function.get('name')
+            if (index != len(arguments) or not isinstance(identifier, str) or not identifier
+                    or identifier in identifiers or delta.get('type') != 'function'
+                    or not isinstance(name, str) or not name):
+                raise ValueError('Malformed routed tool call identity')
+            identifiers.add(identifier)
+            arguments[index] = []
+        elif (delta.get('id') is not None or delta.get('type') is not None or function.get('name') is not None):
+            raise ValueError('Routed tool call identity changed during streaming')
+        arguments[index].append(function.get('arguments', ''))
+    for fragments in arguments.values():
+        if not isinstance(json.loads(''.join(fragments)), dict):
+            raise ValueError('Routed tool arguments must be a JSON object')
