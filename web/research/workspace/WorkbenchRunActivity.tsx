@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Coverage, RunStatus } from "../shared/contracts";
 import { RunProgress } from "./RunProgress";
 import type { AssessmentRead } from "./use-retained-assessments";
+import "../../src/shared/research/research-progress.css";
 
 export function WorkbenchRunActivity({
   number, lifecycle, coverage, delayed, starting = false, assessing = false, verifying = false, assessment, executionStatus, children,
@@ -29,8 +30,8 @@ export function WorkbenchRunActivity({
     planned: operations.planned_attempts,
   } : undefined;
   return (
-    <section className="workbench-run-activity" aria-label="Run progress">
-      <div className="run-activity-stage" role="status">
+    <section className="research-progress-band workbench-run-activity" aria-label="Run progress">
+      <div className="research-progress-status" role="status">
         <strong>{stage}</strong>
         <span>Run {number}{lifecycle === "stopping" ? " · Stopping after current attempt" : ""}</span>
       </div>
