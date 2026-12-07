@@ -301,6 +301,48 @@ class CampaignPolicy(Contract):
         return self
 
 
+class RetainedAttempt(Contract):
+    job: Key
+    round_id: Key
+    attempt: str = Field(pattern=r'^[a-f0-9]{32}$')
+    candidate: Commit
+    parent: Commit
+    tree: Commit
+    comparator: Commit
+    implementation: Digest
+    commitment: Digest
+    lineage: Digest
+    trusted_tests: Digest
+    repository: Path
+
+
+class RetainedMeasurements(Contract):
+    source_root: Path
+    source_grant: Digest
+    source_terminal: Digest
+    source_baseline: Key
+    source_publication: Digest
+    destination_root: Path
+    attempts: tuple[RetainedAttempt, ...] = Field(min_length=1, max_length=12)
+    review_requests: int = Field(ge=1, le=12)
+
+    @model_validator(mode='after')
+    def distinct_custody(self):
+        paths = (self.source_root, self.destination_root, *(item.repository for item in self.attempts))
+        if any(not p.is_absolute() or p != p.resolve() for p in paths) or len(set(paths)) != len(paths):
+            raise ValueError('Retained measurement requires distinct canonical custody paths')
+        for field in ('job', 'attempt', 'candidate'):
+            if len({getattr(item, field) for item in self.attempts}) != len(self.attempts):
+                raise ValueError(f'Retained measurements must have distinct {field} identities')
+        return self
+
+    def by_job(self, job: str) -> RetainedAttempt:
+        for attempt in self.attempts:
+            if attempt.job == job:
+                return attempt
+        raise ValueError('Candidate measurement is outside the exact owner inventory')
+
+
 class LiveFixedPolicy(Contract):
     acceptance_file: Path
     acceptance_sha256: Digest
@@ -313,6 +355,7 @@ class LiveFixedPolicy(Contract):
 
     confirmed_execution: ConfirmedExecution | None = Field(default=None, exclude_if=lambda value: value is None)
     campaign: CampaignPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
+    retained_measurements: RetainedMeasurements | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @property
     def evaluates_before_review(self) -> bool:
@@ -320,6 +363,9 @@ class LiveFixedPolicy(Contract):
 
     @model_validator(mode='after')
     def absolute_acceptance(self):
+        if self.retained_measurements and (self.campaign or self.baseline_recovery or self.retry_untested_round
+                                          or self.confirmed_execution or self.decision_continuation):
+            raise ValueError('Retained measurement is separate from research, continuation and implementation')
         if self.campaign and (self.retry_untested_round or self.decision_continuation or self.confirmed_execution):
             raise ValueError('A campaign uses its own research and execution authority')
         if self.campaign:
@@ -397,8 +443,8 @@ class RsiStudyPolicy(Contract):
             raise ValueError('Architecture discovery requires a fresh owner-sealed collaborative campaign with advisory inquiry')
         if self.baseline != HACKATHON_BASELINE and not (self.fixture or self.starting_architecture):
             raise ValueError('A genuine RSI study must start at the sealed Hackathon Baseline or an owner-authorized seal')
-        if self.starting_architecture and (self.fixture or not self.live or not self.live.campaign
-                or self.live.baseline_recovery or self.live.campaign.continuation):
+        if self.starting_architecture and (self.fixture or not self.live or (not self.live.campaign and not self.live.retained_measurements)
+                or self.live.baseline_recovery or (self.live.campaign and self.live.campaign.continuation)):
             raise ValueError('An owner-sealed starting architecture requires a fresh fixed-development campaign')
         if (self.mode == 'fixed') != bool(self.fixed_snapshot):
             raise ValueError('Only fixed mode requires one owner-pinned development snapshot')

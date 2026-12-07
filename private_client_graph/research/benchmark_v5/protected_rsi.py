@@ -65,6 +65,7 @@ class GraphPublication(Contract):
     pair: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
     live: LiveGraphBinding | None = Field(default=None, exclude_if=lambda value: value is None)
     baseline_recovery: BaselineRecovery | None = Field(default=None, exclude_if=lambda value: value is None)
+    retained_baseline: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @property
     def digest(self) -> str:
@@ -180,6 +181,10 @@ def _graph_observations(root: Path, publication: GraphPublication, snapshot: Sna
         from private_client_graph.research.coordinator.rsi_baseline_recovery import verify_recovered_graphs
 
         verify_recovered_graphs(root, publication, snapshot)
+    elif publication.retained_baseline is not None:
+        from private_client_graph.research.coordinator.rsi_live_graphs import verify_retained_baseline
+
+        verify_retained_baseline(root, publication, snapshot)
     elif live is not None:
         from private_client_graph.research.coordinator.rsi_live_graphs import verify_live_graph_receipts
 

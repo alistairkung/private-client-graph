@@ -269,7 +269,8 @@ class StudyPlan(Contract):
     @property
     def interpretation(self) -> Budget:
         policy = self.spec.rsi_study
-        if self.spec.coding_only_root or (policy and policy.live and policy.live.confirmed_execution):
+        if self.spec.coding_only_root or (policy and policy.live
+                                          and (policy.live.confirmed_execution or policy.live.retained_measurements)):
             return Budget()
         if policy and policy.live and policy.live.campaign:
             count = policy.live.campaign.interpretation_requests
@@ -348,7 +349,9 @@ def preview_study(spec: StudySpec) -> StudyPlan:
         operations = tuple(operation for operation in plan.operations
                            if not fixed or operation != 'development_commission')
         live = spec.rsi_study.live
-        if live is not None and live.decision_continuation:
+        if live is not None and live.retained_measurements:
+            operations = ('paired_evaluation', 'coordinator_reasoning')
+        elif live is not None and live.decision_continuation:
             operations = ('coordinator_reasoning',)
         elif live is not None and live.confirmed_execution:
             operations = ('rsi_live_implementation', 'paired_evaluation')
@@ -472,6 +475,11 @@ def _verify_rsi_study_budget(plan: StudyPlan) -> None:
     policy = plan.spec.rsi_study
     provider_limits = plan.spec.provider_limits
     assert policy is not None and provider_limits is not None
+    if policy.live and policy.live.retained_measurements:
+        from .rsi_retained_measurement import verify_terms
+
+        verify_terms(plan)
+        return
     implementation = study_implementation_budget(policy)
     selection = Budget(attempts=1, usd=plan.route.reservation)
     reasoning = selection + plan.interpretation
@@ -585,6 +593,12 @@ def verify_study_inputs(root: Path, plan: StudyPlan):
         if (not snapshot.selection.v4_development or len(snapshot.roster) != plan.spec.desired_cases
                 or not snapshot.weight.numerator):
             raise ValueError('Live fixed mode requires the exact qualified Benchmark v4 development roster')
+        if policy.live.retained_measurements:
+            from .rsi_retained_source import verify_scope
+
+            if root != policy.live.retained_measurements.destination_root:
+                raise ValueError('Use the exact owner-approved retained measurement root')
+            verify_scope(plan, snapshot)
         if policy.live.campaign:
             from .rsi_campaign_budget import verify_candidate_custody
 
@@ -876,6 +890,10 @@ def _check_operation(plan: StudyPlan, kind: OperationKind, key: str, bound: Budg
     if plan.spec.coding_only_root and (kind, key) != ('rsi_implementation', RSI_IMPLEMENTATION):
         raise CapacityError('Coding-only authority permits exactly one implementation operation')
     policy = plan.spec.rsi_study
+    if policy and policy.live and policy.live.retained_measurements:
+        from .rsi_retained_measurement import verify_operation
+
+        verify_operation(plan, kind, key, bound)
     if policy and policy.live and policy.live.decision_continuation:
         baseline_key = value_digest([plan.digest, 'fixed-semantic', policy.baseline])[:32]
         if kind != 'reasoning' and (kind != 'evaluation' or key != baseline_key):
@@ -1311,7 +1329,7 @@ def _check_reserved_authority(root: Path, ledger: Path, plan: StudyPlan) -> None
         kind = entry['kind']
         if entry['grant'] != plan.digest:
             raise JournalIntegrityError('Capacity commitment belongs to a different study grant')
-        if confirmed:
+        if confirmed or (policy and policy.live and policy.live.retained_measurements):
             _check_operation(plan, kind, path.stem, Budget.model_validate(entry['bound']))
         if plan.spec.overnight and plan.spec.precommitment:
             _check_operation(plan, kind, path.stem, Budget.model_validate(entry['bound']))

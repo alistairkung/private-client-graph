@@ -10,8 +10,9 @@ from tempfile import TemporaryDirectory
 from time import sleep
 
 from private_client_graph.research.coordinator.rsi_publication import (
-    Campaign, Publication, publication_reconciliation,
+    Campaign, Publication, publication_reconciliation, with_recovered_measurements,
 )
+from private_client_graph.research.coordinator.authority import open_grant
 from private_client_graph.rsi.git_store import git
 
 
@@ -35,13 +36,17 @@ def _owner_environment() -> dict[str, str]:
 
 def replay_campaign(campaign: Campaign, execution: Path) -> dict:
     """Recheck native proof in the clean checked-out execution revision, without provider credentials."""
-    if (git(execution, 'rev-parse', 'HEAD').decode().strip() != campaign.revision
+    return _native_replay(campaign.root, execution, campaign.revision)
+
+
+def _native_replay(root: Path, execution: Path, revision: str) -> dict:
+    if (git(execution, 'rev-parse', 'HEAD').decode().strip() != revision
             or git(execution, 'status', '--porcelain').strip()):
         raise ValueError('Publication requires the clean, exact RSI execution revision')
     python = execution / '.venv/bin/python'
     env = {name: os.environ[name] for name in ('PATH', 'HOME', 'LANG') if name in os.environ}
     return json.loads(_command([str(python), '-I', '-m', 'private_client_graph.research.coordinator',
-                                '--root', str(campaign.root), 'verify'], cwd=execution, env=env))
+                                '--root', str(root), 'verify'], cwd=execution, env=env))
 
 
 class GitHubPublication:
@@ -136,10 +141,19 @@ def main() -> None:
     parser.add_argument('--observatory', required=True, help='Public Observatory campaign replay URL')
     parser.add_argument('--watch', action='store_true', help='Resume pending publications after live journal events')
     parser.add_argument('--preview', action='store_true', help='Check replay and privacy without contacting GitHub')
+    parser.add_argument('--recovery-root', type=Path, help='Separate owner-authorized retained measurement custody')
+    parser.add_argument('--recovery-execution', type=Path, help='Trusted exact retained-measurement execution checkout')
     parser.add_argument('--reviewed-disclosures', type=Path, help='Owner-private exact disclosure approvals')
     args = parser.parse_args()
+    if bool(args.recovery_root) != bool(args.recovery_execution) or (args.recovery_root and args.watch):
+        parser.error('Provide both retained measurement paths for a one-time replay-verified publication')
     root = args.root.resolve(strict=True)
     execution = args.execution.resolve(strict=True)
+    recovery = None
+    if args.recovery_root:
+        recovery_root = args.recovery_root.resolve(strict=True)
+        owner, _ = open_grant(recovery_root)
+        recovery = _native_replay(recovery_root, args.recovery_execution.resolve(strict=True), owner.revision)
     publisher = GitHubPublication(_owner_environment())
     approvals = {}
     if args.reviewed_disclosures:
@@ -159,6 +173,8 @@ def main() -> None:
                         or (campaign.journal / 'terminal.json').is_file()):
                     replay = replay_campaign(campaign, execution)
                     records, reconciliation = publication_reconciliation(campaign, replay, args.observatory)
+                    if recovery is not None:
+                        records = with_recovered_measurements(records, campaign, recovery)
                     blocked: set[str] = set()
                     retry_pending = False
                     if args.reviewed_disclosures:

@@ -1678,6 +1678,10 @@ def verify_study(root: Path) -> dict:
         raise JournalIntegrityError('Coding-only replay contains work outside its implementation authority')
     policy = grant.spec.rsi_study
     live = policy.live if policy else None
+    if live and live.retained_measurements:
+        from .rsi_retained_measurement import verify_measurements
+
+        return verify_measurements(root, grant)
     if live and live.retry_untested_round:
         from .rsi_baseline_recovery import retained_recovery_round
 

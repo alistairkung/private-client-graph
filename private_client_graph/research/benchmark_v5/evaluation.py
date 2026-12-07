@@ -526,6 +526,8 @@ def require_live_rsi_judge(bundle: Bundle) -> None:
     assert plan.run.protected_rsi_graph is not None
     publication = read_rsi_publication(root, plan.run.protected_rsi_graph)
     binding = bundle.path / 'v5-rsi-capacity.json'
+    if publication.retained_baseline is not None:
+        raise ValueError('The retained comparator has no paid judge authority')
     if publication.live is None or not binding.exists():
         raise ValueError('Protected RSI Evaluation accepts only a substituted judge')
     request_key = read_record(binding)['request_key']

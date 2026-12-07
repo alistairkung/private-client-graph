@@ -1,7 +1,7 @@
 """Project verified RSI records into private application-repository publications."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from html import escape
 from pathlib import Path
@@ -406,6 +406,49 @@ def _attempt_publication(campaign: Campaign, replay: dict, job: str, entry: dict
                          privacy: PublicationPrivacy, observatory: str) -> Publication:
     entry['attempt_job'] = job
     return _publication(campaign, replay, entry['plan']['round_id'], entry, privacy, observatory)
+
+
+
+def with_recovered_measurements(records: list[Publication], campaign: Campaign, recovery: dict) -> list[Publication]:
+    """Append verified aggregate results using exact historical attempt identities."""
+    if recovery['source_grant'] != campaign.digest or recovery['snapshot'] != campaign.policy['fixed_snapshot']:
+        raise ValueError('Recovered measurements belong to a different campaign or roster')
+    recovered = {entry['job']: entry for entry in recovery['measurements']}
+    if len(recovered) != len(recovery['measurements']) or not recovered.keys() <= set(campaign.attempt_jobs):
+        raise ValueError('Recovered measurements contain an unknown or duplicate attempt identity')
+    return [_with_recovered_measurement(record, recovered[record.attempt_id])
+            if record.attempt_id in recovered else record for record in records]
+
+
+def _with_recovered_measurement(record: Publication, recovered: dict) -> Publication:
+    if (recovered['candidate'], recovered['parent'], recovered['comparator'], recovered['round']) != (
+            record.candidate, record.parent, record.comparator, record.round_id):
+        raise ValueError('Recovered measurement differs from the exact published lineage')
+    classification = {
+        'faithful_development_test': 'Faithful development test',
+        'exploratory': 'Exploratory measurement',
+        'incomplete': 'Incomplete measurement',
+    }[recovered['measurement_classification']]
+    review = recovered['fidelity_review']
+    fidelity = {'faithful': 'Faithful', 'unfaithful': 'Unfaithful', 'uncertain': 'Uncertain'}[
+        review['verdict']] if review is not None else 'Unavailable'
+    disposition = {
+        'supported': 'Supported', 'refuted': 'Refuted', 'inconclusive': 'Inconclusive',
+        'exploratory': 'Exploratory', 'untested': 'Untested',
+    }[recovered['recovered_hypothesis_disposition']]
+    text = ['## Separate retained measurement', '',
+            f'**{classification}.** Performance-blind fidelity review: **{fidelity}**. '
+            f'Recovered hypothesis disposition: **{disposition}**. The original campaign disposition remains '
+            '**Untested**. This recovery carries no promotion authority.', '',
+            '| Metric | Sealed comparator | Retained implementation | Delta |',
+            '| --- | ---: | ---: | ---: |']
+    comparison = recovered['comparison']
+    for metric in _METRICS:
+        left, right = (comparison[arm].get(metric) for arm in ('left', 'right'))
+        delta = comparison['deltas'].get(metric)
+        delta_text = f'{delta:+.6f}' if delta is not None else 'Withheld'
+        text.append(f'| {metric} | {_metric(left)} | {_metric(right)} | {delta_text} |')
+    return replace(record, body=f'{record.body}\n' + '\n'.join(text) + '\n')
 
 
 def _attempt_commitment_text(campaign: Campaign, entry: dict, privacy: PublicationPrivacy) -> str:

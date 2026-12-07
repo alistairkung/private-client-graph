@@ -82,8 +82,11 @@ def _dispatch(args: argparse.Namespace) -> dict:
     env_file = getattr(args, 'env_file', REPOSITORY / '.env').expanduser().absolute()
     candidate_policy = plan.spec.rsi_study or plan.spec.rsi_implementation
     if candidate_policy is not None:
-        candidate = candidate_policy.repository.resolve()
-        if any(path.is_relative_to(candidate) for path in (env_file, env_file.resolve())):
+        repositories = [candidate_policy.repository.resolve()]
+        policy = plan.spec.rsi_study
+        if policy and policy.live and policy.live.retained_measurements:
+            repositories.extend(item.repository for item in policy.live.retained_measurements.attempts)
+        if any(path.is_relative_to(repository) for path in (env_file, env_file.resolve()) for repository in repositories):
             raise ValueError('Provider credentials must stay outside the candidate checkout')
     router_key, deepseek_key = _provider_keys(env_file)
 
@@ -108,6 +111,8 @@ def _run_authorized(root: Path, plan: StudyPlan, router_key: str, deepseek_key: 
                            candidate=_disabled_checkpoint_dispatch, resume=resume)
         return _operator_status(root, status) if plan.spec.uses_langgraph else status
     fixed = plan.spec.rsi_study is not None and plan.spec.rsi_study.live is not None
+    retained = bool(fixed and plan.spec.rsi_study and plan.spec.rsi_study.live
+                    and plan.spec.rsi_study.live.retained_measurements)
     direct_reasoning = plan.reasoning_provider == 'deepseek' or plan.spec.coding_only_root
     coding = plan.spec.rsi_study
     frontier_coding = coding is not None and coding.uses_frontier_coding
@@ -116,7 +121,7 @@ def _run_authorized(root: Path, plan: StudyPlan, router_key: str, deepseek_key: 
         raise ValueError('Authorized execution requires credentials for each enabled provider')
     with httpx.Client(transport=httpx.HTTPTransport(retries=0, trust_env=False), trust_env=False) as client:
         transport = (ImplementationTransport(client, deepseek_key, openrouter_key=router_key)
-                     if fixed or plan.spec.rsi_implementation else None)
+                     if (fixed and not retained) or plan.spec.rsi_implementation else None)
         live_graphs = LiveGraphTransport(client, deepseek_key) if fixed else None
         reason = DeepSeekReasoning(client, deepseek_key) if direct_reasoning else OpenRouter(router_key)
         status = run_study(root, reason=reason,

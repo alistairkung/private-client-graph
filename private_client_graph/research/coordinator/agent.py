@@ -235,9 +235,14 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
             confirmed = policy.live.confirmed_execution
             if confirmed and confirmed.resume_before_coding and candidate_diff_review is None:
                 raise ValueError('Before-coding recovery requires an operator available to review the admitted diff')
-            if (not api_key or not isinstance(rsi_graphs, LiveGraphTransport) or rsi_transport is None
-                    or rsi_graphs.api_key != api_key or rsi_transport.api_key != api_key or judge is not None):
-                raise ValueError('Live fixed RSI requires the authorized direct DeepSeek graph, coding and judge transports')
+            if (not api_key or not isinstance(rsi_graphs, LiveGraphTransport)
+                    or rsi_graphs.api_key != api_key or judge is not None):
+                raise ValueError('Live fixed RSI requires the authorized direct DeepSeek graph and judge transports')
+            if policy.live.retained_measurements:
+                if rsi_transport is not None:
+                    raise ValueError('Retained measurement has no implementation transport')
+            elif rsi_transport is None or rsi_transport.api_key != api_key:
+                raise ValueError('Live RSI implementation requires its authorized direct transport')
         elif not (policy.fixture and not api_key and isinstance(rsi_graphs, GraphTransport) and rsi_transport and judge):
             raise ValueError('Shared RSI fixtures require substituted graph, coding and judge transports')
     directory = study_directory(root)
@@ -248,7 +253,11 @@ def run_study(root: Path, *, reason: CaseProvider, case_provider: CaseProvider, 
             for key in implementation_jobs(directory):
                 if implementation_active(directory, key):
                     reconcile_implementation(root, directory, plan, key=key)
-            if plan.spec.rsi_runner == 'langgraph':
+            if policy and policy.live and policy.live.retained_measurements:
+                from .rsi_retained_measurement import run_measurements
+
+                run_measurements(study, reason)
+            elif plan.spec.rsi_runner == 'langgraph':
                 from .rsi_workflow import run_workflow
 
                 run_workflow(study, reason, candidate_diff_review=candidate_diff_review, resume=resume)
