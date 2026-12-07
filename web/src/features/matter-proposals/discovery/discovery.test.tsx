@@ -52,13 +52,40 @@ it("merges hits by provider and ID and keeps rejected mail out of every result s
   ]);
 });
 
+async function searchWorkspace() {
+  const field = await screen.findByRole("searchbox", { name: "Matter or document" });
+  await userEvent.type(field, "Alder Trust");
+  await userEvent.click(screen.getByRole("button", { name: "Search" }));
+}
+
+it("starts Standard discovery with the phrase typed into a blank search field", async () => {
+  const user = userEvent.setup();
+  const post = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+    Response.json({ session: "local", view: { ...view, original_query: "Fenwick Steps Trust" } }),
+  );
+  render(<WorkspaceDiscovery onBusy={() => {}} />);
+  const input = screen.getByRole("searchbox", { name: "Matter or document" });
+  const search = screen.getByRole("button", { name: "Search" });
+  expect(input).toHaveValue("");
+  expect(search).toBeDisabled();
+  await user.type(input, "   ");
+  expect(search).toBeDisabled();
+  await user.type(input, "Fenwick Steps Trust  {Enter}");
+  await screen.findByRole("heading", { name: "Fenwick Steps Trust" });
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(post.mock.calls[0][1]?.body))).toEqual({
+    terms: "Fenwick Steps Trust", folder: "folder-1", label: "alder-label",
+    first_day: null, last_day: null,
+  });
+});
+
 it("shows the search indicator only while discovery is pending", async () => {
   let finish!: (response: Response) => void;
   vi.spyOn(globalThis, "fetch").mockImplementationOnce(
     () => new Promise<Response>((resolve) => { finish = resolve; }),
   );
   render(<WorkspaceDiscovery onBusy={() => {}} />);
-  await userEvent.click(screen.getByRole("button", { name: "Start private discovery" }));
+  await searchWorkspace();
   const status = screen.getByRole("status");
   expect(status).toHaveTextContent("Searching emails and PDFs…");
   expect(status.querySelector(".discovery-spinner")).toHaveAttribute("aria-hidden", "true");
@@ -85,7 +112,7 @@ it("renders each original batch, preserves selection, and stops at the combined 
   let finish!: (response: Response) => void;
   post.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   render(<WorkspaceDiscovery onBusy={() => {}} />);
-  await user.click(screen.getByText("Start private discovery"));
+  await searchWorkspace();
   expect(await screen.findByText("Still searching emails and PDFs…")).toBeVisible();
   await user.click(screen.getByLabelText("Letter · Email"));
   expect(post).toHaveBeenCalledTimes(2);
@@ -111,7 +138,7 @@ it("retains a follow-up's email and PDF rows while an open email gains its inspe
     .mockResolvedValueOnce(Response.json({ messages: ["same", "shared"], files: [view.files[0], { id: "shared", title: "Old PDF title" }] }))
     .mockResolvedValueOnce(Response.json({ title: "Appointment email", text: "Private message" }));
   render(<WorkspaceDiscovery onBusy={() => {}} />);
-  await user.click(screen.getByText("Start private discovery"));
+  await searchWorkspace();
   await user.click(screen.getByRole("button", { name: "Selected (0)" }));
   await user.click(screen.getByText("Search for Mara Voss"));
   expect(screen.getByText("2 new Sources found.")).toBeVisible();
@@ -141,7 +168,7 @@ it("shows the applied folder, label and inclusive Gmail dates even for an empty 
       returned_messages: [], inspected: [], skipped: [], failed: [], files: [] },
   }));
   render(<WorkspaceDiscovery scope={scope} onBusy={() => {}} />);
-  await userEvent.click(screen.getByText("Start private discovery"));
+  await searchWorkspace();
   await screen.findByText("No Sources available to select.");
   expect(screen.getByText("Trust deeds")).toBeVisible();
   expect(screen.getByText("Trust mail")).toBeVisible();
@@ -155,7 +182,7 @@ it("stops on network loss and resumes the same revision only on request", async 
     .mockResolvedValueOnce(Response.json({ session: "local", view: first }))
     .mockRejectedValueOnce(new TypeError("offline"));
   const { unmount } = render(<WorkspaceDiscovery onBusy={() => {}} />);
-  await userEvent.click(screen.getByText("Start private discovery"));
+  await searchWorkspace();
   expect(await screen.findByText("Search interrupted. Results already found are available.")).toBeVisible();
   expect(post).toHaveBeenCalledTimes(2);
   let finish!: (response: Response) => void;
@@ -173,7 +200,7 @@ it("closing a loading email discards its late body and leaves selection alone", 
   const post = vi.spyOn(globalThis, "fetch");
   post.mockResolvedValueOnce(new Response(JSON.stringify({ session: "local", view })));
   render(<WorkspaceDiscovery onBusy={() => {}} />);
-  await userEvent.click(screen.getByText("Start private discovery"));
+  await searchWorkspace();
   let finish!: (response: Response) => void;
   post.mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve; }));
   await userEvent.click(screen.getByRole("button", { name: "Read Letter" }));
@@ -192,7 +219,7 @@ it("reordering invalidates approval and a failed import requires another exact p
     new Response(JSON.stringify(body), { status });
   post.mockResolvedValueOnce(result({ session: "local", view }));
   render(<WorkspaceDiscovery onBusy={() => {}} />);
-  await user.click(screen.getByText("Start private discovery"));
+  await searchWorkspace();
   await user.click(screen.getByLabelText("Letter · Email"));
   await user.click(screen.getByLabelText("Deed · PDF"));
   async function preview(token: string) {
@@ -251,7 +278,6 @@ it("reordering invalidates approval and a failed import requires another exact p
 });
 
 it("retiring a Workspace grant removes private results and offers a fresh connection", async () => {
-  const user = userEvent.setup();
   const respond = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status });
   const post = vi.spyOn(globalThis, "fetch");
@@ -268,14 +294,14 @@ it("retiring a Workspace grant removes private results and offers a fresh connec
     }),
   );
   render(<WorkspaceConnection onBusy={vi.fn()} />);
-  const start = await screen.findByText("Start private discovery");
+  await screen.findByRole("searchbox", { name: "Matter or document" });
   expect(post).toHaveBeenCalledTimes(1);
   post.mockResolvedValueOnce(
     respond({ session: "first", view: { ...view, can_inspect_more: true } }),
   );
   let finish!: (response: Response) => void;
   post.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  await user.click(start);
+  await searchWorkspace();
   expect(await screen.findByLabelText("Letter · Email")).toBeVisible();
   await act(async () => finish(respond(
     { error: { code: "workspace_reconnect", message: "", retryable: false } }, 409,
@@ -284,7 +310,7 @@ it("retiring a Workspace grant removes private results and offers a fresh connec
     await screen.findByRole("button", { name: "Reconnect" }),
   ).toBeEnabled();
   expect(screen.queryByLabelText("Letter · Email")).toBeNull();
-  expect(screen.queryByText("Start private discovery")).toBeNull();
+  expect(screen.queryByRole("searchbox", { name: "Matter or document" })).toBeNull();
 });
 
 it("keeps the selection editable when a single Source becomes unavailable", async () => {
@@ -306,7 +332,7 @@ it("keeps the selection editable when a single Source becomes unavailable", asyn
     />,
   );
   post.mockResolvedValueOnce(response({ session: "first", view }));
-  await user.click(screen.getByText("Start private discovery"));
+  await searchWorkspace();
   await user.click(screen.getByLabelText("Letter · Email"));
   await user.click(screen.getByLabelText("Deed · PDF"));
   post.mockResolvedValueOnce(
@@ -403,9 +429,7 @@ it("clears a private preview and offers sign-in after the server forgets the log
       },
     }),
   );
-  await user.click(
-    await screen.findByRole("button", { name: "Start private discovery" }),
-  );
+  await searchWorkspace();
   await user.click(screen.getByLabelText("Deed · PDF"));
   fetch.mockResolvedValueOnce(
     respond({
@@ -470,7 +494,7 @@ it("checks the current grant before revealing a draft after a method switch", as
     .mockResolvedValueOnce(Response.json(connected))
     .mockResolvedValueOnce(Response.json({ session: "local", view }));
   const { rerender } = render(<WorkspaceConnection active onBusy={onBusy} />);
-  await user.click(await screen.findByText("Start private discovery"));
+  await searchWorkspace();
   await user.click(screen.getByLabelText("Letter · Email"));
   rerender(<WorkspaceConnection active={false} onBusy={onBusy} />);
   let finish!: (response: Response) => void;
@@ -518,7 +542,7 @@ it("reports private batch progress and only presents the completed preview for a
     .mockResolvedValueOnce(Response.json({ continuation: "next", completed: 5, total: 6 }))
     .mockImplementationOnce(() => new Promise<Response>(resolve => { finish = resolve; }));
   render(<WorkspaceDiscovery onBusy={() => {}} />);
-  await user.click(screen.getByText("Start private discovery"));
+  await searchWorkspace();
   await user.click(screen.getByText("Select all 6 results"));
   await user.click(screen.getByRole("button", { name: /^Preview \d+ Sources?$/ }));
   expect(screen.getByText("Prepared 5 of 6 Sources…")).toBeVisible();
@@ -551,7 +575,7 @@ it("blocks resubmission when the public save outcome cannot be verified", async 
     }))
     .mockRejectedValueOnce(new TypeError("Connection lost after dispatch"));
   render(<WorkspaceDiscovery onBusy={() => {}} />);
-  await user.click(screen.getByText("Start private discovery"));
+  await searchWorkspace();
   await user.click(screen.getByLabelText("Deed · PDF"));
   await user.click(screen.getByRole("button", { name: "Preview 1 Source" }));
   await user.type(screen.getByLabelText("External Matter reference"), "REF");

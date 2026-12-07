@@ -13,16 +13,18 @@ export function SearchSetup({
   start: (terms: string, first: string, last: string) => void;
 }) {
   const { t } = useLocale();
-  const [terms, setTerms] = useState("Alder Trust");
+  const [terms, setTerms] = useState("");
   const [first, setFirst] = useState("");
   const [last, setLast] = useState("");
+  const query = terms.trim();
+  const canSearch = Boolean(query) && !(first && last && first > last);
   return (
     <form
       className="discovery-panel discovery-setup"
       onSubmit={(e) => {
         e.preventDefault();
         if (fixedCollection) start("", "", "");
-        else start(terms, first, last);
+        else if (canSearch) start(query, first, last);
       }}
     >
       <h2 className="intake-section-title">{t(fixedCollection ? "Find approved PDFs" : "Search Workspace")}</h2>
@@ -43,8 +45,10 @@ export function SearchSetup({
         {t("Review the complete synthetic Drive folder before starting experimental analysis.")}
       </p> : <div className="discovery-search-fields">
         <label>
-          {t("Initial search terms")}
+          {t("Matter or document")}
           <input
+            type="search"
+            placeholder={t("Search for a Matter or document")}
             required
             value={terms}
             maxLength={160}
@@ -82,9 +86,9 @@ export function SearchSetup({
       </div>}
       <button
         className="button primary"
-        disabled={!fixedCollection && (!terms.trim() || Boolean(first && last && first > last))}
+        disabled={!fixedCollection && !canSearch}
       >
-        {t(fixedCollection ? "Find approved PDFs" : "Start private discovery")}
+        {t(fixedCollection ? "Find approved PDFs" : "Search")}
       </button>
     </form>
   );

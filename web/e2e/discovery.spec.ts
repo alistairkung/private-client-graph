@@ -66,7 +66,7 @@ test("sixth original email leads to an approved PDF and publicly reopened Eviden
     const searchHeading = page.getByRole("heading", { name: "Search Workspace" });
     await expect(searchHeading).toBeVisible();
     expect(await typography(searchHeading)).toEqual(pdfHeading);
-    expect(await typography(page.getByLabel("Initial search terms"))).toEqual(pdfField);
+    expect(await typography(page.getByLabel("Matter or document"))).toEqual(pdfField);
     expect(await sourceMethods.boundingBox()).toMatchObject({
       x: methodBounds?.x,
       width: methodBounds?.width,
@@ -87,7 +87,8 @@ test("sixth original email leads to an approved PDF and publicly reopened Eviden
       await gate;
       await route.continue();
     });
-    await page.getByRole("button", { name: "Start private discovery" }).click();
+    await page.getByRole("searchbox", { name: "Matter or document" }).fill("Alder Trust");
+    await page.getByRole("button", { name: "Search", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Alder Trust", exact: true })).toBeFocused();
     await expect(page.getByText("Still searching emails and PDFs…")).toBeVisible();
     await expect(page.getByText("Checked 5 of 5 emails for leads.")).toBeVisible();
@@ -279,7 +280,8 @@ test("inline reconnection after expiry opens a fresh search", async ({
     page.getByRole("heading", { name: "Workspace connected" }),
   ).toBeFocused();
   expect(searches).toBe(0);
-  await page.getByRole("button", { name: "Start private discovery" }).click();
+  await page.getByRole("searchbox", { name: "Matter or document" }).fill("Alder Trust");
+  await page.getByRole("button", { name: "Search", exact: true }).click();
   const deed = page.getByRole("checkbox", { name: /· PDF/ }).first();
   await deed.check();
   await page.getByRole("button", { name: /^Preview \d+ Sources?$/ }).click();
@@ -306,8 +308,8 @@ test("inline reconnection after expiry opens a fresh search", async ({
   await expect(page.getByLabel(/I approve publishing/)).toHaveCount(0);
   await reconnect.click();
   await expect(
-    page.getByRole("button", { name: "Start private discovery" }),
-  ).toBeEnabled();
+    page.getByRole("searchbox", { name: "Matter or document" }),
+  ).toHaveValue("");
   await expect(deed).toHaveCount(0);
   expect(searches).toBe(1);
 });
