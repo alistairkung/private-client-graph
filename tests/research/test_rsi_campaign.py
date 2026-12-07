@@ -230,13 +230,15 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
             assert 'comparison' not in payload and 'fidelity_review' not in payload
             assert 'Performance is withheld' in data['messages'][0]['content']
             if 'sealed_diff_parts' in payload:
+                if not payload['last_tool_result']:
+                    return call('read_review_artifact', path='.env', revision='parent')
                 unread = set(range(1, payload['sealed_diff_parts'] + 1)) - set(payload['inspected_parts'])
                 if unread:
                     return call('read_review_artifact', part=min(unread))
                 last = payload['last_tool_result'].get('result', {})
                 if 'excerpt' not in last:
-                    return call('read_review_artifact', path=_APPLICATION, revision='parent')
-                assert last['path'] == _APPLICATION and last['revision'] == 'parent'
+                    return call('read_review_artifact', path='private_client_graph/candidate.py', revision='parent')
+                assert last['path'] == 'private_client_graph/candidate.py' and last['revision'] == 'parent'
             fidelity = 'unfaithful' if scenario == 'evaluation_exploratory' and cycle == 0 else 'faithful'
             return call('submit_implementation_review', verdict=fidelity, rationale='Inspect the sealed diff.',
                         discrepancies=['The implementation differs from its specification.'] if fidelity != 'faithful' else [])
