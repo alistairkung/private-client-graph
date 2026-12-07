@@ -393,9 +393,8 @@ def _publication(campaign: Campaign, replay: dict, round_id: str, entry: dict, p
         # Protected inputs were in the causal path to the patch. Require exact
         # owner review of the sealed code and the redacted commitment together.
         disclosure = value_digest([candidate, commitment])
-    outcome = _outcome_text(campaign, replay, round_id, entry, privacy)
-    if attempt_id:
-        outcome = _attempt_outcome_text(campaign, replay, entry, privacy)
+    outcome = (_attempt_outcome_text(campaign, replay, entry, privacy) if attempt_id
+               else _outcome_text(campaign, replay, round_id, entry, privacy))
     body = '\n\n'.join((marker, commitment, outcome,
                         f'[Observatory campaign replay]({observatory})')) + '\n'
     return Publication(campaign.repository, campaign.application, campaign.policy['baseline'], head, base,
