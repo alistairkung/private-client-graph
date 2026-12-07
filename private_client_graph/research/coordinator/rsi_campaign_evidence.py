@@ -82,18 +82,16 @@ def read_evidence(owner: StudyPlan, history: dict, section: str, reference: str)
 
 
 def campaign_history(base: Path, owner: StudyPlan, completed: list[dict]) -> dict:
-    """Project only this campaign's completed cycles, with no donor history."""
+    """Project completed cycles within this campaign and its sealed custody."""
     policy = owner.spec.rsi_study
     assert policy
-    from .rsi_open_cycle import donor_directory, inherited
+    from .rsi_open_cycle import inherited, inherited_round_directory
 
     carried = inherited(base, owner)
-    source = donor_directory(base, owner) if carried else None
-    prior = carried['rounds'] if carried else {}
     baseline = carried['baseline'] if carried else read_record(base / 'fixed-baseline' / 'baseline-result.json')
 
     def round_base(identity: str) -> Path:
-        return source if source is not None and identity in prior else base
+        return inherited_round_directory(base, owner, identity)
 
     latest = next((row for row in reversed(completed) if row['state'] == 'evaluated'), None)
     details = read_record(round_base(latest['round']) / 'rounds' / latest['round'] / 'result.json') if latest else None
@@ -103,10 +101,21 @@ def campaign_history(base: Path, owner: StudyPlan, completed: list[dict]) -> dic
     if right:
         for row in right['cases']:
             cases[row['case_id']]['treatment'] = case_failure_evidence(row)
+    from .rsi_rounds import uses_measured_research_parents
+
     references = {'incumbent': incumbent, 'baseline': policy.baseline}
-    references.update({f"candidate:{row['round']}": row['candidate'] for row in completed
-                       if row['state'] == 'evaluated'
-                       and row.get('measurement_classification', 'faithful') == 'faithful'})
+    measured = uses_measured_research_parents(policy)
+    prior_rounds = carried['rounds'] if carried else {}
+    eligible = {}
+    for row in completed:
+        if row['state'] != 'evaluated':
+            continue
+        classification = row.get('measurement_classification', 'faithful')
+        if classification == 'faithful' or (measured and classification == 'exploratory'
+                                            and row['round'] not in prior_rounds):
+            name = f"candidate:{row['round']}"
+            references[name] = row['candidate']
+            eligible[name] = classification
     past = {row['round']: {**row, 'precommitment': read_record(round_base(row['round']) / 'rounds' / row['round'] / 'plan.json')}
             for row in completed}
     summary = {'kind': 'paired_development' if right else 'baseline_only',
@@ -143,6 +152,7 @@ def campaign_history(base: Path, owner: StudyPlan, completed: list[dict]) -> dic
     incumbent_paths = _application_paths(policy.repository, incumbent)
     return {'campaign': True, 'summary': summary, 'references': references, 'incumbent': incumbent,
             'candidate': candidate, 'candidate_parent': details['lineage']['parent'] if details else None,
+            **({'research_parent_classifications': eligible} if measured else {}),
             'incumbent_paths': incumbent_paths,
             'candidate_paths': incumbent_paths if candidate == incumbent else _application_paths(policy.repository, candidate),
             'completed_round': latest['round'] if latest else None, 'rounds': past,

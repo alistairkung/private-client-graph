@@ -40,7 +40,7 @@ test("substituted publication shows live updates separately from historical repl
     events: [{ code: "rfi", at: now }] };
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => snapshot }));
   openObservatory("/rsi-observatory#live");
-  expect(await screen.findByText("Receiving live updates")).toBeVisible();
+  expect(await screen.findByText("Running")).toBeVisible();
   const progress = within(screen.getByRole("region", { name: "Research progress" }));
   expect(progress.getByText("Coding raises a request for information")).toBeVisible();
   expect(progress.getByRole("button", { name: "Implementation", current: "step", pressed: true })).toBeVisible();
@@ -69,7 +69,7 @@ test.each([
   expect(screen.getByText(result, { exact: true })).toBeVisible();
   expect(screen.getByText(disposition, { exact: true })).toBeVisible();
   expect(screen.getAllByText(stop, { exact: true }).length).toBeGreaterThan(0);
-  expect(screen.queryByText("Receiving live updates", { exact: true })).toBeNull();
+  expect(screen.queryByText("Running", { exact: true })).toBeNull();
 });
 
 test("starter discovery archive preserves separate comparators and scientific dispositions", () => {
@@ -83,7 +83,7 @@ test("starter discovery archive preserves separate comparators and scientific di
   expect(trajectory.getByText("34 fixed development Cases compared with the sealed starter")).toBeVisible();
   expect(trajectory.getByText("34 fixed development Cases compared with the Round 2 candidate")).toBeVisible();
   expect(trajectory.getAllByText("0.0174", { exact: true })).toHaveLength(3);
-  expect(screen.queryByText("Receiving live updates", { exact: true })).toBeNull();
+  expect(screen.queryByText("Running", { exact: true })).toBeNull();
 });
 
 test("agentic DeepSeek archive retains untested rounds and baseline delivery uncertainty", () => {
@@ -198,4 +198,35 @@ test("the Opus historical replay separates four original rounds from six recover
   expect(correction.getByText("47.89%")).toBeVisible();
   expect(recovery.getByText("$7.07 · 374 requests")).toBeVisible();
   expect(screen.getAllByRole("link").some(link => link.getAttribute("href")?.includes("private-client-graph-starter"))).toBe(false);
+});
+
+test("request failure and recovery activity stay separate from a terminal campaign decision", async () => {
+  vi.useFakeTimers();
+  const now = new Date().toISOString();
+  let snapshot: LiveSnapshot = {
+    observed_at: now, state: "open", resources: {},
+    execution: { activity: "recovering_handoff", request_in_flight: true },
+    events: [{ code: "request_unavailable_recovery", at: now }],
+  };
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => ({
+    ok: true, status: 200, json: async () => url.endsWith("/live") ? snapshot : [],
+  })));
+  openObservatory("/rsi-observatory#live");
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  const status = screen.getByRole("status");
+  expect(status).toHaveTextContent("Running · Recovering handoff · Request in flight");
+  expect(screen.getAllByText("Provider request did not complete — recovery initiated.").length).toBeGreaterThan(0);
+  expect(screen.queryByText("Campaign terminated")).toBeNull();
+
+  snapshot = { ...snapshot, execution: { activity: "recovery_exhausted", request_in_flight: false },
+    events: [{ code: "request_timed_out_recovery", at: now }] };
+  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  expect(status).toHaveTextContent("Running · Recovery exhausted");
+  expect(status).not.toHaveTextContent("Request in flight");
+  expect(screen.getAllByText("Provider request timed out — recovery initiated.").length).toBeGreaterThan(0);
+
+  snapshot = { ...snapshot, state: "closed" };
+  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  expect(status).toHaveTextContent("Campaign terminated");
+  expect(status).not.toHaveTextContent("Recovery exhausted");
 });

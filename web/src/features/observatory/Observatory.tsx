@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { PublicHeader } from "../../shared/public/PublicHeader";
 import { campaigns, roles, type Campaign, type Intervention, type ResearchEvent, type Resources } from "./campaigns";
-import { liveEvents, useLiveObservatory, usePublicArchives } from "./live";
+import { activityLabels, liveEvents, useLiveObservatory, usePublicArchives } from "./live";
 import { Trajectory } from "./Trajectory";
 import { ResearchProgress } from "./ResearchProgress";
 import { RetainedEvaluationReplay } from "./RetainedEvaluationReplay";
@@ -100,16 +100,23 @@ function Replay({ campaign }: { campaign: Campaign }) {
 function LiveView({ archiveId }: { archiveId?: string }) {
   const { snapshot, status } = useLiveObservatory(archiveId);
   const events = snapshot ? liveEvents(snapshot) : [];
+  const running = status === "Running";
+  const execution = running ? snapshot?.execution : undefined;
 
   return <>
     <div className="obs-mode-bar">
-      <p role="status"><span className={`obs-indicator ${status === "Receiving live updates" ? "obs-indicator-live" : ""}`} /> {status}</p>
+      <p role="status">
+        <span className={`obs-indicator ${running ? "obs-indicator-live" : ""}`} aria-hidden="true" />
+        <strong>{status}</strong>
+        {execution?.activity && <> · <span>{activityLabels[execution.activity]}</span></>}
+        {execution?.request_in_flight && <> · <span>Request in flight</span></>}
+      </p>
       {snapshot && <p>Last update <time dateTime={snapshot.observed_at}>{formatTime(snapshot.observed_at)}</time></p>}
       {!archiveId && snapshot?.state === "closed" && snapshot.campaign &&
         <a href={`#archive-${snapshot.campaign.id}`}>Permanent campaign replay</a>}
     </div>
     {snapshot ? <>
-      <ResearchProgress events={events} current={status === "Receiving live updates"}>
+      <ResearchProgress events={events} current={running}>
         <ResourcesPanel data={snapshot.resources} compact />
       </ResearchProgress>
       {snapshot.campaign && <Trajectory key={snapshot.campaign.id} campaign={snapshot.campaign} />}

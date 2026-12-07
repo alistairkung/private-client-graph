@@ -85,7 +85,7 @@ def verify_campaign_terms(owner: StudyPlan) -> None:
         policy.live.evaluation_seconds * (1 if campaign.continuation else 2)
     )
     required_window = cycle_seconds(owner)
-    if policy.collaboration:
+    if policy.collaboration and not (spec.rsi_reasoning and spec.rsi_reasoning.rolling_campaign_window):
         required_window *= policy.live.max_rounds
         required_window += experiment_seconds(owner) * policy.live.campaign.implementation_recoveries
     if spec.dispatch_window_seconds is None or spec.dispatch_window_seconds <= required_window + baseline_window:

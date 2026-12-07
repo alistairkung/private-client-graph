@@ -22,20 +22,34 @@ const copy = {
   rejected: { role: "evaluator", kind: "admission", title: "An implementation or review did not pass", detail: "The journal records a failed implementation check or a fidelity review that did not establish approval.", to: "coordinator" },
   paired: { role: "evaluator", kind: "evaluation", title: "Paired Evaluation recorded", detail: "The round retained a scientific comparison under its original protocol.", to: "coordinator" },
   recovery: { role: "coding", kind: "recovery", title: "Bounded correction requested", detail: "A separate coding attempt was opened under the original commitment." },
-  blocked: { role: "coordinator", kind: "blocker", title: "Research turn could not advance", detail: "The journal records an unavailable response or a rejected action." },
+  blocked: { role: "coordinator", kind: "blocker", title: "Research request did not complete", detail: "This request ended without an accepted handoff." },
+  request_timed_out: { role: "coordinator", kind: "blocker", title: "Provider request timed out", detail: "The provider receipt records a timeout for this request." },
+  request_timed_out_recovery: { role: "coordinator", kind: "blocker", title: "Provider request timed out — recovery initiated.", detail: "The receipt records a timeout and the next research request explicitly enters handoff recovery." },
+  request_unavailable: { role: "coordinator", kind: "blocker", title: "Provider request did not complete", detail: "The execution record contains no usable provider response for this request." },
+  request_unavailable_recovery: { role: "coordinator", kind: "blocker", title: "Provider request did not complete — recovery initiated.", detail: "The next research request explicitly enters handoff recovery." },
+  handoff_recovering: { role: "coordinator", kind: "recovery", title: "Handoff recovery in progress", detail: "The research request is marked as a recovery attempt." },
+  handoff_completed: { role: "coordinator", kind: "response", title: "Handoff completed", detail: "The execution journal accepted the role’s handoff." },
+  recovery_exhausted: { role: "coordinator", kind: "blocker", title: "Recovery exhausted", detail: "The research phase recorded that it had exhausted its execution and correction allowance." },
   untested: { role: "coordinator", kind: "decision", title: "Intervention remains untested", detail: "This closure registered no usable treatment experiment." },
   disconfirmed: { role: "coordinator", kind: "decision", title: "Hypothesis disconfirmed", detail: "The recorded experimental disposition disconfirmed the original hypothesis." },
   inconclusive: { role: "coordinator", kind: "decision", title: "Experiment inconclusive", detail: "The recorded experimental disposition did not settle the hypothesis." },
   supported: { role: "coordinator", kind: "decision", title: "Hypothesis supported", detail: "The recorded experiment met the hypothesis-support criteria. Promotion is a separate decision." },
   promoted: { role: "coordinator", kind: "decision", title: "Incumbent replaced", detail: "A retained promotion records the candidate as the provisional development incumbent." },
-  closed: { role: "coordinator", kind: "decision", title: "Campaign closure recorded", detail: "The campaign journal records a terminal disposition." },
+  closed: { role: "coordinator", kind: "decision", title: "Campaign terminated", detail: "The campaign journal records a terminal disposition." },
 } satisfies Record<string, EventCopy>;
+
+export const activityLabels = {
+  recovering_handoff: "Recovering handoff",
+  handoff_completed: "Handoff completed",
+  recovery_exhausted: "Recovery exhausted",
+} as const;
 
 export type LiveSnapshot = {
   observed_at: string;
   state: "open" | "closed";
   resources: Resources;
   campaign?: LiveCampaign | null;
+  execution?: { activity: keyof typeof activityLabels | null; request_in_flight: boolean } | null;
   events: { code: keyof typeof copy; at: string }[];
 };
 
@@ -45,9 +59,9 @@ export function liveEvents(snapshot: LiveSnapshot): ResearchEvent[] {
 
 export function freshness(snapshot: LiveSnapshot | null, now: number, connection: "waiting" | "connected" | "failed") {
   if (!snapshot) return connection === "failed" ? "Telemetry unavailable" : "Waiting for telemetry";
-  if (snapshot.state === "closed") return "Campaign closed";
+  if (snapshot.state === "closed") return "Campaign terminated";
   if (connection !== "connected" || now - Date.parse(snapshot.observed_at) > 60_000) return "Telemetry stale";
-  return "Receiving live updates";
+  return "Running";
 }
 
 export function useLiveObservatory(archiveId?: string) {

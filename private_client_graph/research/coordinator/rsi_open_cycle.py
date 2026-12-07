@@ -49,6 +49,7 @@ from private_client_graph.research.benchmark_v5.storage import read_record
 from private_client_graph.research.coordinator.authority import available, open_grant, provider_available, study_ledger, verify_capacity
 from private_client_graph.research.coordinator.rsi_rounds import admitted_runtime
 from private_client_graph.research.coordinator.study import verify_study
+from private_client_graph.research.retained_inputs import value_digest
 
 def offline(*args, **kwargs):
     raise RuntimeError('Donor verification is provider-free')
@@ -59,6 +60,23 @@ root = Path(sys.argv[1])
 plan, _ = open_grant(root)
 base = study_ledger(root) / 'coordinator'
 verify_capacity(root, plan, terminal=True)
+campaign = plan.spec.rsi_study.live.campaign
+carried = None
+if getattr(campaign, 'open_cycle_continuation', None) is not None:
+    from private_client_graph.research.coordinator import rsi_open_cycle
+
+    carried = rsi_open_cycle.inherited(base, plan)
+    verify_source = rsi_open_cycle.verify_open_cycle
+
+    def verify_canonical_source(*args, **kwargs):
+        # A historical verifier compares Python values with deserialized JSON.
+        replay = verify_source(*args, **kwargs)
+        canonical = json.loads(json.dumps(replay))
+        if value_digest(replay) != value_digest(canonical):
+            raise RuntimeError('Canonical donor replay changed its sealed identity')
+        return canonical
+
+    rsi_open_cycle.verify_open_cycle = verify_canonical_source
 report = verify_study(root)
 refs = {plan.spec.rsi_study.baseline}
 refs.update(row['candidate'] for row in report['campaign']['cycles'] if row['state'] == 'evaluated'
@@ -66,6 +84,12 @@ refs.update(row['candidate'] for row in report['campaign']['cycles'] if row['sta
 comparators = {}
 for sha in sorted(refs):
     runtime = admitted_runtime(root, base, plan, sha)
+    previous = carried['comparators'].get(sha) if carried else None
+    if previous:
+        if previous['runtime'] != runtime.model_dump(mode='json'):
+            raise RuntimeError('Inherited comparator differs from its admitted runtime')
+        comparators[sha] = previous
+        continue
     folder = base / 'fixed-evaluations' / sha
     run = read_record(folder / 'run.json')
     comparators[sha] = {
@@ -94,21 +118,22 @@ def donor_manifest(source: Path, checkout: Path, *, recover_reads: bool) -> dict
 
     donor, _ = open_grant(source)
     policy = donor.spec.rsi_study
-    if (donor.spec.rsi_runner != 'langgraph' or continuation(donor) is not None
+    if (donor.spec.rsi_runner != 'langgraph'
             or policy is None or policy.live is None or policy.live.campaign is None
             or policy.live.campaign.continuation is not None):
-        raise JournalIntegrityError('Open-cycle recovery requires an original LangGraph campaign')
+        raise JournalIntegrityError('Open-cycle recovery requires a LangGraph campaign without a coding continuation')
     base = study_ledger(source) / 'coordinator'
     if (base / 'terminal.json').exists():
         raise JournalIntegrityError('Open-cycle recovery requires a paused campaign with no terminal result')
     retained = _donor_replay(source, checkout, donor.revision)
+    carried = inherited(base, donor)
     replay = retained['report']
     campaign = replay['campaign']
     cycles = campaign['cycles']
     cycle = len(cycles)
     if (cycle >= policy.live.max_rounds or len(campaign['selections']) != cycle
             or set(replay['rounds']) != {row['round'] for row in cycles}
-            or not (base / 'fixed-baseline' / 'baseline-result.json').is_file()):
+            or 'fixed_baseline' not in replay):
         raise JournalIntegrityError('The donor must have a settled baseline and no newly committed or unsettled round')
     workflow = workflow_status(source, donor.digest, donor.spec.attempts)
     history = campaign_history(base, donor, cycles)
@@ -130,7 +155,8 @@ def donor_manifest(source: Path, checkout: Path, *, recover_reads: bool) -> dict
                         for i in range(slot) for turn in (research_turn_path(base, cycle, i),)},
         'budget': retained['budget'], 'providers': retained['providers'],
         'deadline': dispatch_deadline(source, donor).isoformat(),
-        'corrections_used': len(list((base / 'capacity').glob('rsi-live-implementation-repair-*.json'))),
+        'corrections_used': (carried['corrections_used'] if carried else 0)
+                            + len(list((base / 'capacity').glob('rsi-live-implementation-repair-*.json'))),
     }
 
 
@@ -190,18 +216,19 @@ def verify_open_cycle(owner: 'StudyPlan', *, authorized_at: datetime | None = No
     manifest = donor_manifest(source, profile.source_execution, recover_reads=profile.recover_rejected_reads)
     if (profile.source_grant != donor.digest or profile.source_seal != value_digest(manifest)
             or owner.revision == donor.revision or owner.rsi_runtime != donor.rsi_runtime
-            or owner.route != donor.route):
+            or owner.route.model_copy(update={'timeout_seconds': donor.route.timeout_seconds}) != donor.route):
         raise JournalIntegrityError('Open-cycle recovery changed the sealed donor or trusted native runtime')
     campaign = current.live.campaign
     prior = policy.live.campaign
     if (campaign.research_tool_policy != 'read-batch-v1'
-            or campaign.model_copy(update={'open_cycle_continuation': None, 'root': prior.root,
+            or campaign.model_copy(update={'open_cycle_continuation': prior.open_cycle_continuation, 'root': prior.root,
                                           'research_tool_policy': prior.research_tool_policy}) != prior
             or current.live.model_copy(update={'campaign': prior}) != policy.live
             or current.model_copy(update={'live': policy.live}) != policy
             or owner.spec.model_copy(update={'rsi_study': policy,
                 'attempts': donor.spec.attempts, 'max_usd': donor.spec.max_usd,
                 'provider_limits': donor.spec.provider_limits,
+                'rsi_reasoning': donor.spec.rsi_reasoning,
                 'dispatch_window_seconds': donor.spec.dispatch_window_seconds}) != donor.spec):
         raise JournalIntegrityError('Continuation changed the scientific, runtime or rolling-funding commitments')
     limits = ProviderLimits.model_validate(manifest['providers'])
@@ -250,12 +277,36 @@ def inherited(base: Path, owner: 'StudyPlan') -> dict | None:
     return data
 
 
-def donor_directory(base: Path, owner: 'StudyPlan') -> Path | None:
-    profile = continuation(owner)
-    if profile is None:
-        return None
-    inherited(base, owner)
-    return study_ledger(profile.source_root) / 'coordinator'
+def _sealed_donors(base: Path, owner: 'StudyPlan'):
+    while profile := continuation(owner):
+        carried = inherited(base, owner)
+        assert carried is not None
+        owner, _ = open_grant(profile.source_root)
+        if owner.digest != profile.source_grant or owner.digest != carried['grant']:
+            raise JournalIntegrityError('Open-cycle custody changed its donor grant')
+        base = study_ledger(profile.source_root) / 'coordinator'
+        yield owner, base, carried
+
+
+def inherited_round_directory(base: Path, owner: 'StudyPlan', identity: str) -> Path:
+    """Follow sealed custody to the study that originally executed the round."""
+    original = base
+    for _, donor_base, carried in _sealed_donors(base, owner):
+        if identity not in carried['rounds']:
+            break
+        original = donor_base
+    return original
+
+
+def inherited_comparator_grant(root: Path, owner: 'StudyPlan', candidate: str,
+                               comparator: dict, publication_grant: str) -> bool:
+    """Require the same sealed comparator along the chain to its original grant."""
+    for donor, _, carried in _sealed_donors(study_ledger(root) / 'coordinator', owner):
+        if carried['comparators'].get(candidate) != comparator:
+            return False
+        if donor.digest == publication_grant:
+            return True
+    return False
 
 
 def inherited_run(root: Path, identity: str) -> dict | None:

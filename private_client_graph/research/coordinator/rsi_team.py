@@ -94,6 +94,7 @@ class TeamState:
     recovery_spent: int = 0
     proposal_recovery: dict | None = None
     transport_recovery: bool = False
+    handoff_only: bool = False
     investigation_limit: int = 0
     investigations: int = 0
     architecture: dict[str, list[dict]] = field(default_factory=dict)
@@ -145,6 +146,7 @@ class TeamState:
             self.direction, self.phase = result, 'analysis'
         elif tool == 'submit_analysis':
             self.analysis, self.phase = result, 'design'
+            self.handoff_only = False
         elif tool == 'submit_proposals':
             self.design, self.phase = result, 'selection'
         elif tool == 'revise_team_handoff':
@@ -189,7 +191,7 @@ class TeamState:
     def menu(self, *, discovery: bool = False, read_batches: bool = False) -> tuple[str, ...]:
         phase = self.phase
         completion = _COMPLETION[phase]
-        if self.proposal_recovery:
+        if self.proposal_recovery or (self.handoff_only and phase == 'analysis'):
             return (completion,)
         offers = [completion]
         if phase == 'analysis':
@@ -296,6 +298,14 @@ def campaign_read_batches(plan: StudyPlan) -> bool:
     return campaign is not None and campaign.research_tool_policy == 'read-batch-v1'
 
 
+def _compact_roster(roster: dict) -> dict:
+    columns = sorted({key for pair in roster.values() for arm in pair.values() for key in arm})
+    indexed = {key: index for index, key in enumerate(columns)}
+    return {'encoding': 'Each arm lists [zero-based column index, value] pairs.', 'columns': columns,
+            'cases': {case: {arm: [[indexed[key], value] for key, value in sorted(metrics.items())]
+                            for arm, metrics in pair.items()} for case, pair in roster.items()}}
+
+
 def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: dict, previous: dict) -> Packet:
     from .agent import _VERIFIED_CAPABILITIES
     from private_client_graph.rsi.live_authority import IMAGE
@@ -364,6 +374,11 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
                                         'run_seconds': policy.live.evaluation_seconds,
                                         'parent_selectors': list(history.get('references', ('incumbent', 'baseline'))),
                                         'comparator': history['incumbent']}
+    if phase in ('design', 'selection') and 'research_parent_classifications' in history:
+        payload['architecture_references'] = {
+            name: {'revision': sha, 'measurement_classification': history['research_parent_classifications'].get(name)}
+            for name, sha in history['references'].items()
+        }
     if phase == 'selection':
         payload['advisory_proposals'] = team.design
         payload['available_revisions'] = [role for role in ('analyst', 'designer') if team.can_revise(role)]
@@ -387,6 +402,12 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
             prompt += (' Retained implementation RFIs are research observations. Inspect them when relevant. '
                        'An RFI is not an evaluated scientific result. A material revision needs a fresh round ID, '
                        'a validated proposal, and an unchanged Coordinator selection of that proposal.')
+    if 'architecture_references' in payload:
+        prompt += (' Use the exact architecture selector for the code your intervention changes. '
+                   'Baseline names the starting architecture. Incumbent names the current incumbent. '
+                   'Use a candidate selector to build on a measured development candidate and choose parent '
+                   'as comparator for an isolated change to that architecture. Retain the recorded scientific '
+                   'classification of the measured candidate. Express thresholds as paired deltas.')
     if team.allowance.recovery:
         if phase == 'selection' and team.investigation_limit:
             prompt += (' Use validation feedback to address missing prerequisites through the offered tools. '
@@ -437,7 +458,12 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
                          collaboration=bool(team.investigation_limit)) for name in names]
     if read_batches:
         tools = _scope_read_tools(tools, inventory, payload, phase)
-    return Packet(stage='coordinate', route=plan.route, output_schema={}, prompt=prompt, payload=payload, tools=tuple(tools))
+    settings = plan.spec.rsi_reasoning
+    effort = settings.analyst_effort if settings and phase == 'analysis' else None
+    if (effort is not None and settings is not None and settings.compact_analyst_handoff
+            and names == ('submit_analysis',) and 'paired_roster_summary' in payload):
+        payload['paired_roster_summary'] = _compact_roster(payload['paired_roster_summary'])
+    return Packet(stage='coordinate', reasoning_effort=effort, route=plan.route, output_schema={}, prompt=prompt, payload=payload, tools=tuple(tools))
 
 
 def _scope_read_tools(tools: list[dict], inventory: dict[str, tuple[str, str]], payload: dict,

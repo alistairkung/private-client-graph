@@ -125,6 +125,7 @@ class Packet(Contract):
     tools: tuple[dict[str, Any], ...] = Field(default=(), exclude_if=lambda value: not value)
     tool_choice: Literal['auto'] | None = Field(default=None, exclude_if=lambda value: value is None)
     native_history: tuple[dict[str, Any], ...] = Field(default=(), exclude_if=lambda value: not value)
+    reasoning_effort: Literal['high', 'low'] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 OutputError = Literal['invalid_json', 'expected_object', 'duplicate_json_key']
