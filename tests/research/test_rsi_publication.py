@@ -498,3 +498,73 @@ def test_workflow_candidate_and_non_ascii_file_paths(tmp_path):
     git(tmp_path, 'commit', '-qm', 'Candidate with workflow')
     with pytest.raises(ValueError, match='cannot trigger workflows'):
         PublicationPrivacy(()).commit(tmp_path, candidate, git(tmp_path, 'rev-parse', 'HEAD').decode().strip())
+
+
+@pytest.mark.parametrize(('batch', 'expected_disclosure'), [
+    ({'observations': [
+        {'evidence': 'domain-model', 'document': 'docs/domain.md', 'observation': {}},
+        {'evidence': 'code-candidate', 'observation': {}},
+        {'evidence': 'case-redacted', 'observation': {'missing_edges': ['protected-value']}},
+    ]}, True),
+    ({'observations': [
+        {'evidence': 'domain-model', 'document': 'docs/domain.md', 'observation': {}},
+        {'evidence': 'comparison', 'observation': {'comparator': {'scored_cases': 34}}},
+    ]}, False),
+    ({'observations': [
+        {'evidence': 'code-candidate', 'observation': {}},
+        {'evidence': 'round-first', 'observation': {'cases': [{'case_id': 'protected-value'}]}},
+    ]}, True),
+    ({'observations': []}, None),
+    ({'observations': [{'evidence': 'code-candidate'}, {}]}, None),
+    ({'evidence': 'code-candidate', 'observations': [{'evidence': 'case-redacted'}]}, None),
+])
+def test_retained_opus_round_one_publication_after_batched_reads(tmp_path, monkeypatch, batch, expected_disclosure):
+    from private_client_graph.research.coordinator import rsi_publication as module
+    from private_client_graph.research.coordinator.rsi_campaign_turn import research_turn_path
+    from private_client_graph.research.benchmark_v5.storage import put_record
+
+    # Retained 7 December fresh-lineage quarantine. Only the native batch shape
+    # and aggregate results are reproduced here. Protected observations are replaced.
+    baseline, candidate, tree = '1' * 40, '2' * 40, '3' * 40
+    job = 'rsi-live-implementation-det_validated_extraction_v1'
+    round_id = 'det_validated_extraction_v1'
+    turn = research_turn_path(tmp_path, 0, 0)
+    put_record(turn / 'outcome.json', {'status': 'accepted', 'tool': 'read_team_evidence', 'result': batch})
+    put_record(tmp_path / 'grant.json', {'authorized_at': '2026-12-07T11:23:18+00:00'})
+    put_record(tmp_path / 'rounds' / round_id / 'result.json', {})
+    campaign = Campaign(tmp_path, tmp_path, 'b' * 64, 'c' * 40,
+                        {'baseline': baseline, 'baseline_tree': tree, 'live': {'campaign': {}}},
+                        'owner/private', tmp_path, {}, None, (job,))
+    treatment = {'graph_f1': 0.905829596412556, 'evidence_adjusted_f1': 0.8484555625766643,
+                 'proof_completion': 0.5211267605633803}
+    entry = {'cycle': 0, 'attempt_job': job,
+             'plan': {'round_id': round_id, 'hypothesis': {'mechanism': 'A mechanism', 'prediction': 'A prediction'},
+                      'intervention': {'specification': 'Change application behavior',
+                                       'parent_rationale': 'Compare against Starter-v4', 'acceptance': []}},
+             'implementation': {'candidate': candidate, 'disposition': 'passed'},
+             'lineage': {'parent': baseline, 'comparator': baseline},
+             'review': {'verdict': 'unfaithful', 'rationale': 'reviewer-detail'},
+             'result': {'measurement_classification': 'exploratory', 'hypothesis_disposition': 'untested',
+                        'comparison': {'left': dict.fromkeys(treatment, 0.0), 'right': treatment, 'deltas': treatment}}}
+    replay = {'status': {'terminal': None},
+              'campaign': {'selections': [{'turns': 1}], 'incumbent': baseline, 'cycles': []}}
+    monkeypatch.setattr(module, 'git', lambda _repo, command, *_: tree.encode()
+                        if command == 'rev-parse' else b'application.py')
+
+    records, statuses = module._project_attempts(campaign, replay, {job: entry}, PublicationPrivacy(()),
+        'https://rsi-observatory-production.up.railway.app/rsi-observatory#live')
+
+    if expected_disclosure is None:
+        assert not records
+        assert statuses == [{'attempt': job, 'status': 'quarantined',
+                             'reason': 'Retained research evidence read has an invalid shape.'}]
+        return
+    published, = records
+    assert published.candidate == candidate and published.comparator == baseline
+    assert bool(published.disclosure_digest) is expected_disclosure
+    assert statuses[0]['status'] == ('quarantined' if expected_disclosure else 'publishable')
+    assert ('reviewer-detail' not in published.body) is expected_disclosure
+    assert 'protected-value' not in published.body
+    assert '**unfaithful**' in published.body and '**untested**' in published.body
+    assert '**Exploratory observation.**' in published.body
+    assert '0.905830' in published.body and '0.848456' in published.body
