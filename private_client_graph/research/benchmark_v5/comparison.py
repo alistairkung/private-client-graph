@@ -11,7 +11,7 @@ from private_client_graph.research.semantic_evidence.comparison import compare_r
 from .contracts import Contract, Key, Text
 from .evidence import assessment_directory
 from .evaluation import EvaluationPlan, EvaluationResult, _open_verified, verify_evaluation
-from .protected_rsi import protected_pair, read_protected_pair, read_rsi_publication, runtime_digest
+from .protected_rsi import GraphPublication, protected_pair, read_protected_pair, read_rsi_publication, runtime_digest
 from .storage import locked, private_root, put_record, read_record
 
 
@@ -70,7 +70,11 @@ def verify_comparison_candidate(root: Path, identity: str, candidate: Evaluation
 def compare_runs(root: Path, incumbent: str, candidate: str, *, owner_reference: str | None = None) -> dict:
     if incumbent == candidate:
         raise ValueError('Select distinct native Runs')
-    first = verify_evaluation(root, incumbent, owner_reference=owner_reference)
+    from private_client_graph.research.coordinator.rsi_open_cycle import inherited_run
+
+    carried = inherited_run(root, incumbent)
+    first = (EvaluationResult.model_validate(carried['result']) if carried else
+             verify_evaluation(root, incumbent, owner_reference=owner_reference))
     second = verify_evaluation(root, candidate, owner_reference=owner_reference)
     result: dict[str, Any] = {'left': first.model_dump(mode='json'), 'right': second.model_dump(mode='json'),
               'classification': 'incompatible', 'evidence_classification': 'withheld',
@@ -81,7 +85,8 @@ def compare_runs(root: Path, incumbent: str, candidate: str, *, owner_reference:
         return result
     result['classification'] = 'descriptive'
     result['matched_cases'] = len(first.cases)
-    baseline, treatment = _binding(root, incumbent), _binding(root, candidate)
+    baseline = EvaluationPlan.model_validate(carried['binding']) if carried else _binding(root, incumbent)
+    treatment = _binding(root, candidate)
     if bool(baseline.run.protected_rsi_graph) != bool(treatment.run.protected_rsi_graph):
         result['cost_deltas_usd'] = {}
     result['intervention'] = [change.model_dump() for change in _configuration_changes(baseline, treatment)]
@@ -181,11 +186,17 @@ def _binding(root, identity):
 
 def _verify_controls(root, plan, *, owner_reference=None):
     from .snapshot import inspect_snapshot
+    from private_client_graph.research.coordinator.rsi_open_cycle import inherited_run
+
     inspect_snapshot(root, plan.candidate.request.snapshot, owner_reference=owner_reference)
-    _, incumbent, _ = _open_verified(root, plan.incumbent, owner_reference=owner_reference)
+    carried = inherited_run(root, plan.incumbent)
+    if carried is None:
+        _, incumbent, _ = _open_verified(root, plan.incumbent, owner_reference=owner_reference)
+    else:
+        incumbent = EvaluationPlan.model_validate(carried['binding'])
     candidate = plan.candidate
     if incumbent.run.protected_rsi_graph is not None or candidate.run.protected_rsi_graph is not None:
-        _verify_protected_pair(root, incumbent, candidate)
+        _verify_protected_pair(root, incumbent, candidate, carried)
         if plan.comparison_kind != 'complete_architectures':
             raise ValueError('Protected RSI pairs compare complete sealed architectures')
     if (incumbent.request.snapshot != candidate.request.snapshot
@@ -223,11 +234,14 @@ def _verify_controls(root, plan, *, owner_reference=None):
             raise ValueError('Design changes across execution stages require a common parent or complete architecture comparison')
 
 
-def _verify_protected_pair(root: Path, incumbent: EvaluationPlan, candidate: EvaluationPlan) -> None:
+def _verify_protected_pair(root: Path, incumbent: EvaluationPlan, candidate: EvaluationPlan,
+                           carried: dict | None) -> None:
     before, after = incumbent.run.protected_rsi_graph, candidate.run.protected_rsi_graph
     if before is None or after is None:
         raise ValueError('Precommitted comparisons require registered native Agent Designs or both protected arms')
-    baseline = read_rsi_publication(root, before)
+    baseline = GraphPublication.model_validate(carried['publication']) if carried else read_rsi_publication(root, before)
+    if baseline.digest != before or (carried and baseline.live is None):
+        raise ValueError('The inherited publication differs from the sealed comparator')
     treatment = read_rsi_publication(root, after)
     if baseline.live is None or treatment.live is None:
         pair = protected_pair(root, baseline)
@@ -238,7 +252,15 @@ def _verify_protected_pair(root: Path, incumbent: EvaluationPlan, candidate: Eva
         if identity is None:
             raise ValueError('Live protected comparison requires the precommitted runtime pair')
         pair = read_protected_pair(root, identity)
-        valid_pair = (pair.digest == identity and baseline.live.grant == treatment.live.grant
+        grants_match = baseline.live.grant == treatment.live.grant
+        if carried:
+            from private_client_graph.research.coordinator.authority import open_grant
+            from private_client_graph.research.coordinator.rsi_open_cycle import continuation
+
+            owner, _ = open_grant(root)
+            profile = continuation(owner)
+            grants_match = (profile is not None and profile.source_grant == baseline.live.grant and owner.digest == treatment.live.grant)
+        valid_pair = (pair.digest == identity and grants_match
                       and pair.snapshot == baseline.snapshot == treatment.snapshot)
     if (not valid_pair or pair is None or baseline.admission != runtime_digest(pair.baseline)
             or treatment.admission != runtime_digest(pair.treatment)):

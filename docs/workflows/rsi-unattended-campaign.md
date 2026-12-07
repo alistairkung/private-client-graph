@@ -58,3 +58,43 @@ batch uses one reasoning attempt. A handoff or decision is submitted on its
 own. The final ordinary role turn and shared recovery allowance are reserved
 for completing the handoff. Previously sealed grants retain their original
 tool protocol for replay.
+
+### Open Analyst cycle recovery
+
+A campaign paused at a settled LangGraph Analyst boundary can transfer its open
+research cycle to a new execution revision. The new private study uses
+`campaign.open_cycle_continuation` with the original root, exact execution
+checkout, owner grant digest and verified donor state digest. The continuation
+uses `read-batch-v1` and a separately declared Analyst turn allowance funded by
+the original grant's remaining authority.
+
+Keep the donor worker stopped while preparing the new commitment. The original
+checkout must remain available, clean and runnable for provider-free verification.
+The donor replay verifies its canonical baseline, completed rounds, eligibility
+and promotion decisions under its original revision. The new campaign reuses
+eligible comparator measurements with their sealed native bindings. The
+campaign history still includes exploratory measurements with their original
+classifications and exclusions from selection and promotion.
+
+An optional recovery pass can reuse selected read observations from formerly
+rejected replies. It verifies the original completion and evaluates pure reads
+against the same campaign evidence catalogue with the corrected read tool. The
+private transfer record binds each recovered observation to the original
+completion and rejected outcome. Historical decisions and accounting retain
+their original dispositions.
+
+The owner must approve the new grant digest before transfer. The approval can
+transfer at most the donor's remaining attempts and provider ceilings and cannot
+extend its original deadline. Authorization acquires the original worker lock
+and writes the native dispatch stop for that exact replacement grant. It then
+records the verified donor state and issues a fresh grant for the new root.
+If issuing the grant is interrupted after the stop, retry authorization with the
+same digest and approval. Keep the original rolling wallet journal and uncertain
+holds in place. Run and monitor the replacement using its own grant and
+execution revision. The original journals and checkpoint remain available for
+independent replay.
+
+This recovery profile starts from an original paused campaign with a verified
+baseline and settled earlier rounds. It supports the open Analyst phase before
+new intervention commitment. A checkpoint whose dispatch still needs
+reconciliation requires the existing native recovery procedure first.

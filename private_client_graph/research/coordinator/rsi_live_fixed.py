@@ -84,7 +84,16 @@ def architecture_directory(root: Path, runtime: Admission) -> Path:
 
 
 def verified_comparator(root: Path, snapshot: str, runtime: Admission) -> dict:
+    from .authority import open_grant
+    from .rsi_open_cycle import inherited_comparator
+
     directory = architecture_directory(root, runtime)
+    if not (directory / 'result.json').exists() and (directory.parent.parent / 'open-cycle-source.json').is_file():
+        carried = inherited_comparator(root, open_grant(root)[0], runtime.candidate)
+        if carried:
+            if carried['runtime'] != runtime.model_dump(mode='json') or carried['result']['snapshot'] != snapshot:
+                raise ValueError('The inherited comparator differs from the frozen runtime and snapshot')
+            return carried['result']
     if not (directory / 'result.json').exists():
         raise ValueError('Select the incumbent or an admitted parent with a settled fixed Evaluation')
     record = read_record(directory / 'run.json')
@@ -155,7 +164,11 @@ def evaluate_architecture(root: Path, owner: StudyPlan, snapshot: Snapshot, runt
     if pair is not None:
         if comparator is None or treatment is None:
             raise ValueError('The live treatment requires an evaluated comparator and intervention')
-        left = EvaluationPlan.model_validate(read_record(root / comparator['run_id'] / 'v5-binding.json'))
+        from .rsi_open_cycle import inherited_run
+
+        carried = inherited_run(root, comparator['run_id'])
+        binding = carried['binding'] if carried else read_record(root / comparator['run_id'] / 'v5-binding.json')
+        left = EvaluationPlan.model_validate(binding)
         comparison = freeze_comparison(root, ComparisonPlan(
             incumbent=comparator['run_id'], candidate=plan, intended_treatment=treatment,
             comparison_kind='complete_architectures',

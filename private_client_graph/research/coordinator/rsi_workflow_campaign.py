@@ -369,8 +369,11 @@ class _Campaign:
         return self.base / 'campaign' / f'{cycle:03d}'
 
     def _completed(self) -> list[dict]:
-        completed = []
-        for cycle, path in enumerate(sorted((self.base / 'campaign').glob('*/result.json'))):
+        from .rsi_open_cycle import inherited
+
+        carried = inherited(self.base, self.study.plan)
+        completed = list(carried['campaign']['cycles']) if carried else []
+        for cycle, path in enumerate(sorted((self.base / 'campaign').glob('*/result.json')), start=len(completed)):
             if path.parent.name != f'{cycle:03d}' or cycle >= self.live.max_rounds:
                 raise JournalIntegrityError('Workflow found an invalid campaign result order')
             completed.append(read_record(path))

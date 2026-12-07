@@ -74,9 +74,10 @@ class InputEnvelopeExceeded(BudgetExceeded):
 
 
 @contextmanager
-def locked(path: Path) -> Iterator[None]:
+def locked(path: Path, *, blocking: bool = True) -> Iterator[None]:
     with path.open('a') as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX)
+        flags = fcntl.LOCK_EX if blocking else fcntl.LOCK_EX | fcntl.LOCK_NB
+        fcntl.flock(stream, flags)
         yield
 
 

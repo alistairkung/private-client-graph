@@ -24,7 +24,7 @@ from private_client_graph.rsi.execution import Admission, Completion, Observatio
 from private_client_graph.rsi.git_store import git
 from private_client_graph.rsi.test_authority import TestAuthority
 
-from .authority import RSI_IMPLEMENTATION, Budget, StudyPlan, reserve_capacity
+from .authority import RSI_IMPLEMENTATION, Budget, StudyPlan, open_grant, reserve_capacity
 from .contracts import RoundPlan
 from .rsi_acceptance import live_acceptance
 from .rsi_contracts import ImplementationAdmission, RsiImplementationGrant, RsiStudyPolicy
@@ -72,6 +72,11 @@ def _campaign_admitted(directory: Path, round_id: str, key: str, policy: RsiStud
 def architecture_references(directory: Path, policy: RsiStudyPolicy) -> dict[str, str]:
     """Publish stable names from this study's admission records and incumbent history."""
     references = {'incumbent': incumbent(directory, policy), 'baseline': policy.baseline}
+    carried = _inherited_history(directory, policy)
+    if carried:
+        references.update({f"candidate:{cycle['round']}": cycle['candidate']
+                           for cycle in carried['campaign']['cycles']
+                           if cycle.get('candidate') in carried['comparators']})
     for job in sorted(directory.glob(f'{RSI_IMPLEMENTATION}-*')):
         result = job / 'result.json'
         round_id, _ = job_round(job.name, policy)
@@ -95,6 +100,11 @@ def verified_architecture_reference(root: Path, directory: Path, owner: StudyPla
     if reference == 'baseline':
         return policy.baseline
     round_id = TypeAdapter(Key).validate_python(reference.removeprefix('candidate:'))
+    carried = _inherited_history(directory, policy)
+    if carried:
+        for cycle in carried['campaign']['cycles']:
+            if cycle['round'] == round_id and cycle.get('candidate') in carried['comparators']:
+                return cycle['candidate']
     key = selected_job(directory, round_id, policy)
     if (not (directory / key / 'result.json').is_file() or not (directory / 'rounds' / round_id / 'plan.json').is_file()
             or not _campaign_admitted(directory, round_id, key, policy)):
@@ -136,6 +146,13 @@ def admitted_runtime(root: Path, directory: Path, owner: StudyPlan, candidate: s
     assert policy is not None
     if candidate == policy.baseline:
         return baseline_runtime(policy)
+    from .rsi_open_cycle import inherited_comparator
+
+    carried = inherited_comparator(root, owner, candidate)
+    if carried:
+        target = Admission.model_validate(carried['runtime'])
+        _verify_runtime(policy.repository, target)
+        return target
     for job in sorted(directory.glob(f'{RSI_IMPLEMENTATION}-*')):
         path = job / 'result.json'
         if not path.exists():
@@ -268,8 +285,18 @@ def publish_arm(root: Path, receipts: Path, pair: ProtectedPair, snapshot: Snaps
     return publish_rsi_graph(root, publication, approved_digest=publication.digest, owner_reference=owner_reference)
 
 
+def _inherited_history(directory: Path, policy: RsiStudyPolicy) -> dict | None:
+    campaign = policy.live.campaign if policy.live else None
+    if campaign is None or campaign.open_cycle_continuation is None:
+        return None
+    from .rsi_open_cycle import inherited
+
+    return inherited(directory, open_grant(campaign.root)[0])
+
+
 def incumbent(directory: Path, policy: RsiStudyPolicy) -> str:
-    current = policy.baseline
+    carried = _inherited_history(directory, policy)
+    current = carried['campaign']['incumbent'] if carried else policy.baseline
     for path in sorted((directory / 'promotions').glob('*.json')):
         event = read_record(path)
         if event['from'] != current:
