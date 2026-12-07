@@ -11,6 +11,7 @@ from time import monotonic
 from typing import Any
 
 from private_client_graph.research.artifacts import BudgetExceeded
+from private_client_graph.research.benchmark_v5.storage import JournalIntegrityError
 
 from .coding_progress import CodingProgress, EnforcedCodingProgress
 from .contracts import (
@@ -86,7 +87,7 @@ def run_opencode(sandbox: Sandbox, request: ImplementationRequest, fixtures: lis
     if isinstance(progress, EnforcedCodingProgress):
         observe_workspace = lambda: _workspace_revision(sandbox, request, deadline)
     removals = _development_test_removals(sandbox, deadline) if request.application_test_edits else ()
-    sidecar = _development_substitute(sandbox, deadline, development) if development else nullcontext(None)
+    sidecar = _development_substitute(sandbox, deadline, development, stop) if development else nullcontext(None)
     with sidecar as development_url, _substitute(sandbox, model, fixtures, request.resources.substituted_calls,
                      run.requests, deadline, live, stop, progress=progress, observe_workspace=observe_workspace) as port:
         config = _configuration(port, provider, model, request.coding_profile, request, removals=removals)
@@ -339,22 +340,34 @@ _DEVELOPMENT_ENDPOINT = '/development/v1/chat/completions'
 
 
 @contextmanager
-def _development_substitute(sandbox: Sandbox, deadline: float, complete: LiveCompletion):
+def _development_substitute(sandbox: Sandbox, deadline: float, complete: LiveCompletion, stop: Event | None):
     source = Path(__file__).with_name('loopback.py').read_text()
     with sandbox.exec('python', '-u', '-c', source, _DEVELOPMENT_ENDPOINT,
                       interactive=True, stderr=subprocess.DEVNULL) as relay:
         assert relay.stdin is not None and relay.stdout is not None
         messages = Pipe(relay.stdout, deadline, 64 * 1024 * 1024)
+        integrity = []
+
+        def serve() -> None:
+            try:
+                _serve_development(relay.stdin, messages, complete)
+            except JournalIntegrityError as error:
+                integrity.append(error)
+                if stop is not None:
+                    stop.set()
+
         worker = None
         try:
             port = int(messages.line())
-            worker = Thread(target=_serve_development, args=(relay.stdin, messages, complete), daemon=True)
+            worker = Thread(target=serve, daemon=True)
             worker.start()
             yield f'http://127.0.0.1:{port}{_DEVELOPMENT_ENDPOINT}'
         finally:
             relay.kill()
             if worker is not None:
                 worker.join(timeout=2)
+            if integrity:
+                raise integrity[0]
 
 
 def _serve_development(stdin, messages: Pipe, complete: LiveCompletion) -> None:
@@ -364,11 +377,15 @@ def _serve_development(stdin, messages: Pipe, complete: LiveCompletion) -> None:
             try:
                 _, payload = complete(json.loads(line), messages.deadline)
                 body = payload.decode()
+            except JournalIntegrityError:
+                raise
             except (BudgetExceeded, ValueError, TypeError, AttributeError):
                 status = 403
                 body = '{"error":{"message":"Development inference authority unavailable"}}'
             response = {'status': status, 'content_type': 'application/json', 'body': body}
             write_input(stdin, json.dumps(response).encode() + b'\n', messages.deadline)
+    except JournalIntegrityError:
+        raise
     except (OutputLimit, TimeoutError, ValueError, OSError):
         return
 

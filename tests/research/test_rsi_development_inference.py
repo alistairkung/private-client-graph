@@ -120,8 +120,19 @@ def test_open_development_history_cannot_enter_final_evaluation_under_another_id
     source = 'An open synthetic development Source.'
     monkeypatch.setattr(rsi_development_exposure, 'OPEN_CASE_IDS', {'open-case'})
     monkeypatch.setattr(rsi_development_exposure, 'OPEN_SOURCE_SHA256', {sha256(source.encode()).hexdigest()})
-    reference = SimpleNamespace(sources=[SimpleNamespace(text='Reworded Source.' if same_id else source)])
+    reference = SimpleNamespace(sources=[SimpleNamespace(text='Reworded Source.' if same_id else source.replace(' ', '\n'))])
     result = SimpleNamespace(case_id='open-case' if same_id else 'renamed-case', reference=reference)
     monkeypatch.setattr(rsi_final, 'load_cases', lambda *_args: [result])
     with pytest.raises(ValueError, match='previously used development Case or Source'):
         rsi_final._verify_development_exposure(None, None, None, {'rounds': {}}, None)
+
+
+def test_host_integrity_fault_does_not_become_a_local_request_denial(monkeypatch):
+    stream = SimpleNamespace(line=lambda **_kwargs: b'{}', deadline=monotonic()+10)
+
+    def bad_binding(*_args):
+        raise JournalIntegrityError('changed authority')
+
+    monkeypatch.setattr(opencode, 'write_input', lambda *_args: pytest.fail('Host integrity fault returned as a 403'))
+    with pytest.raises(JournalIntegrityError, match='changed authority'):
+        opencode._serve_development(None, stream, bad_binding)

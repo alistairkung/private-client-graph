@@ -20,15 +20,18 @@ Evidence targets. Collectively they cover Person and Trust, the six supported
 relationship types, directed and symmetric relationships, exact passage and
 Source attribution, multiple proof passages, operative documentary terms,
 and irrelevant or unsupported people. They provide limited coverage of aliases
-and replacement appointments. No further Case generation is needed for this
-starter release.
+and replacement appointments. None of the 43 targets has a fully qualified
+multi-Source-only formal proof. Two Stafford targets retain incomplete
+single-Source checks. No further Case generation is needed for this starter
+release.
 
 All six published histories are permanently open for development inspection.
 The owner-side final preflight denies those Case IDs and exact Source texts,
-including copies with new Case IDs. The materially related Benton, Vance and
-Stafford trust-beneficiary variants and the Harrington and Smith family-trust
-variants remain outside independent holdout use. Future selection must check
-source lineage before freezing an independent roster. The shared family or trust
+including copies with new Case IDs or whitespace changes. The related Benton,
+Vance and Stafford histories and the Harrington and Smith histories are all
+registered. Future selection must review documentary lineage and exclude
+rewritten variants that would compromise independence before freezing the roster.
+Source hashes do not detect substantive rewrites. Shared family or trust
 vocabulary alone does not establish documentary dependence.
 
 The existing 34-Case Benchmark v4 development snapshot remains the canonical

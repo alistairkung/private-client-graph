@@ -507,6 +507,7 @@ def _verify_rsi_study_budget(plan: StudyPlan) -> None:
             from .rsi_campaign_budget import investigation_budget, research_calls, verify_campaign_terms
 
             verify_campaign_terms(plan)
+            required += graph_budget(policy.live.campaign.development_requests)
             if policy.collaboration:
                 required += investigation_budget(plan, policy.collaboration.investigations_per_round)
             count = research_calls(plan) + policy.live.campaign.review_requests
