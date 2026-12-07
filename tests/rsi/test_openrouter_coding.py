@@ -1,6 +1,7 @@
 import json
 import os
 from decimal import Decimal
+from pathlib import Path
 from time import monotonic
 
 import pytest
@@ -88,6 +89,66 @@ def test_only_a_complete_receipt_for_the_frozen_route_can_release_exposure(failu
         'missing_finish': good.replace(b'"finish_reason": "stop"', b'"finish_reason": null'),
         'midstream': good.replace(b'data: [DONE]', b'data: {"error":{"message":"broken"}}\n\ndata: [DONE]'),
     }[failure]
+    with pytest.raises(ValueError):
+        routed_usage(payload, _LIMITS, _LIMITS.output_limit)
+
+
+def _retained_opus_records():
+    # IDs and unrelated gateway metadata were redacted from the synthetic live probe.
+    capture = Path(__file__).with_name('fixtures') / 'openrouter-opus-usage-finish.sse'
+    return [json.loads(line[6:]) for line in capture.read_text().splitlines() if line.startswith('data: {')]
+
+
+def _encode_records(records):
+    return (''.join(f'data: {json.dumps(row)}\n\n' for row in records) + 'data: [DONE]\n\n').encode()
+
+
+def test_retained_opus_stream_with_terminal_marker_repeated_in_usage_frame():
+    fixture = Path(__file__).with_name('fixtures') / 'openrouter-opus-usage-finish.sse'
+    tokens, cost = routed_usage(fixture.read_bytes(), _LIMITS, _LIMITS.output_limit)
+    assert (tokens.input_tokens, tokens.output_tokens, tokens.cached_tokens) == (9171, 56, 0)
+    assert cost == Decimal('0.046971')
+
+
+@pytest.mark.parametrize('fault', [
+    'conflicting_finish', 'wrong_choice', 'marker_without_usage', 'third_marker', 'usage_not_last',
+    'usage_with_delta', 'duplicate_usage', 'different_generation', 'bad_totals', 'malformed_tool',
+    'missing_tool_identity', 'invalid_tool_arguments', 'missing_tool_calls', 'truncated',
+])
+def test_repeated_terminal_marker_does_not_relax_completion_or_receipt_validation(fault):
+    records = _retained_opus_records()
+    last = records[-1]
+    last_choice = last['choices'][0]
+    if fault == 'conflicting_finish':
+        last_choice['finish_reason'] = 'stop'
+    elif fault == 'wrong_choice':
+        last_choice['index'] = 1
+    elif fault == 'marker_without_usage':
+        last.pop('usage')
+    elif fault == 'third_marker':
+        records.insert(-1, records[-2])
+    elif fault == 'usage_not_last':
+        records.append({**last, 'choices': [], 'usage': None})
+    elif fault == 'usage_with_delta':
+        last_choice['delta']['content'] = 'unexpected'
+    elif fault == 'duplicate_usage':
+        records[-2]['usage'] = last['usage']
+    elif fault == 'different_generation':
+        last['id'] = 'gen-unrelated'
+    elif fault == 'bad_totals':
+        last['usage']['total_tokens'] += 1
+    elif fault == 'malformed_tool':
+        records[0]['choices'][0]['delta']['tool_calls'][0]['function'] = []
+    elif fault == 'missing_tool_identity':
+        records[0]['choices'][0]['delta']['tool_calls'][0].pop('id')
+    elif fault == 'invalid_tool_arguments':
+        records[-3]['choices'][0]['delta']['tool_calls'][0]['function']['arguments'] = '['
+    elif fault == 'missing_tool_calls':
+        for row in records[:-2]:
+            row['choices'][0]['delta'].pop('tool_calls')
+    payload = _encode_records(records)
+    if fault == 'truncated':
+        payload = payload.removesuffix(b'data: [DONE]\n\n')
     with pytest.raises(ValueError):
         routed_usage(payload, _LIMITS, _LIMITS.output_limit)
 
