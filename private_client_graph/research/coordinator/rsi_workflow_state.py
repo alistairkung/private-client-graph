@@ -13,6 +13,7 @@ class WorkflowState(TypedDict, total=False):
     role: str
     route: str
     closure: Literal['round_limit', 'capacity_limit', 'selection']
+    corrected_measurement: bool
     recovery_phase: str
 
 

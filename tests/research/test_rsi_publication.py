@@ -85,6 +85,7 @@ def test_privacy_filter_excludes_case_references_and_secrets():
     assert privacy.text('Proof observed for case-v4_a0') == 'Proof observed for [development Case]'
     with pytest.raises(ValueError, match='private owner review'):
         privacy.text('Look at https://example.invalid/private')
+    assert 'host-intercepted' in privacy.text('Use https://model.invalid/chat/completions as the host-intercepted label')
     with pytest.raises(ValueError, match='private owner review'):
         privacy.check('test fixture v4_a0', code=True)
 
@@ -157,8 +158,8 @@ def test_terminal_replay_recaptures_a_new_admission(tmp_path, monkeypatch):
 
     study = tmp_path / 'study'
     study.mkdir()
-    a = SimpleNamespace(admissions={'first': {}}, journal=study)
-    b = SimpleNamespace(admissions={'first': {}, 'second': {}}, journal=study)
+    a = SimpleNamespace(admissions={'first': {}}, journal=study, attempt_jobs=())
+    b = SimpleNamespace(admissions={'first': {}, 'second': {}}, journal=study, attempt_jobs=())
     captures = iter((a, b, b, b))
     monkeypatch.setattr(tool.Campaign, 'capture', lambda root: next(captures))
     monkeypatch.setattr(tool, 'replay_campaign', lambda campaign, execution: {'status': {'terminal': True}})
@@ -168,7 +169,8 @@ def test_terminal_replay_recaptures_a_new_admission(tmp_path, monkeypatch):
         seen.append(tuple(campaign.admissions))
         return []
 
-    monkeypatch.setattr(tool, 'verified_publications', publications)
+    monkeypatch.setattr(tool, 'publication_reconciliation',
+                        lambda campaign, replay, observatory: (publications(campaign, replay, observatory), []))
     monkeypatch.setattr(sys, 'argv', ['publish', str(study), '--execution', str(tmp_path),
                                      '--observatory', 'owner link', '--preview'])
     tool.main()
@@ -193,3 +195,144 @@ def test_case_evidence_disclosure_follows_verified_turn_order_without_mtime(tmp_
         }))
     assert not _used_private_observations(campaign, replay, 0)
     assert _used_private_observations(campaign, replay, 1)
+
+
+def test_attempt_verification_does_not_require_successful_admission_or_review(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+    from private_client_graph.research.coordinator import rsi_publication as module
+    from private_client_graph.rsi.git_store import git
+
+    app = tmp_path / 'app'
+    app.mkdir()
+    (app / 'application.py').write_text('value = 1\n')
+    git(app, 'init')
+    git(app, 'add', 'application.py')
+    git(app, 'commit', '-qm', 'Baseline')
+    parent = git(app, 'rev-parse', 'HEAD').decode().strip()
+    (app / 'application.py').write_text('value = 2\n')
+    git(app, 'commit', '-qam', 'RSI implementation attempt 0123456789abcdef0123456789abcdef')
+    candidate = git(app, 'rev-parse', 'HEAD').decode().strip()
+    tree = git(app, 'rev-parse', f'{candidate}^{{tree}}').decode().strip()
+
+    journal = tmp_path / 'journal'
+    directory = journal / 'rounds' / 'round-one'
+    directory.mkdir(parents=True)
+    plan = {'round_id': 'round-one', 'hypothesis': {'mechanism': 'cause', 'prediction': 'effect'},
+            'intervention': {'specification': 'change', 'parent_rationale': 'rationale', 'acceptance': ['criterion']}}
+    lineage = {'parent': parent, 'comparator': parent}
+    (directory / 'plan.json').write_text(json.dumps({'plan': plan, 'lineage': module.value_digest(lineage)}))
+    (directory / 'lineage.json').write_text(json.dumps(lineage))
+    (directory / 'initial-review.json').write_text(json.dumps({'verdict': 'unfaithful', 'rationale': 'deviation',
+                                                              'discrepancies': ['criterion not met']}))
+    monkeypatch.setattr(module, 'read_record', lambda path: json.loads(Path(path).read_text()))
+    implementation = {'candidate': candidate, 'parent': parent, 'tree': tree, 'disposition': 'failed',
+                       'development_disposition': 'blocked', 'blocker': 'Required interface unavailable',
+                       'trusted_tests': [], 'commitment': 'commitment'}
+    replay = {'campaign': {'selections': [{'plan': plan}]}, 'rsi_implementations': {
+        'rsi-live-implementation-round-one': {'implementation': implementation}},
+        'rounds': {'round-one': {'candidate': '4'*40, 'comparison': {'sealed': True}}}}
+    campaign = SimpleNamespace(journal=journal, application=app, admissions={})
+
+    round_id, entry = module._verify_attempt(campaign, replay, 'rsi-live-implementation-round-one',
+                                             {'round-one': (0, plan)})
+    assert round_id == 'round-one'
+    assert entry['implementation']['candidate'] == candidate
+    assert entry['review']['verdict'] == 'unfaithful'
+    assert entry['result'] == {}
+    assert module.PublicationPrivacy(()).commit(app, parent, candidate)
+    entry.update(attempt_job='rsi-live-implementation-round-one', plan=plan, lineage=lineage, cycle=0)
+    commitment = module._attempt_commitment_text(SimpleNamespace(
+        digest='d'*64, policy={'baseline': parent, 'coding_harness': 'opencode',
+                               'coding_profile': 'native-v1', 'coding_model': 'model'}),
+        entry, module.PublicationPrivacy(()))
+    assert 'Required interface unavailable' in commitment
+    assert 'unfaithful' in commitment
+    assert 'settlement' not in commitment.lower()
+    replay['rsi_implementations']['rsi-live-implementation-round-one']['implementation'] = None
+    assert module._verify_attempt(campaign, replay, 'rsi-live-implementation-round-one',
+                                  {'round-one': (0, plan)}) == ('round-one', None)
+
+
+@pytest.mark.parametrize('terminal', [False, True])
+def test_reconciliation_tracks_attempts_and_quarantines_only_affected_lineage(tmp_path, monkeypatch, terminal):
+    import json
+    from private_client_graph.research.coordinator import rsi_publication as module
+    from private_client_graph.rsi.git_store import git
+
+    app = tmp_path / 'app'
+    journal = tmp_path / 'journal'
+    app.mkdir()
+    journal.mkdir()
+    git(app, 'init')
+    tracked = app / 'application.py'
+    tracked.write_text('value = 0\n')
+    git(app, 'add', 'application.py')
+    git(app, 'commit', '-qm', 'Baseline')
+    baseline = git(app, 'rev-parse', 'HEAD').decode().strip()
+    tree = git(app, 'rev-parse', 'HEAD^{tree}').decode().strip()
+
+    def resolve(parent, contents):
+        git(app, 'checkout', '--quiet', '--detach', parent)
+        tracked.write_text(contents)
+        git(app, 'commit', '-qam', 'RSI implementation attempt 0123456789abcdef0123456789abcdef')
+        return {'candidate': git(app, 'rev-parse', 'HEAD').decode().strip(), 'parent': parent,
+                'tree': git(app, 'rev-parse', 'HEAD^{tree}').decode().strip(), 'disposition': 'tests_failed'}
+
+    initial = resolve(baseline, 'value = 1\n')
+    correction = resolve(baseline, 'value = 2\n')
+    protected = resolve(baseline, "value = 'v4_a0'\n")
+    descendant = resolve(protected['candidate'], 'value = 4\n')
+    disclosure = resolve(baseline, 'value = 5\n')
+    selections = []
+    attempts = {}
+    for round_id, parent, spec, jobs in [
+        ('one', baseline, 'Independent development', [('rsi-live-implementation-one', initial),
+                                                     ('rsi-live-implementation-repair-one', correction)]),
+        ('two', baseline, 'Independent development', [('rsi-live-implementation-two', protected)]),
+        ('three', protected['candidate'], 'Independent development', [('rsi-live-implementation-three', descendant)]),
+        ('four', baseline, 'Consider development Case v4_a0.', [('rsi-live-implementation-four', disclosure)]),
+        ('five', baseline, 'Independent development', [('rsi-live-implementation-five', None)]),
+    ]:
+        path = journal / 'rounds' / round_id
+        path.mkdir(parents=True)
+        plan = {'round_id': round_id, 'hypothesis': {'mechanism': 'A cause', 'prediction': 'A prediction'},
+                'intervention': {'specification': spec, 'parent_rationale': 'Known owner seal', 'acceptance': []}}
+        selections.append({'plan': plan, 'turns': 0})
+        lineage = {'parent': parent, 'comparator': baseline}
+        (path / 'plan.json').write_text(json.dumps({'plan': plan, 'lineage': module.value_digest(lineage)}))
+        (path / 'lineage.json').write_text(json.dumps(lineage))
+        attempts.update({job: {'implementation': sealed} for job, sealed in jobs})
+    (journal / 'grant.json').write_text(json.dumps({'authorized_at': '2026-01-01T00:00:00+00:00'}))
+    (journal / 'rounds' / 'one' / 'result.json').touch()
+    if terminal:
+        (journal / 'terminal.json').touch()
+    selections.append({'state': 'declined', 'turns': 0})
+    campaign = Campaign(tmp_path, journal, 'b' * 64, 'c' * 40,
+                        {'baseline': baseline, 'baseline_tree': tree, 'fixed_snapshot': 'fixture',
+                         'live': {'campaign': {}}}, 'owner/private', app, {}, None, tuple(attempts))
+    replay = {'campaign': {'selections': selections, 'cycles': [], 'incumbent': baseline},
+              'status': {'terminal': terminal}, 'rsi_implementations': attempts, 'rounds': {
+                  'one': {'candidate': correction['candidate'], 'hypothesis_disposition': 'untested',
+                          'measurement_classification': 'exploratory',
+                          'comparison': {'left': {'graph_f1': 0.0}, 'right': {'graph_f1': 0.35},
+                                         'deltas': {'graph_f1': 0.35}}}}}
+    monkeypatch.setattr(module, 'verify_snapshot', lambda *_: object())
+    monkeypatch.setattr(module, 'load_cases', lambda *_: [])
+    publications, statuses = module.publication_reconciliation(
+        campaign, replay, 'https://rsi-observatory-production.up.railway.app/rsi-observatory#live')
+    by_attempt = {row.attempt_id: row for row in publications}
+    first = by_attempt['rsi-live-implementation-one']
+    repaired = by_attempt['rsi-live-implementation-repair-one']
+    assert first.head != repaired.head and first.comparator == repaired.comparator == baseline
+    assert 'Untested attempt' in first.body and '0.350000' not in first.body
+    assert 'exploratory' in repaired.body and '0.350000' in repaired.body
+    assert by_attempt['rsi-live-implementation-four'].disclosure_digest is not None
+    assert {row['attempt']: row['status'] for row in statuses} == {
+        'rsi-live-implementation-one': 'publishable',
+        'rsi-live-implementation-repair-one': 'publishable',
+        'rsi-live-implementation-two': 'quarantined',
+        'rsi-live-implementation-three': 'quarantined',
+        'rsi-live-implementation-four': 'quarantined',
+        'rsi-live-implementation-five': 'skipped',
+    }

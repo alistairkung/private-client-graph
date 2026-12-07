@@ -128,6 +128,11 @@ def evaluate_architecture(root: Path, owner: StudyPlan, snapshot: Snapshot, runt
                                    or bool(policy.live.campaign and policy.live.campaign.continuation))
     allowance = judge_budget(policy.live.judge_calls_per_architecture)
     interpretation = owner.interpretation
+    if pair is not None and policy.live.evaluates_before_review:
+        from .rsi_campaign_budget import reasoning_budget
+
+        assert policy.live.campaign
+        interpretation += reasoning_budget(owner, policy.live.campaign.review_requests)
     publication = publish_live_arm(root, owner, pair, snapshot, runtime, transport,
         round_id=round_id, seconds=policy.live.evaluation_seconds, protected=allowance + interpretation,
         protected_providers=owner.provider_capacity(deepseek=allowance, reasoning=interpretation),

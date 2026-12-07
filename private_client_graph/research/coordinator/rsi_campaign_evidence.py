@@ -91,13 +91,16 @@ def campaign_history(base: Path, owner: StudyPlan, completed: list[dict]) -> dic
             cases[row['case_id']]['treatment'] = case_failure_evidence(row)
     references = {'incumbent': incumbent, 'baseline': policy.baseline}
     references.update({f"candidate:{row['round']}": row['candidate'] for row in completed
-                       if row['state'] == 'evaluated'})
+                       if row['state'] == 'evaluated'
+                       and row.get('measurement_classification', 'faithful') == 'faithful'})
     past = {row['round']: {**row, 'precommitment': read_record(base / 'rounds' / row['round'] / 'plan.json')}
             for row in completed}
     summary = {'kind': 'paired_development' if right else 'baseline_only',
                'incumbent': incumbent, 'latest_round': latest['round'] if latest else None,
                'comparator': measurements(left), 'treatment': measurements(right) if right else None,
                'prior_rounds': completed}
+    if latest and 'measurement_classification' in latest:
+        summary['measurement_classification'] = latest['measurement_classification']
     from .rsi_rfi import latest_exchange
 
     findings = {}

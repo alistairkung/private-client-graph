@@ -146,6 +146,8 @@ class StudySpec(Contract):
         ):
             raise ValueError('The ARH LangGraph runner requires a standalone precommitment or retained execution grant')
         policy = self.rsi_study
+        if policy and policy.live and policy.live.evaluates_before_review and self.rsi_runner != 'langgraph':
+            raise ValueError('Evaluation-first requires the LangGraph campaign runner')
         if policy and policy.live and policy.live.campaign and policy.live.campaign.research_feedback:
             if self.rsi_runner != 'langgraph' or policy.coding_profile != 'native-v1':
                 raise ValueError('Implementation RFIs require a native-v1 LangGraph campaign')

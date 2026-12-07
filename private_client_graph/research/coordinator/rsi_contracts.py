@@ -270,11 +270,12 @@ class CampaignPolicy(Contract):
     root: Path
     team: TeamAllowance
     implementation_recoveries: int = Field(ge=0, le=12)
-    review_requests: int = Field(ge=2, le=3)
+    review_requests: int = Field(ge=2, le=12)
     interpretation_requests: int = Field(ge=2, le=4)
     research_feedback: bool = Field(default=False, exclude_if=lambda value: not value)
     application_test_edits: bool = Field(default=False, exclude_if=lambda value: not value)
     collaboration: CollaborationAllowance | None = Field(default=None, exclude_if=lambda value: value is None)
+    evaluation_order: Literal['evaluation-first-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     capability_envelope: Literal['sealed-runtime-v1'] = 'sealed-runtime-v1'
     continuation: CampaignContinuation | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -284,6 +285,10 @@ class CampaignPolicy(Contract):
             raise ValueError('Collaborative research requires autonomous RFIs')
         if self.team.extended and not self.research_feedback:
             raise ValueError('Extended research allowances require a fresh RFI campaign')
+        if self.evaluation_order is None and self.review_requests > 3:
+            raise ValueError('Use Evaluation-first to authorize additional reviewer investigation')
+        if self.evaluation_order and self.continuation:
+            raise ValueError('Evaluation-first requires a fresh campaign')
         if self.research_feedback and self.continuation:
             raise ValueError('Implementation RFIs require a fresh research campaign')
         if self.application_test_edits and self.continuation:
@@ -308,6 +313,10 @@ class LiveFixedPolicy(Contract):
 
     confirmed_execution: ConfirmedExecution | None = Field(default=None, exclude_if=lambda value: value is None)
     campaign: CampaignPolicy | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @property
+    def evaluates_before_review(self) -> bool:
+        return bool(self.campaign and self.campaign.evaluation_order == 'evaluation-first-v1')
 
     @model_validator(mode='after')
     def absolute_acceptance(self):
