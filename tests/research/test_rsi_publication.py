@@ -1,8 +1,11 @@
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
-from private_client_graph.research.coordinator.rsi_publication import Campaign, Publication, PublicationPrivacy
+from private_client_graph.research.coordinator.rsi_publication import (
+    Campaign, Publication, PublicationPrivacy, with_recovered_measurements,
+)
 from tools.publish_rsi_research import GitHubPublication, PublicationError, _owner_environment
 
 
@@ -336,3 +339,33 @@ def test_reconciliation_tracks_attempts_and_quarantines_only_affected_lineage(tm
         'rsi-live-implementation-four': 'quarantined',
         'rsi-live-implementation-five': 'skipped',
     }
+
+
+def test_recovered_projection_updates_exact_draft_without_rewriting_history(tmp_path):
+    original = replace(record('Original disposition: **Untested**.'), attempt_id='rsi-live-implementation-one',
+                       round_id='one', parent='2' * 40)
+    campaign = Campaign(tmp_path, tmp_path, 'source-grant', 'revision', {'fixed_snapshot': 'fixed'},
+                        'owner/private', tmp_path, {}, None, (original.attempt_id,))
+    comparison = {
+        'left': {'graph_f1': 0.0, 'evidence_adjusted_f1': 0.0, 'proof_completion': 0.0},
+        'right': {'graph_f1': 0.2, 'evidence_adjusted_f1': None},
+        'deltas': {'graph_f1': 0.2},
+        'cases': ['DO-NOT-PUBLISH-CASE-CONTENT'],
+    }
+    measurement = {'job': original.attempt_id, 'candidate': original.candidate,
+                   'parent': original.parent, 'comparator': original.comparator, 'round': original.round_id,
+                   'measurement_classification': 'exploratory', 'recovered_hypothesis_disposition': 'untested',
+                   'fidelity_review': {'verdict': 'unfaithful', 'rationale': 'DO-NOT-PUBLISH-RAW-REVIEW'},
+                   'comparison': comparison}
+    replay = {'source_grant': campaign.digest, 'snapshot': 'fixed', 'measurements': [measurement]}
+    updated, = with_recovered_measurements([original], campaign, replay)
+    assert updated.body.startswith(original.body)
+    assert '**Exploratory measurement.**' in updated.body
+    assert '| graph_f1 | 0.000000 | 0.200000 | +0.200000 |' in updated.body
+    assert '| evidence_adjusted_f1 | 0.000000 | Unavailable | Withheld |' in updated.body
+    assert 'DO-NOT-PUBLISH' not in updated.body
+    assert updated.head == original.head and updated.disclosure_digest == original.disclosure_digest
+
+    with pytest.raises(ValueError, match='published lineage'):
+        with_recovered_measurements([original], campaign,
+                                    replay | {'measurements': [measurement | {'candidate': '9' * 40}]})

@@ -60,6 +60,15 @@ def publish_live_arm(root: Path, owner: StudyPlan, pair: ProtectedPair | None, s
         operation=graph_operation(runtime), round_id=round_id, triggering_pair=pair.digest if pair else None,
         cases=tuple(case for case, _ in snapshot.roster),
         calls_per_case=policy.graph_calls_per_case, seconds=seconds)
+    if policy.live and policy.live.retained_measurements and pair is None:
+        from .rsi_retained_source import source_baseline
+
+        check_dispatch()
+        source = source_baseline(owner, snapshot)
+        publication = GraphPublication(admission=runtime_digest(binding.runtime), snapshot=snapshot.digest,
+                                      observations=source.observations, live=binding,
+                                      retained_baseline=source.digest)
+        return publish_rsi_graph(root, publication, approved_digest=publication.digest)
     if policy.live is not None and policy.live.baseline_recovery is not None and pair is None:
         from .rsi_baseline_recovery import publish_recovered_graphs
 
@@ -188,6 +197,27 @@ class _GraphJob:
                      for index in range(self.binding.calls_per_case))
 
 
+def baseline_runtime_for(owner: StudyPlan) -> Admission:
+    from .rsi_rounds import baseline_runtime
+
+    assert owner.spec.rsi_study
+    return baseline_runtime(owner.spec.rsi_study)
+
+
+def verify_retained_baseline(root: Path, publication: GraphPublication, snapshot: Snapshot) -> None:
+    from .rsi_retained_source import source_baseline
+
+    owner, _ = open_grant(root)
+    binding = publication.live
+    if binding is None or binding.triggering_pair is not None or binding.runtime != baseline_runtime_for(owner):
+        raise JournalIntegrityError('Retained baseline must use the exact sealed comparator')
+    _check_job(_GraphJob(root, owner, binding), snapshot, require_current_runtime=False)
+    original = source_baseline(owner, snapshot)
+    if (publication.admission != runtime_digest(binding.runtime) or publication.retained_baseline != original.digest
+            or publication.observations != original.observations):
+        raise JournalIntegrityError('Retained baseline differs from its original verified Evaluation')
+
+
 def _check_pair(job: _GraphJob, pair: ProtectedPair | None) -> RoundPlan | None:
     binding = job.binding
     if pair is None:
@@ -197,11 +227,23 @@ def _check_pair(job: _GraphJob, pair: ProtectedPair | None) -> RoundPlan | None:
     if (read_protected_pair(job.root, pair.digest) != pair or pair.snapshot != binding.snapshot
             or binding.runtime not in (pair.baseline, pair.treatment) or binding.round_id is None):
         raise ValueError('The live RSI graph arm differs from its precommitted comparison')
-    directory = job.coordinator / 'rounds' / binding.round_id
+    policy = job.owner.spec.rsi_study
+    retained = policy.live.retained_measurements if policy and policy.live else None
+    round_id = binding.round_id
+    if retained:
+        from .rsi_retained_source import source_attempt
+
+        attempt = retained.by_job(round_id)
+        _, target, directory = source_attempt(job.owner, attempt)
+        if pair.treatment != target or pair.baseline != baseline_runtime_for(job.owner):
+            raise JournalIntegrityError('Retained pair differs from its exact original comparator and candidate')
+        round_id = attempt.round_id
+    else:
+        directory = job.coordinator / 'rounds' / round_id
     record = read_record(directory / 'plan.json')
     plan = RoundPlan.model_validate(record['plan'])
     lineage = read_record(directory / 'lineage.json')
-    if (plan.round_id != binding.round_id or plan.intervention is None
+    if (plan.round_id != round_id or plan.intervention is None
             or value_digest(plan.model_dump(mode='json')) != record['digest']
             or record['digest'] != pair.commitment or value_digest(lineage) != record['lineage']
             or lineage['comparator'] != pair.baseline.candidate or lineage['parent'] != pair.treatment.parent):
@@ -236,6 +278,10 @@ def _check_job(job: _GraphJob, snapshot: Snapshot, *, require_current_runtime: b
             raise JournalIntegrityError('Live RSI treatment graph differs from its triggering pair')
         round_plan = _check_pair(job, pair)
         assert round_plan is not None
+        if policy.live.retained_measurements:
+            if binding.seconds != round_plan.run_seconds:
+                raise JournalIntegrityError('Retained Evaluation differs from the original time limit')
+            return approval
         key = selected_job(job.coordinator, binding.round_id, policy)
         result = verify_implementation(job.root, job.coordinator, owner, key=key).implementation
         if (result is None or result.disposition != 'passed' or not result.trusted_tests
@@ -318,7 +364,9 @@ def _observe_case(job: _GraphJob, case_id: str, sources: list[Source], transport
 
     policy = job.owner.spec.rsi_study
     assert policy is not None
-    observation = execute(policy.repository, job.binding.runtime, sources, allowance(phase).model,
+    retained = policy.live.retained_measurements if policy.live else None
+    repository = retained.by_job(job.binding.round_id).repository if retained and job.binding.round_id else policy.repository
+    observation = execute(repository, job.binding.runtime, sources, allowance(phase).model,
                           job.binding.calls_per_case, deadline, complete)
     if integrity_error is not None:
         raise integrity_error

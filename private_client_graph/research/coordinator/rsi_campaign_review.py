@@ -63,12 +63,14 @@ def review_start(recovery: bool) -> int:
 
 
 def _packet(owner: StudyPlan, round_dir: Path, admission: ImplementationAdmission,
-            feedback: dict, *, pages: tuple[str, ...] | None = None, inspected: tuple[int, ...] = ()) -> Packet | None:
+            feedback: dict, *, pages: tuple[str, ...] | None = None, inspected: tuple[int, ...] = (),
+            repository: Path | None = None) -> Packet | None:
     policy = owner.spec.rsi_study
-    assert policy and policy.live and policy.live.campaign
+    assert policy and policy.live
+    repo = repository if repository is not None else policy.repository
     args = ('--no-ext-diff', '--no-textconv', admission.parent, admission.candidate, '--')
-    stats = git(policy.repository, 'diff', '--numstat', *args)
-    patch = git(policy.repository, 'diff', '--no-color', *args)
+    stats = git(repo, 'diff', '--numstat', *args)
+    patch = git(repo, 'diff', '--no-color', *args)
     if (not patch or (pages is None and len(patch) > _MAX_DIFF_BYTES)
             or any(line.startswith(b'-\t-\t') for line in stats.splitlines())):
         return None
@@ -83,7 +85,7 @@ def _packet(owner: StudyPlan, round_dir: Path, admission: ImplementationAdmissio
         'Review every test addition, change or removal for a direct justification from the committed treatment. '
         'Honor explicit test restrictions and reject changes that weaken unrelated coverage or independent safeguards. '
         'Candidate tests do not replace trusted regression or independent acceptance. '
-        if policy.allows_application_test_edits else ''
+        if policy.allows_application_test_edits or policy.live.retained_measurements else ''
     )
     tools: tuple[dict, ...] = (typed_tool(_REVIEW, ImplementationReview,
                         'Record whether the sealed implementation matches its scientific commitment.'),)
@@ -166,19 +168,28 @@ def _read_review_artifact(repository: Path, admission: ImplementationAdmission,
 
 
 def _review(root: Path, base: Path, owner: StudyPlan, round_dir: Path, admission: ImplementationAdmission,
-            cycle: int, recovery: bool, dispatch=None) -> dict:
+            cycle: int, recovery: bool, dispatch=None, *, repository: Path | None = None) -> dict:
     policy = owner.spec.rsi_study
-    assert policy and policy.live and policy.live.campaign
+    assert policy and policy.live
+    retained = policy.live.retained_measurements
+    if retained is None:
+        assert policy.live.campaign and repository is None
+        requests = policy.live.campaign.review_requests
+    else:
+        assert repository is not None
+        requests = retained.review_requests
+    repo = repository if repository is not None else policy.repository
     previous: dict = {}
     pages = None
     inspected: set[int] = set()
-    if policy.live.evaluates_before_review:
-        patch = git(policy.repository, 'diff', '--no-color', '--no-ext-diff', '--no-textconv',
+    if policy.live.evaluates_before_review or retained:
+        patch = git(repo, 'diff', '--no-color', '--no-ext-diff', '--no-textconv',
                     admission.parent, admission.candidate, '--').decode(errors='replace')
         pages = tuple(patch[start:start + _PAGE_SIZE] for start in range(0, len(patch), _PAGE_SIZE))
-    decode = _decode if pages is None else _decode_artifact_review(policy.repository, admission, pages, inspected)
-    for offset in range(policy.live.campaign.review_requests):
-        packet = _packet(owner, round_dir, admission, previous, pages=pages, inspected=tuple(sorted(inspected)))
+    decode = _decode if pages is None else _decode_artifact_review(repo, admission, pages, inspected)
+    for offset in range(requests):
+        packet = _packet(owner, round_dir, admission, previous, pages=pages, inspected=tuple(sorted(inspected)),
+                         repository=repository)
         if packet is None or (pages is not None and not direct_input_fits(packet)):
             return {'verdict': 'uncertain', 'rationale': 'The entire textual diff must fit in the reviewer context.',
                     'discrepancies': ['Supply a smaller, complete textual diff within the same commitment.']}

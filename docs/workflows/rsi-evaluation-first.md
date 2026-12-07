@@ -35,3 +35,27 @@ The owner-side GitHub observer runs independently of the campaign.
 It reconciles sealed attempts after terminal replay and applies its separate
 information-disclosure and Git custody controls. Draft publication has no
 admission, Evaluation or promotion authority.
+
+## Measure a retained implementation inventory
+
+Use a separate owner-only study and a new matching authorization digest.
+Bind the original campaign grant and terminal record, its zero-paid comparator
+and development snapshot, and every exact retained implementation, parent,
+scientific commitment, and trusted-test receipt. Stage each candidate in its own
+local Git store without remotes. Keep the original study and acceptance material
+in their existing private custody.
+
+Run the Coordinator's `preflight` against the destination and the retained
+measurement study specification. After separate owner approval, use
+`authorize` with the exact digest, then `run` from the same reviewed revision.
+Use `run` again to continue from retained native records. The grant permits
+DeepSeek Graph and Evidence Evaluation and bounded, performance-blind fidelity
+review. The rolling wallet protects the independent final Evaluation reserves
+and unresolved charges. It does not reserve the entire campaign ceiling upfront.
+
+Run `verify` against the destination for the separate measurement and review
+report. The source campaign keeps its historical dispositions. Recovered scores
+provide development evidence and carry no promotion authority. The owner-side
+GitHub observer accepts `--recovery-root` and `--recovery-execution` to append
+verified aggregate results to the matching private draft PRs. Send only
+replay-verified aggregate results and final dispositions to the Observatory.
