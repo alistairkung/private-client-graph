@@ -44,7 +44,7 @@ class Exchange(Contract):
     disposition: Literal['substituted', 'declined', 'provider_error']
 
 
-Outcome = Literal['scored', 'validation_failure', 'provider_failure', 'parse_failure', 'uncertain']
+Outcome = Literal['scored', 'validation_failure', 'provider_failure', 'parse_failure', 'execution_failure', 'uncertain']
 
 
 class Observation(Contract):
@@ -59,7 +59,8 @@ class Observation(Contract):
 
 def execute(repository: Path, admission: Admission, sources: list[Source], model: str,
             remaining_calls: int, deadline: float, provider: Completion, *,
-            model_assets: StagedModelAssets | None = None, vector_search: LocalSearch | None = None) -> Observation:
+            model_assets: StagedModelAssets | None = None, vector_search: LocalSearch | None = None,
+            classify_process_exit: bool = False) -> Observation:
     source_payload = [item.model_dump(mode='json') for item in sources]
     commitment = value_digest(source_payload)
     exchanges: list[Exchange] = []
@@ -79,8 +80,13 @@ def execute(repository: Path, admission: Admission, sources: list[Source], model
                         process.kill()
     except (TimeoutError, subprocess.TimeoutExpired, OutputLimit):
         outcome = 'uncertain'
-    except (BrokenPipeError, subprocess.CalledProcessError):
-        outcome = 'provider_failure' if exchanges and exchanges[-1].disposition != 'substituted' else 'uncertain'
+    except (BrokenPipeError, subprocess.CalledProcessError) as error:
+        if exchanges and exchanges[-1].disposition != 'substituted':
+            outcome = 'provider_failure'
+        elif classify_process_exit and isinstance(error, subprocess.CalledProcessError) and error.cmd == 'candidate worker':
+            outcome = 'execution_failure'
+        else:
+            outcome = 'uncertain'
     except (ValidationError, json.JSONDecodeError):
         outcome = 'parse_failure'
     except ValueError:

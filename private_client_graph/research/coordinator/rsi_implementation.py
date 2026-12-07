@@ -324,7 +324,7 @@ def _verified_outcome(root: Path, job: ImplementationJob) -> RsiImplementationOu
         raise JournalIntegrityError('RSI implementation request differs from the shared grant commitment')
     charge, completed = _verified_reservations(root, job)
     seal = job.path / 'seal.json'
-    admission = _verified_seal(job.grant, job.path, completed, job.commitment) if seal.exists() else None
+    admission = _verified_seal(job, completed) if seal.exists() else None
     return RsiImplementationOutcome(state='sealed' if admission else 'interrupted', implementation=admission,
         reserved_attempts=charge.attempts,
         maximum_reserved_usd=(min(job.hold.usd, charge.attempts * _coding_rate(job.grant.request).reserve_usd)),
@@ -437,12 +437,12 @@ def _retain_seal(job: ImplementationJob, result: ImplementationResult) -> None:
     grant = job.grant
     authority = grant.test_authority
     seal = {'attempt': result.attempt}
-    if _eligible_for_trusted_tests(result):
+    if _records_trusted_tests(job, result):
         assert authority is not None
         commitment = job.commitment
         target = _test_target(grant.repository, result)
         tests = run_trusted_tests(grant.repository, authority, commitment, target)
-        tests.admitted(authority, commitment, target)
+        tests.verify_scope(authority, commitment, target)
         document = tests.model_dump(mode='json')
         put_record(job.path / 'trusted-tests.json', document)
         seal['trusted_tests'] = value_digest(document)
@@ -453,14 +453,23 @@ def _eligible_for_trusted_tests(outcome: ImplementationResult) -> bool:
     return outcome.tests is not None and outcome.disposition in ('passed', 'tests_failed', 'timed_out')
 
 
+def _records_trusted_tests(job: ImplementationJob, outcome: ImplementationResult) -> bool:
+    if _eligible_for_trusted_tests(outcome):
+        return True
+    policy = job.plan.spec.rsi_study
+    return bool(job.grant.test_authority and policy and policy.live and policy.live.measures_failed_diagnostics
+                and outcome.changed_files and outcome.disposition in (
+                    'timed_out', 'harness_failed', 'specification_unresolved'))
+
+
 def _test_target(repository: Path, outcome: ImplementationResult) -> Admission:
     tree = git(repository, 'rev-parse', f'{outcome.candidate}^{{tree}}').decode().strip()
     return Admission(candidate=outcome.candidate, parent=outcome.parent, tree=tree,
                      image=outcome.image, implementation_attempt=outcome.attempt)
 
 
-def _verified_seal(grant: RsiImplementationGrant, job: Path, completed: dict[str, dict],
-                   commitment: Digest) -> ImplementationAdmission:
+def _verified_seal(operation: ImplementationJob, completed: dict[str, dict]) -> ImplementationAdmission:
+    grant, job, commitment = operation.grant, operation.path, operation.commitment
     seal = read_record(job / 'seal.json')
     attempt = seal['attempt']
     if not isinstance(attempt, str) or re.fullmatch(r'[0-9a-f]{32}', attempt) is None:
@@ -489,9 +498,10 @@ def _verified_seal(grant: RsiImplementationGrant, job: Path, completed: dict[str
     target = _test_target(repository, outcome)
     if grant.test_authority is None:
         return _historical_admission(grant, outcome, request, target, seal)
-    if eligible and scope_problems(repository, grant.request, candidate, changes):
+    diagnostics = _records_trusted_tests(operation, outcome)
+    if diagnostics and scope_problems(repository, grant.request, candidate, changes):
         raise JournalIntegrityError('RSI trusted tests require the approved modification scope')
-    trusted_tests, passed = _verify_tests(grant, job, seal, commitment, target, eligible)
+    trusted_tests, passed = _verify_tests(grant, job, seal, commitment, target, diagnostics)
     disposition = outcome.disposition
     if eligible:
         disposition = 'passed' if passed else 'tests_failed'

@@ -284,16 +284,22 @@ def prepare_coding_recovery(study: 'Study', plan: RoundPlan, initial: dict, revi
 def review_attempt(study: 'Study', reason: CaseProvider, cycle: int, plan: RoundPlan,
                     result: dict, *, recovery: bool) -> tuple[ImplementationAdmission | None, dict | None]:
     implementation = result['implementation']
-    if not implementation or implementation['disposition'] != 'passed':
+    if not implementation:
+        return None, None
+    seal = ImplementationAdmission.model_validate(implementation)
+    policy = study.plan.spec.rsi_study
+    assert policy and policy.live
+    reviewable = (policy.live.allows_measurement(seal) if policy.live.measures_failed_diagnostics
+                  else seal.disposition == 'passed')
+    if not reviewable:
         return None, None
     round_dir = study.directory / 'rounds' / plan.round_id
-    seal = ImplementationAdmission.model_validate(implementation)
     if recovery:
         previous = read_record(study.directory / job_key(plan.round_id) / 'result.json')['implementation']
         if previous and previous['tree'] == seal.tree:
             return None, None
     review = review_candidate(study, reason, round_dir, seal, cycle, job_key(plan.round_id, recovery=recovery), recovery)
-    return (seal if review['verdict'] == 'faithful' else None), review
+    return (seal if seal.disposition == 'passed' and review['verdict'] == 'faithful' else None), review
 
 
 def recovery_feedback(root: Path, base: Path, round_id: str, initial: dict, review: dict | None) -> str | None:

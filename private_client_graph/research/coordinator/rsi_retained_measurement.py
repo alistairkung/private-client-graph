@@ -11,16 +11,18 @@ from private_client_graph.research.benchmark_v5.storage import JournalIntegrityE
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.rsi.execution import Admission
 
-from .authority import Budget, CapacityError, OperationKind, ProviderLimits, StudyPlan, graph_budget, verify_capacity
+from .authority import (
+    Budget, CapacityError, OperationKind, ProviderLimits, StudyPlan, graph_budget, study_ledger, verify_capacity,
+)
 from .outcomes import round_result
 from .rsi_campaign_review import _review, review_start
 from .rsi_campaign_turn import role_turn, turn_path
-from .rsi_contracts import LiveFixedPolicy, RetainedAttempt, RetainedMeasurements
+from .rsi_contracts import ImplementationAdmission, LiveFixedPolicy, RetainedAttempt, RetainedMeasurements
 from .rsi_live_fixed import (
     architecture_budget, architecture_directory, evaluate_architecture, judge_budget, verified_comparator,
 )
 from .rsi_live_graphs import LiveGraphTransport
-from .rsi_rounds import baseline_runtime
+from .rsi_rounds import baseline_runtime, implementation_diagnostics
 from .study import read_round_plan, study_directory, study_status
 
 if TYPE_CHECKING:
@@ -68,6 +70,8 @@ def verify_operation(owner: StudyPlan, kind: OperationKind, key: str, bound: Bud
         if key in {f'rsi-graph-{attempt.candidate}' for attempt in scope.attempts}:
             return
     if kind == 'evaluation' and bound == judge_budget(live.judge_calls_per_architecture):
+        # The comparator reserves and settles a native record, but its adopted
+        # publication has no paid judge authority.
         if key in {value_digest([owner.digest, 'fixed-semantic', candidate])[:32]
                    for candidate in (policy.baseline, *(attempt.candidate for attempt in scope.attempts))}:
             return
@@ -129,11 +133,13 @@ def _run_attempt(study: 'Study', reason: CaseProvider, transport: LiveGraphTrans
         check_dispatch=study.check_dispatch, should_stop_dispatch=study.should_stop_dispatch)
     _verified_measurement(root, comparison, measured)
     put_record(directory / 'measurement.json', measured)
+    diagnostics = _recovery_diagnostics(owner, attempt, admission)
     verdict = _review(root, study.directory, owner, original, admission, index, False,
                       lambda turn, packet, decode: role_turn(study, turn, reason, packet, Budget(), decode),
-                      repository=attempt.repository)
+                      repository=attempt.repository, diagnostics=diagnostics)
     put_record(directory / 'review.json', verdict)
-    put_record(directory / 'result.json', _result(root, snapshot, baseline, attempt, original, measured, verdict))
+    put_record(directory / 'result.json', _result(root, snapshot, baseline, attempt, original, measured, verdict,
+                                                   diagnostics=diagnostics))
 
 
 def _verified_measurement(root: Path, pair: ProtectedPair, measured: dict) -> EvaluationResult:
@@ -145,8 +151,21 @@ def _verified_measurement(root: Path, pair: ProtectedPair, measured: dict) -> Ev
     return report
 
 
+def _recovery_diagnostics(owner: StudyPlan, attempt: RetainedAttempt,
+                          admission: ImplementationAdmission) -> dict | None:
+    if attempt.acceptance_recheck is None:
+        return None
+    from .rsi_retained_source import acceptance_recheck_path
+
+    _, scope = _scope(owner)
+    original = study_ledger(scope.source_root) / 'coordinator' / attempt.job / 'trusted-tests.json'
+    return {'original': implementation_diagnostics(original, admission),
+            'recheck': implementation_diagnostics(acceptance_recheck_path(scope, attempt), admission,
+                                                  recheck_digest=attempt.acceptance_recheck)}
+
+
 def _result(root: Path, fixed: Snapshot, baseline: dict, attempt: RetainedAttempt, original: Path,
-            measured: dict, verdict: dict | None) -> dict:
+            measured: dict, verdict: dict | None, *, diagnostics: dict | None = None) -> dict:
     result = round_result(root, read_round_plan(original), fixed.digest, baseline['run_id'], measured['run_id'])
     report = result['comparison']['right']
     complete = (report['state'] == report['graph_state'] == 'complete'
@@ -159,7 +178,8 @@ def _result(root: Path, fixed: Snapshot, baseline: dict, attempt: RetainedAttemp
             'original_commitment': attempt.commitment, 'original_disposition': 'untested',
             'measurement_classification': classification, 'fidelity_review': verdict,
             'recovered_hypothesis_disposition': result['hypothesis_disposition'] if faithful else 'untested',
-            'promotion_eligibility': 'not_authorized', 'comparison': result['comparison']}
+            'promotion_eligibility': 'not_authorized', 'comparison': result['comparison'],
+            **({'implementation_diagnostics': diagnostics} if diagnostics is not None else {})}
 
 
 def _verify_attempt(root: Path, owner: StudyPlan, snapshot: Snapshot, baseline: dict,
@@ -173,8 +193,10 @@ def _verify_attempt(root: Path, owner: StudyPlan, snapshot: Snapshot, baseline: 
     _verified_measurement(root, _pair(owner, snapshot, attempt, target), measured)
     if read_record(architecture_directory(root, target) / 'run.json') != measured:
         raise JournalIntegrityError('Recovered comparison differs from the canonical operation')
-    review = _review(root, base, owner, original, admission, index, False, repository=attempt.repository)
-    result = _result(root, snapshot, baseline, attempt, original, measured, review)
+    diagnostics = _recovery_diagnostics(owner, attempt, admission)
+    review = _review(root, base, owner, original, admission, index, False, repository=attempt.repository,
+                     diagnostics=diagnostics)
+    result = _result(root, snapshot, baseline, attempt, original, measured, review, diagnostics=diagnostics)
     if read_record(directory / 'review.json') != review or read_record(directory / 'result.json') != result:
         raise JournalIntegrityError('Recovered measurement or independent review differs from replay')
     return result
@@ -184,13 +206,14 @@ def _verify_pending_measurement(root: Path, owner: StudyPlan, fixed: Snapshot,
                                 baseline: dict, attempt: RetainedAttempt) -> dict:
     from .rsi_retained_source import source_attempt
 
-    _, runtime, original = source_attempt(owner, attempt)
+    admission, runtime, original = source_attempt(owner, attempt)
     directory = _attempt_directory(study_directory(root), attempt)
     measured = read_record(directory / 'measurement.json')
     if read_record(architecture_directory(root, runtime) / 'run.json') != measured:
         raise JournalIntegrityError('Recovered measurement differs from its canonical operation')
     _verified_measurement(root, _pair(owner, fixed, attempt, runtime), measured)
-    return _result(root, fixed, baseline, attempt, original, measured, None)
+    return _result(root, fixed, baseline, attempt, original, measured, None,
+                   diagnostics=_recovery_diagnostics(owner, attempt, admission))
 
 
 def verify_measurements(root: Path, owner: StudyPlan) -> dict:

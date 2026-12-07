@@ -222,14 +222,35 @@ def measurement_runtime(directory: Path, round_id: str, policy: RsiStudyPolicy,
     receipt = directory / 'rounds' / round_id / 'campaign-measurement.json'
     job = selected_job(directory, round_id, policy)
     if (receipt.is_symlink() or not receipt.is_file() or read_record(receipt)['admission'] != seal.commitment
-            or seal.disposition != 'passed' or not seal.trusted_tests):
-        raise JournalIntegrityError('Measurement requires the exact sealed implementation and trusted tests')
+            or not policy.live or not policy.live.allows_measurement(seal)):
+        raise JournalIntegrityError('Measurement requires the exact safe implementation and trusted diagnostics')
     runtime = Admission.model_validate(read_record(directory / job / 'trusted-tests.json')['target'])
     if (runtime.candidate, runtime.parent, runtime.tree, runtime.image) != (
             seal.candidate, seal.parent, seal.tree, policy.image):
         raise JournalIntegrityError('Measurement runtime differs from its deterministic admission')
     _verify_runtime(policy.repository, runtime)
     return runtime
+
+
+def implementation_diagnostics(receipt_path: Path, seal: ImplementationAdmission, *,
+                               recheck_digest: str | None = None) -> dict:
+    """Give reviewers test outcomes without disclosing protected fixture inputs."""
+    from private_client_graph.rsi.test_authority import ApplicationRegression, IndependentAcceptance, TrustedTestReceipt
+
+    document = read_record(receipt_path)
+    if value_digest(document) != (recheck_digest or seal.trusted_tests):
+        raise JournalIntegrityError('Review diagnostics differ from the sealed implementation')
+    receipt = TrustedTestReceipt.model_validate(document)
+    application, acceptance = receipt.application, receipt.acceptance
+    return {
+        'development': seal.development_disposition,
+        'protected_regression': (
+            {'exit_code': application.exit_code, 'passed_tests': application.passed_tests}
+            if isinstance(application, ApplicationRegression) else {'unavailable': application.error}),
+        'protected_acceptance': (
+            {'passed': sum(acceptance.scenarios.values()), 'total': len(acceptance.scenarios)}
+            if isinstance(acceptance, IndependentAcceptance) else {'unavailable': acceptance.error}),
+    }
 
 
 def prepare_implementation(directory: Path, policy: RsiStudyPolicy, plan: RoundPlan,

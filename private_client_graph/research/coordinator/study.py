@@ -642,8 +642,12 @@ class Study:
             raise ValueError('RSI requires protected graph execution and a semantic judge')
         lineage = _retained_lineage(directory)
         seal = _round_implementation(self.root, self.directory, self.plan, plan, lineage)
-        if seal is None or seal.disposition != 'passed':
-            raise ValueError('Independently admit a sealed implementation before paired Evaluation')
+        admissible = seal is not None and (
+            policy.live.allows_measurement(seal) if policy.live and policy.live.evaluates_before_review
+            else seal.disposition == 'passed')
+        if not admissible:
+            raise ValueError('Paired Evaluation requires an eligible sealed implementation')
+        assert seal is not None
         if policy.live and policy.live.confirmed_execution and policy.live.confirmed_execution.resume_before_coding:
             require_candidate_review(directory, self.plan, seal)
         baseline = research_runtime(self.root, self.directory, self.plan, lineage['comparator'])
@@ -1469,7 +1473,10 @@ def _rsi_result(root: Path, path: Path, owner, plan: RoundPlan, snapshot: str,
     treatment_run = read_record(path / 'treatment-run.json')
     pair = (read_protected_pair(root, treatment_run['pair']) if policy.live is not None
             else protected_pair(root, read_rsi_publication(root, baseline_run['publication'])))
-    if (pair is None or seal is None or seal.disposition != 'passed'
+    admissible = seal is not None and (
+        policy.live.allows_measurement(seal) if policy.live and policy.live.evaluates_before_review
+        else seal.disposition == 'passed')
+    if (pair is None or seal is None or not admissible
             or pair.baseline.candidate != lineage['comparator'] or pair.treatment.candidate != seal.candidate
             or pair.snapshot != snapshot or pair.commitment != read_record(path / 'plan.json')['digest']
             or pair.digest != treatment_run['pair'] or pair.digest != baseline_run['pair']
@@ -1487,6 +1494,12 @@ def _rsi_result(root: Path, path: Path, owner, plan: RoundPlan, snapshot: str,
 
         if pair.treatment != measurement_runtime(path.parent.parent, plan.round_id, policy, seal):
             raise JournalIntegrityError('The paired result does not match the exact measurement runtime')
+        if policy.live.measures_failed_diagnostics:
+            from .rsi_rounds import implementation_diagnostics, selected_job
+
+            base = path.parent.parent
+            key = selected_job(base, plan.round_id, policy)
+            result['implementation_diagnostics'] = implementation_diagnostics(base / key / 'trusted-tests.json', seal)
     elif policy.live and policy.live.campaign:
         from .rsi_campaign_review import require_campaign_review
 
@@ -1573,7 +1586,13 @@ def _verified_rsi_round(root: Path, directory: Path, owner: StudyPlan, plan: Rou
         raise JournalIntegrityError('Fidelity differs from the independently replayed decision')
     if not review or review['verdict'] != 'faithful':
         return _measurement_only(report, review)
-    if not (directory / 'campaign-admission.json').exists():
+    admission = directory / 'campaign-admission.json'
+    if policy.live.measures_failed_diagnostics and seal.disposition != 'passed':
+        if admission.exists():
+            raise JournalIntegrityError('Implementation diagnostics did not qualify the candidate for promotion')
+        return {**report, 'measurement_classification': 'faithful', 'fidelity_review': review,
+                'promotion_eligibility': 'ineligible'}
+    if not admission.exists():
         return retained
     require_campaign_review(root, directory, owner, seal)
     return {**report, 'measurement_classification': 'faithful', 'fidelity_review': review}

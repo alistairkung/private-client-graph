@@ -3,7 +3,7 @@
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
-from functools import cached_property
+from functools import cached_property, partial
 import json
 from pathlib import Path
 import re
@@ -284,7 +284,7 @@ def _check_job(job: _GraphJob, snapshot: Snapshot, *, require_current_runtime: b
             return approval
         key = selected_job(job.coordinator, binding.round_id, policy)
         result = verify_implementation(job.root, job.coordinator, owner, key=key).implementation
-        if (result is None or result.disposition != 'passed' or not result.trusted_tests
+        if (result is None or not policy.live.allows_measurement(result)
                 or runtime.candidate != result.candidate or binding.seconds != round_plan.run_seconds
                 or runtime != Admission.model_validate(read_record(job.coordinator / key / 'trusted-tests.json')['target'])):
             raise ValueError('Live RSI graph requires the exact independently admitted treatment')
@@ -366,8 +366,11 @@ def _observe_case(job: _GraphJob, case_id: str, sources: list[Source], transport
     assert policy is not None
     retained = policy.live.retained_measurements if policy.live else None
     repository = retained.by_job(job.binding.round_id).repository if retained and job.binding.round_id else policy.repository
-    observation = execute(repository, job.binding.runtime, sources, allowance(phase).model,
-                          job.binding.calls_per_case, deadline, complete)
+    classify_exit = policy.live and (
+        policy.live.measures_failed_diagnostics or retained and retained.source_round_closure is not None)
+    run_candidate = partial(execute, classify_process_exit=True) if classify_exit else execute
+    observation = run_candidate(repository, job.binding.runtime, sources, allowance(phase).model,
+                                job.binding.calls_per_case, deadline, complete)
     if integrity_error is not None:
         raise integrity_error
     if policy.live and policy.live.confirmed_execution and phase == 'candidate':

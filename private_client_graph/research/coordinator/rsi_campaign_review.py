@@ -64,7 +64,7 @@ def review_start(recovery: bool) -> int:
 
 def _packet(owner: StudyPlan, round_dir: Path, admission: ImplementationAdmission,
             feedback: dict, *, pages: tuple[str, ...] | None = None, inspected: tuple[int, ...] = (),
-            repository: Path | None = None) -> Packet | None:
+            repository: Path | None = None, diagnostics: dict | None = None) -> Packet | None:
     policy = owner.spec.rsi_study
     assert policy and policy.live
     repo = repository if repository is not None else policy.repository
@@ -102,6 +102,9 @@ def _packet(owner: StudyPlan, round_dir: Path, admission: ImplementationAdmissio
             'sealed_diff_parts': len(pages), 'inspected_parts': list(inspected)}
         tools += (typed_tool(_READ, ReviewArtifact,
                              'Read a numbered diff part or an application file at the sealed parent or candidate.'),)
+    if diagnostics is not None:
+        artifacts['implementation_diagnostics'] = diagnostics
+        guidance += ' The sealed test outcomes are diagnostic evidence. Independently assess implementation fidelity.'
     return Packet(stage='coordinate', route=owner.route, output_schema={}, prompt=(
         'Independently review whether the entire sealed diff faithfully implements the committed intervention '
         'and acceptance criteria, stays within the intended architectural contrast and preserves the public '
@@ -168,7 +171,8 @@ def _read_review_artifact(repository: Path, admission: ImplementationAdmission,
 
 
 def _review(root: Path, base: Path, owner: StudyPlan, round_dir: Path, admission: ImplementationAdmission,
-            cycle: int, recovery: bool, dispatch=None, *, repository: Path | None = None) -> dict:
+            cycle: int, recovery: bool, dispatch=None, *, repository: Path | None = None,
+            diagnostics: dict | None = None) -> dict:
     policy = owner.spec.rsi_study
     assert policy and policy.live
     retained = policy.live.retained_measurements
@@ -179,6 +183,11 @@ def _review(root: Path, base: Path, owner: StudyPlan, round_dir: Path, admission
         assert repository is not None
         requests = retained.review_requests
     repo = repository if repository is not None else policy.repository
+    if retained is None and policy.live.measures_failed_diagnostics:
+        from .rsi_rounds import implementation_diagnostics, job_key
+
+        key = job_key(round_dir.name, recovery=recovery)
+        diagnostics = implementation_diagnostics(base / key / 'trusted-tests.json', admission)
     previous: dict = {}
     pages = None
     inspected: set[int] = set()
@@ -189,7 +198,7 @@ def _review(root: Path, base: Path, owner: StudyPlan, round_dir: Path, admission
     decode = _decode if pages is None else _decode_artifact_review(repo, admission, pages, inspected)
     for offset in range(requests):
         packet = _packet(owner, round_dir, admission, previous, pages=pages, inspected=tuple(sorted(inspected)),
-                         repository=repository)
+                         repository=repository, diagnostics=diagnostics)
         if packet is None or (pages is not None and not direct_input_fits(packet)):
             return {'verdict': 'uncertain', 'rationale': 'The entire textual diff must fit in the reviewer context.',
                     'discrepancies': ['Supply a smaller, complete textual diff within the same commitment.']}
@@ -218,7 +227,7 @@ def review_candidate(study: 'Study', reason: CaseProvider, round_dir: Path, admi
     verdict = _review(study.root, study.directory, study.plan, round_dir, admission, cycle, recovery,
                       lambda turn, packet, decode: role_turn(study, turn, reason, packet, protected, decode))
     put_record(round_dir / ('recovery-review.json' if recovery else 'initial-review.json'), verdict)
-    if verdict['verdict'] == 'faithful':
+    if verdict['verdict'] == 'faithful' and admission.disposition == 'passed':
         put_record(round_dir / 'campaign-admission.json',
                    {'cycle': cycle, 'job': key, 'admission': admission.commitment, 'review': value_digest(verdict)})
     return verdict

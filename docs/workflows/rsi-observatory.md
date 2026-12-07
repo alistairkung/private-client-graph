@@ -121,7 +121,8 @@ The existing editorial catalogue can also carry curated, provider-free native
 verification and the reconciled operator report. Keep case materials, case
 references, provider replies, receipts and raw replay files in owner custody.
 The GitHub research PR publisher remains independently gated by native replay
-and its existing disclosure policy.
+and its existing disclosure policy. A sealed untested round can publish its
+eligible attempts while the rest of the campaign continues.
 
 ## Railway demonstration
 

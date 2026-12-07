@@ -183,3 +183,42 @@ def test_retained_reviewer_packet_is_blinded_during_recovery_review(tmp_path):
     assert 'Performance is withheld' in packet.prompt
     assert 'comparison' not in packet.payload
     assert 'graph_f1' not in packet.payload and 'evidence_adjusted_f1' not in packet.payload
+
+
+def test_closed_round_recovery_pins_both_attempts_and_diagnostic_receipts(tmp_path):
+    from private_client_graph.research.benchmark_v5.storage import put_record
+    from private_client_graph.research.coordinator.rsi_retained_source import (
+        _verify_acceptance_recheck, acceptance_recheck_path,
+    )
+    from private_client_graph.rsi.execution import Admission
+    from private_client_graph.rsi.test_authority import TestAuthority, TrustedTestReceipt
+
+    legacy = _scope(tmp_path)
+    first, repair = legacy.attempts
+    target = Admission(candidate=first.candidate, parent=first.parent, tree=first.tree,
+                       image='e' * 64, implementation_attempt=first.attempt)
+    authority = TestAuthority(baseline=first.parent, baseline_tree='f' * 40,
+                              regression_tests=2, acceptance='retry_pilot')
+    receipt = TrustedTestReceipt(commitment='1' * 64, target=target, application={'error': 'TimeoutError'},
+                                 acceptance={'scenarios': dict.fromkeys(authority.scenarios, False)})
+    document = receipt.model_dump(mode='json')
+    first = first.model_copy(update={'acceptance_recheck': value_digest(document)})
+    repair = repair.model_copy(update={
+        'job': 'rsi-live-implementation-repair-round-1', 'round_id': first.round_id,
+        'acceptance_recheck': '2' * 64,
+    })
+    scope = RetainedMeasurements.model_validate({
+        **legacy.model_dump(exclude={'source_terminal', 'attempts'}), 'source_round_closure': '3' * 64,
+        'attempts': (first, repair),
+    })
+    assert 'source_terminal' not in scope.model_dump(mode='json')
+    assert 'source_round_closure' not in legacy.model_dump(mode='json')
+    with pytest.raises(ValueError, match='both rechecked attempts'):
+        RetainedMeasurements.model_validate({**scope.model_dump(), 'attempts': (first,)})
+    path = acceptance_recheck_path(scope, first)
+    path.parent.mkdir(mode=0o700)
+    put_record(path, document)
+    _verify_acceptance_recheck(scope, first, receipt, authority, receipt.commitment)
+    with pytest.raises(ValueError, match='authorized receipt'):
+        altered = first.model_copy(update={'acceptance_recheck': '4' * 64})
+        _verify_acceptance_recheck(scope, altered, receipt, authority, receipt.commitment)
