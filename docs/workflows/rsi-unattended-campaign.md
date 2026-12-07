@@ -46,6 +46,21 @@ admission enforced separately. Live reviewer reliability and the live
 multi-intervention trajectory require a separately authorized campaign.
 The progress-aware single-Coordinator and existing study modes remain available.
 
+## Measured research parents
+
+New Evaluation-first campaigns can select
+`rsi_study.live.campaign.research_parent_policy: measured-development-v1`.
+The Designer can refer to a settled local exploratory candidate using
+`candidate:<round>`. The research packet identifies the exact sealed candidate
+and its scientific classification. Set the comparator to `parent` to measure
+the intervention against that candidate's verified canonical Evaluation. Express
+predicted effects as changes relative to the selected comparator.
+
+The Coordinator verifies the candidate's implementation seal, deterministic
+acceptance and fixed-roster Evaluation before using it. Research reuse leaves
+the incumbent, original classification, fidelity disposition and final
+Evaluation eligibility governed by the existing independent rules.
+
 ## Research evidence reads
 
 A newly authorized campaign can freeze

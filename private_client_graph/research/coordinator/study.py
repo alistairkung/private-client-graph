@@ -66,7 +66,7 @@ from .rsi_live_fixed import (
 from .rsi_operations import active_rsi_jobs, admit_recorded_rsi, cancel_rsi_jobs, verify_rsi_jobs
 from .rsi_rounds import (
     GraphTransport, admitted_runtime, baseline_runtime, evaluate_arm, incumbent, job_key, prepare_implementation,
-    promotion_disposition, promotion_event, round_lineage, verify_intervention_grant,
+    promotion_disposition, promotion_event, research_runtime, round_lineage, verify_intervention_grant,
     verified_architecture_reference,
 )
 
@@ -391,7 +391,7 @@ class Study:
             _verify_committed_promotions(self.root, self.directory, self.plan)
             lineage = round_lineage(self.root, self.directory, self.plan, round_plan)
             if policy.live is not None:
-                comparator = admitted_runtime(self.root, self.directory, self.plan, lineage['comparator'])
+                comparator = research_runtime(self.root, self.directory, self.plan, lineage['comparator'])
                 assert policy.fixed_snapshot is not None
                 report = verified_comparator(self.root, policy.fixed_snapshot, comparator)
                 require_feasible_thresholds(round_plan.outcome, round_plan.guardrails, report, lineage['comparator'])
@@ -646,7 +646,7 @@ class Study:
             raise ValueError('Independently admit a sealed implementation before paired Evaluation')
         if policy.live and policy.live.confirmed_execution and policy.live.confirmed_execution.resume_before_coding:
             require_candidate_review(directory, self.plan, seal)
-        baseline = admitted_runtime(self.root, self.directory, self.plan, lineage['comparator'])
+        baseline = research_runtime(self.root, self.directory, self.plan, lineage['comparator'])
         if policy.live and policy.live.evaluates_before_review:
             from .rsi_rounds import measurement_runtime
 

@@ -374,6 +374,11 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
                                         'run_seconds': policy.live.evaluation_seconds,
                                         'parent_selectors': list(history.get('references', ('incumbent', 'baseline'))),
                                         'comparator': history['incumbent']}
+    if phase in ('design', 'selection') and 'research_parent_classifications' in history:
+        payload['architecture_references'] = {
+            name: {'revision': sha, 'measurement_classification': history['research_parent_classifications'].get(name)}
+            for name, sha in history['references'].items()
+        }
     if phase == 'selection':
         payload['advisory_proposals'] = team.design
         payload['available_revisions'] = [role for role in ('analyst', 'designer') if team.can_revise(role)]
@@ -397,6 +402,12 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
             prompt += (' Retained implementation RFIs are research observations. Inspect them when relevant. '
                        'An RFI is not an evaluated scientific result. A material revision needs a fresh round ID, '
                        'a validated proposal, and an unchanged Coordinator selection of that proposal.')
+    if 'architecture_references' in payload:
+        prompt += (' Use the exact architecture selector for the code your intervention changes. '
+                   'Baseline names the starting architecture. Incumbent names the current incumbent. '
+                   'Use a candidate selector to build on a measured development candidate and choose parent '
+                   'as comparator for an isolated change to that architecture. Retain the recorded scientific '
+                   'classification of the measured candidate. Express thresholds as paired deltas.')
     if team.allowance.recovery:
         if phase == 'selection' and team.investigation_limit:
             prompt += (' Use validation feedback to address missing prerequisites through the offered tools. '
