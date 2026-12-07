@@ -22,6 +22,7 @@ from private_client_graph.research.semantic_evidence.assessment import Judge
 from private_client_graph.rsi.contracts import Digest
 
 from .authority import ProviderLimits, open_grant
+from .rsi_development_exposure import is_open_development
 from .rsi_rounds import GraphTransport, admitted_runtime, baseline_runtime, publish_arm
 from .study import study_directory, verify_study
 
@@ -94,7 +95,9 @@ def _verify_development_exposure(study_root, root, snapshot, verified, fixed_sna
         development_ids.update(case.case_id for case in admitted)
         documents.update(source.text for case in admitted for source in case.reference.sources)
     for case in load_cases(root, snapshot):
-        if case.case_id in development_ids or any(source.text in documents for source in case.reference.sources):
+        if case.case_id in development_ids or any(
+                source.text in documents or is_open_development(case.case_id, source.text)
+                for source in case.reference.sources):
             raise ValueError('Final Evaluation includes a previously used development Case or Source')
 
 
