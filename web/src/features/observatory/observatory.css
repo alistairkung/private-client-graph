@@ -41,6 +41,7 @@
 .obs-resources dd { margin: .1rem 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .obs-resources .obs-cost { grid-row: span 2; border-right: 1px solid var(--obs-line); }
 .obs-cost dd { font-family: Georgia, serif; font-weight: 400; font-size: clamp(1.2rem, 3.2vw, 3rem); line-height: 1.2; }
+.obs-cost dd[data-unavailable] { font: inherit; font-weight: 700; }
 .obs-resources > p { font-size: .78rem; margin: .6rem 0 0; color: var(--obs-muted); }
 .obs-team { background: var(--obs-forest); color: #fcf8eb; margin-bottom: 1rem; }
 .obs-team-heading { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: .4rem; }

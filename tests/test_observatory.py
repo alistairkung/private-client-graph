@@ -268,3 +268,121 @@ def test_terminal_archive_destination_cannot_be_in_the_study(tmp_path, monkeypat
     assert exit_error.value.code == 2
     assert "campaign operator directory" in capsys.readouterr().err
     assert not archive.exists()
+
+
+def _seal(path, at, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data))
+    os.utime(path, (at.timestamp(), at.timestamp()))
+
+
+def _fixed_report(root, journal, at, *, architecture, run_id, score, round_id=None, comparison=None):
+    snapshot = "a" * 64
+    publication = {
+        "snapshot": snapshot, "live": {"runtime": {"candidate": architecture}, "round_id": round_id},
+        "observations": {"hidden-case": {"paid_calls": int(round_id is not None), "expenditure_usd": None,
+                                         "outcome": "scored", "prediction": "private proof"}},
+    }
+    publication_id = value_digest(publication)
+    binding = {"request": {"snapshot": snapshot, "protected_rsi_graph": publication_id}}
+    report = {
+        "run_id": run_id, "snapshot": snapshot, "graph_state": "complete", "graph_f1": score,
+        "evidence_adjusted_f1": score, "proof_completion": score,
+        "cases": [{"id": "hidden-case", "evidence": "private proof"}], "operations": {"architecture_usd": 0},
+    }
+    _seal(root / "v5-rsi-graphs" / f"{publication_id}.json", at, publication)
+    _seal(root / run_id / "v5-binding.json", at, binding)
+    _seal(root / run_id / "v5-report.json", at, report)
+    _seal(journal / "fixed-evaluations" / architecture / "run.json", at, {
+        "run_id": run_id, "plan_digest": value_digest(binding), "publication": publication_id, "comparison": comparison,
+    })
+    return report
+
+
+def test_publishes_canonical_result_before_pair_and_review_without_leaking_records(tmp_path):
+    now = datetime.now(timezone.utc)
+    started = now - timedelta(minutes=3)
+    root, journal = _study(tmp_path.resolve(), "rsi-canonical-backfill", started, activity=started)
+    grant_path = journal / "grant.json"
+    grant = json.loads(grant_path.read_text())
+    baseline, candidate = "b" * 40, "c" * 40
+    grant["plan"]["spec"]["rsi_study"]["baseline"] = baseline
+    grant["digest"] = value_digest(grant["plan"])
+    _seal(grant_path, started, grant)
+
+    baseline_run, candidate_run = "1" * 32, "2" * 32
+    left = _fixed_report(root, journal, started, architecture=baseline, run_id=baseline_run, score=0.2)
+    at = now - timedelta(seconds=1)
+    round_id = "r1-extract-canonicalize"
+    directory = journal / "rounds" / round_id
+    plan = {"round_id": round_id, "hypothesis": {"mechanism": "private proof"}, "exploratory": False,
+            "outcome": {"metric": "graph_f1", "support_at_least": 0.01, "disconfirm_at_most": 0}}
+    _seal(directory / "plan.json", started, {"plan": plan, "digest": value_digest(plan)})
+    comparison = {"incumbent": baseline_run}
+    comparison_id = value_digest(comparison)
+    _seal(root / "v5-comparisons" / f"{comparison_id}.json", at, comparison)
+    _seal(journal / "settled" / "cost.json", at, {"usd": "10.25"})
+    right = _fixed_report(root, journal, at, architecture=candidate, run_id=candidate_run, score=0.8,
+                          round_id=round_id, comparison=comparison_id)
+
+    snapshot = publisher.observe(root)
+    assert snapshot.campaign is not None
+    campaign = snapshot.campaign
+    row = campaign.rounds[0]
+    assert row.review == "pending" and row.disposition is None and not row.deltas
+    assert row.comparator == campaign.baseline == campaign.incumbent
+    assert campaign.evaluations[-1].id == row.evaluation
+    assert campaign.evaluations[-1].graph_f1 == 0.8
+    assert campaign.evaluations[-1].application_usd is None
+    assert campaign.evaluations[-1].research_ledger_usd == 10.25
+    for private in ("private proof", "hidden-case", candidate_run, left["snapshot"]):
+        assert private not in snapshot.model_dump_json()
+
+    _seal(directory / "result.json", at, {"measurement_classification": "awaiting_fidelity_review",
+                                        "hypothesis_disposition": "untested",
+                                        "comparison": {"left": left, "right": right, "deltas": {"graph_f1": 0.6}}})
+    _seal(directory / "initial-review.json", at, {"verdict": "uncertain", "rationale": "private proof"})
+    _seal(journal / "campaign/000/result.json", at, {"round": round_id, "hypothesis_disposition": "untested"})
+    settled = publisher.observe(root).campaign
+    assert settled is not None
+    assert settled.evaluations == campaign.evaluations
+    assert settled.rounds[0].review == "uncertain"
+    assert settled.rounds[0].exploratory
+    assert settled.rounds[0].disposition == "untested"
+    assert settled.rounds[0].deltas == {"graph_f1": 0.6}
+
+
+def test_durable_campaign_replay_is_idempotent_and_cannot_supersede_newer_live_campaign(tmp_path, monkeypatch):
+    token = "example" * 8
+    monkeypatch.setenv("PCG_OBSERVATORY_PUBLISH_TOKEN", token)
+    monkeypatch.setenv("PCG_OBSERVATORY_DATA_DIR", str(tmp_path))
+
+    def client():
+        app = FastAPI()
+        app.include_router(observatory_router())
+        return TestClient(app)
+
+    transport = client()
+    now = datetime.now(timezone.utc)
+    headers = {"Authorization": f"Bearer {token}"}
+    route = "/api/observatory/live"
+    archive = "/api/observatory/archive"
+    first = {"observed_at": now.isoformat(), "state": "closed", "events": [],
+             "resources": {"elapsed_seconds": 30},
+             "campaign": {"id": "0123456789abcdef", "started_at": (now - timedelta(hours=1)).isoformat(),
+                          "rounds": [], "evaluations": []}}
+    later = {**first, "state": "open", "campaign": {**first["campaign"], "id": "1123456789abcdef",
+                                                    "started_at": (now - timedelta(minutes=1)).isoformat()}}
+    archive_id = first["campaign"]["id"]
+    assert transport.put(route, json=later, headers=headers).status_code == 204
+    assert transport.put(route, json=first, headers=headers).status_code == 204
+    assert transport.put(route, json=first, headers=headers).status_code == 204
+
+    restarted = client()
+    assert restarted.get(route).json()["campaign"]["id"] == later["campaign"]["id"]
+    assert restarted.get(archive).json()[0]["id"] == archive_id
+    assert restarted.get(f"{archive}/{archive_id}").json()["state"] == "closed"
+    assert restarted.get(f'{archive}/{later["campaign"]["id"]}').status_code == 404
+    assert restarted.put(route, json={**first, "state": "open"}, headers=headers).status_code == 409
+    assert restarted.put(route, json={**first, "campaign": {**first["campaign"], "private": "secret"}},
+                         headers=headers).status_code == 422

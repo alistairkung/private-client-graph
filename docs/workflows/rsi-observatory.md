@@ -41,8 +41,22 @@ uv run python -m tools.publish_rsi_observatory /absolute/study/root https://your
 
 An optional `--receipt-summary` accepts a campaign-local report with
 `receipt_estimate_total_usd`. Supply it only when the estimate belongs to that
-study. The publisher reads sealed journal entries and native capacity rows.
-It does not invoke the Coordinator status command, open a research checkpoint
+study. The publisher reads sealed journal entries, native capacity rows and
+canonical fixed Evaluation reports. Each poll reconstructs the accumulating
+trajectory and recovers any missed publication. A canonical result becomes
+visible as soon as its Evaluation report seals. The precommitted comparison
+identifies the comparator. Recorded deltas and fidelity status follow as their
+own records arrive.
+
+The projection carries opaque benchmark and Evaluation identifiers, numeric
+commitments and aggregate results. Application inference prices come from
+retained graph execution receipts. The research cost axis uses conservative
+Coordinator ledger settlements at the time each Evaluation sealed.
+
+Use `uv run python -m tools.publish_rsi_observatory --snapshot /absolute/study/root`
+to inspect the sanitized projection without publishing.
+
+The publisher does not invoke the Coordinator status command, open a research checkpoint
 database, take a campaign lock, write to the study, or retry supplier calls.
 Event timestamps reflect sealed record publication. A missing or failed snapshot
 can be retried by the observer independently. The Live view marks an open snapshot
@@ -63,23 +77,28 @@ It follows a campaign with a provider reservation written within the past
 campaign while it records recent work. The watcher can publish a terminal
 snapshot even if closure was the first activity it observed, or if the
 campaign had gone quiet. It sends only closures written since it started
-unless a study was explicitly registered. It acknowledges each closure
-after Railway accepts it.
+unless a study was explicitly registered. Use a fixed, owner-selected
+`--watch-from` timestamp with a time zone to recover all closures since the
+publisher's initial start after a restart. It acknowledges each closure after
+Railway accepts it.
 
 To register a planned study before its grant exists, add
 `--register-root /absolute/path/to/runs/rsi-campaign/opencode/study` to the
 watch command. The watcher follows that registration until Railway accepts
 its terminal snapshot, then resumes discovery. Explicit registration also
 lets a restarted observer publish an already sealed closure for that study.
-A study with a grant but no reservation is eligible for terminal publication
-only. Historical replay opens by default.
+An explicitly registered campaign that has started can continue publishing
+through quiet periods and beyond its dispatch deadline while final records
+settle. A campaign with no reservation is eligible for terminal publication.
+Historical replay opens by default.
 
-Railway stores the latest validated public snapshot in the serving process.
-Use one replica and one worker for the Live view. A restart clears the snapshot
-until the next publication. Replay is available across restarts. The service
-rejects arbitrary event text, extra fields and uploads without its dedicated
-token. Only event codes, timestamps and bounded aggregate measurements cross
-the network.
+On the demonstration service, mount a Railway volume at `/data` and set
+`PCG_OBSERVATORY_DATA_DIR=/data/rsi-observatory`. Run one replica with one
+Uvicorn worker. The service retains one atomically replaced JSON snapshot per
+campaign. Exact retries are acknowledged, older updates and lost measurements
+are rejected, and closed campaigns receive permanent replay links in the
+historical catalogue. The dedicated publishing token stays in Railway and the
+owner's publisher environment.
 
 ## Archive a completed campaign
 
@@ -91,19 +110,13 @@ without uploading again in the same process. A restarted watcher can
 republish a missing receipt from the sealed terminal journal. A receipt
 already retained for the same closure is kept intact.
 
-After the campaign is terminal, obtain its provider-free native verification
-and the operator's reconciled report. Hand the Observatory maintainer the
-canonical study root and the local paths to the verified replay and report.
-Include the harness, hypothesis, comparison scope and paired metrics, admission
-and scientific verdict, incumbent decision, terminal reason, and reconciled
-aggregate costs. For a campaign without a valid pair, supply the reason it
-ended and leave treatment scores unavailable.
-
-The maintainer publishes a sanitized historical entry through the existing
-Observatory catalogue and checks its permanent replay link after deployment.
-Keep case materials, provider replies, receipts, and raw replay files in
-local custody. The Live endpoint carries the terminal status while the
-historical entry is prepared.
+The stored public terminal snapshot is available at
+`/rsi-observatory#archive-<public-campaign-id>` as soon as it is accepted.
+The existing editorial catalogue can also carry curated, provider-free native
+verification and the reconciled operator report. Keep case materials, case
+references, provider replies, receipts and raw replay files in owner custody.
+The GitHub research PR publisher remains independently gated by native replay
+and its existing disclosure policy.
 
 ## Railway demonstration
 
@@ -114,3 +127,12 @@ service can build the same image while the application PR is under review. Set
 assets without a database or provider configuration. Use the demonstration
 service domain for QR sharing until the Observatory is available on the main
 application domain.
+
+Apply the Observatory-only Railway changes through the production deployment
+review. Preserve the existing preview start command, health check and publish
+token. After the deployment is healthy, start the updated publisher from its
+own checkout or supervisor, using the existing dedicated token. Register the
+current study root to backfill every retained Evaluation and continue observing
+until terminal publication. Verify the public Live endpoint returns the expected
+benchmark and evaluation count, and verify the permanent replay link after
+closure.

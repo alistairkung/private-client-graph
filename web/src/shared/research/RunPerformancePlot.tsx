@@ -5,10 +5,15 @@ import type { PerformanceRun } from "./RunPerformanceChart";
 import { ScoreLoading } from "./ScoreLoading";
 
 export type PlotTick = { at: number; label: string };
-export type PlotPoint = { run: PerformanceRun; number: number; x: number };
+type PlottedRun = Pick<PerformanceRun,
+  "id" | "displayName" | "designName" | "designDescription" | "designId" | "resolver" | "f1" |
+  "scoreRange" | "scoreState" | "scoreBasis" | "scoreQualifier" | "metricLabel" |
+  "coverage" | "coverageLabel" | "cost" | "costBasis">;
+export type PlotPoint = { run: PlottedRun; number: number; x: number };
+type ReferencePoint = { x: number; score: number };
 
 export function RunPerformancePlot({
-  title, description, note, message, loading = false, points, ticks, axis, selected, select, runSlots, inspect, tooltipId, tactile, showCost = false, t,
+  title, description, note, message, loading = false, points, ticks, axis, selected, select, runSlots, inspect, tooltipId, tactile, showCost = false, reference, t,
 }: {
   title?: string;
   description?: string;
@@ -25,6 +30,7 @@ export function RunPerformancePlot({
   tooltipId?: string;
   tactile?: boolean;
   showCost?: boolean;
+  reference?: { label: string; points: ReferencePoint[] };
   t: ResearchText;
 }) {
   const headingId = useId();
@@ -45,6 +51,7 @@ export function RunPerformancePlot({
             <span>{title ? `${value * 100}%` : value.toFixed(2)}</span>
           </div>
         ))}
+        {reference && reference.points.length > 1 && <ReferenceLine points={reference.points} />}
         {points.map(({ run, number, x }, index) => {
           const pressed = selected === run.id;
           const range = run.scoreRange;
@@ -60,6 +67,7 @@ export function RunPerformancePlot({
                 type="button"
                 className={`chart-point ${run.resolver ? "resolved" : "baseline"} ${run.scoreState === "provisional" ? "provisional" : ""}`}
                 style={{ ...position, width: pointWidth }}
+                data-score-state={run.scoreState.toLowerCase()}
                 data-agent-design={run.designId}
                 data-score-range={!!range || undefined}
                 aria-label={pointLabel(run, number, score, t)}
@@ -110,6 +118,7 @@ export function RunPerformancePlot({
         {loading && <p role="status" className="plot-loading"><ScoreLoading label={message} /></p>}
       </div>
       <div className="plot-axis">{axis}</div>
+      {reference && <p className="plot-reference-label">{reference.label}</p>}
       {hasDesigns && <div className="chart-inspection" role="group" aria-label="Inspected Run">
         {inspected?.designName && <>
           <strong>{inspected.designName}</strong>
@@ -136,7 +145,16 @@ export function RunPerformancePlot({
   );
 }
 
-function pointLabel(run: PerformanceRun, number: number, score: string, t: ResearchText) {
+function ReferenceLine({ points }: { points: ReferencePoint[] }) {
+  const [initial, ...rest] = points;
+  const path = [`M ${initial.x * 100} ${(1 - initial.score) * 100}`,
+    ...rest.map(point => `H ${point.x * 100} V ${(1 - point.score) * 100}`)].join(" ");
+  return <svg className="plot-reference-line" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    <path d={path} vectorEffect="non-scaling-stroke" />
+  </svg>;
+}
+
+function pointLabel(run: PlottedRun, number: number, score: string, t: ResearchText) {
   if (run.metricLabel) {
     const name = run.displayName ?? t("Run {run}", { run: number });
     const basis = run.scoreBasis ?? (run.coverageLabel ? `${run.coverage.scored}/${run.coverage.planned} ${run.coverageLabel}` : "");

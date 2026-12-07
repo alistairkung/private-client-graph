@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { LocaleProvider } from "../../shared/locale";
@@ -10,7 +10,10 @@ function openObservatory(path = "/rsi-observatory") {
   render(<LocaleProvider><Observatory /></LocaleProvider>);
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 test("replay narrates a blocked campaign and shows scores only for a paired experiment", async () => {
   const user = userEvent.setup();
@@ -89,4 +92,77 @@ test("agentic Opus archive shows complete baseline delivery and unresolved codin
   expect(screen.getByText(/34 of 34 scored deliveries/)).toBeVisible();
   expect(screen.getByText(/four unresolved reservations total/)).toBeVisible();
   expect(screen.queryByText("Candidate", { exact: true })).toBeNull();
+});
+
+test("a chart point or the round picker inspects the same measured intervention and preserves untested rounds", async () => {
+  const now = new Date().toISOString();
+  const baseline = {
+    id: "baseline-evaluation", benchmark: "scope-test", cases: 34, completed_at: now,
+    graph_f1: 0, evidence_adjusted_f1: 0, proof_completion: 0, application_usd: 0, research_ledger_usd: 0,
+  };
+  const snapshot: LiveSnapshot = {
+    observed_at: now, state: "open", resources: { ledger_usd: 25 }, events: [],
+    campaign: { id: "campaign", started_at: now, baseline: baseline.id, incumbent: baseline.id,
+      evaluations: [baseline, { ...baseline, id: "candidate", graph_f1: 0.8, evidence_adjusted_f1: 0.7,
+        proof_completion: 0.5, application_usd: null, research_ledger_usd: 24 }],
+      rounds: [
+        { id: "round-one", committed_at: now, topic: "extract_canonicalize", exploratory: true,
+          hypothesis: { metric: "graph_f1", support_at_least: 0.01, disconfirm_at_most: 0, direction: "increase" },
+          attempts: ["failed", "eligible_for_evaluation"], review: "uncertain", disposition: "untested",
+          promotion: false, evaluation: "candidate", comparator: baseline.id, deltas: { graph_f1: 0.8 } },
+        { id: "round-two", committed_at: now, exploratory: false,
+          hypothesis: { metric: "proof_completion", support_at_least: 0.02, disconfirm_at_most: 0, direction: "increase" },
+          attempts: ["failed"], review: "pending", disposition: "untested", promotion: false, deltas: {} },
+      ] },
+  };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => snapshot }));
+  openObservatory("/rsi-observatory#live");
+  const user = userEvent.setup();
+  await screen.findByRole("heading", { name: "Measured research trajectory" });
+  const chart = within(screen.getByRole("figure", { name: "Graph F1" }));
+  await user.click(chart.getByRole("button", { name: /Starting baseline, Graph F1/ }));
+  expect(screen.getByRole("heading", { name: "Starting baseline" })).toBeVisible();
+  await user.click(chart.getByRole("button", { name: /Round 1, Graph F1 80.00%, Exploratory/ }));
+  const round = within(screen.getByRole("region", { name: "Round 1 · Extract and canonicalize" }));
+  expect(round.getByText("Uncertain")).toBeVisible();
+  expect(round.getByText("Untested")).toBeVisible();
+  expect(round.getByText("+80.00 pp")).toBeVisible();
+  expect(round.getByText("Price unavailable")).toBeVisible();
+
+  await user.selectOptions(screen.getByLabelText("Chart view"), "application_usd");
+  expect(chart.queryByRole("button", { name: /Round 1/ })).toBeNull();
+  await user.selectOptions(screen.getByLabelText("Chart view"), "research_ledger_usd");
+  expect(chart.getByRole("button", { name: /Round 1/ })).toBeVisible();
+  await user.selectOptions(screen.getByLabelText("Inspect an Evaluation or round"), "round-two");
+  expect(screen.getByText("No canonical Evaluation has been published for this round.")).toBeVisible();
+  expect(screen.queryByRole("table")).toBeNull();
+});
+
+test("an already open Live view adds a sealed Evaluation on its next poll", async () => {
+  vi.useFakeTimers();
+  const now = new Date().toISOString();
+  const baseline = {
+    id: "baseline-evaluation", benchmark: "scope-test", cases: 34, completed_at: now, graph_f1: 0,
+    evidence_adjusted_f1: 0, proof_completion: 0, application_usd: 0, research_ledger_usd: 0,
+  };
+  const campaign = { id: "campaign", started_at: now, baseline: baseline.id, incumbent: baseline.id,
+    evaluations: [baseline], rounds: [] };
+  const start: LiveSnapshot = { observed_at: now, state: "open", resources: {}, events: [], campaign };
+  const next: LiveSnapshot = { ...start, campaign: { ...campaign,
+    evaluations: [...campaign.evaluations, { ...baseline, id: "candidate", graph_f1: 0.8 }],
+    rounds: [{
+      id: "round-one", committed_at: now, exploratory: false,
+      hypothesis: { metric: "graph_f1", support_at_least: 0.01, disconfirm_at_most: 0, direction: "increase" },
+      attempts: ["sealed"], review: "pending", promotion: false, evaluation: "candidate",
+      comparator: baseline.id, deltas: {},
+    }],
+  } };
+  const response = (value: LiveSnapshot) => ({ ok: true, status: 200, json: async () => value });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(response(start)).mockResolvedValue(response(next)));
+  openObservatory("/rsi-observatory#live");
+  await act(async () => vi.advanceTimersByTimeAsync(0));
+  expect(screen.queryByRole("button", { name: /Round 1, Graph F1/ })).toBeNull();
+  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  expect(screen.getByRole("button", { name: /Round 1, Graph F1 80.00%, Measured/ })).toBeVisible();
+  expect(screen.getByText("Independent fidelity review")).toBeVisible();
 });

@@ -13,11 +13,12 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from private_client_graph.api.observatory import EventCode, PublicEvent, PublicResources, PublicTelemetry
+from private_client_graph.api.observatory_contract import EventCode, PublicEvent, PublicResources, PublicTelemetry
 from private_client_graph.research.artifacts import write_json_once
 from private_client_graph.research.coordinator.authority import Budget, _capacity_rows
 from private_client_graph.research.live_accounting import read_task
 from private_client_graph.research.retained_inputs import value_digest
+from tools.rsi_observatory_records import CampaignRecords, project_campaign
 
 POLL_SECONDS = 15
 ACTIVITY_WINDOW = timedelta(minutes=15)
@@ -111,6 +112,8 @@ class _Study:
     deadline: datetime
     budget: Budget
     campaign: bool
+    grant: str
+    baseline: str | None
 
     @property
     def journal(self) -> Path:
@@ -155,7 +158,9 @@ def next_publication(runs: Path, watch: WatchState, now: datetime) -> tuple[Path
         if terminal is not None:
             if terminal >= watch.started_at or study.root == watch.registered_root:
                 closures.append((terminal, str(study.root), study))
-        elif _has_activity(study, now):
+        elif _has_activity(study, now) or (study.baseline and study.root == registered and (
+            study.started <= now and any((study.ledger / "reservations").glob("*.json"))
+        )):
             open_studies.append(study)
 
     if closures:
@@ -166,6 +171,8 @@ def next_publication(runs: Path, watch: WatchState, now: datetime) -> tuple[Path
         study = max(open_studies, key=lambda item: (item.started, str(item.root)))
         snapshot = _snapshot(study, now)
         return (study.root, snapshot) if snapshot.state == "open" else None
+    if watch.current and (study := _possible_study(watch.current)) and study.baseline:
+        return study.root, _snapshot(study, now)
     return None
 
 
@@ -211,7 +218,7 @@ def _read_study(root: Path) -> _Study:
     if started.utcoffset() is None or deadline.utcoffset() is None:
         raise ValueError("Study timestamps must include time zones")
     return _Study(root, ledger, started, deadline, Budget(attempts=spec["attempts"], usd=spec["max_usd"]),
-                  bool(campaign))
+                  bool(campaign), grant["digest"], policy.get("baseline"))
 
 
 def _possible_study(root: Path) -> _Study | None:
@@ -248,12 +255,15 @@ def _snapshot(study: _Study, observed: datetime, receipt_summary: Path | None = 
     capacity = list(_capacity_rows(ledger))
     committed_attempts = sum(charge.attempts for _, charge in capacity)
     committed_usd = sum((charge.usd for _, charge in capacity), Decimal(0))
-    settled = sum((Decimal(json.loads(path.read_bytes())["usd"])
-                   for path in (directory / "settled").glob("*.json")), Decimal(0))
+    records = CampaignRecords(study.root, directory, observed)
+    settlements = records.settlements()
+    settled = sum((charge for _, charge in settlements), Decimal(0))
+    campaign = project_campaign(records, grant=study.grant, baseline=study.baseline, started=study.started,
+                                settlements=settlements) if study.campaign and study.baseline else None
     receipts = json.loads(receipt_summary.read_bytes()) if receipt_summary else {}
     estimate = receipts.get("receipt_estimate_total_usd")
     return PublicTelemetry(
-        observed_at=observed, state="closed" if terminal else "open", events=events[-100:],
+        observed_at=observed, state="closed" if terminal else "open", events=events[-100:], campaign=campaign,
         resources=PublicResources(
             elapsed_seconds=max(0, int(((terminal or observed) - study.started).total_seconds())),
             requests=sum(path.is_file() for path in (ledger / "reservations").glob("*.json")),
@@ -302,19 +312,26 @@ def _retain_terminal(path: Path, snapshot: PublicTelemetry) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="Study root, or the project runs directory with --watch")
-    parser.add_argument("url", help="HTTPS application origin")
+    parser.add_argument("url", nargs="?", help="HTTPS application origin")
     parser.add_argument("--receipt-summary", type=Path, help="Optional campaign-local aggregated receipt report")
+    parser.add_argument("--watch-from", help="Fixed ISO 8601 cutoff for rediscovering closures after a watcher restart")
     parser.add_argument("--register-root", type=Path, help="Explicitly include a planned campaign in --watch")
     parser.add_argument("--terminal-archive", type=Path, help="Retain the registered study’s accepted terminal snapshot")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--once", action="store_true")
+    mode.add_argument("--snapshot", action="store_true", help="Print only the sanitized projection, without publishing")
     mode.add_argument("--watch", action="store_true", help="Follow successive live RSI campaigns")
-    args = parser.parse_args()
+    args = parser.parse_intermixed_args()
     if args.watch and args.receipt_summary:
         parser.error("A receipt summary belongs to one specific study")
-    if args.register_root and not args.watch:
-        parser.error("--register-root requires --watch")
+    if (args.register_root or args.watch_from) and not args.watch:
+        parser.error("--register-root and --watch-from require --watch")
     root = args.root.resolve(strict=True)
+    if args.snapshot:
+        print(observe(root, args.receipt_summary).model_dump_json())
+        return
+    if not args.url:
+        parser.error("Supply the Observatory HTTPS origin")
     registered = args.register_root.resolve() if args.register_root else None
     if registered is not None and (registered == root or not registered.is_relative_to(root)):
         parser.error("The registered study must be inside the watched directory")
@@ -329,7 +346,15 @@ def main() -> None:
             _validate_archive_directory(archive)
         except (OSError, ValueError) as error:
             parser.error(str(error))
-    watch = WatchState(datetime.now(timezone.utc), registered)
+    started = datetime.now(timezone.utc)
+    if args.watch_from:
+        try:
+            started = datetime.fromisoformat(args.watch_from)
+            if started.utcoffset() is None or started > datetime.now(timezone.utc):
+                raise ValueError
+        except ValueError:
+            parser.error("--watch-from requires a past timestamp with a time zone")
+    watch = WatchState(started, registered)
     origin = urlsplit(args.url)
     if (origin.scheme != "https" or not origin.hostname or origin.username or origin.password
             or origin.path not in ("", "/") or origin.query or origin.fragment):
@@ -353,7 +378,8 @@ def main() -> None:
                               else (root, observe(root, args.receipt_summary)))
                     if update is not None:
                         study_root, snapshot = update
-                        client.put(endpoint, headers=headers, content=snapshot.model_dump_json()).raise_for_status()
+                        exclude = {"campaign"} if snapshot.campaign is None else None
+                        client.put(endpoint, headers=headers, content=snapshot.model_dump_json(exclude=exclude)).raise_for_status()
                         if archive is not None and study_root == registered and snapshot.state == "closed":
                             pending_archive = archive, study_root, snapshot
                             continue

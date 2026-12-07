@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { PublicHeader } from "../../shared/public/PublicHeader";
 import { campaigns, roles, type Campaign, type Intervention, type ResearchEvent, type Resources, type Role } from "./campaigns";
-import { liveEvents, useLiveObservatory } from "./live";
+import { liveEvents, useLiveObservatory, usePublicArchives } from "./live";
+import { Trajectory } from "./Trajectory";
 import "../../styles/global.css";
 import "./observatory.css";
 
@@ -19,6 +20,7 @@ const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "
 export default function Observatory() {
   const [selection, setSelection] = useState(() => window.location.hash.slice(1));
   const live = selection === "live";
+  const archiveId = /^archive-([a-f0-9]{16})$/.exec(selection)?.[1];
   const campaign = campaigns.find(item => item.id === selection) ?? defaultCampaign;
 
   useEffect(() => {
@@ -37,7 +39,6 @@ export default function Observatory() {
     <main id="observatory-main" className="obs-main" tabIndex={-1}>
       <header className="obs-heading">
         <div>
-          <p className="obs-eyebrow">PCG research</p>
           <h1>RSI Research Observatory</h1>
           <p>Follow how autonomous agents investigate, implement and test changes to Private Client Graph.</p>
         </div>
@@ -46,13 +47,14 @@ export default function Observatory() {
           <a href="#live" aria-current={live ? "page" : undefined}>Live</a>
         </nav>
       </header>
-      {live ? <LiveView /> : <Replay key={campaign.id} campaign={campaign} />}
+      {live || archiveId ? <LiveView key={archiveId ?? "live"} archiveId={archiveId} /> : <Replay key={campaign.id} campaign={campaign} />}
     </main>
   </div>;
 }
 
 function Replay({ campaign }: { campaign: Campaign }) {
   const [step, setStep] = useState<number | null>(null);
+  const archives = usePublicArchives();
   const visible = step === null ? campaign.events : campaign.events.slice(0, step + 1);
 
   return <>
@@ -60,6 +62,7 @@ function Replay({ campaign }: { campaign: Campaign }) {
       <p><span className="obs-indicator" /> Recorded campaign</p>
       <label>Campaign
         <select value={campaign.id} onChange={event => { window.location.hash = event.target.value; }}>
+          {archives.map(item => <option key={item.id} value={`archive-${item.id}`}>Campaign started {formatTime(item.started_at)}</option>)}
           {campaigns.map(item => <option key={item.id} value={item.id}>{item.title}</option>)}
         </select>
       </label>
@@ -99,27 +102,30 @@ function Replay({ campaign }: { campaign: Campaign }) {
   </>;
 }
 
-function LiveView() {
-  const { snapshot, status } = useLiveObservatory(true);
+function LiveView({ archiveId }: { archiveId?: string }) {
+  const { snapshot, status } = useLiveObservatory(archiveId);
   const events = snapshot ? liveEvents(snapshot) : [];
 
   return <>
-    <div className="obs-mode-bar" aria-live="polite">
-      <p><span className={`obs-indicator ${status === "Receiving live updates" ? "obs-indicator-live" : ""}`} /> {status}</p>
+    <div className="obs-mode-bar">
+      <p role="status"><span className={`obs-indicator ${status === "Receiving live updates" ? "obs-indicator-live" : ""}`} /> {status}</p>
       {snapshot && <p>Last update <time dateTime={snapshot.observed_at}>{formatTime(snapshot.observed_at)}</time></p>}
+      {!archiveId && snapshot?.state === "closed" && snapshot.campaign &&
+        <a href={`#archive-${snapshot.campaign.id}`}>Permanent campaign replay</a>}
     </div>
     {snapshot ? <>
+      {snapshot.campaign && <Trajectory key={snapshot.campaign.id} campaign={snapshot.campaign} />}
       <div className="obs-summary">
         <section className="obs-story">
-          <p className="obs-eyebrow">Opt-in public stream</p>
-          <h2>Research towards stronger Source evidence</h2>
+          <h2>{archiveId ? "Last recorded activity" : "Current research activity"}</h2>
+          {snapshot.campaign && events.at(-1) && <strong>{events.at(-1)?.title}</strong>}
           <p>{events.at(-1)?.detail ?? "The publisher has connected. No public research events have arrived yet."}</p>
         </section>
         <ResourcesPanel data={snapshot.resources} costBasis="Settled ledger charges and remaining commitments come from separate accounting records." />
       </div>
       <Team events={events} />
-      <div className="obs-columns">
-        <section className="obs-panel">
+      <div className={snapshot.campaign ? undefined : "obs-columns"}>
+        {!snapshot.campaign && <section className="obs-panel">
           <h2>Scientific trajectory</h2>
           <p className="obs-baseline">{snapshot.events.some(event => event.code === "baseline")
             ? "Independent baseline recorded" : "Independent baseline update pending"}</p>
@@ -127,15 +133,19 @@ function LiveView() {
             ? "A paired Evaluation has been recorded."
             : "Awaiting a public paired Evaluation update."}</p>
           {snapshot.events.some(event => event.code === "promoted") && <strong>Incumbent replaced</strong>}
-        </section>
+        </section>}
         <section className="obs-panel">
           <h2>Research activity</h2>
-          <ActivityFeed events={events} focusedIndex={null} />
+          <ActivityFeed events={[...events].reverse().slice(0, 12)} focusedIndex={null} />
+          {events.length > 12 && <details className="obs-feed-more">
+            <summary>Show earlier activity</summary>
+            <ActivityFeed events={[...events].reverse().slice(12)} focusedIndex={null} />
+          </details>}
         </section>
       </div>
     </> : <section className="obs-panel obs-empty">
-      <h2>No live snapshot yet</h2>
-      <p>This view shows updates when a research host publishes an opted-in campaign.</p>
+      <h2>{archiveId ? "Campaign replay unavailable" : "No live snapshot yet"}</h2>
+      <p>{archiveId ? "Open the historical catalogue to find a published campaign." : "This view shows updates when a research host publishes an opted-in campaign."}</p>
       <a href={`#${defaultCampaign.id}`}>Open a recorded campaign</a>
     </section>}
   </>;
@@ -202,7 +212,7 @@ function ResourcesPanel({ data, costBasis }: { data: Resources; costBasis?: stri
     `${data.remaining_requests} requests${data.remaining_usd == null ? "" : ` · ${formatUSD(data.remaining_usd)}`}`;
   return <section className="obs-resources" aria-label="Campaign resources">
     <dl>
-      <div className="obs-cost"><dt>Estimated provider spend</dt><dd>{formatUSD(data.receipt_usd)}</dd></div>
+      <div className="obs-cost"><dt>Estimated provider spend</dt><dd data-unavailable={data.receipt_usd == null || undefined}>{formatUSD(data.receipt_usd)}</dd></div>
       <div><dt>Conservative ledger charges</dt><dd>{formatUSD(data.ledger_usd)}</dd></div>
       <div><dt>Requests consumed</dt><dd>{data.requests ?? "Unavailable"}</dd></div>
       <div><dt>Elapsed time</dt><dd>{elapsed}</dd></div>

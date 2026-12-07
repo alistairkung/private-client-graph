@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ResearchEvent, Resources } from "./campaigns";
+import type { ArchiveEntry, LiveCampaign } from "./live-contract";
 
 type EventCopy = Omit<ResearchEvent, "at">;
 
@@ -18,7 +19,7 @@ const copy = {
   coding_started: { role: "coding", kind: "implementation", title: "Implementation request recorded", detail: "The coding harness received the committed intervention." },
   coding_sealed: { role: "coding", kind: "implementation", title: "Coding attempt sealed", detail: "The harness recorded the finished attempt. Independent admission is a separate decision.", to: "evaluator" },
   admitted: { role: "evaluator", kind: "admission", title: "Candidate passed independent admission", detail: "A separate trusted check accepted the implementation.", to: "coordinator" },
-  rejected: { role: "evaluator", kind: "admission", title: "Candidate did not pass independent admission", detail: "The recorded admission decision blocked the candidate from proceeding.", to: "coordinator" },
+  rejected: { role: "evaluator", kind: "admission", title: "An implementation or review did not pass", detail: "The journal records a failed implementation check or a fidelity review that did not establish approval.", to: "coordinator" },
   paired: { role: "evaluator", kind: "evaluation", title: "Paired Evaluation recorded", detail: "The round retained a scientific comparison under its original protocol.", to: "coordinator" },
   recovery: { role: "coding", kind: "recovery", title: "Bounded correction requested", detail: "A separate coding attempt was opened under the original commitment." },
   blocked: { role: "coordinator", kind: "blocker", title: "Research turn could not advance", detail: "The journal records an unavailable response or a rejected action." },
@@ -34,6 +35,7 @@ export type LiveSnapshot = {
   observed_at: string;
   state: "open" | "closed";
   resources: Resources;
+  campaign?: LiveCampaign | null;
   events: { code: keyof typeof copy; at: string }[];
 };
 
@@ -48,18 +50,18 @@ export function freshness(snapshot: LiveSnapshot | null, now: number, connection
   return "Receiving live updates";
 }
 
-export function useLiveObservatory(enabled: boolean) {
+export function useLiveObservatory(archiveId?: string) {
   const [snapshot, setSnapshot] = useState<LiveSnapshot | null>(null);
   const [connection, setConnection] = useState<"waiting" | "connected" | "failed">("waiting");
   const [now, setNow] = useState(Date.now);
 
   useEffect(() => {
-    if (!enabled) return;
+    const endpoint = archiveId ? `/api/observatory/archive/${archiveId}` : "/api/observatory/live";
     const abort = new AbortController();
     let next: ReturnType<typeof setTimeout>;
     async function poll() {
       try {
-        const response = await fetch("/api/observatory/live", { cache: "no-store", signal: abort.signal });
+        const response = await fetch(endpoint, { cache: "no-store", signal: abort.signal });
         if (!response.ok) throw new Error("Telemetry unavailable");
         const value = response.status === 204 ? null : await response.json() as LiveSnapshot;
         if (abort.signal.aborted) return;
@@ -68,17 +70,33 @@ export function useLiveObservatory(enabled: boolean) {
       } catch {
         if (!abort.signal.aborted) setConnection("failed");
       } finally {
-        if (!abort.signal.aborted) next = setTimeout(() => void poll(), 5_000);
+        if (!abort.signal.aborted && !archiveId) next = setTimeout(() => void poll(), 5_000);
       }
     }
     void poll();
-    const clock = setInterval(() => setNow(Date.now()), 1_000);
+    const clock = archiveId ? undefined : setInterval(() => setNow(Date.now()), 5_000);
     return () => {
       abort.abort();
       clearTimeout(next);
       clearInterval(clock);
     };
-  }, [enabled]);
+  }, [archiveId]);
 
-  return { snapshot, status: freshness(snapshot, now, connection) };
+  return { snapshot, status: archiveId && snapshot ? "Recorded campaign" : freshness(snapshot, now, connection) };
+}
+
+export function usePublicArchives() {
+  const [archives, setArchives] = useState<ArchiveEntry[]>([]);
+  useEffect(() => {
+    const abort = new AbortController();
+    void fetch("/api/observatory/archive", { cache: "no-store", signal: abort.signal })
+      .then(async response => {
+        if (!response.ok || abort.signal.aborted) return;
+        const list: unknown = await response.json();
+        if (Array.isArray(list) && !abort.signal.aborted) setArchives(list);
+      })
+      .catch(() => undefined);
+    return () => abort.abort();
+  }, []);
+  return archives;
 }
