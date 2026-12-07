@@ -8,6 +8,18 @@ inquiry replay uses the matched collaborative OpenCode arm. The prompt-change
 replay uses the settled 34-Condition Round 2 comparison. The two exact-scoring
 pairs use the [feasibility closure record](../design/rsi-integration-readiness.md#standalone-feasibility-closure).
 
+The completed advisory-readiness campaigns have stable replay links.
+[OpenCode](https://rsi-observatory-production.up.railway.app/rsi-observatory#advisory-readiness-opencode) records a refuted paired
+Evaluation and an independently rejected second implementation.
+[Deep Agents](https://rsi-observatory-production.up.railway.app/rsi-observatory#advisory-readiness-deep-agents) records its own
+refuted paired Evaluation and a wallet stop before the second commitment.
+The archive presents each treatment against its own comparator.
+
+The [OpenCode starter discovery archive](https://rsi-observatory-production.up.railway.app/rsi-observatory#starter-discovery-opencode)
+records four commitments and two paired Evaluations. The second round compares
+with the sealed starter. The third round compares with the second-round
+candidate. The sealed starter remained incumbent.
+
 The full campaign accounting archive and evaluation records remain local.
 The receipt estimate values reported provider usage. Conservative ledger charges
 include settlement at authority bounds when applicable. Remaining execution
@@ -70,6 +82,14 @@ token. Only event codes, timestamps and bounded aggregate measurements cross
 the network.
 
 ## Archive a completed campaign
+
+With a registered study, pass `--terminal-archive` and the JSON file path
+inside its existing owner-only `operator` directory. Once Railway accepts
+the terminal snapshot, the watcher atomically retains that same sanitized
+JSON with owner-only file permissions. It retries a local write failure
+without uploading again in the same process. A restarted watcher can
+republish a missing receipt from the sealed terminal journal. A receipt
+already retained for the same closure is kept intact.
 
 After the campaign is terminal, obtain its provider-free native verification
 and the operator's reconciled report. Hand the Observatory maintainer the

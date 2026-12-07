@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from private_client_graph.api.observatory import EventCode, PublicEvent, PublicResources, PublicTelemetry
+from private_client_graph.research.artifacts import write_json_once
 from private_client_graph.research.coordinator.authority import Budget, _capacity_rows
 from private_client_graph.research.live_accounting import read_task
 from private_client_graph.research.retained_inputs import value_digest
@@ -264,12 +265,47 @@ def _snapshot(study: _Study, observed: datetime, receipt_summary: Path | None = 
     )
 
 
+def _validate_archive_directory(path: Path) -> None:
+    directory = path.parent
+    metadata = directory.stat()
+    if (not directory.is_dir() or directory.resolve(strict=True) != directory
+            or metadata.st_uid != os.getuid() or metadata.st_mode & 0o077):
+        raise ValueError("Terminal archive requires an existing owner-only operator directory")
+
+
+def _retain_terminal(path: Path, snapshot: PublicTelemetry) -> None:
+    """Retain the first accepted snapshot for this sealed closure."""
+    _validate_archive_directory(path)
+    closed_at = next((event.at for event in snapshot.events if event.code == "closed"), None)
+    if snapshot.state != "closed" or closed_at is None:
+        raise ValueError("Expected a terminal Observatory snapshot")
+    try:
+        write_json_once(path, snapshot.model_dump(mode="json"))
+    except FileExistsError:
+        if path.is_symlink() or not path.is_file():
+            raise ValueError("Terminal archive must be an owner-only regular file") from None
+        metadata = path.stat()
+        if metadata.st_uid != os.getuid() or metadata.st_mode & 0o077:
+            raise ValueError("Terminal archive must be an owner-only regular file") from None
+        retained = PublicTelemetry.model_validate_json(path.read_bytes())
+        if retained.state != "closed" or not any(event.code == "closed" and event.at == closed_at
+                                                 for event in retained.events):
+            raise ValueError("Terminal archive already contains a different closure") from None
+        # The first attempt can link the receipt before a directory sync fails.
+        directory_fd = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="Study root, or the project runs directory with --watch")
     parser.add_argument("url", help="HTTPS application origin")
     parser.add_argument("--receipt-summary", type=Path, help="Optional campaign-local aggregated receipt report")
     parser.add_argument("--register-root", type=Path, help="Explicitly include a planned campaign in --watch")
+    parser.add_argument("--terminal-archive", type=Path, help="Retain the registered study’s accepted terminal snapshot")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--once", action="store_true")
     mode.add_argument("--watch", action="store_true", help="Follow successive live RSI campaigns")
@@ -282,6 +318,17 @@ def main() -> None:
     registered = args.register_root.resolve() if args.register_root else None
     if registered is not None and (registered == root or not registered.is_relative_to(root)):
         parser.error("The registered study must be inside the watched directory")
+    archive = args.terminal_archive.absolute() if args.terminal_archive else None
+    if archive is not None:
+        if registered is None:
+            parser.error("--terminal-archive requires --register-root")
+        operator = root / registered.relative_to(root).parts[0] / "operator"
+        if not archive.parent.is_relative_to(operator):
+            parser.error("The terminal archive must be in the campaign operator directory")
+        try:
+            _validate_archive_directory(archive)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
     watch = WatchState(datetime.now(timezone.utc), registered)
     origin = urlsplit(args.url)
     if (origin.scheme != "https" or not origin.hostname or origin.username or origin.password
@@ -293,23 +340,34 @@ def main() -> None:
     with httpx.Client(timeout=8, follow_redirects=False, trust_env=False) as client:
         endpoint = f"{args.url.rstrip('/')}/api/observatory/live"
         headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+        pending_archive: tuple[Path, Path, PublicTelemetry] | None = None
         while True:
             try:
-                if args.watch:
-                    update = next_publication(root, watch, datetime.now(timezone.utc))
+                if pending_archive is not None:
+                    archive_path, study_root, snapshot = pending_archive
+                    _retain_terminal(archive_path, snapshot)
+                    watch.acknowledge(study_root, snapshot)
+                    pending_archive = None
                 else:
-                    update = root, observe(root, args.receipt_summary)
-                if update is not None:
-                    study_root, snapshot = update
-                    client.put(endpoint, headers=headers, content=snapshot.model_dump_json()).raise_for_status()
-                    if args.watch:
-                        watch.acknowledge(study_root, snapshot)
-                    if args.once or (not args.watch and snapshot.state == "closed"):
-                        return
+                    update = (next_publication(root, watch, datetime.now(timezone.utc)) if args.watch
+                              else (root, observe(root, args.receipt_summary)))
+                    if update is not None:
+                        study_root, snapshot = update
+                        client.put(endpoint, headers=headers, content=snapshot.model_dump_json()).raise_for_status()
+                        if archive is not None and study_root == registered and snapshot.state == "closed":
+                            pending_archive = archive, study_root, snapshot
+                            continue
+                        if args.watch:
+                            watch.acknowledge(study_root, snapshot)
+                        if args.once or (not args.watch and snapshot.state == "closed"):
+                            return
             except (OSError, ValueError, KeyError, TypeError, httpx.HTTPError):
                 if args.once:
                     raise SystemExit("No telemetry published")
-                print("Telemetry update skipped", flush=True)
+                if pending_archive is None:
+                    print("Telemetry update skipped", flush=True)
+                else:
+                    print("Accepted terminal snapshot archive pending", flush=True)
             time.sleep(POLL_SECONDS)
 
 
