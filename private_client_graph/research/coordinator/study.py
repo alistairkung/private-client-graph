@@ -1584,9 +1584,15 @@ def _verified_rsi_round(root: Path, directory: Path, owner: StudyPlan, plan: Rou
     review = replay_review(root, base, owner, directory, seal, measurement['cycle'], recovery, set())
     if review != read_record(review_path):
         raise JournalIntegrityError('Fidelity differs from the independently replayed decision')
-    if not review or review['verdict'] != 'faithful' or seal.disposition != 'passed':
+    if not review or review['verdict'] != 'faithful':
         return _measurement_only(report, review)
-    if not (directory / 'campaign-admission.json').exists():
+    admission = directory / 'campaign-admission.json'
+    if policy.live.measures_failed_diagnostics and seal.disposition != 'passed':
+        if admission.exists():
+            raise JournalIntegrityError('Implementation diagnostics did not qualify the candidate for promotion')
+        return {**report, 'measurement_classification': 'faithful', 'fidelity_review': review,
+                'promotion_eligibility': 'ineligible'}
+    if not admission.exists():
         return retained
     require_campaign_review(root, directory, owner, seal)
     return {**report, 'measurement_classification': 'faithful', 'fidelity_review': review}

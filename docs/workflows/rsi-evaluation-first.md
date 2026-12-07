@@ -20,14 +20,14 @@ measurement. The policy supports up to 12 authorized reviewer requests.
    numbered parts. A faithful verdict requires reading each part. Under v2
    the reviewer also receives an integrity-verified summary of the diagnostics.
 5. Interpret the canonical measurement in light of the sealed fidelity
-   verdict. A formal test requires independent fidelity and passing protected
-   checks. Other measurements remain exploratory and can guide a
+   verdict. A formal test requires independent fidelity and a usable paired
+   comparison. Other measurements remain exploratory and can guide a
    subsequent commitment. The Coordinator can recommend a correction as
    ensuing research. A correction for a failed deterministic check can
    still use the current round's existing bounded coding opportunity.
 6. Decide whether to retain or provisionally promote. Existing paired
-   thresholds, incumbent comparisons, delivery guardrails and independent
-   promotion requirements apply. Exploratory implementations have no
+   thresholds, incumbent comparisons, delivery guardrails, passing protected
+   checks and independent promotion requirements apply. Exploratory implementations have no
    authority as parents, comparators, or promotion targets.
 
 The numerical record, semantic review and incumbent decision are independently

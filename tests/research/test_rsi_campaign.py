@@ -285,8 +285,9 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
                         discrepancies=['The change does not yet implement the requested contrast.'] if wrong else [])
         if 'interpret_experiment' in tools:
             if scenario == 'evaluation_diagnostics':
-                assert payload['verdict'] == 'untested' and payload['measurement_classification'] == 'exploratory'
-                return call('interpret_experiment', decision='retain', interpretation='Keep the exploratory measurement.',
+                assert payload['verdict'] == ('refuted' if cycle == 0 else 'supported')
+                assert payload['measurement_classification'] == 'faithful'
+                return call('interpret_experiment', decision='retain', interpretation='Keep the measured result.',
                             rationale='The sealed diagnostics did not qualify the candidate for admission.',
                             remaining_uncertainty='A later experiment can address the cause of the failed diagnostics.')
             if evaluation_first and (scenario == 'evaluation_review_limit' or
@@ -319,7 +320,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
                             design_objective='Consider an alternative comparison against the baseline.')
             assert prefix['kind'] == ('baseline_only' if cycle == 0 or unsafe_candidate else 'paired_development')
             if cycle == 1:
-                exploratory = (exploratory_first or diagnostic_measurement or unsafe_candidate or scenario == 'evaluation_review_limit')
+                exploratory = (exploratory_first or unsafe_candidate or scenario == 'evaluation_review_limit')
                 assert prefix['prior_rounds'][0]['hypothesis_disposition'] == ('untested' if exploratory else 'refuted')
                 if exploratory_first or scenario == 'evaluation_review_limit':
                     assert prefix['kind'] == 'paired_development' and prefix['measurement_classification'] == 'exploratory'
@@ -779,9 +780,9 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
             assert len(cases) == 1 and cases[0]['outcome'] == cases[0]['operational_failure'] == 'execution_failure'
             assert cases[0]['fn'] and not cases[0]['tp']
             assert second['comparison']['right']['graph_f1'] > second['comparison']['left']['graph_f1']
+            assert (first['hypothesis_disposition'], second['hypothesis_disposition']) == ('refuted', 'supported')
             for outcome in (first, second):
-                assert outcome['measurement_classification'] == 'exploratory'
-                assert outcome['hypothesis_disposition'] == 'untested'
+                assert outcome['measurement_classification'] == 'faithful'
                 assert outcome['fidelity_review']['verdict'] == 'faithful'
                 assert outcome['promotion_eligibility'] == 'ineligible'
             assert not result['promotions'] and not list((base/'rounds').glob('*/campaign-admission.json'))
