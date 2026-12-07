@@ -275,6 +275,7 @@ class CampaignPolicy(Contract):
     research_feedback: bool = Field(default=False, exclude_if=lambda value: not value)
     application_test_edits: bool = Field(default=False, exclude_if=lambda value: not value)
     collaboration: CollaborationAllowance | None = Field(default=None, exclude_if=lambda value: value is None)
+    development_requests: int = Field(default=0, ge=0, le=600, exclude_if=lambda count: not count)
     evaluation_order: Literal['evaluation-first-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     capability_envelope: Literal['sealed-runtime-v1'] = 'sealed-runtime-v1'
     continuation: CampaignContinuation | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -287,6 +288,8 @@ class CampaignPolicy(Contract):
             raise ValueError('Extended research allowances require a fresh RFI campaign')
         if self.evaluation_order is None and self.review_requests > 3:
             raise ValueError('Use Evaluation-first to authorize additional reviewer investigation')
+        if self.development_requests and not (self.evaluation_order and self.collaboration):
+            raise ValueError('Development model use requires a fresh collaborative Evaluation-first campaign')
         if self.evaluation_order and self.continuation:
             raise ValueError('Evaluation-first requires a fresh campaign')
         if self.research_feedback and self.continuation:

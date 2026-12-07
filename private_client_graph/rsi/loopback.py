@@ -8,7 +8,7 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 10
 
     def do_POST(self) -> None:
-        if self.path != '/v1/chat/completions':
+        if self.path != (sys.argv[1] if len(sys.argv) > 1 else '/v1/chat/completions'):
             self.send_error(404)
             return
         try:

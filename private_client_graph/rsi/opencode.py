@@ -1,6 +1,6 @@
 """Invoke the OpenCode CLI with an owner-supplied Chat Completions substitute."""
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -75,7 +75,8 @@ class CodingRun:
 
 
 def run_opencode(sandbox: Sandbox, request: ImplementationRequest, fixtures: list[dict],
-                 deadline: float, live: LiveCompletion | None = None, *, ask_research: AskResearch | None = None) -> CodingRun:
+                 deadline: float, live: LiveCompletion | None = None, *, ask_research: AskResearch | None = None,
+                 development: LiveCompletion | None = None) -> CodingRun:
     run = CodingRun([], [], [], [])
     provider, model = request.model.split('/', 1)
     stop = Event() if live else None
@@ -85,10 +86,17 @@ def run_opencode(sandbox: Sandbox, request: ImplementationRequest, fixtures: lis
     if isinstance(progress, EnforcedCodingProgress):
         observe_workspace = lambda: _workspace_revision(sandbox, request, deadline)
     removals = _development_test_removals(sandbox, deadline) if request.application_test_edits else ()
-    with _substitute(sandbox, model, fixtures, request.resources.substituted_calls,
+    sidecar = _development_substitute(sandbox, deadline, development) if development else nullcontext(None)
+    with sidecar as development_url, _substitute(sandbox, model, fixtures, request.resources.substituted_calls,
                      run.requests, deadline, live, stop, progress=progress, observe_workspace=observe_workspace) as port:
         config = _configuration(port, provider, model, request.coding_profile, request, removals=removals)
         env = {'OPENCODE_CONFIG_CONTENT': json.dumps(config)}
+        if development_url:
+            env['PCG_RSI_DEVELOPMENT_URL'] = development_url
+            prompt += ('\n\nOptional development diagnostics are available under development/. '
+                       'Run uv run --locked --offline python /seed/development/evaluate.py --live in this '
+                       'workspace to exercise your application through the host-authorized DeepSeek Flash client. '
+                       'Local diagnostics can guide debugging. The protected Eval Harness measures the sealed pair.')
         before = 0
         session = None
         unanswered = None
@@ -325,6 +333,44 @@ def _turn(sandbox: Sandbox, request: ImplementationRequest, prompt: str, run: Co
         run.events.append(event)
         if isinstance(event.get('sessionID'), str) and event['sessionID'] not in run.sessions:
             run.sessions.append(event['sessionID'])
+
+
+_DEVELOPMENT_ENDPOINT = '/development/v1/chat/completions'
+
+
+@contextmanager
+def _development_substitute(sandbox: Sandbox, deadline: float, complete: LiveCompletion):
+    source = Path(__file__).with_name('loopback.py').read_text()
+    with sandbox.exec('python', '-u', '-c', source, _DEVELOPMENT_ENDPOINT,
+                      interactive=True, stderr=subprocess.DEVNULL) as relay:
+        assert relay.stdin is not None and relay.stdout is not None
+        messages = Pipe(relay.stdout, deadline, 64 * 1024 * 1024)
+        worker = None
+        try:
+            port = int(messages.line())
+            worker = Thread(target=_serve_development, args=(relay.stdin, messages, complete), daemon=True)
+            worker.start()
+            yield f'http://127.0.0.1:{port}{_DEVELOPMENT_ENDPOINT}'
+        finally:
+            relay.kill()
+            if worker is not None:
+                worker.join(timeout=2)
+
+
+def _serve_development(stdin, messages: Pipe, complete: LiveCompletion) -> None:
+    try:
+        while line := messages.line(max_bytes=512 * 1024 + 1):
+            status = 200
+            try:
+                _, payload = complete(json.loads(line), messages.deadline)
+                body = payload.decode()
+            except (BudgetExceeded, ValueError, TypeError, AttributeError):
+                status = 403
+                body = '{"error":{"message":"Development inference authority unavailable"}}'
+            response = {'status': status, 'content_type': 'application/json', 'body': body}
+            write_input(stdin, json.dumps(response).encode() + b'\n', messages.deadline)
+    except (OutputLimit, TimeoutError, ValueError, OSError):
+        return
 
 
 @contextmanager

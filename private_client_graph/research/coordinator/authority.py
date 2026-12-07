@@ -761,10 +761,11 @@ def available(root: Path, plan: StudyPlan) -> Budget:
                       usd=max(Decimal(0), plan.spec.max_usd - committed.usd))
 
 
-OperationKind = Literal['case', 'evaluation', 'reasoning', 'recorded_rsi', 'rsi_implementation', 'rsi_investigation', 'rsi_graph']
+OperationKind = Literal['case', 'evaluation', 'reasoning', 'recorded_rsi', 'rsi_implementation', 'rsi_investigation', 'rsi_graph', 'rsi_development']
 OPERATION_PROVIDER: dict[OperationKind, ProviderName | None] = {
     'case': 'openrouter', 'reasoning': None,
-    'evaluation': 'deepseek', 'rsi_implementation': 'deepseek', 'rsi_investigation': 'deepseek', 'rsi_graph': 'deepseek', 'recorded_rsi': None,
+    'evaluation': 'deepseek', 'rsi_implementation': 'deepseek', 'rsi_investigation': 'deepseek', 'rsi_graph': 'deepseek',
+    'rsi_development': 'deepseek', 'recorded_rsi': None,
 }
 RSI_IMPLEMENTATION = 'rsi-live-implementation'
 
@@ -832,6 +833,8 @@ def reserve_capacity(root: Path, key: str, digest: str, bound: Budget, *,
         base = ledger / 'coordinator'
         if kind == 'rsi_implementation' and plan.spec.rsi_study:
             _verify_rsi_round_authority(base, plan, key, digest)
+        if kind == 'rsi_development':
+            _verify_development_parent(base, plan, key, digest, active=True)
         if kind == 'rsi_investigation':
             from .rsi_collaboration import verify_investigation_authority
 
@@ -922,6 +925,16 @@ def _check_operation(plan: StudyPlan, kind: OperationKind, key: str, bound: Budg
             raise CapacityError('RSI implementation requires an owner-approved study or individual grant')
         if bound != exact:
             raise CapacityError('RSI implementation requires the exact owner-approved capacity')
+    if kind == 'rsi_development':
+        from .rsi_development import PREFIX, implementation_key
+        from .rsi_rounds import job_round
+
+        campaign = policy.live.campaign if policy and policy.live else None
+        if (policy is None or campaign is None or not campaign.development_requests or not key.startswith(PREFIX)
+                or not implementation_key(key).startswith(f'{RSI_IMPLEMENTATION}-')
+                or bound != graph_budget(campaign.development_requests)):
+            raise CapacityError('Development inference requires the exact per-job campaign allowance')
+        job_round(implementation_key(key), policy)
     if kind == 'rsi_investigation':
         collaboration = policy.collaboration if policy else None
         if (collaboration is None or not re.fullmatch(r'rsi-investigation-[0-9]{6}', key)
@@ -995,6 +1008,20 @@ def _verify_rsi_round_authority(base: Path, plan: StudyPlan, key: str, digest: s
             or digest != value_digest([plan.digest, key, grant.model_dump(mode='json')])):
         raise JournalIntegrityError('RSI implementation differs from its round commitment')
     verify_intervention_grant(grant_file, policy, round_plan, lineage)
+
+
+def _verify_development_parent(base: Path, plan: StudyPlan, key: str, digest: str, *, active: bool) -> None:
+    from .rsi_development import implementation_key
+
+    job = implementation_key(key)
+    parent_path = base / 'capacity' / f'{job}.json'
+    if not parent_path.is_file():
+        raise JournalIntegrityError('Development inference lacks a bound coding job')
+    parent = read_record(parent_path)
+    if parent['kind'] != 'rsi_implementation' or parent['digest'] != digest or parent['grant'] != plan.digest:
+        raise JournalIntegrityError('Development inference differs from its bound coding job')
+    if active and ((base / 'settled' / parent_path.name).exists() or not (base / job / 'request.json').is_file()):
+        raise CapacityError('Development inference requires an active coding job')
 
 
 def _require_dispatch(root: Path, ledger: Path, plan: StudyPlan) -> None:
@@ -1117,7 +1144,7 @@ def _native_charge(ledger: Path, key: str, kind: Literal['case', 'evaluation']) 
 
 def _verify_provider_settlement(root: Path, ledger: Path, key: str, hold: dict, used: Budget) -> None:
     kind = hold['kind']
-    if kind in {'case', 'evaluation', 'rsi_implementation', 'rsi_investigation', 'rsi_graph'}:
+    if kind in {'case', 'evaluation', 'rsi_implementation', 'rsi_investigation', 'rsi_graph', 'rsi_development'}:
         rows = _operation_reservations(ledger, key, kind)
         if used.attempts != len(rows):
             raise JournalIntegrityError('Provider settlement differs from the shared attempt inventory')
@@ -1136,6 +1163,10 @@ def _verify_provider_settlement(root: Path, ledger: Path, key: str, hold: dict, 
             expected = _verified_evaluation_charge(root, key, hold['digest'], rows)
         elif kind == 'rsi_graph':
             expected = graph_budget(len(rows))
+        elif kind == 'rsi_development':
+            from .rsi_development import verified_charge
+
+            expected = verified_charge(root, ledger, key, hold)
         else:
             plan, _ = open_grant(root)
             standalone, study = plan.spec.rsi_implementation, plan.spec.rsi_study
@@ -1213,7 +1244,7 @@ def _operation_authorization(ledger: Path, key: str, kind: str) -> str | None:
         return f'v5-{native_operation_identity(kind, key)}'
     if kind == 'evaluation':
         return f'{native_operation_identity(kind, key)}-v5-authorized'
-    if kind in {'reasoning', 'rsi_implementation', 'rsi_investigation', 'rsi_graph'}:
+    if kind in {'reasoning', 'rsi_implementation', 'rsi_investigation', 'rsi_graph', 'rsi_development'}:
         path = base / 'reason-authority.json' if kind == 'reasoning' else base / key / 'authority.json'
         return read_record(path)['authorization'] if path.exists() else None
     return None
@@ -1349,6 +1380,9 @@ def _check_reserved_authority(root: Path, ledger: Path, plan: StudyPlan) -> None
 
             _check_operation(plan, kind, path.stem, Budget.model_validate(entry['bound']))
             verify_investigation_authority(root, base, plan, path.stem, entry['digest'])
+        if kind == 'rsi_development':
+            _check_operation(plan, kind, path.stem, Budget.model_validate(entry['bound']))
+            _verify_development_parent(base, plan, path.stem, entry['digest'], active=False)
         authority = _operation_authorization(ledger, path.stem, kind)
         if authority is not None:
             allowed.add(authority)

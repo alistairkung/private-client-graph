@@ -5,7 +5,7 @@ from pathlib import Path
 from private_client_graph.rsi.git_store import git
 from private_client_graph.rsi.test_authority import check_baseline
 
-from .authority import Budget, StudyPlan, study_implementation_budget
+from .authority import Budget, StudyPlan, graph_budget, study_implementation_budget
 from .deepseek_reasoning import DIRECT_PROFILE
 from .rsi_acceptance import live_acceptance
 from .rsi_contracts import RsiStudyPolicy
@@ -28,7 +28,7 @@ def investigation_budget(owner: StudyPlan, count: int) -> Budget:
 def experiment_budget(owner: StudyPlan) -> Budget:
     policy = owner.spec.rsi_study
     assert policy and policy.live and policy.live.campaign
-    return (study_implementation_budget(policy)
+    return (study_implementation_budget(policy) + graph_budget(policy.live.campaign.development_requests)
             + architecture_budget(owner) + reasoning_budget(owner, policy.live.campaign.review_requests)
             + owner.interpretation)
 
@@ -64,6 +64,8 @@ def verify_campaign_terms(owner: StudyPlan) -> None:
     if (spec.reasoning_profile != DIRECT_PROFILE
             or policy.coding_profile not in ('compacting-v1', 'progress-v1', 'progress-v2', 'native-v1')):
         raise ValueError('A campaign requires direct DeepSeek research and the sealed coding runtime')
+    if policy.live.campaign.development_requests and (not policy.is_architecture_discovery or not policy.uses_frontier_coding):
+        raise ValueError('Development model use requires the OpenCode frontier discovery campaign')
     if policy.uses_frontier_coding:
         if spec.rolling_funding is None or spec.provider_limits.openrouter <= 0:
             raise ValueError('Frontier coding requires an explicit OpenRouter ceiling and a rolling wallet')

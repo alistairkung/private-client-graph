@@ -260,12 +260,19 @@ def _launch(root: Path, job: ImplementationJob, transport: ImplementationTranspo
         return research_feedback(rfi, latest_attempt)
 
     check_dispatch()
+    from .rsi_development import completion
+
+    development = completion(root, job, transport, protected, protected_providers, check_dispatch)
     result = implement(grant.repository, job.path / 'implementation', f'sha256:{grant.image}', grant.request, [],
-                       live=complete, ask_research=ask if research_feedback is not None else None)
+                       live=complete, ask_research=ask if research_feedback is not None else None,
+                       **({'development': development} if development is not None else {}))
     _retain_seal(job, result)
 
 
 def _settle(root: Path, job: ImplementationJob) -> RsiImplementationOutcome:
+    from .rsi_development import settle
+
+    settle(root, job)
     # A sandbox can exit before its owner-side HTTP worker has joined. Wait for
     # that worker's receipt before freezing the immutable operation settlement.
     with locked(job.path / '.relay.lock'):
@@ -682,6 +689,7 @@ class _ImplementationLedger:
     rate: Allowance
     dollar_hold: Decimal | None = None
     spent: Decimal = Decimal(0)
+    phase: Phase = 'coding'
 
     @property
     def expanded_context(self) -> bool:
@@ -692,7 +700,7 @@ class _ImplementationLedger:
 
     def reserve(self, phase: Phase, request: dict) -> str:
         self.check_dispatch()
-        if phase != 'coding' or any((self.root / name).exists() for name in ('stop.json', 'result.json')):
+        if phase != self.phase or any((self.root / name).exists() for name in ('stop.json', 'result.json')):
             raise BudgetExceeded('The approved RSI implementation is closed')
         if self.dollar_hold is not None and self.spent + self.rate.reserve_usd > self.dollar_hold:
             raise BudgetExceeded('The remaining coding dollars cannot protect another request')

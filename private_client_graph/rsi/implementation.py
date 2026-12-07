@@ -21,10 +21,12 @@ _RUNTIME_FILES = {'.python-version', 'pyproject.toml', 'uv.lock'}
 
 def implement(repository: Path, root: Path, image: str, request: ImplementationRequest,
               fixtures: list[dict], *, live: LiveCompletion | None = None,
-              ask_research: AskResearch | None = None) -> ImplementationResult:
+              ask_research: AskResearch | None = None, development: LiveCompletion | None = None) -> ImplementationResult:
     """Run the selected coding harness, then seal and test the isolated result."""
     if (live is None) != request.model.startswith('fixture/'):
         raise ValueError('The selected model requires its matching authorized transport')
+    if development is not None and (live is None or request.harness != 'opencode' or request.investigation):
+        raise ValueError('Development model access requires an authorized OpenCode coding job')
     if live is not None and (fixtures or request.continuation or request.resources.substituted_calls):
         raise ValueError('The live pilot permits one native session and zero fixture calls')
     image = resolve_image(image)
@@ -35,7 +37,7 @@ def implement(repository: Path, root: Path, image: str, request: ImplementationR
     if live is None:
         write_json_once(receipts / 'fixture.json', fixtures)
     deadline = monotonic() + request.resources.seconds
-    coding, files, unsafe, limitations = _develop(repository, image, request, fixtures, deadline, live, ask_research)
+    coding, files, unsafe, limitations = _develop(repository, image, request, fixtures, deadline, live, ask_research, development)
     commit, changes = (request.parent, ()) if request.investigation else seal(repository, request.parent, attempt, files)
     changed_paths = {change.path for change in changes}
     unpermitted = scope_problems(repository, request, commit, changes)
@@ -99,23 +101,30 @@ def private_root(root: Path) -> Path:
 
 
 def _develop(repository: Path, image: str, request: ImplementationRequest,
-             fixtures: list[dict], deadline: float, live: LiveCompletion | None, ask_research: AskResearch | None
+             fixtures: list[dict], deadline: float, live: LiveCompletion | None, ask_research: AskResearch | None,
+             development: LiveCompletion | None
              ) -> tuple[CodingRun, dict[str, tuple[str, bytes]] | None, tuple[str, ...], list[str]]:
     coding = CodingRun([], [], [], [])
     files = None
     unsafe: tuple[str, ...] = ()
     limitations = []
     try:
-        options = {'read_only': True} if request.investigation else {}
-        with isolated(repository, request.parent, image, **options) as sandbox:
+        workspace = (isolated(repository, request.parent, image, read_only=True) if request.investigation
+                     else isolated(repository, request.parent, image))
+        with workspace as sandbox:
             try:
                 feedback = {'ask_research': ask_research} if ask_research is not None else {}
                 if request.harness == 'deep-agents':
                     from .sdk_coding import run_deep_agents
 
                     coding = run_deep_agents(sandbox, request, fixtures, deadline, live, **feedback)
+                elif development is not None:
+                    coding = run_opencode(sandbox, request, fixtures, deadline, live,
+                                          ask_research=ask_research, development=development)
+                elif ask_research is not None:
+                    coding = run_opencode(sandbox, request, fixtures, deadline, live, ask_research=ask_research)
                 else:
-                    coding = run_opencode(sandbox, request, fixtures, deadline, live, **feedback)
+                    coding = run_opencode(sandbox, request, fixtures, deadline, live)
             except JournalIntegrityError:
                 raise
             except (OSError, ValueError, OutputLimit) as error:
