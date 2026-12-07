@@ -592,7 +592,7 @@ def _commitment_text(campaign: Campaign, entry: dict, privacy: PublicationPrivac
     hypothesis, treatment = plan['hypothesis'], plan['intervention']
     acceptance = '\n'.join(f'- {privacy.text(term)}' for term in treatment['acceptance'])
     hypothesis_text = _hypothesis_text(hypothesis, privacy)
-    uncertainty = privacy.optional_text(treatment['uncertainty']) if treatment.get('uncertainty') else ''
+    uncertainty = privacy.text(treatment['uncertainty']) if treatment.get('uncertainty') else ''
     attempt = entry.get('attempt_job')
     attempt_line = f'Attempt `{privacy.text(attempt)}`\n\n' if attempt else ''
     architecture = campaign.policy.get('starting_architecture')
