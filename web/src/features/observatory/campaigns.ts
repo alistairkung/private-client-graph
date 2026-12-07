@@ -1,3 +1,4 @@
+import { opusRetainedMeasurement } from "./retainedMeasurements";
 import { advisoryReadinessCampaigns } from "./advisoryReadiness";
 import { agenticDeepSeekCampaign, agenticOpusCampaign } from "./agenticDiscovery";
 import { starterDiscoveryCampaign } from "./starterDiscovery";
@@ -98,6 +99,7 @@ export const campaigns: Campaign[] = [
   starterDiscoveryCampaign,
   agenticDeepSeekCampaign,
   agenticOpusCampaign,
+  opusRetainedMeasurement,
   ...advisoryReadinessCampaigns,
   {
     id: "paired-prompt", title: "The prompt change that lost relationships",
