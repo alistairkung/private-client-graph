@@ -45,3 +45,16 @@ The Implementation Reviewer is a bounded semantic check with deterministic
 admission enforced separately. Live reviewer reliability and the live
 multi-intervention trajectory require a separately authorized campaign.
 The progress-aware single-Coordinator and existing study modes remain available.
+
+## Research evidence reads
+
+A newly authorized campaign can freeze
+`rsi_study.live.campaign.research_tool_policy: read-batch-v1`. Each read
+tool lists its current evidence handles. The Analyst can inspect campaign-local
+candidate code and development evidence in decision mode while a handoff turn
+remains. An agent can return up to eight compatible native read calls in one
+response. Repeated reads return the retained verified observation, and the
+batch uses one reasoning attempt. A handoff or decision is submitted on its
+own. The final ordinary role turn and shared recovery allowance are reserved
+for completing the handoff. Previously sealed grants retain their original
+tool protocol for replay.

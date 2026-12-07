@@ -276,6 +276,7 @@ class CampaignPolicy(Contract):
     application_test_edits: bool = Field(default=False, exclude_if=lambda value: not value)
     collaboration: CollaborationAllowance | None = Field(default=None, exclude_if=lambda value: value is None)
     development_requests: int = Field(default=0, ge=0, le=600, exclude_if=lambda count: not count)
+    research_tool_policy: Literal['read-batch-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     evaluation_order: Literal['evaluation-first-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     capability_envelope: Literal['sealed-runtime-v1'] = 'sealed-runtime-v1'
     continuation: CampaignContinuation | None = Field(default=None, exclude_if=lambda value: value is None)

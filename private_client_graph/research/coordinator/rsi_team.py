@@ -133,11 +133,14 @@ class TeamState:
                            and self.remaining('selection') == 0)
         result = outcome['result']
         if tool in _READ_TOOLS:
-            handle = result['evidence']
-            self.evidence.setdefault(handle, result)
-            if result.get('document'):
-                self.document_reads.add((self.phase, handle))
-            self.progress[self.phase] = progress.apply(ProgressEvent(observation_ids=(handle,)))
+            observations = result.get('observations', (result,))
+            for observation in observations:
+                handle = observation['evidence']
+                self.evidence.setdefault(handle, observation)
+                if observation.get('document'):
+                    self.document_reads.add((self.phase, handle))
+            self.progress[self.phase] = progress.apply(
+                ProgressEvent(observation_ids=tuple(observation['evidence'] for observation in observations)))
         elif tool == 'delegate_research':
             self.direction, self.phase = result, 'analysis'
         elif tool == 'submit_analysis':
@@ -183,7 +186,7 @@ class TeamState:
         return limits.mode(progress, used=self.spent[phase], needs_decision=progress.drift >= 2,
                            correcting=self.correcting)
 
-    def menu(self, *, discovery: bool = False) -> tuple[str, ...]:
+    def menu(self, *, discovery: bool = False, read_batches: bool = False) -> tuple[str, ...]:
         phase = self.phase
         completion = _COMPLETION[phase]
         if self.proposal_recovery:
@@ -205,6 +208,14 @@ class TeamState:
             menu = tuple(offers)
         else:
             menu = actions_for(self.mode, offers, {'decide': {completion}, 'close': {completion}, 'recover': {completion}})
+        if read_batches:
+            # A role's final ordinary turn and the shared recovery allowance stay available for handoff.
+            if self.remaining(phase) <= 1:
+                return tuple(name for name in menu if name not in _READ_TOOLS)
+            if phase == 'analysis':
+                return tuple(dict.fromkeys((*menu, 'read_team_evidence')))
+            if phase == 'design':
+                return tuple(dict.fromkeys((*menu, 'clarify_team_evidence')))
         # Reading the sealed briefing is optional and leaves a role completion call
         # plus the existing shared correction envelope available.
         if discovery and not self.correcting and self.remaining(phase) > 1 and 'read_team_evidence' not in menu:
@@ -279,6 +290,12 @@ def _uses_advisory_readiness(plan: StudyPlan) -> bool:
     return collaboration is not None and collaboration.architecture_readiness == 'advisory-v1'
 
 
+def campaign_read_batches(plan: StudyPlan) -> bool:
+    policy = plan.spec.rsi_study
+    campaign = policy.live.campaign if policy and policy.live else None
+    return campaign is not None and campaign.research_tool_policy == 'read-batch-v1'
+
+
 def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: dict, previous: dict) -> Packet:
     from .agent import _VERIFIED_CAPABILITIES
     from private_client_graph.rsi.live_authority import IMAGE
@@ -286,10 +303,16 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
     policy = plan.spec.rsi_study
     assert policy and policy.live
     advisory_readiness = _uses_advisory_readiness(plan)
+    read_batches = campaign_read_batches(plan)
     phase = team.phase
     inventory = catalogue(history, application)
     latest = previous if previous.get('team_phase') == phase else {}
     document_result = policy.is_architecture_discovery and latest.get('result', {}).get('document') is True
+    last_result = latest if document_result else bounded(latest, 5000)
+    if read_batches and (observations := latest.get('result', {}).get('observations')):
+        # Preserve every result's identity even when native history cannot fit the next request.
+        last_result = {**latest, 'result': {'observations': [
+            {**row, 'observation': bounded(row['observation'], 1200)} for row in observations]}}
     progress = team.progress.get(phase, Progress())
     payload = {
         'team_phase': phase, 'team_role': _ROLE[phase], 'objective': plan.spec.objective,
@@ -304,7 +327,7 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
         'protected_downstream_calls': team.downstream_calls(),
         'investigation_progress': {'new_observations': progress.observations, 'drift': progress.drift,
                                    'correction_streak': progress.corrections},
-        'last_tool_result': latest if document_result else bounded(latest, 5000),
+        'last_tool_result': last_result,
     }
     if team.investigation_limit:
         payload['architecture_inquiries_remaining'] = team.investigation_limit - team.investigations
@@ -351,7 +374,7 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
         from .rsi_campaign_evidence import role_instructions
         from .rsi_discovery import MANDATE, ROLE_MANDATES
 
-        prompt = role_instructions(phase, advisory_readiness=advisory_readiness)
+        prompt = role_instructions(phase, advisory_readiness=advisory_readiness, read_batches=read_batches)
         if policy.is_architecture_discovery:
             prompt = f'{MANDATE} {ROLE_MANDATES[phase]} {prompt}'
             payload.update(research_mode=policy.research_mode, domain_briefing=application['domain_briefing'],
@@ -406,14 +429,39 @@ def _team_packet(plan: StudyPlan, team: TeamState, history: dict, application: d
         )
     terms = FixedRoundTerms(plan.spec.desired_cases, policy.live.judge_calls_per_architecture,
                             policy.live.evaluation_seconds) if team.allowance.recovery else None
-    names = team.menu(discovery=policy.is_architecture_discovery)
-    if policy.is_architecture_discovery and 'read_team_evidence' in names:
+    names = team.menu(discovery=policy.is_architecture_discovery, read_batches=read_batches)
+    if policy.is_architecture_discovery and not read_batches and 'read_team_evidence' in names:
         prompt += ' Use read_team_evidence for a listed sealed domain document when further detail is useful.'
-    tools = tuple(_definition(name, terms=terms, proposal_recovery=team.proposal_recovery is not None,
-                              campaign_refs=tuple(history['references']) if 'campaign' in history else (),
-                              collaboration=bool(team.investigation_limit))
-                  for name in names)
-    return Packet(stage='coordinate', route=plan.route, output_schema={}, prompt=prompt, payload=payload, tools=tools)
+    tools = [_definition(name, terms=terms, proposal_recovery=team.proposal_recovery is not None,
+                         campaign_refs=tuple(history['references']) if 'campaign' in history else (),
+                         collaboration=bool(team.investigation_limit)) for name in names]
+    if read_batches:
+        tools = _scope_read_tools(tools, inventory, payload, phase)
+    return Packet(stage='coordinate', route=plan.route, output_schema={}, prompt=prompt, payload=payload, tools=tuple(tools))
+
+
+def _scope_read_tools(tools: list[dict], inventory: dict[str, tuple[str, str]], payload: dict,
+                      phase: TeamPhase) -> list[dict]:
+    readable: set[str] = set()
+    scoped = []
+    for tool in tools:
+        function = tool['function']
+        name = function['name']
+        if name in _READ_TOOLS:
+            handles = [handle for handle, (section, _) in inventory.items()
+                       if phase == 'analysis' or name == 'clarify_team_evidence' or section == 'discovery_document']
+            if not handles:
+                continue
+            function['parameters']['properties']['evidence']['enum'] = handles
+            readable.update(handles)
+        scoped.append(tool)
+    payload['available_evidence'] = [handle for handle in inventory if handle in readable]
+    payload['evidence_labels'] = {handle: label for handle, label in payload['evidence_labels'].items()
+                                 if handle in readable}
+    if 'sealed_domain_documents' in payload:
+        payload['sealed_domain_documents'] = {
+            handle: document for handle, document in payload['sealed_domain_documents'].items() if handle in readable}
+    return scoped
 
 
 def _finding_summary(exchange: dict, max_bytes: int) -> dict:
@@ -481,6 +529,60 @@ def _decode_team(packet: Packet, response: ProviderResponse) -> tuple[str, Contr
     if 'retained_proposal_correction' in packet.payload and 'submit_proposals' in names:
         contracts['submit_proposals'] = ProposalCorrection
     return _decode(response, names, rsi=True, corrective_feedback=True, extra_tools=contracts)
+
+
+def decode_campaign_reads(plan: StudyPlan, team: TeamState, history: dict, application: dict,
+                          packet: Packet, response: ProviderResponse) -> dict | None:
+    """Decode compatible reads before any scientific or operational action can execute."""
+    calls = response.tool_calls
+    if not isinstance(calls, list):
+        return None
+    names = [_read_call_name(call) for call in calls]
+    if len(calls) <= 1 and not any(name in _READ_TOOLS for name in names):
+        return None
+    if len(calls) > 1:
+        if len(calls) > 8 or any(name not in _READ_TOOLS for name in names):
+            raise ToolValidationError(None, field='tool_calls', code='incompatible_read_batch',
+                message='The response was rejected. Batch up to eight currently offered read-only calls.',
+                instruction='Send compatible reads together or submit one handoff or decision on its own.')
+        ids = [call.get('id') for call in calls]
+        if any(not isinstance(call_id, str) or not call_id for call_id in ids) or len(set(ids)) != len(ids):
+            raise ToolValidationError(None, field='tool_calls', code='invalid_read_call_ids',
+                message='Each read in a batch must have a distinct native tool-call ID.',
+                instruction='Resubmit the reads as native tool calls or read one handle at a time.')
+    offered = {tool['function']['name']: tool['function']['parameters']['properties']['evidence']['enum']
+               for tool in packet.tools if tool['function']['name'] in _READ_TOOLS}
+    actions = []
+    for call in calls:
+        name, action = _decode_team(packet, response.model_copy(update={'tool_calls': [call]}))
+        assert isinstance(action, EvidenceRead)
+        if action.evidence not in offered[name]:
+            raise ToolValidationError(name, field='evidence', code='unavailable_evidence_handle',
+                message='The response was rejected. Choose a handle listed for this read tool.',
+                instruction='Use the evidence enum for this tool in the current packet, or submit the handoff.')
+        actions.append((name, action))
+    inventory = catalogue(history, application)
+    observed = dict(team.evidence)
+    observations = []
+    for _, action in actions:
+        handle = action.evidence
+        if handle not in observed:
+            observed[handle] = read_team_evidence(plan, history, inventory, handle)
+        observations.append(observed[handle])
+    first_name, first_action = actions[0]
+    if len(actions) == 1:
+        return {'team_phase': team.phase, 'tool': first_name, 'arguments': first_action.model_dump(mode='json'),
+                'result': observations[0]}
+    return {'team_phase': team.phase, 'tool': first_name,
+            'arguments': {'calls': [{'tool': name, 'arguments': action.model_dump(mode='json')}
+                                    for name, action in actions]},
+            'result': {'observations': observations}}
+
+
+def _read_call_name(call: object) -> str | None:
+    function = call.get('function') if isinstance(call, dict) else None
+    name = function.get('name') if isinstance(function, dict) else None
+    return name if isinstance(name, str) else None
 
 
 def _require_evidence(handles: set[str], visible: set[str]) -> None:

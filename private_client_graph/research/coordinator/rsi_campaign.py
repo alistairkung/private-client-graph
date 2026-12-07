@@ -27,7 +27,9 @@ from .rsi_live_fixed import verified_comparator
 from .rsi_rounds import admitted_runtime, job_key
 from .rsi_implementation import RfiHandler
 from .rsi_rfi import latest_exchange, unresolved_for_round
-from .rsi_team import TeamState, _decode_team, _selected, _team_packet, _team_result
+from .rsi_team import (
+    TeamState, _decode_team, _selected, _team_packet, _team_result, campaign_read_batches, decode_campaign_reads,
+)
 from .rsi_team_contracts import Statement
 from .tool_feedback import ToolValidationError
 
@@ -151,6 +153,10 @@ def team_decoder(root: Path, owner: StudyPlan, team: TeamState, history: dict, a
     def decode(packet: Packet, response: ProviderResponse) -> dict:
         name = None
         try:
+            if campaign_read_batches(owner):
+                reads = decode_campaign_reads(owner, team, history, application, packet, response)
+                if reads is not None:
+                    return reads
             name, action = _decode_team(packet, response)
             result = _team_result(owner, team, history, application, name, action)
             if name == 'submit_proposals':

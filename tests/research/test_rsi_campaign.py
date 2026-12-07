@@ -75,7 +75,7 @@ def test_status_projects_pending_and_completed_nodes_from_one_checkpoint_read(tm
 ] + [(scenario, 'langgraph') for scenario in (
     'operational_pause', 'research_pause', 'reason_receipt', 'uncertain_reason',
     'baseline_publication', 'cancel_after_baseline', 'selection_publication', 'cancel_after_promotion',
-    'enforced_coding', 'frontier', 'frontier_resume', 'discovery', 'discovery_frontier',
+    'enforced_coding', 'frontier', 'frontier_resume', 'discovery', 'discovery_frontier', 'discovery_read_batches',
     'evaluation_first', 'evaluation_exploratory', 'evaluation_review_limit', 'evaluation_pages', 'evaluation_unsafe',
     'evaluation_regression', 'evaluation_cancel_before_review',
 )])
@@ -84,6 +84,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
     selection_recovery = scenario.startswith('selection_recovery')
     retained_campaign = scenario == 'continuation' or selection_recovery
     discovery = scenario.startswith('discovery')
+    read_batches = scenario == 'discovery_read_batches'
     evaluation_first = scenario.startswith('evaluation_')
     frontier = 'frontier' in scenario
     collaborative = frontier or discovery
@@ -102,7 +103,8 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
     acceptance.write_text(json.dumps({key: row.model_dump(mode='json')
                                       for key, row in template.test_authority.acceptance.items()}))
     acceptance.chmod(0o600)
-    campaign = CampaignPolicy(root=root, team=TeamAllowance(direction=2, analysis=3, design=3, selection=3, recovery=2),
+    team = TeamAllowance(direction=2, analysis=5 if read_batches else 3, design=3, selection=3, recovery=2)
+    campaign = CampaignPolicy(root=root, team=team, research_tool_policy='read-batch-v1' if read_batches else None,
                               implementation_recoveries=1, review_requests=5 if scenario == 'evaluation_pages' else 2,
                               interpretation_requests=2,
                               evaluation_order='evaluation-first-v1' if evaluation_first else None)
@@ -163,13 +165,14 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
     correcting_selection = False
     uncertain = []
     doc_reads = set()
+    second_cycle_analysis_turns = 0
     if scenario == 'evaluation_review_limit':
         from private_client_graph.research.coordinator import rsi_campaign_review
 
         monkeypatch.setattr(rsi_campaign_review, 'direct_input_fits', lambda packet: False)
 
     def reason_action(data):
-        nonlocal cycle, design_calls
+        nonlocal cycle, design_calls, second_cycle_analysis_turns
         payload = json.loads(data['messages'][-1]['content'])['documentary_input']
         tools = {tool['function']['name'] for tool in data['tools']}
         assert tools.isdisjoint({'commission', 'implement_rsi', 'evaluate', 'promote_candidate'})
@@ -178,11 +181,14 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
         if discovery and phase is not None:
             assert payload['research_mode'] == 'architecture-discovery-v1'
             assert payload['domain_briefing'] == briefing
-            assert payload['sealed_domain_documents'] == DOCUMENTS
+            if read_batches:
+                assert set(payload['sealed_domain_documents']) <= set(payload['available_evidence'])
+            else:
+                assert payload['sealed_domain_documents'] == DOCUMENTS
             assert 'foundational capabilities' in data['messages'][0]['content']
             assert 'agentic AI application' in data['messages'][0]['content']
             assert 'DeepSeek Flash' in data['messages'][0]['content']
-            if phase not in doc_reads and 'read_team_evidence' in tools:
+            if not read_batches and phase not in doc_reads and 'read_team_evidence' in tools:
                 doc_reads.add(phase)
                 return call('read_team_evidence', evidence='domain-product',
                             decision_relevance='Read the application objective and authorized model interface.')
@@ -289,6 +295,11 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
             return call('delegate_research', analysis_objective='Interpret the graph failures.',
                         design_objective='Seek a discriminating fixed-roster intervention.')
         if 'submit_analysis' in tools:
+            if read_batches and cycle == 1:
+                second_cycle_analysis_turns += 1
+                read = _second_cycle_read(data, payload, tools, second_cycle_analysis_turns)
+                if read is not None:
+                    return read
             if (not retained_campaign and cycle == 1 and scenario != 'evaluation_unsafe'
                     and 'read_team_evidence' in tools and 'read_team_evidence' not in research):
                 handle = next(handle for handle, label in payload['evidence_labels'].items()
@@ -302,6 +313,10 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
                             'attribution_limit': 'One synthetic development history.'}],
                         limitations='The fixture is not representative of the wider population.', open_questions=[])
         if 'submit_proposals' in tools:
+            if read_batches and cycle == 1:
+                assert payload['analysis_handoff']['disposition'] == 'usable'
+                assert payload['analysis_handoff']['facts'][0]['evidence'] == ['comparison']
+                assert any(handle.startswith('candidate-code-') for handle in payload['acquired_evidence'])
             design_calls += 1
             proposal = intervention_plan() | {'round_id': f'cycle-{cycle}', 'run_seconds': 60, 'judge_calls': 8,
                                                'outcome': {'metric': 'graph_f1', 'support_at_least': 0.01,
@@ -349,7 +364,8 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
                 'id': identity, 'model': data['model'],
                 'choices': [{'finish_reason': 'tool_calls', 'message': {
                     'reasoning_content': 'Sealed role-local reasoning.',
-                    'tool_calls': [dict(row, id=identity) for row in answer.tool_calls],
+                    'tool_calls': [dict(row, id=identity if len(answer.tool_calls) == 1 else f'{identity}-{index}')
+                                   for index, row in enumerate(answer.tool_calls)],
                 }}], 'usage': {'prompt_tokens': 100, 'completion_tokens': 20,
                               'prompt_cache_hit_tokens': 30, 'prompt_cache_miss_tokens': 70,
                               'completion_tokens_details': {'reasoning_tokens': 10}},
@@ -576,6 +592,13 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
         assert len(uncertain) == 1
         assert read_record(study_directory(root) / 'turns/000000/outcome.json')['status'] == 'provider_attempt_unavailable'
     assert before == (len(research), len(coding), len(graphs), len(judgments))
+    if read_batches:
+        assert second_cycle_analysis_turns == 5
+        roles = [read_record(base / 'turns' / f'{index:06d}' / 'outcome.json') for index in range(101, 107)]
+        assert [(row['status'], row.get('tool')) for row in roles] == [
+            ('rejected', None), ('rejected', None), ('accepted', 'read_team_evidence'),
+            ('accepted', 'read_team_evidence'), ('accepted', 'submit_analysis'), ('accepted', 'submit_proposals')]
+        assert roles[2]['result']['observations'][0] == roles[3]['result']
     assert 'development_commission' not in spec.operations
     assert not list((root / 'v5-cases').glob('*/request.json'))
     assert not list((base / 'capacity').glob('case-*.json'))
@@ -708,7 +731,8 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
     assert result['rounds']['cycle-1']['lineage']['comparator'] == baseline
     assert len(coding) == 3 and judgments
     if discovery:
-        assert doc_reads == {'direction', 'analysis', 'design', 'selection'}
+        if not read_batches:
+            assert doc_reads == {'direction', 'analysis', 'design', 'selection'}
         briefing_file = base / 'brief.json'
         original = briefing_file.read_bytes()
         record = json.loads(original)
@@ -733,6 +757,47 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
     reviewed.write_text(json.dumps(read_record(reviewed) | {'review': '0' * 64}))
     with pytest.raises(JournalIntegrityError, match='sealed independent Campaign Implementation Review'):
         cli._dispatch(Namespace(action='verify', root=root))
+
+
+def _second_cycle_read(data, payload, tools, step):
+    last = payload['last_tool_result']
+    if step == 5:
+        assert payload['role_allowance_remaining'] == 1
+        assert 'read_team_evidence' not in tools and payload['available_evidence'] == []
+        assert last['status'] == 'accepted' and last['result']['evidence'].startswith('candidate-code-')
+        assert last['result']['evidence'] in payload['citable_evidence']
+        return None
+
+    properties = next(tool['function']['parameters']['properties'] for tool in data['tools']
+                      if tool['function']['name'] == 'read_team_evidence')
+    assert properties['evidence']['enum'] == payload['available_evidence']
+    handle = next(key for key, label in payload['evidence_labels'].items()
+                  if key.startswith('candidate-code-') and label == _APPLICATION)
+    candidate_read = call('read_team_evidence', evidence=handle, decision_relevance='Inspect the candidate mechanism.')
+    if step == 1:
+        return call('read_team_evidence', evidence='protected-final-case',
+                    decision_relevance='Try a handle outside the advertised development inventory.')
+    if step == 2:
+        assert last['validation_feedback']['issues'][0]['code'] == 'unavailable_evidence_handle'
+        mixed = candidate_read.tool_calls + call('submit_analysis').tool_calls
+        return candidate_read.model_copy(update={'tool_calls': mixed})
+    if step == 3:
+        assert last['validation_feedback']['issues'][0]['code'] == 'incompatible_read_batch'
+        assert payload['investigation_progress']['drift'] == 2
+        assert handle not in payload['acquired_evidence']
+        document_read = call('read_team_evidence', evidence='domain-product',
+                             decision_relevance='Check the model and product boundaries.')
+        batch = candidate_read.tool_calls + document_read.tool_calls + candidate_read.tool_calls
+        return candidate_read.model_copy(update={'tool_calls': batch})
+    assert step == 4
+    observations = last['result']['observations']
+    assert [row['evidence'] for row in observations] == [handle, 'domain-product', handle]
+    assert observations[0] == observations[2]
+    replies = data['messages'][-4:-1]
+    assert [json.loads(reply['content']) for reply in replies] == observations
+    assert len({reply['tool_call_id'] for reply in replies}) == 3
+    assert set(payload['acquired_evidence']) == {handle, 'domain-product'}
+    return candidate_read
 
 
 def _interrupt_publication(monkeypatch, module, filename):
