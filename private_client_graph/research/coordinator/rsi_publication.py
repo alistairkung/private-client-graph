@@ -570,9 +570,25 @@ def _used_private_observations(campaign: Campaign, replay: dict, cycle: int) -> 
             row = read_record(path)
             if (row.get('status') == 'accepted'
                     and row.get('tool') in ('read_team_evidence', 'clarify_team_evidence')
-                    and _case_evidence_read(row['result'])):
+                    and _uses_case_evidence(row['result'])):
                 return True
     return False
+
+
+def _uses_case_evidence(result: dict) -> bool:
+    invalid = 'Retained research evidence read has an invalid shape.'
+    if not isinstance(result, dict):
+        raise ValueError(invalid)
+    if 'observations' in result:
+        observations = result['observations']
+        if set(result) != {'observations'} or not isinstance(observations, list) or not observations:
+            raise ValueError(invalid)
+    else:
+        observations = [result]
+    if any(not isinstance(item, dict) or not isinstance(item.get('evidence'), str) or not item['evidence']
+           for item in observations):
+        raise ValueError(invalid)
+    return any(_case_evidence_read(item) for item in observations)
 
 
 def _case_evidence_read(result: dict) -> bool:
