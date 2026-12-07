@@ -101,4 +101,6 @@ def _outcome(status: str) -> Outcome:
         return 'parse_failure'
     if status == 'uncertain':
         return 'uncertain'
+    if status == 'execution_failure':
+        return 'execution_failure'
     return 'validation_failure'

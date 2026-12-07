@@ -40,9 +40,57 @@ def check_retry_contract(repository: Path, admission: Admission) -> dict:
     return {'passed': all(passed.values()), 'scenarios': passed}
 
 
-def _completion(rows: list[dict]) -> dict:
-    function = {'name': 'SourcedExtractionResult', 'arguments': json.dumps({'relationships': rows})}
+def substitute_extraction(request: dict, rows: list[dict]) -> dict:
+    """Render the same owner fixture in the requested DeepSeek Flash wire format."""
+    response_format = request.get('response_format', {'type': 'text'})
+    mode = response_format.get('type') if isinstance(response_format, dict) else None
+    if mode not in ('text', 'json_object'):
+        raise ValueError('Unsupported acceptance response format')
+    tool = _fixture_tool(request, prefers_json=mode == 'json_object')
+    if tool is not None:
+        return _completion(rows, tool)
+    content = json.dumps({'relationships': rows} if mode == 'json_object' else rows)
+    return _chat_completion({'role': 'assistant', 'content': content}, 'stop')
+
+
+def _fixture_tool(request: dict, *, prefers_json: bool) -> str | None:
+    choice = request.get('tool_choice', 'auto')
+    if choice == 'none' or (choice == 'auto' and prefers_json):
+        return None
+    tools = request.get('tools', [])
+    if not isinstance(tools, list):
+        raise ValueError('Invalid acceptance tool declarations')
+    functions = {}
+    for tool in tools:
+        function = tool.get('function') if isinstance(tool, dict) and tool.get('type') == 'function' else None
+        name = function.get('name') if isinstance(function, dict) else None
+        if not isinstance(name, str) or not name or name in functions:
+            raise ValueError('Invalid acceptance tool declaration')
+        functions[name] = function
+    if isinstance(choice, dict):
+        function = choice.get('function')
+        name = function.get('name') if isinstance(function, dict) else None
+        if choice.get('type') == 'function' and isinstance(name, str) and name in functions:
+            return name
+        raise ValueError('Acceptance tool choice must name a declared function')
+    if choice not in ('auto', 'required'):
+        raise ValueError('Unsupported acceptance tool choice')
+    if len(functions) == 1:
+        return next(iter(functions))
+    if 'SourcedExtractionResult' in functions:
+        return 'SourcedExtractionResult'
+    if choice == 'required':
+        raise ValueError('Acceptance requires an unambiguous tool choice')
+    return None
+
+
+def _completion(rows: list[dict], tool: str = 'SourcedExtractionResult') -> dict:
+    function = {'name': tool, 'arguments': json.dumps({'relationships': rows})}
     message = {'role': 'assistant', 'content': '', 'tool_calls': [
         {'type': 'function', 'id': 'trial', 'function': function}]}
+    return _chat_completion(message, 'tool_calls')
+
+
+def _chat_completion(message: dict, finish_reason: str) -> dict:
     return {'id': 'trial', 'model': 'deepseek-flash', 'choices': [
-        {'index': 0, 'message': message, 'finish_reason': 'tool_calls'}]}
+        {'index': 0, 'message': message, 'finish_reason': finish_reason}]}

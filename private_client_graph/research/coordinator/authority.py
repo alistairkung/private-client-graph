@@ -158,9 +158,13 @@ class StudySpec(Contract):
                 and (self.rsi_runner != 'langgraph' or policy.live.baseline_recovery or policy.live.decision_continuation
                      or policy.live.confirmed_execution or policy.live.retained_measurements)):
             raise ValueError('An open-cycle continuation requires an otherwise original LangGraph campaign')
-        if self.rsi_reasoning is not None and (self.reasoning_profile != DIRECT_PROFILE
-                or self.rsi_runner != 'langgraph' or not (policy and policy.live and policy.live.campaign)):
-            raise ValueError('Research reasoning settings require a direct DeepSeek LangGraph campaign')
+        if self.rsi_reasoning is not None:
+            live = policy.live if policy else None
+            retained = live.retained_measurements if live else None
+            campaign = live and live.campaign and self.rsi_runner == 'langgraph'
+            round_recovery = retained and retained.source_round_closure is not None
+            if self.reasoning_profile != DIRECT_PROFILE or not (campaign or round_recovery):
+                raise ValueError('Research reasoning settings require a direct DeepSeek campaign or acceptance recovery')
         if policy and policy.live and policy.live.evaluates_before_review and self.rsi_runner != 'langgraph':
             raise ValueError('Evaluation-first requires the LangGraph campaign runner')
         if policy and policy.live and policy.live.campaign and policy.live.campaign.research_feedback:

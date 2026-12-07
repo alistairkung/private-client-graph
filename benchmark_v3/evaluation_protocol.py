@@ -15,7 +15,8 @@ from private_client_graph.pipeline import Pipeline, PipelineConfig, PipelineExec
 
 PROTOCOL_VERSION = 'benchmark_v3_evaluation_v1'
 GRAPH_SCORER = 'semantic_edges_v1'
-Unavailable = Literal['provider_failure', 'parse_failure', 'uncertain', 'not_attempted', 'validation_failure']
+Unavailable = Literal['provider_failure', 'parse_failure', 'uncertain', 'not_attempted', 'validation_failure',
+                      'execution_failure']
 Outcome = Unavailable | Literal['scored']
 
 

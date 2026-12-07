@@ -293,7 +293,7 @@ class CampaignPolicy(Contract):
     collaboration: CollaborationAllowance | None = Field(default=None, exclude_if=lambda value: value is None)
     development_requests: int = Field(default=0, ge=0, le=600, exclude_if=lambda count: not count)
     research_tool_policy: Literal['read-batch-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
-    evaluation_order: Literal['evaluation-first-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
+    evaluation_order: Literal['evaluation-first-v1', 'evaluation-first-v2'] | None = Field(default=None, exclude_if=lambda value: value is None)
     research_parent_policy: Literal['measured-development-v1'] | None = Field(default=None, exclude_if=lambda value: value is None)
     capability_envelope: Literal['sealed-runtime-v1'] = 'sealed-runtime-v1'
     continuation: CampaignContinuation | None = Field(default=None, exclude_if=lambda value: value is None)
@@ -340,12 +340,14 @@ class RetainedAttempt(Contract):
     lineage: Digest
     trusted_tests: Digest
     repository: Path
+    acceptance_recheck: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class RetainedMeasurements(Contract):
     source_root: Path
     source_grant: Digest
-    source_terminal: Digest
+    source_terminal: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
+    source_round_closure: Digest | None = Field(default=None, exclude_if=lambda value: value is None)
     source_baseline: Key
     source_publication: Digest
     destination_root: Path
@@ -360,6 +362,13 @@ class RetainedMeasurements(Contract):
         for field in ('job', 'attempt', 'candidate'):
             if len({getattr(item, field) for item in self.attempts}) != len(self.attempts):
                 raise ValueError(f'Retained measurements must have distinct {field} identities')
+        if self.source_round_closure is None:
+            if self.source_terminal is None or any(item.acceptance_recheck for item in self.attempts):
+                raise ValueError('Historical retained measurement requires the original terminal campaign')
+        elif (self.source_terminal is not None or len(self.attempts) != 2
+              or len({item.round_id for item in self.attempts}) != 1
+              or not all(item.acceptance_recheck for item in self.attempts)):
+            raise ValueError('Acceptance recovery binds both rechecked attempts from one closed round')
         return self
 
     def by_job(self, job: str) -> RetainedAttempt:
@@ -385,7 +394,17 @@ class LiveFixedPolicy(Contract):
 
     @property
     def evaluates_before_review(self) -> bool:
-        return bool(self.campaign and self.campaign.evaluation_order == 'evaluation-first-v1')
+        return bool(self.campaign and self.campaign.evaluation_order)
+
+    @property
+    def measures_failed_diagnostics(self) -> bool:
+        return bool(self.campaign and self.campaign.evaluation_order == 'evaluation-first-v2')
+
+    def allows_measurement(self, seal: ImplementationAdmission) -> bool:
+        return bool(seal.trusted_tests and (
+            seal.disposition == 'passed' or self.measures_failed_diagnostics
+            and seal.disposition in ('tests_failed', 'timed_out', 'harness_failed', 'specification_unresolved')
+        ))
 
     @model_validator(mode='after')
     def absolute_acceptance(self):

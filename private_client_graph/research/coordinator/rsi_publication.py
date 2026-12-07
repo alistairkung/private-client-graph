@@ -41,7 +41,8 @@ _CASE_ROWS = re.compile(r'''["'](?:case_id|missing_edges|proof_gaps)["']\s*:|["'
 _SENSITIVE = re.compile(
     r'(?i)(?:https?://|/Users/|/home/|https?%3a|AKIA[A-Z0-9]{16}|github_pat_|gh[pousr]_|'
     r'-----BEGIN [A-Z ]*PRIVATE KEY-----|\bsk-[a-z0-9_-]{12,}|\bBearer\s+[a-z0-9_.-]{12,})')
-_HOST_INTERCEPTED_ENDPOINT = 'https://model.invalid/chat/completions'
+_MODEL_COMPLETION_ENDPOINT = re.compile(
+    r"""https://(?:model\.invalid|api\.deepseek\.com)/chat/completions(?=$|[\s"'\x60])""")
 _METRICS = ('graph_f1', 'evidence_adjusted_f1', 'proof_completion')
 _MEASUREMENT_LABELS = {
     'awaiting_fidelity_review': 'Awaiting fidelity review',
@@ -86,7 +87,8 @@ class Campaign:
 
     def publication_events(self) -> tuple[Path, ...]:
         # Native result.json is the durable request. Review and decisions are later updates.
-        patterns = ('rounds/*/result.json', 'rounds/*/*review.json', 'rounds/*/campaign-admission.json',
+        patterns = ('rounds/*/result.json', 'rounds/*/closed.json', 'rounds/*/*review.json',
+                    'rounds/*/campaign-admission.json',
                     'campaign/*/result.json', 'promotions/*.json', 'terminal.json')
         return tuple(sorted(path for pattern in patterns for path in self.journal.glob(pattern)))
 
@@ -137,7 +139,7 @@ class PublicationPrivacy:
                                     r')(?!\w)', re.IGNORECASE) if self.names else None
 
     def text(self, value: str) -> str:
-        if len(value) > 24_000 or _SENSITIVE.search(_without_host_intercepted_endpoint(value)):
+        if len(value) > 24_000 or _SENSITIVE.search(_without_model_completion_endpoints(value)):
             raise ValueError('Publication text requires private owner review')
         self._check_source(value)
         value = _PROTECTED_ID.sub('[sealed reference]', _CASE_REFERENCE.sub('[development Case]', value))
@@ -156,7 +158,7 @@ class PublicationPrivacy:
     def check(self, value: str, *, code: bool = True) -> None:
         if ((code and (_CASE_REFERENCE.search(value) or _PROTECTED_ID.search(value) or
                        self._endpoints and self._endpoints.search(value))) or _SENSITIVE.search(
-                           _without_host_intercepted_endpoint(value))):
+                           _without_model_completion_endpoints(value))):
             raise ValueError('Publication content requires private owner review')
         self._check_source(value)
 
@@ -193,8 +195,8 @@ def _normalize(value: str) -> str:
     return ' '.join(re.findall(r"[\w'-]+", value.lower()))
 
 
-def _without_host_intercepted_endpoint(value: str) -> str:
-    return value.replace(_HOST_INTERCEPTED_ENDPOINT, '')
+def _without_model_completion_endpoints(value: str) -> str:
+    return _MODEL_COMPLETION_ENDPOINT.sub('', value)
 
 
 def _windows(words: list[str]):
@@ -286,7 +288,9 @@ def _project_attempts(campaign: Campaign, replay: dict, verified: dict[str, dict
             ancestry[publication.candidate] = (required | {publication.candidate: publication.disclosure_digest}
                                                if publication.disclosure_digest else required)
             publication = replace(publication, ancestry_disclosures=tuple(sorted(required.items())))
-            if not terminal and not entry['result']:
+            round_result = replay.get('rounds', {}).get(publication.round_id) or {}
+            closed = round_result.get('hypothesis_disposition') == 'untested' and 'comparison' not in round_result
+            if not terminal and not entry['result'] and not closed:
                 status, reason = 'pending', 'Awaiting a canonical Evaluation or closure.'
             elif not git(repo, 'diff-tree', '--no-commit-id', '--name-only', '-r',
                          comparator, publication.candidate, '--').strip():

@@ -207,11 +207,12 @@ def _reviews(root, owner, base, cycle, plan, used_turns):
         else:
             original = result
         review_file = directory / ('recovery-review.json' if recovery else 'initial-review.json')
-        if not result['implementation'] or result['implementation']['disposition'] != 'passed':
+        implementation = result['implementation']
+        admission = ImplementationAdmission.model_validate(implementation) if implementation else None
+        if admission is None or not policy.live.allows_measurement(admission):
             if review_file.exists():
-                raise JournalIntegrityError('Campaign reviewed a candidate that failed trusted admission')
+                raise JournalIntegrityError('Campaign reviewed a candidate without an eligible measurement seal')
             continue
-        admission = ImplementationAdmission.model_validate(result['implementation'])
         if recovery and original and original['implementation'] and original['implementation']['tree'] == admission.tree:
             if review_file.exists():
                 raise JournalIntegrityError('A correction did not change the previous rejected tree')
@@ -233,7 +234,8 @@ def _reviews(root, owner, base, cycle, plan, used_turns):
         if (directory / 'campaign-admission.json').exists():
             selected = read_record(directory / 'campaign-admission.json')
             if selected['job'] == path.parent.name and (not review_file.exists()
-                    or review is None or review['verdict'] != 'faithful' or selected['cycle'] != cycle):
+                    or review is None or review['verdict'] != 'faithful' or selected['cycle'] != cycle
+                    or admission.disposition != 'passed'):
                 raise JournalIntegrityError('Campaign admission differs from the verified independent review')
 
 

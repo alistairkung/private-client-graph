@@ -91,6 +91,12 @@ def test_privacy_filter_excludes_case_references_and_secrets():
     with pytest.raises(ValueError, match='private owner review'):
         privacy.text('Look at https://example.invalid/private')
     assert 'host-intercepted' in privacy.text('Use https://model.invalid/chat/completions as the host-intercepted label')
+    privacy.check('MODEL_URL = "https://api.deepseek.com/chat/completions"')
+    for target in ('https://api.deepseek.com/chat/completions?token=secret',
+                   'https://api.deepseek.com/chat/completions.example.org',
+                   'https://model.invalid/chat/completions#credentials'):
+        with pytest.raises(ValueError, match='private owner review'):
+            privacy.check(target)
     with pytest.raises(ValueError, match='private owner review'):
         privacy.check('test fixture v4_a0', code=True)
 

@@ -250,9 +250,9 @@ class _Campaign:
             resolve_pending(self.study, self.reason, state['cycle'], plan)
         result = self._implementation(plan, recovery)
         implementation = result['implementation']
-        if not implementation or implementation['disposition'] != 'passed' or not implementation['trusted_tests']:
+        seal = ImplementationAdmission.model_validate(implementation) if implementation else None
+        if seal is None or not self.live.allows_measurement(seal):
             return {'route': 'close_untested' if recovery else 'coding_recovery'}
-        seal = ImplementationAdmission.model_validate(implementation)
         if recovery:
             previous = self._implementation(plan, False)['implementation']
             if previous and previous['tree'] == seal.tree:

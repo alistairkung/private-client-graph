@@ -13,10 +13,13 @@ from private_client_graph.research.live_accounting import read_run_authorization
 from private_client_graph.research.retained_inputs import value_digest
 from private_client_graph.rsi.execution import Admission
 from private_client_graph.rsi.git_store import git
-from private_client_graph.rsi.test_authority import TrustedTestReceipt, check_baseline
+from private_client_graph.rsi.contracts import Digest
+from private_client_graph.rsi.test_authority import (
+    IndependentAcceptance, TestAuthority, TrustedTestReceipt, check_baseline,
+)
 from .authority import StudyPlan, open_grant, study_ledger
 from .rsi_acceptance import live_acceptance
-from .rsi_contracts import ImplementationAdmission, RetainedAttempt
+from .rsi_contracts import ImplementationAdmission, RetainedAttempt, RetainedMeasurements
 from .rsi_implementation import implementation_job, verify_implementation
 from .rsi_rounds import baseline_runtime, verify_intervention_grant
 
@@ -24,7 +27,7 @@ _ATTEMPT_JOB = re.compile(r'^rsi-live-implementation-(?:repair-)?([a-zA-Z0-9_-]{
 
 
 def verify_scope(owner: StudyPlan, snapshot: Snapshot) -> None:
-    """Bind the destination grant to one terminal, immutable, matching source campaign."""
+    """Bind recovery to an immutable source campaign or one sealed untested round."""
     policy = owner.spec.rsi_study
     live = policy.live if policy else None
     retained = live.retained_measurements if live else None
@@ -44,10 +47,7 @@ def verify_scope(owner: StudyPlan, snapshot: Snapshot) -> None:
         original, _ = open_grant(source)
         source_policy = original.spec.rsi_study
         source_live = source_policy.live if source_policy else None
-        terminal = ledger / 'coordinator' / 'terminal.json'
-        if (original.digest != retained.source_grant or not _private_file(terminal)
-                or checksum(terminal.read_bytes()) != retained.source_terminal
-                or read_record(terminal).get('reason') != 'limits_reached'
+        if (original.digest != retained.source_grant
                 or source_policy is None or source_live is None or source_policy.mode != 'fixed'
                 or source_live.campaign is None or source_live.retained_measurements is not None
                 or original.route != owner.route):
@@ -70,7 +70,7 @@ def verify_scope(owner: StudyPlan, snapshot: Snapshot) -> None:
                 or baseline.get('publication') != retained.source_publication
                 or baseline.get('pair') is not None or baseline.get('comparison') is not None):
             raise JournalIntegrityError('Retained baseline identity differs from the owner inventory')
-        _verify_attempt_inventory(source, retained.attempts)
+        _verify_attempt_inventory(base, retained)
         for attempt in retained.attempts:
             source_attempt(owner, attempt)
         source_baseline(owner, snapshot)
@@ -89,12 +89,22 @@ def _private_file(path: Path) -> bool:
     return path.resolve() == path and path.is_file() and not path.stat().st_mode & 0o077
 
 
-def _verify_attempt_inventory(source: Path, attempts: tuple[RetainedAttempt, ...]) -> None:
-    base = study_ledger(source) / 'coordinator'
-    actual = {path.name for path in base.glob('rsi-live-implementation-*')
-              if path.is_dir() and (path / 'grant.json').is_file()}
-    if len(attempts) != 6 or actual != {item.job for item in attempts}:
-        raise JournalIntegrityError('Retained attempt inventory must match all six original implementation jobs')
+def _verify_attempt_inventory(base: Path, retained: RetainedMeasurements) -> None:
+    attempts = retained.attempts
+    if retained.source_round_closure is None:
+        terminal = base / 'terminal.json'
+        if (not _private_file(terminal) or checksum(terminal.read_bytes()) != retained.source_terminal
+                or read_record(terminal).get('reason') != 'limits_reached'):
+            raise JournalIntegrityError('Retained source terminal record differs from its frozen authority')
+        actual = {path.name for path in base.glob('rsi-live-implementation-*')
+                  if path.is_dir() and (path / 'grant.json').is_file()}
+        if len(attempts) != 6 or actual != {item.job for item in attempts}:
+            raise JournalIntegrityError('Retained attempt inventory must match all six original implementation jobs')
+    else:
+        round_id = attempts[0].round_id
+        expected = {f'rsi-live-implementation-{round_id}', f'rsi-live-implementation-repair-{round_id}'}
+        if {item.job for item in attempts} != expected:
+            raise JournalIntegrityError('Acceptance recovery requires the initial and correction jobs of the closed round')
     for item in attempts:
         match = _ATTEMPT_JOB.fullmatch(item.job)
         if match is None or item.round_id != match.group(1):
@@ -105,7 +115,7 @@ def _verify_attempt_inventory(source: Path, attempts: tuple[RetainedAttempt, ...
 
 
 def source_attempt(owner: StudyPlan, attempt: RetainedAttempt) -> tuple[ImplementationAdmission, Admission, Path]:
-    """Return the exact trusted-admitted implementation and its immutable source round."""
+    """Return the exact implementation, checked runtime and immutable source round."""
     policy = owner.spec.rsi_study
     retained = policy.live.retained_measurements if policy and policy.live else None
     if retained is None or retained.by_job(attempt.job) != attempt:
@@ -124,7 +134,9 @@ def source_attempt(owner: StudyPlan, attempt: RetainedAttempt) -> tuple[Implemen
         closed = round_dir / 'closed.json'
         if (attempt.comparator != original_policy.baseline or attempt.parent != original_policy.baseline
                 or not _private_file(closed) or read_record(closed).get('hypothesis_disposition') != 'untested'
-                or (round_dir / 'result.json').exists()):
+                or (round_dir / 'result.json').exists()
+                or (retained.source_round_closure is not None
+                    and checksum(closed.read_bytes()) != retained.source_round_closure)):
             raise JournalIntegrityError('Retained recovery requires an untested round against the original sealed baseline')
         plan_record, lineage = read_record(round_dir / 'plan.json'), read_record(round_dir / 'lineage.json')
         from .contracts import RoundPlan
@@ -140,7 +152,8 @@ def source_attempt(owner: StudyPlan, attempt: RetainedAttempt) -> tuple[Implemen
         admission = outcome.implementation
         if seal.get('attempt') != attempt.attempt:
             raise JournalIntegrityError('Retained implementation attempt identity differs from its seal')
-        if (admission is None or admission.disposition != 'passed' or not admission.trusted_tests
+        expected_status = 'tests_failed' if attempt.acceptance_recheck else 'passed'
+        if (admission is None or admission.disposition != expected_status or not admission.trusted_tests
                 or admission.commitment != attempt.implementation
                 or (admission.candidate, admission.parent, admission.tree) != (attempt.candidate, attempt.parent, attempt.tree)):
             raise JournalIntegrityError('Retained candidate lacks the exact trusted implementation seal')
@@ -169,13 +182,34 @@ def source_attempt(owner: StudyPlan, attempt: RetainedAttempt) -> tuple[Implemen
         check_baseline(original_repository, authority)
         check_baseline(attempt.repository, authority)
         original_commitment = implementation_job(base, original, key=attempt.job).commitment
-        if not receipt.admitted(authority, original_commitment, target):
+        historically_admitted = receipt.admitted(authority, original_commitment, target)
+        if attempt.acceptance_recheck:
+            _verify_acceptance_recheck(retained, attempt, receipt, authority, original_commitment)
+        elif not historically_admitted:
             raise JournalIntegrityError('Retained independent acceptance checks no longer pass')
         return admission, target, round_dir
     except JournalIntegrityError:
         raise
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise JournalIntegrityError(f'Retained implementation failed verification: {error}') from error
+
+
+def acceptance_recheck_path(retained: RetainedMeasurements, attempt: RetainedAttempt) -> Path:
+    return retained.destination_root.parent / 'acceptance-rechecks' / f'{attempt.attempt}.json'
+
+
+def _verify_acceptance_recheck(retained: RetainedMeasurements, attempt: RetainedAttempt,
+                               original: TrustedTestReceipt, authority: TestAuthority, commitment: Digest) -> None:
+    if not isinstance(original.acceptance, IndependentAcceptance) or all(original.acceptance.scenarios.values()):
+        raise JournalIntegrityError('Acceptance recovery requires the original acceptance failure')
+    path = acceptance_recheck_path(retained, attempt)
+    if not _private_file(path) or path.parent.stat().st_mode & 0o077:
+        raise JournalIntegrityError('Acceptance recheck requires owner-only custody outside the workspaces')
+    document = read_record(path)
+    receipt = TrustedTestReceipt.model_validate(document)
+    if value_digest(document) != attempt.acceptance_recheck:
+        raise JournalIntegrityError('Acceptance recheck differs from the authorized receipt')
+    receipt.verify_scope(authority, commitment, original.target)
 
 
 def source_baseline(owner: StudyPlan, snapshot: Snapshot) -> ProtectedGraphPublication:

@@ -13,7 +13,7 @@ from private_client_graph.models.source import Source
 from .contracts import Commit, Contract, Digest
 from .execution import Admission, execute
 from .git_store import git
-from .live_contract import _completion, check_retry_contract
+from .live_contract import check_retry_contract, substitute_extraction
 from .sandbox import OutputLimit, Pipe, isolated, write_input
 
 _TIMEOUT = 120
@@ -77,7 +77,7 @@ class TrustedTestReceipt(Contract):
     application: ApplicationRegression | CheckUnavailable
     acceptance: IndependentAcceptance | CheckUnavailable
 
-    def admitted(self, authority: TestAuthority, commitment: Digest, target: Admission) -> bool:
+    def verify_scope(self, authority: TestAuthority, commitment: Digest, target: Admission) -> None:
         if self.commitment != commitment or self.target != target:
             raise ValueError('Trusted tests differ from the committed implementation runtime')
         application, acceptance = self.application, self.acceptance
@@ -87,6 +87,10 @@ class TrustedTestReceipt(Contract):
             raise ValueError('Trusted application regression differs from the committed suite or runtime')
         if isinstance(acceptance, IndependentAcceptance) and set(acceptance.scenarios) != authority.scenarios:
             raise ValueError('Independent acceptance differs from the committed scenarios')
+
+    def admitted(self, authority: TestAuthority, commitment: Digest, target: Admission) -> bool:
+        self.verify_scope(authority, commitment, target)
+        application, acceptance = self.application, self.acceptance
         return (isinstance(application, ApplicationRegression) and application.exit_code == 0
                 and application.passed_tests == authority.regression_tests
                 and isinstance(acceptance, IndependentAcceptance) and all(acceptance.scenarios.values()))
@@ -133,10 +137,12 @@ def _passed_scenario(repository: Path, target: Admission, scenario: AcceptanceSc
     responses = iter(scenario.responses)
     maximum = scenario.maximum_calls if scenario.maximum_calls is not None else len(scenario.responses)
 
-    def complete(_):
+    def complete(request):
         if scenario.maximum_calls is None:
-            return _completion(list(next(responses)))
-        return _completion(list(next(responses, scenario.responses[-1])))
+            rows = next(responses)
+        else:
+            rows = next(responses, scenario.responses[-1])
+        return substitute_extraction(request, list(rows))
 
     result = execute(repository, target, list(scenario.sources), 'deepseek-flash', maximum, monotonic() + _SCENARIO_TIMEOUT, complete)
     used = len(result.exchanges)
