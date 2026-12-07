@@ -20,6 +20,12 @@ records four commitments and two paired Evaluations. The second round compares
 with the sealed starter. The third round compares with the second-round
 candidate. The sealed starter remained incumbent.
 
+The [7 December Opus starter replay](https://rsi-observatory-production.up.railway.app/rsi-observatory#opus-retained-measurement)
+records four original commitments and six implementation attempts. Its separate
+exploratory recovery compares those six sealed implementations with the same
+34-Case baseline. The replay preserves the original fidelity verdicts and
+untested dispositions alongside the recovered measurements.
+
 The full campaign accounting archive and evaluation records remain local.
 The Observatory displays conservative ledger charges, which include settlement
 at authority bounds when applicable. Remaining execution authority accounts for

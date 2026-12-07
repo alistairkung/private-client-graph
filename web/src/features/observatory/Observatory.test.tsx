@@ -177,3 +177,25 @@ test("an already open Live view adds a sealed Evaluation on its next poll", asyn
   expect(screen.getByRole("button", { name: /Round 1, Graph F1 80.00%, Measured/ })).toBeVisible();
   expect(screen.getByText("Independent fidelity review")).toBeVisible();
 });
+
+test("the Opus historical replay separates four original rounds from six recovered attempts", async () => {
+  openObservatory("/rsi-observatory#opus-retained-measurement");
+  expect(screen.getByRole("combobox", { name: "Campaign" })).toHaveDisplayValue("7 December · Opus starter campaign");
+  const trajectory = within(screen.getByRole("region", { name: "Scientific trajectory" }));
+  expect(trajectory.getAllByText("Untested", { exact: true })).toHaveLength(4);
+  expect(screen.getByText("The empty-graph starter remained incumbent.")).toBeVisible();
+  const recovery = within(screen.getByRole("region", { name: "Recovered exploratory measurements" }));
+  const table = within(recovery.getByRole("table", { name: "Paired recovery results" }));
+  expect(table.getAllByRole("row")).toHaveLength(8);
+  expect(within(table.getByRole("row", { name: /Round 1 · Initial attempt/ })).getByText("0/34 scored Cases")).toBeVisible();
+  expect(within(table.getByRole("row", { name: /Round 3 · Initial attempt/ })).getByText("18/34 scored Cases")).toBeVisible();
+  const plot = within(recovery.getByRole("figure", { name: "Graph F1" }));
+  await userEvent.click(plot.getByRole("button", { name: /Round 1 · Correction, Graph F1 86.41%, Exploratory/ }));
+  const correction = within(table.getByRole("row", { name: /Round 1 · Correction/ }));
+  expect(correction.getByRole("button", { pressed: true })).toBeVisible();
+  expect(correction.getByText("Unfaithful")).toBeVisible();
+  expect(correction.getByText("80.06%")).toBeVisible();
+  expect(correction.getByText("47.89%")).toBeVisible();
+  expect(recovery.getByText("$7.07 · 374 requests")).toBeVisible();
+  expect(screen.getAllByRole("link").some(link => link.getAttribute("href")?.includes("private-client-graph-starter"))).toBe(false);
+});

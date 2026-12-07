@@ -1,4 +1,4 @@
-import { opusRetainedMeasurement } from "./retainedMeasurements";
+import { opusRetainedMeasurement, type RetainedMeasurementSet } from "./retainedMeasurements";
 import { advisoryReadinessCampaigns } from "./advisoryReadiness";
 import { agenticDeepSeekCampaign, agenticOpusCampaign } from "./agenticDiscovery";
 import { starterDiscoveryCampaign } from "./starterDiscovery";
@@ -52,6 +52,7 @@ export type Campaign = {
   conclusion: string;
   incumbent: string;
   baseline?: string;
+  retainedMeasurements?: RetainedMeasurementSet;
   interventions: Intervention[];
   resources: Resources;
   costBasis?: string;

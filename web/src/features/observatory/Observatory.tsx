@@ -4,6 +4,7 @@ import { campaigns, roles, type Campaign, type Intervention, type ResearchEvent,
 import { liveEvents, useLiveObservatory, usePublicArchives } from "./live";
 import { Trajectory } from "./Trajectory";
 import { ResearchProgress } from "./ResearchProgress";
+import { RetainedEvaluationReplay } from "./RetainedEvaluationReplay";
 import "../../styles/global.css";
 import "./observatory.css";
 
@@ -70,6 +71,7 @@ function Replay({ campaign }: { campaign: Campaign }) {
       <ResourcesPanel data={campaign.resources} costBasis={campaign.costBasis} />
     </div>
     <ResearchProgress events={visible} current={step !== null} />
+    {campaign.retainedMeasurements && <RetainedEvaluationReplay measurement={campaign.retainedMeasurements} />}
     <div className="obs-columns">
       <section className="obs-panel" aria-labelledby="trajectory-heading">
         <h2 id="trajectory-heading">Scientific trajectory</h2>

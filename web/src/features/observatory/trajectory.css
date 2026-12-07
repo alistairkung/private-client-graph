@@ -41,3 +41,23 @@
   .obs-performance-plots { grid-template-columns: minmax(0, 1fr); }
   .obs-performance-plots .plot-area { height: 175px; }
 }
+
+.obs-recovery-table { max-width: none; }
+.obs-recovery-table tr[data-selected="true"] { background: #edf4ee; }
+.obs-recovery-table button {
+  min-height: 44px;
+  padding: .2rem .45rem;
+  border: 0;
+  background: transparent;
+  color: var(--obs-forest);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 700;
+  text-align: start;
+}
+.obs-recovery-table small { display: block; padding-inline: .45rem; color: var(--obs-muted); font-weight: 400; }
+.obs-recovery-table button:hover { text-decoration: underline; }
+@media (max-width: 480px) {
+  .obs-recovery-table { table-layout: fixed; font-size: .75rem; overflow-wrap: anywhere; }
+  .obs-recovery-table thead th:first-child { width: 24%; }
+}
