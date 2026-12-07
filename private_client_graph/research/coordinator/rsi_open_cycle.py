@@ -216,7 +216,7 @@ def verify_open_cycle(owner: 'StudyPlan', *, authorized_at: datetime | None = No
     manifest = donor_manifest(source, profile.source_execution, recover_reads=profile.recover_rejected_reads)
     if (profile.source_grant != donor.digest or profile.source_seal != value_digest(manifest)
             or owner.revision == donor.revision or owner.rsi_runtime != donor.rsi_runtime
-            or owner.route != donor.route):
+            or owner.route.model_copy(update={'timeout_seconds': donor.route.timeout_seconds}) != donor.route):
         raise JournalIntegrityError('Open-cycle recovery changed the sealed donor or trusted native runtime')
     campaign = current.live.campaign
     prior = policy.live.campaign
@@ -228,6 +228,7 @@ def verify_open_cycle(owner: 'StudyPlan', *, authorized_at: datetime | None = No
             or owner.spec.model_copy(update={'rsi_study': policy,
                 'attempts': donor.spec.attempts, 'max_usd': donor.spec.max_usd,
                 'provider_limits': donor.spec.provider_limits,
+                'rsi_reasoning': donor.spec.rsi_reasoning,
                 'dispatch_window_seconds': donor.spec.dispatch_window_seconds}) != donor.spec):
         raise JournalIntegrityError('Continuation changed the scientific, runtime or rolling-funding commitments')
     limits = ProviderLimits.model_validate(manifest['providers'])

@@ -135,7 +135,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
                             standing=StandingRequirements(graph_f1=0, evidence_adjusted_f1=0, maximum_unavailable=0))
     spec = _authorization(root, policy, reasoning_profile=DIRECT_PROFILE, rsi_runner=runner, attempts=43 if scenario == 'spending_limit' else 200,
                           provider_limits=ProviderLimits(deepseek=10 if frontier else 35, openrouter=16 if frontier else 0),
-                          rolling_funding=wallet, deadline=None, dispatch_window_seconds=22_000)
+                          rolling_funding=wallet, deadline=None, dispatch_window_seconds=35_000 if open_cycle else 22_000)
     if scenario == 'adapt':
         other_root = tmp_path / 'other-study'
         publish_snapshot(other_root, scope.selection, v4_custody=custody)
@@ -349,9 +349,21 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
 
     def deepseek(request):
         data = json.loads(request.content)
+        if chained and request.extensions.get('timeout', {}).get('read') == 1800:
+            payload = json.loads(data['messages'][-1]['content'])['documentary_input']
+            offered = [tool['function']['name'] for tool in data.get('tools', [])]
+            if 'submit_analysis' in offered:
+                assert data['reasoning_effort'] == 'low'
+                assert offered == ['submit_analysis']
+                assert 'columns' in payload['paired_roster_summary']
+                assert payload['acquired_evidence']
+            else:
+                assert data['reasoning_effort'] == 'high'
+            assert data['thinking'] == {'type': 'enabled'}
+            assert data['max_tokens'] == 32768
         assert request.url.host == 'api.deepseek.com'
         assert request.headers['Authorization'] == 'Bearer substituted-deepseek'
-        if data.get('reasoning_effort') == 'high':
+        if data.get('reasoning_effort') in ('high', 'low'):
             assert data['model'] == 'deepseek-v4-pro' and data['thinking'] == {'type': 'enabled'}
             if scenario == 'uncertain_reason' and not uncertain:
                 uncertain.append(request)
@@ -433,6 +445,7 @@ def test_unattended_campaign(tmp_path, monkeypatch, v4_archive, scenario, runner
         return httpx.Response(200, content='\n\n'.join([*frames, 'data: [DONE]']) + '\n\n')
 
     monkeypatch.setattr(cli.httpx, 'HTTPTransport', lambda **_: httpx.MockTransport(send_provider))
+    monkeypatch.setattr(cli.httpx, 'AsyncHTTPTransport', lambda **_: httpx.MockTransport(send_provider))
     monkeypatch.setattr(rsi_live_graphs, 'execute', graph)
     command = Namespace(action='run', root=root, env_file=env_file)
     if open_cycle:
@@ -1002,7 +1015,7 @@ def _assert_open_cycle_continues(tmp_path, root, env_file, spec, custody, scope,
     replacement = source.spec.model_copy(update={
         'rsi_study': policy.model_copy(update={'live': policy.live.model_copy(update={'campaign': campaign})}),
         'attempts': seal['budget']['attempts'], 'max_usd': Decimal(seal['budget']['usd']),
-        'provider_limits': ProviderLimits.model_validate(seal['providers']), 'dispatch_window_seconds': 21_900,
+        'provider_limits': ProviderLimits.model_validate(seal['providers']), 'dispatch_window_seconds': 34_900,
     })
     # Give only Coordinator grant planning a replacement revision. Fixture native runs still
     # bind to and verify against their actual code and executable.
@@ -1030,7 +1043,7 @@ def _assert_open_cycle_continues(tmp_path, root, env_file, spec, custody, scope,
         assert not (base / 'cancel.json').exists()
     authority.authorize_study(destination, replacement, approved_digest=new.digest, approval_reference='fixture owner')
     assert read_record(base / 'cancel.json') == rsi_open_cycle.transfer_record(new)
-    second_grant = replacement_preview(replacement.model_copy(update={'dispatch_window_seconds': 21_800}))
+    second_grant = replacement_preview(replacement.model_copy(update={'dispatch_window_seconds': 34_800}))
     with pytest.raises(JournalIntegrityError, match='transferred under different authority'):
         authority.authorize_study(destination, second_grant.spec, approved_digest=second_grant.digest,
                                   approval_reference='second fixture approval')
@@ -1063,7 +1076,7 @@ def _assert_open_cycle_continues(tmp_path, root, env_file, spec, custody, scope,
         publish_snapshot(destination, scope.selection, v4_custody=custody)
         chained_profile = profile.model_copy(update={
             'source_root': previous, 'source_grant': new.digest, 'source_seal': value_digest(chain),
-            'recover_rejected_reads': False,
+            'recover_rejected_reads': False, 'handoff_only': True,
         })
         first_policy = first_spec.rsi_study
         chained_campaign = campaign.model_copy(update={'root': destination, 'open_cycle_continuation': chained_profile})
@@ -1072,9 +1085,14 @@ def _assert_open_cycle_continues(tmp_path, root, env_file, spec, custody, scope,
                 'live': first_policy.live.model_copy(update={'campaign': chained_campaign}),
             }),
             'attempts': chain['budget']['attempts'], 'max_usd': Decimal(chain['budget']['usd']),
-            'provider_limits': ProviderLimits.model_validate(chain['providers']), 'dispatch_window_seconds': 21_700,
+            'provider_limits': ProviderLimits.model_validate(chain['providers']), 'dispatch_window_seconds': 34_700,
+        })
+        replacement = type(replacement).model_validate(replacement.model_dump(mode='json') | {
+            'rsi_reasoning': {'timeout_seconds': 1800, 'analyst_effort': 'low', 'compact_analyst_handoff': True,
+                              'rolling_campaign_window': True},
         })
         new = replacement_preview(replacement)
+        assert new.route.timeout_seconds == 1800 and new.route.output_limit == source.route.output_limit
         authority.authorize_study(destination, replacement, approved_digest=new.digest, approval_reference='fixture owner')
         assert cli._dispatch(Namespace(action='verify', root=previous)) == first
         assert cli._dispatch(Namespace(action='verify', root=root)) == original
@@ -1089,3 +1107,12 @@ def _assert_open_cycle_continues(tmp_path, root, env_file, spec, custody, scope,
     assert research[prior_research:prior_research + 2] == ['submit_analysis', 'submit_proposals']
     assert 'delegate_research' not in research[prior_research:]
     assert verified['operator_recovery']['source_grant'] == immediate_source.digest
+    if chained:
+        turns = sorted((study_directory(destination) / 'turns').glob('*/request.json'))
+        assert len(turns) >= 5
+        packets = [read_record(path) for path in turns]
+        assert all(packet['route']['timeout_seconds'] == 1800 for packet in packets)
+        assert packets[0]['reasoning_effort'] == 'low'
+        assert [tool['function']['name'] for tool in packets[0]['tools']] == ['submit_analysis']
+        assert all('reasoning_effort' not in packet for packet in packets[1:])
+        assert all(path.with_name('stream-timing.json').exists() for path in turns)
