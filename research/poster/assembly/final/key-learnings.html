@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Private Client Graph · Key Learnings</title>
+<link rel="stylesheet" href="../../design-exploration/tokens.css">
+<style>
+@page { size: 793mm 98mm; margin: 0; }
+* { box-sizing: border-box; }
+html, body, h1, h2, p { margin: 0; }
+body {
+  width: 793mm;
+  height: 97.7mm;
+  background: var(--forest);
+  color: var(--paper);
+  font: 400 22pt/1.18 var(--font);
+  print-color-adjust: exact;
+}
+main { position: relative; height: 100%; padding: 6mm 12mm; border-block-start: 1mm solid var(--forest); }
+h1, h2 { color: var(--paper); font-weight: 600; }
+h1 { font-size: 44pt; line-height: 1; letter-spacing: -.035em; margin-block-end: 5mm; }
+h2 { font-size: 27pt; line-height: 1.06; letter-spacing: -.02em; margin-block-end: 1.5mm; }
+.learnings { position: absolute; inset: 23mm 12mm auto; display: grid; grid-template-columns: 1fr 1fr; gap: 1mm 14mm; }
+article { border-block-start: .35mm solid #729183; padding-block-start: 1.5mm; }
+article p { max-width: 91ch; }
+article:nth-child(n + 3) p { text-wrap: balance; }
+</style>
+</head>
+<body>
+<main data-region="Key Learnings">
+  <h1>Key Learnings</h1>
+  <div class="learnings">
+    <article>
+      <h2>Evaluation before complexity</h2>
+      <p>More agents and reasoning stages did not reliably improve outcomes. Controlled experiments revealed where architectural complexity added value and where it introduced regressions.</p>
+    </article>
+    <article>
+      <h2>Ground truth is a research problem</h2>
+      <p>Constructing realistic, independently qualified benchmarks proved challenging. This motivated a dedicated research harness, separating benchmark development from architectural improvement.</p>
+    </article>
+    <article>
+      <h2>Intelligence is not execution</h2>
+      <p>Capable models repeatedly failed through excessive reflection and difficult tool interfaces. Reliable autonomy requires persistent state, discoverable tools and protected completion opportunities.</p>
+    </article>
+    <article>
+      <h2>Autonomy needs proportionate guardrails</h2>
+      <p>Overly rigid constraints prevented feasible experiments from completing. Delegate judgement to agents and deterministic operations to code, while preserving independent scientific safeguards.</p>
+    </article>
+  </div>
+</main>
+</body>
+</html>

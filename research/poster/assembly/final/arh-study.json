@@ -1,0 +1,15 @@
+{
+  "qualified_histories": 4,
+  "formal_evidence_targets": 38,
+  "scored_histories_per_arm": 3,
+  "parent_graph_f1": 0.8450704225352113,
+  "reflector_graph_f1": 0.8823529411764706,
+  "false_positives_removed": 3,
+  "supported_edges_removed": 0,
+  "control_pruning_opportunities": 0,
+  "architecture_verdict": "inconclusive",
+  "mechanism_verdict": "inconclusive",
+  "snapshot": "888ce4ff71e6c2bb4bb3e0a3c876995d257aa72a28b367eb4be2e6e0c383b154",
+  "comparison_sha256": "b0ce51b394ed0c8e09b7290e7242db3746ba07f0ce0b7e888a6a4220425f138e",
+  "terminal_replay_sha256": "70f003b310f2c1b98ecfa2092dda3bc03f14d4f40fd4665b7ad5e25db43e1710"
+}

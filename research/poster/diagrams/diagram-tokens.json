@@ -1,0 +1,29 @@
+{
+  "poster_colors": {
+    "ink": "ink",
+    "forest": "forest",
+    "agent": "action",
+    "agent_fill": "frame",
+    "paper": "paper",
+    "paper_fill": "chalk",
+    "rule": "rule",
+    "isolation": "muted"
+  },
+  "workspace_colors": {
+    "workspace_ink": "workspace-ink",
+    "workspace_paper": "workspace-paper",
+    "workspace_band": "workspace-band",
+    "workspace_rule": "workspace-rule",
+    "workspace_action": "workspace-action"
+  },
+  "accent_colors": {
+    "control": "#355873",
+    "control_fill": "#edf2f5",
+    "retrieval": "#775509",
+    "retrieval_fill": "#f7f0dc",
+    "qualification": "#15584d",
+    "qualification_fill": "#e7f1ec"
+  },
+  "type": {"family": "Public Sans", "body": 24, "annotation": 17, "route_name": 21, "regular": 400, "emphasis": 600},
+  "geometry": {"agent_radius": 13, "system_radius": 4, "workspace_radius": 8, "rule": 1.7, "flow": 2.7, "feedback": 3.7, "marker": 4.5}
+}

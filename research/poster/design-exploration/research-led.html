@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Results-led broadside | Private Client Graph</title>
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="poster.css">
+<style>
+@page { size: 841mm 1189mm; margin: 0; }
+:root { --page-width: 841mm; --page-height: 1189mm; }
+</style>
+</head>
+<body>
+<main class="poster research-led">
+<header class="region masthead" data-region="masthead" style="--x: 26mm; --y: 24mm; --w: 789mm; --h: 114mm">
+<div class="title-block"><p class="course">FTEC5660 · Research poster</p><h1>Private Client Graph</h1><p class="subtitle">Evidence-grounded relationship extraction for private-client advisory</p><p class="byline">[Author names]  ·  [Institution]</p></div><p class="abstract">Private-client advisers need to trace family and trust relationships back to the documents that support them. PCG links proposed relationships to exact Source passages, keeping professional review explicit.</p>
+</header>
+<section class="region findings" data-region="findings" style="--x: 26mm; --y: 148mm; --w: 789mm; --h: 69mm">
+<h2>Headline findings</h2><dl><div><dt><span class="value">70.4%</span><span class="finding-label">Proof Completion</span></dt><dd>Full-context Hybrid versus 48.6% for the Hackathon Baseline.</dd></div><div><dt><span class="value">≈13%</span><span class="finding-label">Fewer reconciliation input tokens</span></dt><dd>Dense RAG and lexical–dense fusion versus full-context Hybrid.</dd></div><div><dt><span class="value">15 of 87</span><span class="finding-label">Exact U8 citation matches</span></dt><dd>Revised Dense versus 6 of 87 for Standard on one synthetic Matter.</dd></div></dl>
+</section>
+<section class="region story-region quality" data-region="story-region quality" style="--x: 26mm; --y: 231mm; --w: 406mm; --h: 228mm">
+<h2>Graph quality and documentary proof</h2>
+<p class="intro">Hybrid improved Proof Completion. The Baseline led delivered Graph F1.</p>
+<div class="figures"><figure><img src="../quantitative/collaboration/decomposition.svg" alt="Matched architecture-family chart comparing delivered Graph F1, Evidence-Adjusted F1 and Proof Completion." style="--image-height: 161mm"><figcaption>Benchmark v4. Quality means give equal weight to the two matched arms.</figcaption></figure></div>
+</section>
+<section class="region story-region operations" data-region="story-region operations" style="--x: 451mm; --y: 231mm; --w: 364mm; --h: 228mm">
+<h2>Cost and latency</h2>
+<div class="figures"><figure><img src="../quantitative/retrieval/reconciliation_savings.svg" alt="Matched reconciliation input-token savings and modelled cached and uncached provider cost." style="--image-height: 86mm"></figure><figure><img src="../quantitative/retrieval/local_and_pipeline_clock.svg" alt="Measured local retrieval time and reconstructed graph pipeline duration." style="--image-height: 97mm"></figure></div>
+<p class="closing">Reconciliation cost uses reference tariffs and retained usage. Pipeline duration is reconstructed from historical stages.</p>
+</section>
+<section class="region comparison" data-region="comparison" style="--x: 26mm; --y: 467mm; --w: 789mm; --h: 20mm">
+<h2>From human-directed evaluation to recursive self-improvement</h2><p>Both loops compare architectures on a frozen benchmark.</p>
+</section>
+<section class="region story-region method" data-region="story-region method" style="--x: 26mm; --y: 489mm; --w: 406mm; --h: 134mm">
+<h2>Human-directed evaluation-driven development</h2>
+<div class="figures"><figure><img src="../diagrams/methodology/methodology-loop.svg" alt="Human-directed evaluation-driven loop from objectives and the qualified benchmark through architecture comparison, Reflection and adversarial testing." style="--image-height: 101mm"><figcaption>Researchers use Reflection to design adversarial tests and decide which intervention to evaluate next.</figcaption></figure></div>
+</section>
+<section class="region story-region rsi" data-region="story-region rsi" style="--x: 451mm; --y: 489mm; --w: 364mm; --h: 140mm">
+<h2>Recursive Self-Improvement</h2>
+<div class="figures"><figure><img src="../diagrams/methodology/autonomous-architecture-research.svg" alt="RSI research team, isolated development and evaluation harnesses with experimental feedback." style="--image-height: 101mm"><figcaption>Agents direct the experiments within a human-defined mandate. The retained paired comparison refuted the intervention.</figcaption></figure></div>
+</section>
+<section class="region story-region proof" data-region="story-region proof" style="--x: 26mm; --y: 636mm; --w: 284mm; --h: 171mm">
+<h2>A correct edge still needs proof</h2>
+<div class="figures"><figure><img src="../diagrams/methodology/multi-source-proof.svg" alt="Verified Benchmark v4 parentage example showing no Evidence, partial proof, complete proof and the Evidence-Adjusted F1 equation." style="--image-height: 136mm"><figcaption>Benchmark v4, Condition B1. Complete proof links the two Sources.</figcaption></figure></div>
+</section>
+<section class="region story-region population" data-region="story-region population" style="--x: 329mm; --y: 636mm; --w: 247mm; --h: 171mm">
+<h2>Benchmark v4 population</h2>
+<div class="figures"><figure><img src="../diagrams/methodology/benchmark-population.svg" alt="Benchmark v4 population with independent histories, Conditions, expected relationships, proof targets, multi-Source targets, and matched arms." style="--image-height: 61mm"><figcaption>The matched arms reuse the same development Conditions. U8 is a separate challenge Matter.</figcaption></figure></div>
+</section>
+<section class="region story-region cases" data-region="story-region cases" style="--x: 595mm; --y: 636mm; --w: 220mm; --h: 171mm">
+<h2>Independent qualification</h2>
+<div class="figures"><figure><img src="../diagrams/methodology/multi-agent-case-generation.svg" alt="Benchmark v5 Case generation, blind panel, majority vote and Evidence Adjudication." style="--image-height: 132mm"></figure><figure><img src="../diagrams/methodology/multi-agent-case-generation-key.svg" alt="Key for the Benchmark v5 Case generation agent icons." style="--image-height: 132mm"></figure></div>
+</section>
+<section class="region story-region motivation" data-region="story-region motivation" style="--x: 26mm; --y: 821mm; --w: 295mm; --h: 153mm">
+<h2>From Sources to review</h2>
+<p class="intro">Advisers inspect a proposed graph beside the exact passages that support it before accepting a Matter Proposal.</p>
+<div class="figures"><figure><img src="../../../docs/artifacts/ui-consolidation/practitioner-evidence-desktop.png" alt="PCG practitioner workspace showing the synthetic Evergreen graph next to highlighted Source Evidence." style="--image-height: 94mm"><figcaption>Practitioner workspace with synthetic Evergreen Sources.</figcaption></figure></div>
+</section>
+<section class="region story-region u8" data-region="story-region u8" style="--x: 340mm; --y: 821mm; --w: 475mm; --h: 153mm">
+<h2>Live validation on the 65-Source U8 Matter</h2>
+<div class="figures"><figure><img src="../quantitative/live-u8/citation_and_elapsed.svg" alt="Observed U8 comparison of exact citation matches and time to private result for Standard and revised Dense RAG." style="--image-height: 106mm"><figcaption>Both arms recovered all six reference relationships in the revised packet. Original Dense failed before graph delivery. Practitioner review remains unmeasured.</figcaption></figure></div>
+</section>
+<section class="region story-region architecture" data-region="story-region architecture" style="--x: 26mm; --y: 988mm; --w: 240mm; --h: 170mm">
+<h2>From Hackathon Baseline to Dense RAG</h2>
+<div class="figures"><figure><img src="../diagrams/architecture/pcg-architecture.svg" alt="Unified PCG architecture showing single-pass extraction and Dense RAG with independent collection agents and Hybrid Reconciliation." style="--image-height: 68mm"><figcaption>Parallelization and Multi-Agent Collaboration support Discovery. Knowledge Retrieval adds documentary context for Reconciliation.</figcaption></figure></div>
+</section>
+<section class="region story-region authoring" data-region="story-region authoring" style="--x: 285mm; --y: 988mm; --w: 245mm; --h: 170mm">
+<h2>Autonomous Benchmark Authoring</h2>
+<div class="figures"><figure><img src="../diagrams/methodology/autonomous-benchmark-authoring.svg" alt="Goal-driven Benchmark Authoring harness, independent qualification and coverage feedback." style="--image-height: 89mm"><figcaption>Two of 16 commissioned Cases were admitted across nine development cohorts. Both admissions came from standalone runs.</figcaption></figure></div>
+</section>
+<section class="region story-region future" data-region="story-region future" style="--x: 549mm; --y: 988mm; --w: 266mm; --h: 170mm">
+<h2>Shared evaluation, separate research loops</h2>
+<p class="intro">Proposed future state. Authoring addresses gaps in evaluation coverage. RSI proposes architecture changes. Protected Evaluation compares candidates on frozen snapshots, with independent human approval for improvements.</p>
+<div class="figures"><figure><img src="../diagrams/methodology/integrated-future-state.svg" alt="Proposed cooperation between Autonomous Benchmark Authoring and RSI through protected Canonical Evaluation and independent human approval." style="--image-height: 78mm"></figure></div>
+</section>
+<footer class="region footer" data-region="footer" style="--x: 26mm; --y: 1169mm; --w: 789mm; --h: 10mm">
+<span>Design exploration · Draft copy</span><span>Results-led broadside · A0 portrait</span>
+</footer>
+</main>
+</body>
+</html>

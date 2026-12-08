@@ -1,0 +1,38 @@
+study,case_id,disposition,admitted,final_result_retained,reason,attempts,objective_status,reported_usd,reserved_usd,source
+benchmark-v5-deepseek-case-generation-live,b35358bb08d93dd50f9e2c14e5ac932c,failed,False,True,Provider HTTP 404,11,incomplete,,1.723392,benchmark-v5-deepseek-case-generation-live/v5-cases/b35358bb08d93dd50f9e2c14e5ac932c/result.json
+benchmark-v5-deepseek-case-generation-live,f64b21a2bb21dcb51207e5611f2389b2,failed,False,True,Provider HTTP 404,8,incomplete,,1.022976,benchmark-v5-deepseek-case-generation-live/v5-cases/f64b21a2bb21dcb51207e5611f2389b2/result.json
+research-coordinator-progress-study-live,1682ea141ad6417865d3160b686ed935,diagnostic_only,False,True,material documentary issue,40,incomplete,0.622967986,9.000960,research-coordinator-progress-study-live/v5-cases/1682ea141ad6417865d3160b686ed935/result.json
+research-coordinator-progress-study-live,683fcece64cccc82343a73cd7dd38a8f,failed,False,True,"Cannot accept the bundle as ready because an unresolved documentary inconsistency remains: S3 says the solicitor will correct Miles Calder’s date-of-birth discrepancy before drafting, but the executed trust deed S4 still records Miles as born 16 September 2016 while S2’s certified extract and the brief record 22 September 2016. This affects a named initial beneficiary in the executed settlement deed, so it is not ordinary ambiguity. With repairs_remaining at 0 and the authorized target limited to S3, further authorized work here cannot cure the operative deed inconsistency.",12,incomplete,0.375885664,4.841472,research-coordinator-progress-study-live/v5-cases/683fcece64cccc82343a73cd7dd38a8f/result.json
+research-coordinator-progress-study-live,afb519b1838f7dd0136b7ea29445d425,cancelled,False,True,Case execution was cancelled,42,incomplete,0.658813808,9.526272,research-coordinator-progress-study-live/v5-cases/afb519b1838f7dd0136b7ea29445d425/result.json
+research-coordinator-progress-study-live,d2f3e03f578d346bcd2fc9537d3b2ecd,failed,False,True,"Not ready for independent qualification. The latest submission still has a material chronology/provenance inconsistency in S5: the annual note says the Noah Hart clarification was in correspondence dated 22 April 2024, but the only supplied school-contact/guardianship source with that clarification is S2, dated 16 April 2024 in the participant brief. This creates an unsupported/missing intermediate document and weakens the intended contrast. Additionally, the planned Oliver-Hart parent_of edges are not expressly stated in the drafted source text with the same clarity as the answer-key intent; the texts state Amelia’s children and Oliver as Amelia’s husband, with only indirect uncle/guardian-context cues for Oliver’s parenthood. With no repairs remaining/available, further authorized work in this pass would not make the bundle ready.",12,incomplete,0.592570858,4.841472,research-coordinator-progress-study-live/v5-cases/d2f3e03f578d346bcd2fc9537d3b2ecd/result.json
+v5-feasibility-2026-12-03,7feb4afaca9e5198a6739afc47275458,failed,False,True,"1 validation error for Review
+  Value error, A reviewer may give only one position on each canonical proposition. [type=value_error, input_value={'relationships': [{'sour... noted as an anomaly.']}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.13/v/value_error",10,,0.02455723,0.798720,v5-feasibility-2026-12-03/v5-cases/7feb4afaca9e5198a6739afc47275458/result.json
+v5-feasibility-2026-12-03,e443ddbdb4119d7913862495b8654520,failed,False,True,"5 validation errors for DocumentaryText
+title
+  Field required [type=missing, input_value={'type': 'json_object', '...red': ['title', 'text']}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.13/v/missing
+text
+  Field required [type=missing, input_value={'type': 'json_object', '...red': ['title', 'text']}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.13/v/missing
+type
+  Extra inputs are not permitted [type=extra_forbidden, input_value='json_object', input_type=str]
+    For further information visit https://errors.pydantic.dev/2.13/v/extra_forbidden
+properties
+  Extra inputs are not permitted [type=extra_forbidden, input_value={'title': {'title': 'Phon...ppear in this ledger.""}}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.13/v/extra_forbidden
+required
+  Extra inputs are not permitted [type=extra_forbidden, input_value=['title', 'text'], input_type=list]
+    For further information visit https://errors.pydantic.dev/2.13/v/extra_forbidden",5,,0.00056070,0.399360,v5-feasibility-2026-12-03/v5-cases/e443ddbdb4119d7913862495b8654520/result.json
+v5-feasibility-retest-2026-12-03,20732a1fec2909283d1edbd5424d811f,failed,False,True,"1 validation error for Review
+  Value error, A reviewer may give only one position on each canonical proposition. [type=value_error, input_value={'relationships': [{'sour...], 'contradictions': []}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.13/v/value_error",11,,0.019572978,0.955392,v5-feasibility-retest-2026-12-03/v5-cases/20732a1fec2909283d1edbd5424d811f/result.json
+v5-feasibility-retest-2026-12-03,42cc00556377ff6ed6511638c11ff3a4,failed,False,True,"1 validation error for Review
+  Value error, A reviewer may give only one position on each canonical proposition. [type=value_error, input_value={'relationships': [{'sour...], 'contradictions': []}, input_type=dict]
+    For further information visit https://errors.pydantic.dev/2.13/v/value_error",11,,0.029851926,0.955392,v5-feasibility-retest-2026-12-03/v5-cases/42cc00556377ff6ed6511638c11ff3a4/result.json
+v5-tool-execution-feasibility-2026-12-03,9f2b6f70ebc757176aa1ddffdf63abdb,admitted,True,True,qualified under the frozen admission policy,15,,0.021709154,1.259520,v5-tool-execution-feasibility-2026-12-03/v5-cases/9f2b6f70ebc757176aa1ddffdf63abdb/result.json
+v5-tool-execution-feasibility-2026-12-03,de4f47f158bde93e53aad12089bd5492,failed,False,True,"Individual task turn, action, or token budget exhausted",19,,0.05357779,1.840128,v5-tool-execution-feasibility-2026-12-03/v5-cases/de4f47f158bde93e53aad12089bd5492/result.json
+v5-designer-coverage-feasibility-2026-12-03,5b45807564c23e69eaeeefc7f36ca1ca,diagnostic_only,False,True,"Individual task turn, action, or token budget exhausted",18,,0.074552306,1.729536,v5-designer-coverage-feasibility-2026-12-03/v5-cases/5b45807564c23e69eaeeefc7f36ca1ca/result.json
+v5-designer-coverage-feasibility-2026-12-03,9ed2ab1e4a8d6a388628bd95ac3195d2,failed,False,True,"Individual task turn, action, or token budget exhausted",5,,0.00177552,0.399360,v5-designer-coverage-feasibility-2026-12-03/v5-cases/9ed2ab1e4a8d6a388628bd95ac3195d2/result.json
+v5-objective-driven-proposal,8bcde1093312a38db9f99feabf9d985b,failed,False,True,"The pending draft fails structural validation due to an error in the 'received' field. The initial fragment did not load, and the artifact cannot be brought into a valid form within the remaining action. I am unable to complete the task as authorized.",5,incomplete,0.00210978,0.399360,v5-objective-driven-proposal/v5-cases/8bcde1093312a38db9f99feabf9d985b/result.json
+v5-exploratory-completion-cost-proposal,64c1954f71451a930240f22448e64e90,admitted,True,True,qualified under the frozen admission policy,21,incomplete,0.079870038,2.291712,v5-exploratory-completion-cost-proposal/v5-cases/64c1954f71451a930240f22448e64e90/result.json

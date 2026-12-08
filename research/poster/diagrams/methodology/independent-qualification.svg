@@ -1,0 +1,128 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 110 640 688" width="640" height="688" role="img" aria-labelledby="figure-title figure-description">
+  <title id="figure-title">Independent qualification</title>
+  <desc id="figure-description">The v3 method inherited by v4. Square agent icons show the flow for one Condition. Their roles are explained in the key. Two blind readers work independently before one Adjudicator, an Adversarial Auditor and human owner admission.</desc>
+  <rect y="110" width="640" height="688" fill="#ffffff" />
+  <defs>
+    <marker id="flow-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#465b70" />
+    </marker>
+    <marker id="benchmark-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#295b98" />
+    </marker>
+    <marker id="architecture-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#5f4788" />
+    </marker>
+    <marker id="evidence-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#0c5f59" />
+    </marker>
+  </defs>
+  <g id="per-condition-handoffs">
+    <path d="M167 189 V208" fill="none" stroke="#465b70" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#flow-arrow)" />
+    <path d="M167 266 V285" fill="none" stroke="#465b70" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#flow-arrow)" />
+    <path d="M167 343 V363" fill="none" stroke="#465b70" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#flow-arrow)" />
+    <path d="M167 569 V588" fill="none" stroke="#465b70" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#flow-arrow)" />
+    <path d="M167 646 V666" fill="none" stroke="#465b70" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#flow-arrow)" />
+    <path d="M167 702 V725" fill="none" stroke="#465b70" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#flow-arrow)" />
+  </g>
+  <g id="historical-construction">
+    <g aria-label="Matter Designer">
+      <rect x="138.0" y="131" width="58" height="58" rx="8" fill="#eff5fc" />
+      <path d="M9 2 H15 V8 H9 Z M2 16 H8 V22 H2 Z M16 16 H22 V22 H16 Z M12 8 V12 M5 16 V12 H19 V16" transform="translate(155 148.0)" stroke="#295b98" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <g aria-label="Source Authors">
+      <rect x="138.0" y="208" width="58" height="58" rx="8" fill="#eff5fc" />
+      <path d="M5 2 H15 L20 7 V22 H5 Z M15 2 V7 H20 M8 12 H17 M8 16 H17" transform="translate(155 225.0)" stroke="#295b98" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <g aria-label="Realism Reviewer">
+      <rect x="138.0" y="285" width="58" height="58" rx="8" fill="#f4f0f9" />
+      <path d="M2 12 Q12 1 22 12 Q12 23 2 12 Z M15 12 A3 3 0 1 1 9 12 A3 3 0 1 1 15 12" transform="translate(155 302.0)" stroke="#5f4788" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <rect x="49" y="363" width="236" height="36" rx="9" fill="#eff5fc" />
+    <text x="167" y="387.0" font-family="Arial, Liberation Sans, sans-serif" font-size="19" font-weight="700" fill="#295b98" text-anchor="middle">Locked Sources</text>
+  </g>
+  <g id="two-blind-readers">
+    <path d="M167 399 V415 M107 415 H227" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M107 491 H227" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M167 491 V511" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#architecture-arrow)" />
+    <path d="M107 415 V429" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#architecture-arrow)" />
+    <path d="M107 479 V491" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <g aria-label="Blind Reviewers 1">
+      <rect x="82.0" y="429" width="50" height="50" rx="8" fill="#f4f0f9" />
+      <path d="M16 7 A4 4 0 1 1 8 7 A4 4 0 1 1 16 7 M4 22 V20 A8 8 0 0 1 20 20 V22" transform="translate(95 440.0)" stroke="#5f4788" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+      <circle cx="122.0" cy="470" r="9" fill="#ffffff" />
+      <text x="122.0" y="474" font-family="Arial, Liberation Sans, sans-serif" font-size="11" font-weight="700" fill="#5f4788" text-anchor="middle">1</text>
+    </g>
+    <path d="M227 415 V429" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#architecture-arrow)" />
+    <path d="M227 479 V491" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <g aria-label="Blind Reviewers 2">
+      <rect x="202.0" y="429" width="50" height="50" rx="8" fill="#f4f0f9" />
+      <path d="M16 7 A4 4 0 1 1 8 7 A4 4 0 1 1 16 7 M4 22 V20 A8 8 0 0 1 20 20 V22" transform="translate(215 440.0)" stroke="#5f4788" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+      <circle cx="242.0" cy="470" r="9" fill="#ffffff" />
+      <text x="242.0" y="474" font-family="Arial, Liberation Sans, sans-serif" font-size="11" font-weight="700" fill="#5f4788" text-anchor="middle">2</text>
+    </g>
+  </g>
+  <g id="historical-reconciliation">
+    <g aria-label="Adjudicator">
+      <rect x="138.0" y="511" width="58" height="58" rx="8" fill="#f4f0f9" />
+      <path d="M12 3 V21 M7 21 H17 M4 7 H20 M6 7 L2 15 H10 Z M18 7 L14 15 H22 Z" transform="translate(155 528.0)" stroke="#5f4788" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <g aria-label="Adversarial Auditor">
+      <rect x="138.0" y="588" width="58" height="58" rx="8" fill="#f4f0f9" />
+      <path d="M12 2 L21 6 V12 Q21 18 12 22 Q3 18 3 12 V6 Z M8 12 L11 15 L16 9" transform="translate(155 605.0)" stroke="#5f4788" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <rect x="49" y="666" width="236" height="36" rx="9" fill="#f4f6f9" />
+    <text x="167" y="690.0" font-family="Arial, Liberation Sans, sans-serif" font-size="19" font-weight="700" fill="#182638" text-anchor="middle">Owner admission</text>
+    <rect x="49" y="725" width="236" height="42" rx="9" fill="#edf7f3" />
+    <text x="167" y="752.0" font-family="Arial, Liberation Sans, sans-serif" font-size="19" font-weight="700" fill="#0c5f59" text-anchor="middle">Qualified reference</text>
+  </g>
+  <g id="agent-key">
+    <line x1="332" y1="126" x2="332" y2="769" stroke="#c7d3df" stroke-width="1.5" />
+    <text x="358" y="153" font-family="Arial, Liberation Sans, sans-serif" font-size="23" font-weight="700" fill="#182638" text-anchor="start">Agent key</text>
+    <g aria-label="Matter Designer">
+      <rect x="359.0" y="172" width="36" height="36" rx="8" fill="#eff5fc" />
+      <path d="M9 2 H15 V8 H9 Z M2 16 H8 V22 H2 Z M16 16 H22 V22 H16 Z M12 8 V12 M5 16 V12 H19 V16" transform="translate(365 178.0)" stroke="#295b98" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <text x="405" y="189" font-family="Arial, Liberation Sans, sans-serif" font-size="18.5" font-weight="700" fill="#182638" text-anchor="start">Matter Designer</text>
+    <text x="405" y="211" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Plans the documentary history</text>
+    <text x="405" y="230" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">and Source briefs.</text>
+    <g aria-label="Source Authors">
+      <rect x="359.0" y="246" width="36" height="36" rx="8" fill="#eff5fc" />
+      <path d="M5 2 H15 L20 7 V22 H5 Z M15 2 V7 H20 M8 12 H17 M8 16 H17" transform="translate(365 252.0)" stroke="#295b98" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <text x="405" y="263" font-family="Arial, Liberation Sans, sans-serif" font-size="18.5" font-weight="700" fill="#182638" text-anchor="start">Source Authors</text>
+    <text x="405" y="285" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Write participant-specific</text>
+    <text x="405" y="304" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">documents.</text>
+    <g aria-label="Realism Reviewer">
+      <rect x="359.0" y="320" width="36" height="36" rx="8" fill="#f4f0f9" />
+      <path d="M2 12 Q12 1 22 12 Q12 23 2 12 Z M15 12 A3 3 0 1 1 9 12 A3 3 0 1 1 15 12" transform="translate(365 326.0)" stroke="#5f4788" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <text x="405" y="337" font-family="Arial, Liberation Sans, sans-serif" font-size="18.5" font-weight="700" fill="#182638" text-anchor="start">Realism Reviewer</text>
+    <text x="405" y="359" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Checks plausibility before</text>
+    <text x="405" y="378" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">the Source freeze.</text>
+    <g aria-label="Blind Reviewers">
+      <rect x="359.0" y="394" width="36" height="36" rx="8" fill="#f4f0f9" />
+      <path d="M16 7 A4 4 0 1 1 8 7 A4 4 0 1 1 16 7 M4 22 V20 A8 8 0 0 1 20 20 V22" transform="translate(365 400.0)" stroke="#5f4788" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <text x="405" y="411" font-family="Arial, Liberation Sans, sans-serif" font-size="18.5" font-weight="700" fill="#182638" text-anchor="start">Blind Reviewers</text>
+    <text x="405" y="433" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Read the same Sources with</text>
+    <text x="405" y="452" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">the intended answers withheld.</text>
+    <g aria-label="Adjudicator">
+      <rect x="359.0" y="468" width="36" height="36" rx="8" fill="#f4f0f9" />
+      <path d="M12 3 V21 M7 21 H17 M4 7 H20 M6 7 L2 15 H10 Z M18 7 L14 15 H22 Z" transform="translate(365 474.0)" stroke="#5f4788" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <text x="405" y="485" font-family="Arial, Liberation Sans, sans-serif" font-size="18.5" font-weight="700" fill="#182638" text-anchor="start">Adjudicator</text>
+    <text x="405" y="507" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Reconciles both readings</text>
+    <text x="405" y="526" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">against the Sources.</text>
+    <g aria-label="Adversarial Auditor">
+      <rect x="359.0" y="542" width="36" height="36" rx="8" fill="#f4f0f9" />
+      <path d="M12 2 L21 6 V12 Q21 18 12 22 Q3 18 3 12 V6 Z M8 12 L11 15 L16 9" transform="translate(365 548.0)" stroke="#5f4788" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <text x="405" y="559" font-family="Arial, Liberation Sans, sans-serif" font-size="18.5" font-weight="700" fill="#182638" text-anchor="start">Adversarial Auditor</text>
+    <text x="405" y="581" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Checks proof routes and</text>
+    <text x="405" y="600" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">documentary controls.</text>
+    <line x1="358" y1="622" x2="612" y2="622" stroke="#c7d3df" stroke-width="1.5" />
+    <text x="358" y="646" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">Two blind readings per Condition.</text>
+    <text x="358" y="668" font-family="Arial, Liberation Sans, sans-serif" font-size="16" font-weight="400" fill="#465b70" text-anchor="start">The owner admits the audited key.</text>
+  </g>
+</svg>

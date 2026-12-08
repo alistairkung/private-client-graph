@@ -1,0 +1,51 @@
+{
+  "page_mm": [841, 1189],
+  "content_width_mm": 793,
+  "left_margin_mm": 24,
+  "first_top_mm": 18,
+  "last_bottom_mm": 1183,
+  "modules": [
+    {
+      "name": "Masthead",
+      "proof": "masthead.pdf",
+      "height_mm": 95,
+      "gap_after_mm": 8,
+      "check_text": "Alistair Chi Chuen Kung"
+    },
+    {
+      "name": "I · Build",
+      "asset": "sections/build/previews/section-i-build.pdf",
+      "height_mm": 305,
+      "gap_after_mm": 7,
+      "check_text": "The challenge of client continuity"
+    },
+    {
+      "name": "II.A · Methodology",
+      "asset": "sections/evaluate-methodology/previews/section-ii-a-evaluation-methodology.pdf",
+      "height_mm": 239,
+      "gap_after_mm": 4,
+      "check_text": "Expand benchmark coverage"
+    },
+    {
+      "name": "II.B · Results",
+      "asset": "sections/evaluate-results/previews/section-ii-b-experimental-results.pdf",
+      "height_mm": 260,
+      "gap_after_mm": 3,
+      "check_text": "Documentary quality across Benchmark v4"
+    },
+    {
+      "name": "II.C · Benchmark authoring",
+      "proof": "section-ii-c.pdf",
+      "height_mm": 45,
+      "gap_after_mm": 7,
+      "check_text": "Towards autonomous benchmark construction"
+    },
+    {
+      "name": "III · Automate",
+      "proof": "section.pdf",
+      "height_mm": 192,
+      "gap_after_mm": 0,
+      "check_text": "One protected evaluator."
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+@page { size: 793mm 192mm; margin: 0; }
+* { box-sizing: border-box; }
+html, body, h1, h2, h3, p, figure { margin: 0; }
+body {
+  width: 793mm;
+  height: 191.7mm;
+  color: var(--ink);
+  background: var(--paper);
+  font: 400 20pt/1.15 var(--font);
+  print-color-adjust: exact;
+}
+h1, h2, h3 { color: var(--forest); font-weight: 600; line-height: 1.05; }
+img { display: block; width: 100%; height: auto; }
+
+.sheet {
+  height: 100%;
+  display: grid;
+  grid-template-rows: 23mm 108mm minmax(0, 1fr);
+  gap: 3mm;
+}
+.act {
+  border-block-start: .8mm solid var(--action);
+  padding-block-start: 1.25mm;
+  display: flex;
+  align-items: baseline;
+  gap: 11mm;
+}
+.act h1 { font-size: 54pt; line-height: 1; letter-spacing: -.035em; }
+.act h1 span { font-size: 46pt; color: var(--action); margin-inline-end: 5mm; }
+.act h2 { font-size: 34pt; letter-spacing: -.025em; }
+.act p { font-size: 23pt; color: var(--muted); }
+
+.research {
+  display: grid;
+  grid-template-columns: 436mm minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 14mm;
+  align-items: start;
+}
+.architecture { display: grid; gap: 1.8mm; }
+.architecture-heading { display: flex; align-items: baseline; gap: 4mm; }
+.architecture-heading h2 { flex: none; font-size: 28pt; letter-spacing: -.025em; }
+.successor { color: var(--muted); font-size: 18pt; }
+.successor strong { color: var(--forest); }
+.architecture img { height: 79mm; object-fit: contain; }
+.results { height: 100%; padding: .7mm 0 0; }
+.results h2 { font-size: 29pt; letter-spacing: -.024em; }
+.results-heading { display: flex; align-items: baseline; gap: 5mm; }
+.scope { font-size: 18pt; color: var(--muted); }
+.baseline { margin-top: .5mm; color: var(--muted); font-size: 19pt; }
+.baseline strong { margin-inline-start: 1mm; color: var(--forest); font-size: 23pt; }
+.outcome-strip, .paired-trials {
+  display: grid;
+  gap: 6mm;
+}
+.outcome-strip {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  margin-block: 3mm;
+}
+.paired-trials { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.outcome-strip h3 { font-size: 19pt; margin-block: 2mm .8mm; }
+.trial h3 { text-wrap: balance; }
+.outcome-strip p { color: var(--muted); font-size: 17.5pt; }
+.outcome-strip h3 ~ p + p { margin-block-start: 1mm; }
+.outcome-strip .result-number {
+  color: var(--forest);
+  font-size: 36pt;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -.025em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.outcome-strip .trial-cost { color: var(--action); font-size: 27pt; font-weight: 600; line-height: 1.08; }
+.feasibility { border-inline-start: .35mm solid var(--rule); padding-inline-start: 5mm; }
+.feasibility h3 { margin-block-start: 2mm; }
+.adaptation { color: var(--muted); font-size: 17.5pt; text-wrap: pretty; }
+.status { margin-block-start: 1mm; color: var(--muted); font-size: 18pt; }
+.status strong { color: var(--forest); }
+.cost-scope { margin-block-start: .5mm; color: var(--muted); font-size: 15pt; line-height: 1.12; }
+
+.future {
+  background: var(--forest);
+  color: var(--paper);
+  padding: 3mm 13mm 1mm;
+  position: relative;
+}
+.future img {
+  position: absolute;
+  inset-inline: 56.5mm;
+  bottom: 4mm;
+  width: calc(100% - 113mm);
+}
+.future header { display: flex; align-items: baseline; gap: 9mm; }
+.future h2 { color: var(--paper); font-size: 28pt; letter-spacing: -.02em; }
+.future p { font-size: 18pt; }
+.future .proposal { color: var(--soft-chalk); font-size: 17pt; font-weight: 600; }

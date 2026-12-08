@@ -1,0 +1,3 @@
+# Integrated future state
+
+In the proposed integration, a human-defined mandate governs two complementary research loops. Autonomous Benchmark Authoring uses coverage gaps to expand versioned benchmark portfolios with independently qualified Cases between rounds. Recursive Self-Improvement (RSI) uses experimental feedback to propose candidate architectures. Protected Canonical Evaluation measures quality, cost and latency for incumbent and candidate on the same frozen benchmark snapshot. Canonical scoring and admission criteria remain under independent governance. A candidate becomes the next incumbent only after independent promotion checks and human approval. The figure depicts an intended integration that remains to be tested.

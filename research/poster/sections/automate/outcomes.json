@@ -1,0 +1,69 @@
+{
+  "authoring": {
+    "cohorts": 9,
+    "milestones": [
+      16,
+      9,
+      9,
+      2
+    ],
+    "admitted_formal_targets": [
+      0,
+      17
+    ]
+  },
+  "rsi": {
+    "conditions": 34,
+    "incumbent_evidence_adjusted_f1": 0.8643234383536696,
+    "incumbent_graph_f1": 0.9292035398230089,
+    "incumbent_available_graphs": 31,
+    "blocked": 3,
+    "r2": {
+      "deltas": {
+        "evidence_adjusted_f1": -0.05094262307862796,
+        "graph_f1": -0.0495739101933792,
+        "proof_completion": -0.028169014084507005
+      },
+      "evidence_adjusted_f1_bounds": {
+        "lower": -0.05094262307862796,
+        "upper": -0.05094262307862796
+      },
+      "candidate_evidence_adjusted_f1": 0.8133808152750417,
+      "available_graphs": 31,
+      "hypothesis_disposition": "refuted",
+      "failed_guardrails": [
+        "evidence"
+      ]
+    },
+    "r4": {
+      "deltas": {
+        "evidence_adjusted_f1": -0.020445743553049622,
+        "graph_f1": -0.019332295187815762,
+        "proof_completion": -0.04225352112676051
+      },
+      "evidence_adjusted_f1_bounds": {
+        "lower": -0.020445743553049622,
+        "upper": -0.020445743553049622
+      },
+      "candidate_evidence_adjusted_f1": 0.84387769480062,
+      "available_graphs": 32,
+      "hypothesis_disposition": "inconclusive",
+      "failed_guardrails": [
+        "aggregate_false_positive_ceiling",
+        "focal_delivery",
+        "focal_missing_edges",
+        "new_unavailable",
+        "substantive_delivery",
+        "true_positive_removals"
+      ],
+      "primary_metric_verdict": "disconfirms"
+    },
+    "promotions": 0,
+    "replays": {
+      "rsi-research-progress-continuation/e03f60321f3366c1393325cfba9a5fa07c4fff08/live-study-replay-confirmation.json": "3b00cc2a7e11147e788ac5a017a03e101f68a00fdda383a14ce8dd1d36d457ca",
+      "rsi-coding-recovery/581d25c7d8dede1447701c9b39580d342235f68f/live-study-replay-confirmation.json": "a6b45134a9ab9bb3f203d5241e12ce051d62bcf240db19196eb1bdc213b01321",
+      "rsi-confirmed-follow-on/recovery-120m/5060dd7de9f115245dbc57bf99522469e6d562d0/live-study-verified.json": "709e1622e53c6b01b28a669bc520d3320d72e9f858598e58668caa1c581cdb32"
+    }
+  },
+  "custody_digest": "71f4d6b198aac7a79c47cc51cc5c44754170aa0b5f10d057542c78f3a5e0f2ed"
+}

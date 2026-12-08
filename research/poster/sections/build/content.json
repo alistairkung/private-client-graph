@@ -1,0 +1,55 @@
+{
+  "page_mm": [793, 305],
+  "title": "Build",
+  "subtitle": "An agentic FinTech application",
+  "context": [
+    {
+      "heading": "The challenge of client continuity",
+      "text": "Private-client lawyers frequently cover colleagues’ client meetings, requiring them to reconstruct unfamiliar family and trust relationships from extensive documentary records. Clients expect a seamless handover, and appearing underprepared can undermine confidence in the entire advisory team."
+    },
+    {
+      "heading": "From documents to understanding",
+      "text": "Private Client Graph (PCG) uses agentic AI to transform fragmented Matter files into an interactive graph of family and trust relationships, helping lawyers quickly establish client context before a meeting."
+    },
+    {
+      "heading": "Trust through Evidence",
+      "text": "Rather than relying on an unsupported AI summary, practitioners can trace proposed relationships to exact documentary passages, verify their accuracy and retain professional judgement over the resulting graph."
+    }
+  ],
+  "practitioner_insight": {
+    "label": "Practitioner insight:",
+    "text": "Clients expect continuity when another lawyer steps in. Missing context can undermine confidence in the team, even when the underlying work has been completed.",
+    "attribution": "— Project planning interview with a private-client lawyer"
+  },
+  "screenshot": {
+    "path": "../../../../docs/artifacts/ui-consolidation/practitioner-evidence-desktop.png",
+    "source_px": [1512, 982],
+    "title": "Evergreen Family Trust",
+    "scope": "Synthetic Current Matter",
+    "relationship": "Alice Chen is Bob Chen’s parent",
+    "caption": "Exact Evidence from Attendance Note – Meeting with Alice Chen",
+    "graph": {
+      "box_px": [184, 274, 898, 753],
+      "alt": "Five-entity family and trust graph with the Parent of relationship from Alice Chen to Bob Chen selected."
+    },
+    "evidence": {
+      "box_px": [961, 364, 1480, 446],
+      "alt": "Highlighted passage: Alice Chen confirmed that Alice Chen and David Chen are the parents of Bob Chen."
+    }
+  },
+  "workflow": {
+    "heading": "Practitioner workflow",
+    "steps": [
+      {"label": "Gather Sources", "detail": "PDF intake · Workspace pilot", "icon": "sources"},
+      {"label": "Generate graph", "detail": "Create a Matter Proposal", "icon": "graph"},
+      {"label": "Inspect Evidence", "detail": "Read exact Source passages", "icon": "evidence"},
+      {"label": "Review and confirm", "detail": "Human in the Loop", "icon": "review"}
+    ]
+  },
+  "architecture": {
+    "title": "From Hackathon Baseline to Dense RAG",
+    "path": "../../diagrams/architecture/pilots/editorial-lanes.svg",
+    "alt": "From single-pass extraction to parallel relationship and Evidence collection, dense retrieval and hybrid reconciliation, followed by graph validation and practitioner review.",
+    "caption": "Standard intake uses single-pass analysis by default. Dense RAG was evaluated in an opt-in synthetic pilot."
+  }
+}

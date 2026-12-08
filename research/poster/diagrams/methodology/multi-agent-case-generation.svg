@@ -1,0 +1,93 @@
+<?xml version='1.0' encoding='utf-8'?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 115 334 522" width="334" height="522" role="img" aria-labelledby="figure-title figure-description">
+  <title id="figure-title">Multi-agent Case generation</title>
+  <desc id="figure-description">The Benchmark v5 five-seat development profile. Square agent icons show the roles explained in the key. A vote filters the five blind reviewers’ propositions before an independent Evidence Adjudicator verifies support and proof routes for the qualified ground truth.</desc>
+  <defs>
+    <marker id="flow-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#465b70" />
+    </marker>
+    <marker id="benchmark-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#295b98" />
+    </marker>
+    <marker id="architecture-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#5f4788" />
+    </marker>
+    <marker id="evidence-arrow" viewBox="0 0 10 10" markerWidth="6" markerHeight="6" refX="9" refY="5" orient="auto">
+      <path d="M0 0 L10 5 L0 10 Z" fill="#0c5f59" />
+    </marker>
+  </defs>
+  <g id="v5-case-handoffs">
+    <path d="M167 189 V207" fill="none" stroke="#465b70" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#flow-arrow)" />
+    <path d="M167 265 V283" fill="none" stroke="#465b70" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#flow-arrow)" />
+    <path d="M167 475 V493" fill="none" stroke="#465b70" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#flow-arrow)" />
+    <path d="M167 551 V569" fill="none" stroke="#465b70" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#flow-arrow)" />
+  </g>
+  <g id="v5-construction">
+    <g aria-label="Matter Designer">
+      <rect x="138.0" y="131" width="58" height="58" rx="8" fill="#eff5fc" />
+      <path d="M9 2 H15 V8 H9 Z M2 16 H8 V22 H2 Z M16 16 H22 V22 H16 Z M12 8 V12 M5 16 V12 H19 V16" transform="translate(155 148.0)" stroke="#295b98" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <g aria-label="Source Authors">
+      <rect x="138.0" y="207" width="58" height="58" rx="8" fill="#eff5fc" />
+      <path d="M5 2 H15 L20 7 V22 H5 Z M15 2 V7 H20 M8 12 H17 M8 16 H17" transform="translate(155 224.0)" stroke="#295b98" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <rect x="49" y="283" width="236" height="36" rx="9" fill="#eff5fc" />
+    <text x="167" y="307.0" font-family="Arial, Liberation Sans, sans-serif" font-size="19" font-weight="700" fill="#295b98" text-anchor="middle">Frozen Sources</text>
+  </g>
+  <g id="five-blind-reviewers">
+    <path d="M167 319 V335 M47 335 H287" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M47 409 H287" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <path d="M167 409 V419" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#architecture-arrow)" />
+    <path d="M47 335 V349" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#architecture-arrow)" />
+    <path d="M47 397 V409" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <g aria-label="Blind Reviewers 1">
+      <rect x="23.0" y="349" width="48" height="48" rx="8" fill="#f4f0f9" />
+      <path d="M16 7 A4 4 0 1 1 8 7 A4 4 0 1 1 16 7 M4 22 V20 A8 8 0 0 1 20 20 V22" transform="translate(35 359.0)" stroke="#5f4788" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+      <circle cx="61.0" cy="388" r="9" fill="#ffffff" />
+      <text x="61.0" y="392" font-family="Arial, Liberation Sans, sans-serif" font-size="11" font-weight="700" fill="#5f4788" text-anchor="middle">1</text>
+    </g>
+    <path d="M107 335 V349" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#architecture-arrow)" />
+    <path d="M107 397 V409" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <g aria-label="Blind Reviewers 2">
+      <rect x="83.0" y="349" width="48" height="48" rx="8" fill="#f4f0f9" />
+      <path d="M16 7 A4 4 0 1 1 8 7 A4 4 0 1 1 16 7 M4 22 V20 A8 8 0 0 1 20 20 V22" transform="translate(95 359.0)" stroke="#5f4788" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+      <circle cx="121.0" cy="388" r="9" fill="#ffffff" />
+      <text x="121.0" y="392" font-family="Arial, Liberation Sans, sans-serif" font-size="11" font-weight="700" fill="#5f4788" text-anchor="middle">2</text>
+    </g>
+    <path d="M167 335 V349" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#architecture-arrow)" />
+    <path d="M167 397 V409" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <g aria-label="Blind Reviewers 3">
+      <rect x="143.0" y="349" width="48" height="48" rx="8" fill="#f4f0f9" />
+      <path d="M16 7 A4 4 0 1 1 8 7 A4 4 0 1 1 16 7 M4 22 V20 A8 8 0 0 1 20 20 V22" transform="translate(155 359.0)" stroke="#5f4788" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+      <circle cx="181.0" cy="388" r="9" fill="#ffffff" />
+      <text x="181.0" y="392" font-family="Arial, Liberation Sans, sans-serif" font-size="11" font-weight="700" fill="#5f4788" text-anchor="middle">3</text>
+    </g>
+    <path d="M227 335 V349" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#architecture-arrow)" />
+    <path d="M227 397 V409" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <g aria-label="Blind Reviewers 4">
+      <rect x="203.0" y="349" width="48" height="48" rx="8" fill="#f4f0f9" />
+      <path d="M16 7 A4 4 0 1 1 8 7 A4 4 0 1 1 16 7 M4 22 V20 A8 8 0 0 1 20 20 V22" transform="translate(215 359.0)" stroke="#5f4788" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+      <circle cx="241.0" cy="388" r="9" fill="#ffffff" />
+      <text x="241.0" y="392" font-family="Arial, Liberation Sans, sans-serif" font-size="11" font-weight="700" fill="#5f4788" text-anchor="middle">4</text>
+    </g>
+    <path d="M287 335 V349" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#architecture-arrow)" />
+    <path d="M287 397 V409" fill="none" stroke="#5f4788" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+    <g aria-label="Blind Reviewers 5">
+      <rect x="263.0" y="349" width="48" height="48" rx="8" fill="#f4f0f9" />
+      <path d="M16 7 A4 4 0 1 1 8 7 A4 4 0 1 1 16 7 M4 22 V20 A8 8 0 0 1 20 20 V22" transform="translate(275 359.0)" stroke="#5f4788" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+      <circle cx="301.0" cy="388" r="9" fill="#ffffff" />
+      <text x="301.0" y="392" font-family="Arial, Liberation Sans, sans-serif" font-size="11" font-weight="700" fill="#5f4788" text-anchor="middle">5</text>
+    </g>
+    <rect x="49" y="419" width="236" height="56" rx="9" fill="#f4f6f9" />
+    <text x="167" y="441" font-family="Arial, Liberation Sans, sans-serif" font-size="19" font-weight="700" fill="#182638" text-anchor="middle">Majority vote</text>
+    <text x="167" y="463" font-family="Arial, Liberation Sans, sans-serif" font-size="15.5" font-weight="400" fill="#465b70" text-anchor="middle">At least 3 of 5 affirmative votes</text>
+  </g>
+  <g id="v5-evidence-and-admission">
+    <g aria-label="Evidence Adjudicator">
+      <rect x="138.0" y="493" width="58" height="58" rx="8" fill="#f4f0f9" />
+      <path d="M12 3 V21 M7 21 H17 M4 7 H20 M6 7 L2 15 H10 Z M18 7 L14 15 H22 Z" transform="translate(155 510.0)" stroke="#5f4788" stroke-width="1.7" fill="none" stroke-linejoin="round" stroke-linecap="round" />
+    </g>
+    <rect x="49" y="569" width="236" height="42" rx="9" fill="#edf7f3" />
+    <text x="167" y="596.0" font-family="Arial, Liberation Sans, sans-serif" font-size="19" font-weight="700" fill="#0c5f59" text-anchor="middle">Qualified ground truth</text>
+  </g>
+</svg>

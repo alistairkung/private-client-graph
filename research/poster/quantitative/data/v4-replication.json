@@ -1,0 +1,361 @@
+{
+  "archival_runtime": {
+    "parallel-discovery-reflector-evidence-completeness": 381.98341112723574,
+    "parallel-discovery-reflector-evidence-recovery": 308.6331449402496
+  },
+  "canonical_projection_sha256": "4511abb88334179dc58dd53cb28231628ba795647e52111ba2804293cae878c8",
+  "designs": [
+    {
+      "arms": [
+        "2170fd02be984c30b12a4e623c094cd8",
+        "eeb0039be0c2448db45b8a4e96f65102"
+      ],
+      "cache_aware_cost": {
+        "lower": 0.157415307,
+        "upper": 0.157415307
+      },
+      "design_id": "hybrid-reconciliation",
+      "family": "Parallelization & Multi-Agent Collaboration",
+      "label": "Hybrid Reconciliation",
+      "published": 54,
+      "qualified_conditions": 68,
+      "reconstructed_seconds": 292.65091739874333,
+      "run_observations": [
+        {
+          "cache_aware_cost": {
+            "lower": 0.173516112,
+            "upper": 0.173516112
+          },
+          "graph_manifest_sha256": "005766aca8e1a2b4d1d7f05c3265f35c1ccd7e0166c1b610bf59872bb766ed06",
+          "published": 28,
+          "qualified_conditions": 34,
+          "reconstructed_seconds": 292.30197192169726,
+          "run_id": "2170fd02be984c30b12a4e623c094cd8",
+          "score_report_sha256": "1888f4132767eb33091617d4465d5d6b196195cd6f2d142ffa6c774de854dcff",
+          "scores": {
+            "evidence_adjusted_f1": {
+              "lower": 0.8903114612827773,
+              "upper": 0.8903114612827773
+            },
+            "evidence_support": {
+              "lower": 0.8028169014084507,
+              "upper": 0.8028169014084507
+            },
+            "graph_f1": {
+              "lower": 0.9142857142857143,
+              "upper": 0.9142857142857143
+            },
+            "multi_source_coverage": {
+              "lower": 0.5977777777777777,
+              "upper": 0.5977777777777777
+            },
+            "proof_completion": {
+              "lower": 0.676056338028169,
+              "upper": 0.676056338028169
+            }
+          }
+        },
+        {
+          "cache_aware_cost": {
+            "lower": 0.141314502,
+            "upper": 0.141314502
+          },
+          "graph_manifest_sha256": "c03c0d0ceace877159802b448ae680cf10c96c27597afbf30aeec1b8d0d4bf94",
+          "published": 26,
+          "qualified_conditions": 34,
+          "reconstructed_seconds": 292.9998628757894,
+          "run_id": "eeb0039be0c2448db45b8a4e96f65102",
+          "score_report_sha256": "b1f0f09e428e0347df022ecb257dd62a8fdb111390edd3d2078540a26d766624",
+          "scores": {
+            "evidence_adjusted_f1": {
+              "lower": 0.7730900798175598,
+              "upper": 0.7730900798175598
+            },
+            "evidence_support": {
+              "lower": 0.7464788732394366,
+              "upper": 0.7464788732394366
+            },
+            "graph_f1": {
+              "lower": 0.7936507936507936,
+              "upper": 0.7936507936507936
+            },
+            "multi_source_coverage": {
+              "lower": 0.5166666666666667,
+              "upper": 0.5166666666666667
+            },
+            "proof_completion": {
+              "lower": 0.676056338028169,
+              "upper": 0.676056338028169
+            }
+          }
+        }
+      ],
+      "scores": {
+        "evidence_adjusted_f1": {
+          "lower": 0.8317007705501686,
+          "upper": 0.8317007705501686
+        },
+        "evidence_support": {
+          "lower": 0.7746478873239437,
+          "upper": 0.7746478873239437
+        },
+        "graph_f1": {
+          "lower": 0.8539682539682539,
+          "upper": 0.8539682539682539
+        },
+        "multi_source_coverage": {
+          "lower": 0.5572222222222223,
+          "upper": 0.5572222222222223
+        },
+        "proof_completion": {
+          "lower": 0.676056338028169,
+          "upper": 0.676056338028169
+        }
+      },
+      "series": "Replication"
+    },
+    {
+      "arms": [
+        "da308eebfbd24127b01d1016280fa917",
+        "17ee737e2a60418686fe81474c60ce9e"
+      ],
+      "cache_aware_cost": {
+        "lower": 0.15697599299999998,
+        "upper": 0.15697599299999998
+      },
+      "design_id": "bm25-hybrid-reconciliation",
+      "family": "Knowledge Retrieval",
+      "label": "BM25 Hybrid",
+      "published": 54,
+      "qualified_conditions": 68,
+      "reconstructed_seconds": 290.86852431390435,
+      "run_observations": [
+        {
+          "cache_aware_cost": {
+            "lower": 0.17298455999999998,
+            "upper": 0.17298455999999998
+          },
+          "graph_manifest_sha256": "bbf0906af49ee94ae0bef6db52dfd2495c693ad782ae95651dfd856431251286",
+          "published": 28,
+          "qualified_conditions": 34,
+          "reconstructed_seconds": 289.6376713369973,
+          "run_id": "da308eebfbd24127b01d1016280fa917",
+          "score_report_sha256": "d435b51f7b6426882baacaf8eadc569a9625b93bed8d43928b07327d2f7dba35",
+          "scores": {
+            "evidence_adjusted_f1": {
+              "lower": 0.8783956998139343,
+              "upper": 0.8783956998139343
+            },
+            "evidence_support": {
+              "lower": 0.7746478873239436,
+              "upper": 0.7746478873239436
+            },
+            "graph_f1": {
+              "lower": 0.8995215311004785,
+              "upper": 0.8995215311004785
+            },
+            "multi_source_coverage": {
+              "lower": 0.5766666666666667,
+              "upper": 0.5766666666666667
+            },
+            "proof_completion": {
+              "lower": 0.6619718309859155,
+              "upper": 0.6619718309859155
+            }
+          }
+        },
+        {
+          "cache_aware_cost": {
+            "lower": 0.140967426,
+            "upper": 0.140967426
+          },
+          "graph_manifest_sha256": "da75ad90957a525c5a01c377ab1b833d176819048d3ea66506f058af23fd910e",
+          "published": 26,
+          "qualified_conditions": 34,
+          "reconstructed_seconds": 292.0993772908114,
+          "run_id": "17ee737e2a60418686fe81474c60ce9e",
+          "score_report_sha256": "9664ab9815f50fc48e3a304ca6324489f47abbc7106dff8c0e7ce9f43f19bcc8",
+          "scores": {
+            "evidence_adjusted_f1": {
+              "lower": 0.8044879015905916,
+              "upper": 0.8044879015905916
+            },
+            "evidence_support": {
+              "lower": 0.8309859154929577,
+              "upper": 0.8309859154929577
+            },
+            "graph_f1": {
+              "lower": 0.8229166666666666,
+              "upper": 0.8229166666666666
+            },
+            "multi_source_coverage": {
+              "lower": 0.64,
+              "upper": 0.6466666666666666
+            },
+            "proof_completion": {
+              "lower": 0.7323943661971831,
+              "upper": 0.7323943661971831
+            }
+          }
+        }
+      ],
+      "scores": {
+        "evidence_adjusted_f1": {
+          "lower": 0.8414418007022629,
+          "upper": 0.8414418007022629
+        },
+        "evidence_support": {
+          "lower": 0.8028169014084507,
+          "upper": 0.8028169014084507
+        },
+        "graph_f1": {
+          "lower": 0.8612190988835726,
+          "upper": 0.8612190988835726
+        },
+        "multi_source_coverage": {
+          "lower": 0.6083333333333334,
+          "upper": 0.6116666666666666
+        },
+        "proof_completion": {
+          "lower": 0.6971830985915493,
+          "upper": 0.6971830985915493
+        }
+      },
+      "series": "Replication"
+    },
+    {
+      "arms": [
+        "8b3467471748ac9f4571203fae5f5848",
+        "2e401ae583f9e06e6452e58130b96417"
+      ],
+      "cache_aware_cost": {
+        "lower": 0.218382987,
+        "upper": 0.218382987
+      },
+      "design_id": "hybrid-evidence-completeness",
+      "family": "Reflection",
+      "label": "Hybrid + Evidence Completeness",
+      "published": 54,
+      "qualified_conditions": 68,
+      "reconstructed_seconds": 374.99842075258493,
+      "run_observations": [
+        {
+          "cache_aware_cost": {
+            "lower": 0.23141151599999998,
+            "upper": 0.23141151599999998
+          },
+          "graph_manifest_sha256": "833a24a07e6656bfc4b781ff3d1040c934b4d7b4838cd58345d19afc241da118",
+          "published": 28,
+          "qualified_conditions": 34,
+          "reconstructed_seconds": 373.19221000606194,
+          "run_id": "8b3467471748ac9f4571203fae5f5848",
+          "score_report_sha256": "f49742ef64cfc463d8849fdb5ed7573f4f0dad2f3b5fdb3ca68e8241cbfd2504",
+          "scores": {
+            "evidence_adjusted_f1": {
+              "lower": 0.8903114612827773,
+              "upper": 0.8929129969544819
+            },
+            "evidence_support": {
+              "lower": 0.8028169014084507,
+              "upper": 0.8028169014084507
+            },
+            "graph_f1": {
+              "lower": 0.9142857142857143,
+              "upper": 0.9142857142857143
+            },
+            "multi_source_coverage": {
+              "lower": 0.6177777777777778,
+              "upper": 0.6244444444444445
+            },
+            "proof_completion": {
+              "lower": 0.676056338028169,
+              "upper": 0.6901408450704225
+            }
+          }
+        },
+        {
+          "cache_aware_cost": {
+            "lower": 0.20535445800000002,
+            "upper": 0.20535445800000002
+          },
+          "graph_manifest_sha256": "c15cc5a327bc540554d9c9abd319362ac04c04a08be7188e3b4538fe3f50df72",
+          "published": 26,
+          "qualified_conditions": 34,
+          "reconstructed_seconds": 376.8046314991079,
+          "run_id": "2e401ae583f9e06e6452e58130b96417",
+          "score_report_sha256": "fba88b7a9a1c3a19903773f0a8fa3d1f6098083307b09e391ff50d0068c8dd07",
+          "scores": {
+            "evidence_adjusted_f1": {
+              "lower": 0.7730900798175598,
+              "upper": 0.7730900798175598
+            },
+            "evidence_support": {
+              "lower": 0.7464788732394366,
+              "upper": 0.7464788732394366
+            },
+            "graph_f1": {
+              "lower": 0.7936507936507936,
+              "upper": 0.7936507936507936
+            },
+            "multi_source_coverage": {
+              "lower": 0.53,
+              "upper": 0.53
+            },
+            "proof_completion": {
+              "lower": 0.676056338028169,
+              "upper": 0.676056338028169
+            }
+          }
+        }
+      ],
+      "scores": {
+        "evidence_adjusted_f1": {
+          "lower": 0.8317007705501686,
+          "upper": 0.8330015383860209
+        },
+        "evidence_support": {
+          "lower": 0.7746478873239437,
+          "upper": 0.7746478873239437
+        },
+        "graph_f1": {
+          "lower": 0.8539682539682539,
+          "upper": 0.8539682539682539
+        },
+        "multi_source_coverage": {
+          "lower": 0.5738888888888889,
+          "upper": 0.5772222222222223
+        },
+        "proof_completion": {
+          "lower": 0.676056338028169,
+          "upper": 0.6830985915492958
+        }
+      },
+      "series": "Replication"
+    }
+  ],
+  "operational_conditions_per_run": 35,
+  "paid_assessment": {
+    "attempts": 54,
+    "judge_fingerprint": "d400d062347a13495558bb956f2a0a0c",
+    "maximum_reservation_usd": "75.31273728",
+    "off_peak_reference_usd": "0.032391744",
+    "peak_reference_usd": "0.064783488",
+    "unresolved_attempts": 3,
+    "valid_judgments": 51
+  },
+  "pruning_canary": {
+    "conditions": 8,
+    "confirmed_true_positives_removed": 1,
+    "published": 5,
+    "status": "Paused after failed canary"
+  },
+  "quality_conditions_per_run": 34,
+  "series": "Benchmark v4 targeted replication · 5 December 2026",
+  "source_sha256": {
+    "approved_semantic_inventory": "9879063217af30b37205854779b32b2189a8b4440606f0b48bb9861a988ca619",
+    "child_canary_review": "5a4888808417acebe85bb7c31c1e273374f90a16e7e8bb531b6ad03c98c4a7b4",
+    "graph_accounting": "9f8ad0ff55709a49348afe4e1c7ec6fa1a28cfd37c9d452076efdb2d1b0cf4d2",
+    "historical_reflector_runtime": "a416b8793bc2af951fb34c49acb64aa8dd7b81bc17363bd92ece6cbaca93281d",
+    "semantic_settlement": "25c8a4093321361ecf80f72c5435d268d6a2166f3db794695e470653926dce3b"
+  }
+}

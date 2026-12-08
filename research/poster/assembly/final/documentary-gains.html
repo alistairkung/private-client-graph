@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<base href="../../sections/evaluate-results/">
+<meta charset="utf-8">
+<title>II.B — Experimental results | Private Client Graph</title>
+<link rel="stylesheet" href="../../design-exploration/tokens.css">
+<link rel="stylesheet" href="layout.css">
+<style>
+@page { size: 793mm 260mm; margin: 0; }
+:root { --sheet-width: 793mm; --sheet-height: 260mm; }
+</style>
+<style>
+@page { size: 793mm 44mm; margin: 0; }
+:root { --sheet-height: 43.7mm; }
+body { position: relative; width: 793mm; height: 43.7mm; }
+.sheet { width: 100%; height: auto; display: block; }
+.benchmark { position: absolute; inset: 0; padding-block: 1.5mm 1mm; }
+.benchmark header { margin-block-end: .65mm; }
+.benchmark-measures strong { font-size: 46pt; }
+.benchmark-detail { margin-block-start: .6mm; }
+.benchmark-note { margin-block-start: .8mm; }
+</style>
+</head>
+<body>
+<main class="sheet">
+<section class="benchmark" data-region="Benchmark v4 documentary gains">
+    <header><h2>Documentary quality across Benchmark v4</h2>
+      <p>Historical comparison · Hackathon Baseline → full-context Hybrid Reconciliation · Two matched benchmark runs · 34 qualified Conditions per run</p></header>
+    <div class="benchmark-measures"><div><strong>+3.6 pp</strong>
+        <div class="benchmark-detail"><h3>Evidence-Adjusted F1</h3><p>80.56% → 84.18%</p></div>
+      </div><div><strong>+21.8 pp</strong>
+        <div class="benchmark-detail"><h3>Proof Completion</h3><p>48.59% → 70.42%</p></div>
+      </div><div><strong>+30.2–30.5 pp</strong>
+        <div class="benchmark-detail"><h3>Multi-Source Coverage</h3><p>32.69% → 62.89–63.22%</p></div>
+      </div></div>
+    <p class="benchmark-note">Documentary quality improved while Graph F1 stayed broadly comparable (87.15% → 86.26%).
+      The Multi-Source range reflects unresolved semantic credit. Deltas use unrounded scores.</p>
+  </section>
+</main>
+</body>
+</html>
