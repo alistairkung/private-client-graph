@@ -24,10 +24,12 @@ docker compose ps
 docker compose logs -f research
 ```
 
-By default `PCG_RESEARCH_LIVE_ENABLED=0`: no paid model execution is enabled.
-Use the deterministic demonstration path for an offline smoke test. Live execution
-requires a separate deliberate configuration and explicit per-Run authorization;
-setting a provider key alone does not enable it.
+Local Compose defaults to `PCG_RESEARCH_LIVE_ENABLED=1`. Provision a
+[zero-allowance task](../docs/workflows/benchmark-v4.md#open-the-workbench-from-a-checkout)
+once per new artifact directory to expose the Benchmark v4 Agent Design
+selector. Paid runs still require a provider key and explicit per-Run approval.
+Set `PCG_RESEARCH_LIVE_ENABLED=0` to disable live mode. The deterministic
+fixture replay works in either mode.
 
 Compose persists the authoritative research artifacts under
 `./runs/research` on the host and the rebuildable PostgreSQL index in a named
